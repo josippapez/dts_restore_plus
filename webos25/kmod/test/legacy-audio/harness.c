@@ -25,6 +25,36 @@ extern void msleep(unsigned int);
 extern int AUDIO_SetIecOutEncodedType(u32, u32);
 extern int sndout_earc_output_type(void *, void *);
 extern void _AUDIO_SetSRCFormat(void *, u32, u32, u32, u32, u32, u32);
+extern void sndout_connect_output(u32);
+extern u8 gAlsaSndoutOutputInfo[];
+extern volatile u32 __logm_fd_alsa_dec;
+extern volatile u32 __logm_fd_alsa_se;
+extern volatile u32 __logm_fd_alsa_sif;
+extern volatile u32 __logm_fd_aud;
+extern volatile u32 __logm_fd_aud_aad;
+extern volatile u32 __logm_fd_aud_alsa;
+extern volatile u32 __logm_fd_aud_bc;
+extern volatile u32 __logm_fd_aud_buf;
+extern volatile u32 __logm_fd_aud_buf_man;
+extern volatile u32 __logm_fd_aud_buf_poll;
+extern volatile u32 __logm_fd_aud_captur;
+extern volatile u32 __logm_fd_aud_chip;
+extern volatile u32 __logm_fd_aud_cm;
+extern volatile u32 __logm_fd_aud_decoder;
+extern volatile u32 __logm_fd_aud_drv;
+extern volatile u32 __logm_fd_aud_encoder;
+extern volatile u32 __logm_fd_aud_hal;
+extern volatile u32 __logm_fd_aud_imc;
+extern volatile u32 __logm_fd_aud_imc_noti;
+extern volatile u32 __logm_fd_aud_mip;
+extern volatile u32 __logm_fd_aud_mlp;
+extern volatile u32 __logm_fd_aud_modlist;
+extern volatile u32 __logm_fd_aud_pdm;
+extern volatile u32 __logm_fd_aud_proc;
+extern volatile u32 __logm_fd_aud_render;
+extern volatile u32 __logm_fd_aud_rm;
+extern volatile u32 __logm_fd_aud_uimc;
+extern volatile u32 sndout_earc_state[] __asm__("__logm_fd_alsa_sndout");
 extern u32 g_AudArcIecOutEncodedType[], g_AudSpdifIecOutEncodedType[];
 extern volatile u8 _gSndOutEarcOnOff;
 extern volatile u32 _gMainAudioIndex, gEarcOutputType[], __logm_fd_alsa_sndout, __logm_fd_aud_master;
@@ -122,6 +152,49 @@ static u32 src(u32 device_index, u32 rate, u32 channels, u32 bits)
     return captured_src[5] == 192000 && captured_src[6] == 8 && captured_src[7] == 16;
 }
 
+/* LG's eARC connect with eARC on, mode 2, MAT and mixing on; returns its arc_bypass byte. */
+static u32 bypass(void)
+{
+    volatile u8 *info = gAlsaSndoutOutputInfo;
+    volatile u32 *earc = sndout_earc_state;
+    __logm_fd_alsa_dec = 0;
+    __logm_fd_alsa_se = 0;
+    __logm_fd_alsa_sif = 0;
+    __logm_fd_alsa_sndout = 0;
+    __logm_fd_aud = 0;
+    __logm_fd_aud_aad = 0;
+    __logm_fd_aud_alsa = 0;
+    __logm_fd_aud_bc = 0;
+    __logm_fd_aud_buf = 0;
+    __logm_fd_aud_buf_man = 0;
+    __logm_fd_aud_buf_poll = 0;
+    __logm_fd_aud_captur = 0;
+    __logm_fd_aud_chip = 0;
+    __logm_fd_aud_cm = 0;
+    __logm_fd_aud_decoder = 0;
+    __logm_fd_aud_drv = 0;
+    __logm_fd_aud_encoder = 0;
+    __logm_fd_aud_hal = 0;
+    __logm_fd_aud_imc = 0;
+    __logm_fd_aud_imc_noti = 0;
+    __logm_fd_aud_master = 0;
+    __logm_fd_aud_mip = 0;
+    __logm_fd_aud_mlp = 0;
+    __logm_fd_aud_modlist = 0;
+    __logm_fd_aud_pdm = 0;
+    __logm_fd_aud_proc = 0;
+    __logm_fd_aud_render = 0;
+    __logm_fd_aud_rm = 0;
+    __logm_fd_aud_uimc = 0;
+    *(volatile u32 *)(info + 0x294) = 0x20;
+    *(volatile u32 *)(info + 0x26c) = 0;
+    info[0x260] = 1;
+    info[0x2fa] = 0;
+    earc[2] = 2; earc[3] = 6; earc[4] = 8; earc[5] = 192000; earc[6] = 1;
+    sndout_connect_output(0);
+    return info[0x2fa];
+}
+
 static u32 stress_calls, stress_errors;
 
 /* Hammers the three hooked LG functions while the lease toggles, from several CPUs. */
@@ -188,18 +261,28 @@ static void policy_tests(void)
     _gSndOutEarcOnOff = 1;
     _gMainAudioIndex = 0;
     check(iec(0) == 0 && mix(1) == 1 && !src(0, 192000, 8, 16), "no lease: stock PCM, mixing, 48k/32 converter");
+    check(bypass() == 0, "no lease: eARC connect stays on the mixer");
 
     check(sys_write(first, "1", 1) == 1 && param("lease") == 1, "lease 1 taken");
     check(iec(0) == 6, "lease on main 0: eARC encoded type forced to HBR(6)");
     check(iec(1) == 6, "lease on main 0: DD request also forced to HBR");
     check(mix(0) == 0, "lease: LG eARC mix flag cleared");
+    {
+        u32 hits = param("hits"), overrides = param("overrides"), taken = bypass();
+        printk("\0016LEGACY_AUDIO: bypass=%u arc_type=%u hits+%u overrides+%u\n", taken, ARC_TYPE,
+               param("hits") - hits, param("overrides") - overrides);
+        /* arc_bypass needs a resource-manager device, which the emulation has none of. */
+        check(param("overrides") - overrides == 2 && ARC_TYPE == 6 && taken == 0,
+              "lease: eARC connect takes LG's bypass branch with the HBR type");
+    }
     check(src(0, 192000, 8, 16), "lease: converter kept at 192k/8ch/16bit");
     check(!src(1, 192000, 8, 16), "lease: other renderer converter untouched");
     check(!src(0, 48000, 2, 16), "lease: stereo 48k converter untouched");
     AUDIO_SetIecOutEncodedType(2, 1);
     check(*(volatile u32 *)g_AudSpdifIecOutEncodedType == 1 && ARC_TYPE == 6, "optical port untouched");
     _gMainAudioIndex = 1;
-    check(iec(0) == 0 && mix(1) == 1, "lease for renderer 0 ignored while main audio is 1");
+    /* C1: dtsdec plays on renderer 1 while LG's main audio stays 0, so the HBR type follows any lease. */
+    check(iec(0) == 6 && mix(1) == 1, "lease for renderer 0 keeps HBR while main audio is 1, mixing untouched");
     _gMainAudioIndex = 0;
     _gSndOutEarcOnOff = 0;
     check(iec(0) == 0, "eARC off: stock type kept");
