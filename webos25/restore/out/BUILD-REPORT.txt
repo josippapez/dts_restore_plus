@@ -56,10 +56,10 @@ libgstdtsdec.so
                 gst_element_register_dtsdec, gst_plugin_dtsdec_register,
                 gst_plugin_dtsdec_get_desc, gst_truehd_mat_get_type and the
                 lgroute_* / lgroute_control_* helpers
-  size        : 3472824 bytes
-  md5         : e5e8c069d7ff3006ccb9f91f025e5ee7
-  sha1        : bcabb893b104b1148cf0f9aaa594886d811ace2e
-  sha256      : b1ab19b15cef40ce23d33d377e8eefd404220a715befac191644c73576dd02d9
+  size        : 3472792 bytes
+  md5         : ca50258949d97b8176a3d12ab32621f6
+  sha1        : 51f2f713f45cf0a4981c51c106d1a4243195025f
+  sha256      : 861f781d633bad5cacae763257e33ed53ac9d7966749c5b880f9cf16da4fa67c
 
 lgroute-control
 ---------------
@@ -84,8 +84,9 @@ d43ca613d6d2ca9ae5c336cb39bffd9f.
 
 On-device verification (real LG C5, webOS 10.3.1)
 -------------------------------------------------
-Measured on the webos25-2.43 decoder build; the dca decode path was not
-re-measured for the build above.
+Measured on the webos25-2.43 decoder build. The build above was compared with
+the one it replaces on the C5 (33.31.68): the decoded DTS-in-mp4.mp4,
+DTS-HD-MA-5.1.ts and .m2ts are identical, and the app self-test passes.
 Output compared against desktop ffmpeg 8.1 decoding the same file:
   DTS-HD MA 5.1 in .mp4            bit-exact, whole file
   DTS-HD MA 5.1 in .ts / .m2ts     bit-exact after GStreamer's normal 40 ms
@@ -207,3 +208,10 @@ lgroute-control rebuilt byte-identically.
 
 This report is maintained by hand: update it whenever out/libgstdtsdec.so is
 rebuilt (build.sh prints the ABI values above).
+
+"TrueHD only, decode DTS on the TV" (decode-dts), same C5, gst-launch with a
+silent sink and a simulated eARC output, without a receiver: with passthrough,
+passthrough-hd and decode-dts set, a DTS track in TS and MP4 is decoded (S32LE,
+6 channels) where it was sent as the 2-channel core before. Without decode-dts or
+without passthrough-hd the core still goes out, and TrueHD takes the same path as
+before. TrueHD to a receiver with the option on is not verified.

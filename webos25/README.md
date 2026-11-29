@@ -293,6 +293,11 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   plugin, and they test only that the file exists, so creating it by hand lifts the
   refusal until the boot script or the app's passthrough toggle runs again (both delete
   it first). That is untested. Other TV/receiver combinations are unverified.
+- **TrueHD only, decode DTS on the TV.** For a soundbar that takes Dolby but not DTS. With
+  **Full DTS-HD / TrueHD** on, the marker `/var/lib/webosbrew/dts25/decode-dts` makes
+  `dtsdec` decode every DTS track, as with passthrough off, while TrueHD still goes out
+  as a bitstream. It is read when a DTS track starts, so it applies from the next video.
+  Without Full DTS-HD / TrueHD it does nothing and the DTS core passes through.
 - **Videos only.** LG applies −3 dB / +3 dB to audio-only files (music), which breaks
   the bitstream, so an audio-only DTS file can come out as loud noise.
 - **48 kHz, 16-bit DTS core** (every DTS track in MKV, MP4 and TS). Anything else is

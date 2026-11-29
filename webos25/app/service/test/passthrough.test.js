@@ -195,6 +195,65 @@ test("HD readiness uses the read-only ALSA check, not a route daemon", function 
   assert.ok(!source.includes("passthroughHdRunning"));
 });
 
+test("TrueHD only writes its marker, needs DTS-HD on, and restarts nothing", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-decode-"));
+  try {
+    var steps = function (on) { return service.w25DecodeDtsSteps(on).split("/var/lib/webosbrew/dts25").join(dir); };
+    var flag = path.join(dir, "decode-dts");
+    var r = sh(steps(true));
+    assert.match(r.stdout, /^ERROR=Turn on Full DTS-HD \/ TrueHD first\.$/m);
+    write(path.join(dir, "passthrough"));
+    assert.match(sh(steps(true)).stdout, /^ERROR=/m, "core passthrough alone is not enough");
+    assert.ok(!fs.existsSync(flag));
+    write(path.join(dir, "passthrough-hd"));
+    assert.match(sh(steps(true)).stdout, /^DECODE_DTS=1$/m);
+    assert.ok(fs.existsSync(flag));
+    assert.match(sh(steps(false)).stdout, /^DECODE_DTS=0$/m);
+    assert.ok(!fs.existsSync(flag));
+    [true, false].forEach(function (on) {
+      assert.ok(!/W25_PT|earc_route|init_dts25/.test(service.w25DecodeDtsSteps(on)),
+        "the watcher and the kernel module keep running");
+    });
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test("setDecodeDts reports what the TV did, and only on webOS 25", function () {
+  function mocked(profile, stdout) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return function (method, payload) {
+      return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
+    };
+  }
+  var w25 = "webos25-armel-gst124";
+  return Promise.all([
+    mocked(w25, "DECODE_DTS=1\n")("setDecodeDts", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.match(res.summary, /the TV decodes DTS/);
+    }),
+    mocked(w25, "DECODE_DTS=0\n")("setDecodeDts", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
+    }),
+    mocked(w25, "ERROR=Turn on Full DTS-HD / TrueHD first.\n")("setDecodeDts", {enabled: true}).then(function (res) {
+      assert.match(res.errorText, /Full DTS-HD/);
+    }),
+    mocked("webos6-armel-gst116", "DECODE_DTS=1\n")("setDecodeDts", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false);
+    }),
+    mocked(w25, "HD_FLAG=1\nDECODE_DTS=1\n")("status").then(function (s) {
+      assert.strictEqual(s.decodeDtsRequested, true);
+    }),
+    mocked(w25, "HD_FLAG=1\nDECODE_DTS=0\n")("status").then(function (s) {
+      assert.strictEqual(s.decodeDtsRequested, false);
+    })
+  ]);
+});
+
 test("HD readiness distinguishes sink builds, helper and eARC failures", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd-ready-"));
   try {

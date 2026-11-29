@@ -156,6 +156,7 @@ enum
  * <soundOutputDigital>". A bitstream played on speakers is loud noise, so a
  * missing file, a dead watcher or any other output means decode as usual. */
 #define DTS_PASSTHROUGH_MARKER "/var/lib/webosbrew/dts25/passthrough"
+#define DTS_DECODE_MARKER "/var/lib/webosbrew/dts25/decode-dts"
 #define DTS_PASSTHROUGH_RECHECK_US (G_USEC_PER_SEC)
 
 /* Full DTS-HD/TrueHD uses FFmpeg packing and LG-managed eARC routing. */
@@ -1820,6 +1821,14 @@ gst_dtsdec_passthrough_decide (GstDtsDec * dts, const guint8 * d, gsize size)
 
   if (!gst_dtsdec_passthrough_allowed (dts)) {
     dts->pt_decided = TRUE;
+    return FALSE;
+  }
+  /* Here and not in gst_dtsdec_passthrough_allowed(): TrueHD's MAT bursts go
+   * silent when that says no. */
+  if (dts->passthrough == GST_DTSDEC_PASSTHROUGH_AUTO
+      && dtsdec_decode_dts (LGROUTE_HD, DTS_DECODE_MARKER)) {
+    dts->pt_decided = TRUE;
+    lgroute_log ("dts: decoding, only TrueHD goes to the receiver");
     return FALSE;
   }
   if (dts_core_size (d, (gint) size) <= 0 && dts->pt_skipped < 8) {

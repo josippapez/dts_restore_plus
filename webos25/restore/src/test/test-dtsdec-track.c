@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 /* When dtsdec decides passthrough again on a track switch. */
+#define _DEFAULT_SOURCE /* mkdtemp */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "../dtsdec-track.h"
 
 int
@@ -19,6 +21,21 @@ main (void)
   assert (!dtsdec_redecide_on_track ("t1", "t2", 0, 0, 0));
   /* A stream without an id after one with an id is a new track. */
   assert (dtsdec_redecide_on_track ("t1", NULL, 1, 0, 0));
+
+  /* "TrueHD only" counts only while Full DTS-HD / TrueHD is on. */
+  char dir[] = "/tmp/dtsdec-track.XXXXXX", hd[64], decode[64];
+  assert (mkdtemp (dir));
+  snprintf (hd, sizeof hd, "%s/passthrough-hd", dir);
+  snprintf (decode, sizeof decode, "%s/decode-dts", dir);
+  assert (!dtsdec_decode_dts (hd, decode));
+  fclose (fopen (decode, "w"));
+  assert (!dtsdec_decode_dts (hd, decode));
+  fclose (fopen (hd, "w"));
+  assert (dtsdec_decode_dts (hd, decode));
+  remove (decode);
+  assert (!dtsdec_decode_dts (hd, decode));
+  remove (hd);
+  remove (dir);
   puts ("test-dtsdec-track: ok");
   return 0;
 }

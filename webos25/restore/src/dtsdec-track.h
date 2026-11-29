@@ -2,6 +2,7 @@
 #ifndef DTSDEC_TRACK_H
 #define DTSDEC_TRACK_H
 #include <string.h>
+#include <unistd.h>
 
 /* On a new upstream track (stream id changed), dtsdec decides passthrough
  * again unless it is on a working HD route: adecswitch keeps the same decoder
@@ -13,5 +14,14 @@ dtsdec_redecide_on_track (const char *old_id, const char *new_id, int decided,
   if (!old_id || (new_id && !strcmp (old_id, new_id)) || !decided)
     return 0;
   return !hd || failed;
+}
+
+/* "TrueHD only" for receivers that take Dolby but not DTS: with the HD opt-in
+ * on, DTS is decoded. Without it the marker means nothing, so turning HD off
+ * brings the DTS core passthrough back. */
+static inline int
+dtsdec_decode_dts (const char *hd_marker, const char *decode_marker)
+{
+  return !access (hd_marker, F_OK) && !access (decode_marker, F_OK);
 }
 #endif

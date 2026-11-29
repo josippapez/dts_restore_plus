@@ -592,6 +592,8 @@ them otherwise); the boot-script side is `restore/init_dts25.sh`.
 - **Full DTS-HD / TrueHD (experimental)**: a checkbox in the same card, writes the
   `passthrough-hd` flag. Needs eARC, Digital Sound Output on Pass Through, and an LG
   audio sink build on the tested list; otherwise the card shows why HD is not ready.
+- **TrueHD only, decode DTS on the TV**: a checkbox under it, available while it is on.
+  Writes the `decode-dts` flag: TrueHD still goes to the receiver, DTS is decoded.
 - **Show receiver log**: prints the last 80 lines of `/run/dts25/lgroute.log`, for
   testers without SSH.
 - **Try anyway (experimental)**: not a card. It appears in the compatibility block only

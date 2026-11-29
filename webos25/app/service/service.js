@@ -3896,6 +3896,7 @@ function w25StatusProbe() {
     'echo "APPDTS_FLAG=$([ -f ' + W25_APPDTS_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "PT_FLAG=$([ -f ' + W25_PT_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "HD_FLAG=$([ -f ' + W25_HD_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     w25HdReadinessSteps(),
     // Only while the watcher is alive: dtsdec ignores the file otherwise too.
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
@@ -4166,6 +4167,7 @@ service.register("status", function (message) {
         base.passthroughOutput = kv.PT_OUT || "";
         base.passthroughToReceiver = base.passthroughRequested && w25PtReceiver(kv.PT_OUT);
         base.passthroughHdRequested = kv.HD_FLAG === "1";
+        base.decodeDtsRequested = kv.DECODE_DTS === "1";
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
         base.kmodKernel = p.KMOD_KERNEL || "";
@@ -4392,6 +4394,8 @@ function w25AppDtsSteps(on) {
 var W25_PT_FLAG = W25_DEST + "/passthrough";
 var W25_PT_RUN = "/run/dts25";
 var W25_HD_FLAG = W25_DEST + "/passthrough-hd";
+/* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. */
+var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
 
 /* The newest route log lines, for testers without SSH to photograph. */
 function w25RouteLogSteps() {
@@ -4467,6 +4471,18 @@ function w25PassthroughSteps(on, hd, tryUnverified) {
   lines.push('echo OK');
   lines.push("exit 0");
   return lines.join("\n");
+}
+
+/* Only a marker, read when a DTS track starts: the watcher and the kernel module keep running. */
+function w25DecodeDtsSteps(on) {
+  return [
+    "set -u",
+    on ? '[ -f ' + W25_PT_FLAG + ' ] && [ -f ' + W25_HD_FLAG + ' ] || { echo "ERROR=Turn on Full DTS-HD / TrueHD first."; exit 1; }'
+      + '\n: > ' + W25_DECODE_DTS_FLAG
+      : 'rm -f ' + W25_DECODE_DTS_FLAG,
+    'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
+    "exit 0"
+  ].join("\n");
 }
 
 /** "external_arc auto" -> true: an output dtsdec passes the DTS core through to.
@@ -4589,6 +4605,31 @@ service.register("setPassthrough", function (message) {
           : w25PtReceiver(out) ? "Passthrough on: DTS goes to your receiver from the next video."
           : "Passthrough on. It starts once the TV sends sound to an ARC/eARC or optical receiver.")
       });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setDecodeDts: {enabled:boolean}. webOS 25 only: no other profile sends TrueHD. */
+service.register("setDecodeDts", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "Sending only TrueHD is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25DecodeDtsSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.DECODE_DTS !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("decode-dts", d.profile, want ? "on" : "off", "");
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: want ? "TrueHD goes to the receiver and the TV decodes DTS, from the next video."
+          : "DTS goes to the receiver again, from the next video." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
