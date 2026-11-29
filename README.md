@@ -28,7 +28,7 @@ LG's own firmware files are never edited in place, and everything can be undone 
 | **OLED C1 / G1** (webOS 6) | DTS decoded to stereo, or the DTS core sent to an optical or ARC receiver | DTS Enabler app, or the root `install.sh` ([steps below](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
 | **OLED CX, BX, some NanoCell** (webOS 3 to 6) | DTS decoded to stereo, plus Matroska Dolby Vision | Root `install.sh` ([steps below](#older-tvs-webos-3-to-6)) |
 | **OLED C2 / G2 on webOS 22 firmware** | DTS in MKV and MP4 only. Experimental, not verified on hardware, needs a two-step opt-in, exact firmware only | DTS Enabler app ([details](webos25/app/README.md#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified)) |
-| **C3, G3, C4, G4 and other sets with LG's own DTS decoder** | Nothing to restore. The app says so. On a C3, local MKV playback can still be gated by LG | None needed |
+| **C4, G4, M4, T4** (webOS 24), and **C3, G3, M3** on webOS 23 firmware | LG's own DTS decoder, so there is no DTS to restore. The app says so. On a C3, local MKV playback can still be gated by LG | None needed |
 | **B2, B3 and other families** | Refused, with a reason. No safe method is known | None |
 
 Every TV not on a tested list is refused by default. The app shows why and offers a
@@ -91,7 +91,7 @@ check) are in [`webos25/README.md`](webos25/README.md).
 | **Test the patch** | Self-test and short sample playback for DTS in MP4, TS, M2TS and TrueHD in MKV |
 | **Show DTS tracks in apps** (experimental) | Makes apps such as Stremio and Kodi offer DTS tracks. Off by default |
 | **Send DTS to a receiver** (experimental) | Sends the DTS core to a receiver. Holds the **Full DTS-HD / TrueHD** option and, for soundbars that take Dolby but not DTS, **TrueHD only, decode DTS on the TV** |
-| **DTS-HD to an eARC receiver (webOS 6, untested)** | C1 only. Nobody has run it on a TV yet |
+| **DTS-HD to an eARC receiver (webOS 6, untested)** | C1 only, very experimental: testers' C1s have loaded it, and not every file plays with sound yet |
 
 ---
 
@@ -168,15 +168,15 @@ The DTS decision, made when each track starts:
 
 ```mermaid
 flowchart TD
-  start["DTS track starts"] --> q1{{"Send DTS to a receiver is on and sound goes to<br/>ARC, eARC or optical on Pass Through or Auto?"}}
+  start["DTS track starts"] --> q1{{"Passthrough on and<br/>a receiver connected?"}}
   q1 -->|no| dec["Decode to PCM, up to 7.1"]
-  q1 -->|yes| q2{{"TrueHD only option on,<br/>with Full DTS-HD / TrueHD?"}}
+  q1 -->|yes| q2{{"TrueHD only<br/>ticked?"}}
   q2 -->|yes| dec
   q2 -->|no| q3{{"48 kHz DTS core?"}}
   q3 -->|no| dec
-  q3 -->|yes| q4{{"Full DTS-HD / TrueHD ready?"}}
-  q4 -->|yes| hd["Whole DTS-HD frames as a<br/>bitstream over eARC"]
-  q4 -->|no| core["DTS core as IEC 61937<br/>inside stereo PCM"]
+  q3 -->|yes| q4{{"Full DTS-HD<br/>ready?"}}
+  q4 -->|yes| hd["Whole DTS-HD<br/>over eARC"]
+  q4 -->|no| core["DTS core 5.1 to<br/>the receiver"]
 ```
 
 The TrueHD decision:
@@ -211,8 +211,8 @@ What the three modes mean:
 
 - **TrueHD only, decode DTS on the TV.** A checkbox under Full DTS-HD / TrueHD, for a soundbar that
   takes Dolby but not DTS. TrueHD still goes out as a bitstream, but every DTS track is decoded on
-  the TV. It is read when a DTS track starts, so it applies from the next video. It does nothing
-  unless Full DTS-HD / TrueHD is on.
+  the TV, so it usually reaches the soundbar as stereo. It is read when a DTS track starts, so it
+  applies from the next video. It does nothing unless Full DTS-HD / TrueHD is on.
 
 Over optical only the DTS core is possible: S/PDIF has no room for DTS-HD, DTS:X or TrueHD.
 
@@ -229,15 +229,15 @@ whenever it is unsure, and it can always put the TV back.
 
 ```mermaid
 flowchart TD
-  go["Enable or boot"] --> own{{"App or CLI install<br/>still present?"}}
+  go["Enable or boot"] --> own{{"App still<br/>installed?"}}
   own -->|no| heal["Self-heal: drop binds, restore the<br/>stock registry, remove the hook"]
-  own -->|yes| drift{{"Same GStreamer and same stock<br/>files as when last recorded?"}}
+  own -->|yes| drift{{"Same firmware<br/>files as before?"}}
   drift -->|no| stand["Stand down, bind nothing.<br/>Cannot be forced"]
-  drift -->|yes| known{{"Stock plugins and model<br/>on the tested list?"}}
+  drift -->|yes| known{{"TV on the<br/>tested list?"}}
   known -->|yes| apply["Bind our files"]
-  known -->|no| refuse["Refused, with a report.<br/>Try anyway needs two presses"]
-  refuse --> apply
-  apply --> reg{{"New registry has all<br/>six plugins we need?"}}
+  known -->|no| refuse["Refused, with the reason"]
+  refuse -->|Try anyway| apply
+  apply --> reg{{"All six plugins<br/>found?"}}
   reg -->|no| undo["Drop binds,<br/>stock registry stays"]
   reg -->|yes| done["Commit: DTS and TrueHD work"]
 ```
@@ -261,8 +261,9 @@ flowchart TD
   boot removes the leftovers and restores LG's registry.
 - **Kernel module.** The module is refused on kernels that enforce signed modules (it is not
   signed), on kernels where its derived addresses do not match, and when another DTS tool such as
-  Glasshouse or lg-g5-dts is already active. Only kernel `5.4.268-329.ptl4tv.5` has been run on a
-  TV. On any other kernel it loads only after **Try anyway**.
+  Glasshouse or lg-g5-dts is already active. It has run on webOS 25
+  (`5.4.268-329.ptl4tv.5`), on a C3 with webOS 26 (`6.12.44-352`) and, as its own build, on
+  webOS 6 C1s. On every kernel except `5.4.268-329.ptl4tv.5` it loads only after **Try anyway**.
 
 ---
 
@@ -273,13 +274,15 @@ a DTS-HD track. Everything here needs a TV that the app has enabled.
 
 | Track | TV speakers | Optical | ARC | eARC |
 |---|---|---|---|---|
-| **DTS 5.1** | Decoded | Core as bitstream with *Send DTS to a receiver* (receiver showed DTS 5.1 on a 55UA73006LA). Without it, decoded PCM, which is stereo | Same as eARC (the TV reports ARC and eARC as one output, so the app cannot tell them apart). Not reported separately | Core as bitstream (receiver showed DTS on a G2 with a Denon AVC-X3800H). Without the option, decoded PCM, which LG sends to receivers as stereo |
+| **DTS 5.1** | Decoded | Core as bitstream with *Send DTS to a receiver* (receiver showed DTS 5.1 on a 55UA73006LA). Without it, decoded stereo PCM | Same as eARC (the TV reports ARC and eARC as one output, so the app cannot tell them apart). Not reported separately | Core as bitstream (receiver showed DTS on a G2 with a Denon AVC-X3800H). Without the option, decoded PCM, usually stereo (see below) |
 | **DTS-HD MA, DTS:X** | Decoded in software, lossless for MA, up to 7.1. No object audio, no DTS:X badge | Core only | Not reported separately | Full bitstream with *Full DTS-HD / TrueHD*, on tested sink builds. Otherwise the core |
 | **TrueHD, Atmos** | Decoded in software, up to 7.1 (the full bed, not the objects). No Atmos badge | Decoded PCM only. TrueHD needs eARC | Not reported separately | Bitstream with *Full DTS-HD / TrueHD*, on tested sink builds. Otherwise decoded |
 | **Dolby Digital, Atmos in DD+** | LG's own decoder, untouched | LG | LG | LG. For a Blu-ray style DD+ Atmos track, `adecswitch` corrects LG's label so the Atmos bitstream passes through |
 
-The speakers always fold multichannel audio into the TV's built-in array. For surround on a
-receiver, use a passthrough option, because decoded PCM reaches a receiver as stereo.
+The speakers fold multichannel audio into the TV's built-in array. A receiver usually gets decoded
+DTS or TrueHD as stereo, because LG sends it a 2-channel copy (measured on a G2 with a Denon
+receiver). One tester reports multichannel PCM on a C3 with webOS 26. For surround, use a
+passthrough option.
 
 ---
 
