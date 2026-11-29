@@ -1,4 +1,4 @@
-# dts_restore
+# dts_restore_plus
 
 https://github.com/josippapez/dts_restore_plus
 
@@ -6,90 +6,353 @@ Questions, testing and development chat: [Discord](https://discord.gg/bgXKWJuCKm
 
 If this saved you a headache, you can tip the developer: [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/josippapez)
 
-Restore **DTS audio playback** (and add **Matroska Dolby Vision** support) on rooted LG webOS
-TVs, where LG deliberately removed DTS decoding in firmware.
+## What it is
 
-It works by bind-mounting recompiled GStreamer libraries — built from **LG's own released
-sources**, with DTS demux/decode re-enabled — over the "nerfed" ones, and raising the DTS
-decoder's priority. No stock firmware file is modified in place: on the original **CX** tool
-everything is a bind-mount that a full power-off reverts; the **webOS 25** build reverts the
-same way except for the GStreamer plugin registry, which is a persistent copy undone by
-Disable/Uninstall regenerating a clean stock one — see
-[webOS 25: compatibility gate, reversibility, and self-heal](webos25/README.md#compatibility-gate-reversibility-and-self-heal).
+Some LG TVs cannot play DTS or Dolby TrueHD, because LG removed (or never shipped) the decoders
+in the firmware. This project puts them back on **rooted** LG webOS TVs. A rooted TV is one where
+you have gained admin (root) access, see [webosbrew.org/rooting](https://www.webosbrew.org/rooting/).
+
+The **DTS Enabler** app does the work. It adds DTS and TrueHD decoders to LG's own media player,
+so files play in the Media Player and in apps that use it (Plex, Jellyfin, Stremio and so on).
+If you have an eARC receiver, it can also send DTS-HD and TrueHD to the receiver untouched.
+LG's own firmware files are never edited in place, and everything can be undone from the app.
 
 > Background and the full development history are in
 > [RootMyTV issue #72](https://github.com/RootMyTV/RootMyTV.github.io/issues/72).
 
+### Which TVs
+
+| TV | What you get | How |
+|---|---|---|
+| **webOS 25 platform**: the tested sets are C5, G5, G3, G2, C2, CS, UR7500 and UA73 (exact models and firmware in the [tested list](webos25/README.md#compatibility-gate-reversibility-and-self-heal)) | DTS and TrueHD decoded up to 7.1 channels, in MKV, MP4, TS and M2TS. Dolby Vision profile 7 plays as Dolby Vision. Optional: send the DTS core, or full DTS-HD and TrueHD, to a receiver | DTS Enabler app, or the CLI in [`webos25/`](webos25/README.md) |
+| **OLED C1 / G1** (webOS 6) | DTS decoded to stereo, or the DTS core sent to an optical or ARC receiver | DTS Enabler app, or the root `install.sh` ([steps below](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
+| **OLED CX, BX, some NanoCell** (webOS 3 to 6) | DTS decoded to stereo, plus Matroska Dolby Vision | Root `install.sh` ([steps below](#older-tvs-webos-3-to-6)) |
+| **OLED C2 / G2 on webOS 22 firmware** | DTS in MKV and MP4 only. Experimental, not verified on hardware, needs a two-step opt-in, exact firmware only | DTS Enabler app ([details](webos25/app/README.md#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified)) |
+| **C3, G3, C4, G4 and other sets with LG's own DTS decoder** | Nothing to restore. The app says so. On a C3, local MKV playback can still be gated by LG | None needed |
+| **B2, B3 and other families** | Refused, with a reason. No safe method is known | None |
+
+Every TV not on a tested list is refused by default. The app shows why and offers a
+[two-step "Try anyway"](#how-safety-works) for the webOS 25 family. Details per generation are in
+[Supported models](#supported-models) and in the
+[firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md).
+
 ---
 
-## webOS 25 (LG C5/G5) — install the app from the Homebrew Channel
+## Quick start
 
-On a rooted **webOS 25** TV, the easiest install is the **DTS Enabler** app. In the
-Homebrew Channel go to **Settings → Add repository** and paste this URL:
+You need a rooted TV with the **Homebrew Channel** installed. The Homebrew Channel is the app
+store for rooted LG TVs.
 
+1. Open the Homebrew Channel and go to **Settings > Add repository**. Paste:
+
+   ```
+   https://josippapez.github.io/dts_restore_plus/api/apps.json
+   ```
+
+2. Install **DTS Enabler** from the list. The package is pulled from the GitHub release and its
+   sha256 is verified. Updates arrive through the Homebrew Channel.
+3. Open the app and read the **This TV** card. It shows your model, firmware and whether the TV
+   is on the tested list.
+4. Press **Enable**. DTS and TrueHD stay on after a restart.
+5. In **Test the patch**, press **Run self-test**. It checks that DTS and TrueHD decode on this
+   TV. No speakers are needed. The play buttons play a short sample.
+6. Play a DTS or TrueHD file from USB in LG's Media Player.
+
+After an app update the app may say its startup script is older than the app. Press **Enable**
+again to refresh it.
+
+**To turn it off:** press **Disable** (removes the startup script and our overrides) or
+**Uninstall** (Disable, plus it deletes every file the app put on the TV). A full restart
+afterwards guarantees a clean state.
+
+### Prefer SSH? The command line
+
+With root SSH access, copy the `restore/` folder to the TV and run the installer. This is the
+route the verified TVs were tested with.
+
+```sh
+# on your computer
+scp -r webos25/restore root@<TV-IP>:/tmp/dtsrestore
+
+# on the TV, as root
+cd /tmp/dtsrestore && sh install.sh
 ```
-https://josippapez.github.io/dts_restore_plus/api/apps.json
+
+To remove it: `sh uninstall.sh` in the same folder. More options (`FORCE=1`, the read-only
+check) are in [`webos25/README.md`](webos25/README.md).
+
+### The app, card by card
+
+| Card | What it does |
+|---|---|
+| **This TV** | Model, firmware, whether the patch is active, whether this TV is verified. "Show details" adds the profile and plugin versions |
+| **Actions** | Enable, Disable, Uninstall, Refresh. If the TV is not on the tested list, the reason and **Try anyway** appear here |
+| **Volume and dynamic range** | DTS and TrueHD play quieter than Dolby. Per codec: gain, a compression preset (Off, Light, Medium, Night) and a dialogue boost. Applies from the next video. [Details](webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain) |
+| **Test the patch** | Self-test and short sample playback for DTS in MP4, TS, M2TS and TrueHD in MKV |
+| **Show DTS tracks in apps** (experimental) | Makes apps such as Stremio and Kodi offer DTS tracks. Off by default |
+| **Send DTS to a receiver** (experimental) | Sends the DTS core to a receiver. Holds the **Full DTS-HD / TrueHD** option and, for soundbars that take Dolby but not DTS, **TrueHD only, decode DTS on the TV** |
+| **DTS-HD to an eARC receiver (webOS 6, untested)** | C1 only. Nobody has run it on a TV yet |
+
+---
+
+## How it works
+
+Four short ideas explain the whole project. Each has a diagram.
+
+### The big picture
+
+A video file goes through LG's media pipeline. We add two decoders to it and make LG's demuxers
+(the parts that split a file into video and audio) hand DTS and TrueHD over. LG's audio sink only
+accepts integer PCM (plain uncompressed audio), so our decoders produce exactly that.
+
+```mermaid
+flowchart TD
+  file["Video file<br/>MKV, MP4, TS, M2TS"] --> demux["LG demuxer<br/>patched to expose DTS and TrueHD"]
+  demux --> pick["adecswitch<br/>picks the decoder"]
+  pick -->|DTS| dts["dtsdec<br/>(ours)"]
+  pick -->|TrueHD| thd["avdec_truehd<br/>(ours)"]
+  pick -->|Dolby| dolby["decproxy<br/>(LG's own)"]
+  dts --> sink["LG audio sink<br/>integer PCM only"]
+  thd --> sink
+  dolby --> sink
+  sink --> spk["TV speakers"]
+  sink --> rx["Receiver<br/>ARC, eARC or optical"]
 ```
 
-Then install **DTS Enabler** from the list — it restores **DTS + Dolby TrueHD/MLP**
-(including DTS and TrueHD in `.mkv`, `.mp4`, `.ts` and `.m2ts`) with Enable/Disable/Uninstall, a self-test,
-and play-by-ear. The `.ipk` is pulled from the release and **sha256-verified**;
-updates are automatic. Prefer SSH? Use the CLI in [`webos25/`](webos25/README.md).
+Why this is enough: LG ships no DTS or TrueHD decoder on webOS 25, and a decoder that outputs
+floating-point audio is silently dropped by LG's sink. So `dtsdec` is patched to output 32-bit
+integer PCM, and `avdec_truehd` already does. Both are rebuilt for the TV's 32-bit ARM soft-float
+userspace. Details: [`webos25/README.md`](webos25/README.md#root-cause-verified-on-device).
 
-The same app package also exposes an **app-only, experimental C2/G2 DTS profile** for
-the exact analyzed global `W22O` firmware. It reuses the legacy payload for MKV/MP4,
-requires a two-step opt-in, and is **not hardware-verified**. Other C2/G2 firmware and
-all B2/C3/B3/C4 families remain refused; see the
-[firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md) and
-[app profile contract](webos25/app/README.md#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified).
+How our parts get in without editing LG's files: the files are **bind-mounted** over LG's. A bind
+mount makes the system show our file at LG's path, and it disappears on power-off or unmount. The
+GStreamer plugin registry (the list of plugins LG's player knows) is the one exception, see
+[how safety works](#how-safety-works).
 
-*(For OLED CX / webOS 3–6, see the sections below.)*
+### What Enable does, and what happens at every boot
+
+Enable and the boot hook run the same script. A restart drops the bind mounts, so the hook runs
+the script again and re-applies everything.
+
+```mermaid
+sequenceDiagram
+  participant You as You (app)
+  participant Svc as App service (root)
+  participant Boot as Boot script
+  participant LG as LG system files
+  You->>Svc: Press Enable
+  Svc->>Svc: Copy decoders to the TV
+  Svc->>Boot: Install the script and the boot hook
+  Boot->>LG: Measure stock plugins and configs (read only)
+  Boot->>Boot: Safety checks
+  Boot->>LG: Bind our plugins and edited configs over LG's
+  Boot->>LG: Rebuild the plugin registry and check it
+  Boot-->>You: Toast: applied, or why it stood down
+  Note over Boot,LG: Every restart: the hook runs it again
+```
+
+The bound files are LG's `libgstlibav.so` (adds TrueHD), the MP4, MPEG-TS and Matroska demuxers
+(add DTS and TrueHD in those containers, and Dolby Vision profile 7), a codec list that gains
+TrueHD and MLP, and `gstcool.conf`, where `avdec_truehd`, `avdec_mlp` and `adecswitch` get a high
+rank so LG picks them. Our `dtsdec` is found through the regenerated registry. The configs are
+made on the TV by editing its own live files, so nothing from LG ships in this project.
+
+### What happens to a DTS or TrueHD track
+
+By default DTS and TrueHD are decoded to PCM. That works everywhere. Two opt-ins send the original
+bitstream to a receiver instead. A **bitstream** is the compressed audio as stored in the file,
+left undecoded so the receiver can decode it. **eARC** is the HDMI port feature that carries
+high-bitrate audio from the TV to a receiver.
+
+The DTS decision, made when each track starts:
+
+```mermaid
+flowchart TD
+  start["DTS track starts"] --> q1{{"Send DTS to a receiver is on and sound goes to<br/>ARC, eARC or optical on Pass Through or Auto?"}}
+  q1 -->|no| dec["Decode to PCM, up to 7.1"]
+  q1 -->|yes| q2{{"TrueHD only option on,<br/>with Full DTS-HD / TrueHD?"}}
+  q2 -->|yes| dec
+  q2 -->|no| q3{{"48 kHz DTS core?"}}
+  q3 -->|no| dec
+  q3 -->|yes| q4{{"Full DTS-HD / TrueHD ready?"}}
+  q4 -->|yes| hd["Whole DTS-HD frames as a<br/>bitstream over eARC"]
+  q4 -->|no| core["DTS core as IEC 61937<br/>inside stereo PCM"]
+```
+
+The TrueHD decision:
+
+```mermaid
+flowchart TD
+  s["TrueHD track starts"] --> a{{"Full DTS-HD / TrueHD on, eARC on<br/>Pass Through, 48, 96 or 192 kHz?"}}
+  a -->|no| d["avdec_truehd decodes<br/>to PCM, up to 7.1"]
+  a -->|yes| b["truehdmat asks LG for<br/>the eARC bypass"]
+  b --> c{{"Tested sink build,<br/>route armed?"}}
+  c -->|yes| r["TrueHD bitstream<br/>to the receiver"]
+  c -->|no| d
+```
+
+What the three modes mean:
+
+- **Decode (default).** The TV decodes the track to PCM. DTS-HD MA decodes lossless. Object audio
+  (DTS:X, Atmos) is not rendered, and the TV shows no Atmos or DTS:X badge. That badge needs LG's
+  own decoder, which does not accept DTS or TrueHD ([why](webos25/docs/PASSTHROUGH.md)).
+- **Send DTS to a receiver.** The 48 kHz DTS core is packed as IEC 61937 (the standard wrapper
+  for compressed audio over a stereo link) inside a 16-bit stereo stream, and the receiver decodes
+  real DTS 5.1. The sound output must be ARC, eARC or optical, with *Digital Sound Output* on Pass
+  Through or Auto. If the output changes to the speakers mid-video, that video goes silent instead
+  of playing noise. Videos only: an audio-only DTS file can come out as loud noise.
+- **Full DTS-HD / TrueHD** (experimental, eARC only). Needs all of these:
+
+  | Needs | Why |
+  |---|---|
+  | eARC receiver, *Digital Sound Output* on **Pass Through** (not Auto) | Auto makes LG re-encode and mix TV sounds in |
+  | An LG audio sink build on the tested list (four builds) | The routing uses private LG behaviour, so only builds seen working are allowed. Otherwise the app says "This TV's LG audio sink build is not on the tested list" and falls back to core or decode |
+  | The `earc_route` kernel module, where the TV needs it | The app loads it while this option is on, and unloads it when you turn it off, Disable or Uninstall. A kernel module is code that runs inside the TV's operating system. See [`webos25/kmod/`](webos25/kmod/README.md) |
+
+- **TrueHD only, decode DTS on the TV.** A checkbox under Full DTS-HD / TrueHD, for a soundbar that
+  takes Dolby but not DTS. TrueHD still goes out as a bitstream, but every DTS track is decoded on
+  the TV. It is read when a DTS track starts, so it applies from the next video. It does nothing
+  unless Full DTS-HD / TrueHD is on.
+
+Over optical only the DTS core is possible: S/PDIF has no room for DTS-HD, DTS:X or TrueHD.
+
+Reports of Full DTS-HD / TrueHD working: a C2 with a Samsung Q995GF, a G2 with a Denon AVR-S770H
+(DTS-HD and TrueHD 7.1), a G3 with a Marantz receiver (TrueHD Atmos) and a C3 on webOS 26 with a
+Denon DHT-S517 (TrueHD Atmos). Other TV and receiver combinations are unverified. Details and the
+exact builds: [`webos25/README.md`](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in) and
+[`webos25/docs/PASSTHROUGH.md`](webos25/docs/PASSTHROUGH.md).
+
+### How safety works
+
+Our files replace LG's at system level, and every app on the TV sees them. So the script refuses
+whenever it is unsure, and it can always put the TV back.
+
+```mermaid
+flowchart TD
+  go["Enable or boot"] --> own{{"App or CLI install<br/>still present?"}}
+  own -->|no| heal["Self-heal: drop binds, restore the<br/>stock registry, remove the hook"]
+  own -->|yes| drift{{"Same GStreamer and same stock<br/>files as when last recorded?"}}
+  drift -->|no| stand["Stand down, bind nothing.<br/>Cannot be forced"]
+  drift -->|yes| known{{"Stock plugins and model<br/>on the tested list?"}}
+  known -->|yes| apply["Bind our files"]
+  known -->|no| refuse["Refused, with a report.<br/>Try anyway needs two presses"]
+  refuse --> apply
+  apply --> reg{{"New registry has all<br/>six plugins we need?"}}
+  reg -->|no| undo["Drop binds,<br/>stock registry stays"]
+  reg -->|yes| done["Commit: DTS and TrueHD work"]
+```
+
+- **Tested list.** The script compares three stock LG plugin files (by md5) and the model against
+  a table of TVs where DTS and TrueHD were actually played. A byte-identical file set on an untested
+  model is not counted as verified.
+- **Try anyway.** For a TV that is not on the list, you can opt in with two presses. It applies
+  only if our libraries load on that TV. The same on the CLI is `FORCE=1 sh install.sh`. Please
+  report the result so the TV can be added.
+- **Firmware update stand-down.** If an update changes any file we depend on, the script binds
+  nothing and says so. This cannot be forced. To recover, Uninstall, then Enable, then report the
+  new values.
+- **Registry check.** The plugin registry is the one thing written as a real copy, not a bind. It
+  is only committed if `dtsdec`, `avdec_truehd`, `adecswitch`, `qtdemux`, `tsdemux` and
+  `matroskademux` are all found in it.
+- **Undo.** Disable and Uninstall unmount our files and rebuild a clean stock registry. If that
+  rebuild fails, the app says the cleanup was deferred instead of claiming success, and the boot
+  hook retries at the next start.
+- **Self-heal.** If the app or CLI install is removed while the hook is still on the TV, the next
+  boot removes the leftovers and restores LG's registry.
+- **Kernel module.** The module is refused on kernels that enforce signed modules (it is not
+  signed), on kernels where its derived addresses do not match, and when another DTS tool such as
+  Glasshouse or lg-g5-dts is already active. Only kernel `5.4.268-329.ptl4tv.5` has been run on a
+  TV. On any other kernel it loads only after **Try anyway**.
 
 ---
 
-## This fork vs. upstream [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore)
+## Receiver matrix
 
-This is a fork of the original `dts_restore`. For **OLED CX and other webOS 3–6 TVs**, the
-upstream project is the reference. This fork adds and changes the following on top of it:
+What reaches the speakers or receiver, by input and connection. "Core" is the DTS 5.1 core inside
+a DTS-HD track. Everything here needs a TV that the app has enabled.
 
-**Added — webOS 25 support (new platform, `webos25/`):** the upstream tool is CX-only
-(armv7 / GStreamer 1.14) and does **not** work on 2025 webOS-25 TVs (e.g. LG C5: 32-bit ARM
-**soft-float**, GStreamer 1.24). `webos25/` is a self-contained tool that restores **both DTS
-and TrueHD/MLP** there:
-- `webos25/restore/` — prebuilt soft-float decoders (patched `dtsdec` → S32LE; `avdec_truehd` from
-  a minimal ffmpeg) + patched container demuxers for **DTS and TrueHD in `.mp4`, `.ts` and `.m2ts`**
-  + a single self-contained
-  `install.sh`. Verified playing on a real C5, including against real Blu-ray DTS-HD MA samples.
-- `webos25/app/` — a "DTS Enabler" webOS homebrew app (GUI). **Install via the Homebrew Channel**
-  by adding the repository `https://josippapez.github.io/dts_restore_plus/api/apps.json` (Settings → Add
-  repository), then pick "DTS Enabler". `webos25/docs/` — design notes + the target-detection probe.
-- **Loudness tuning:** DTS/TrueHD now also get a per-codec make-up gain, Dolby-style
-  DRC presets (Off/Light/Medium/Night), and a dialogue (centre-channel) boost — all
-  tunable from the app, with an in-app A/B compare that measures the difference on the
-  bundled clip. Defaults are inert (bit-identical to the previous build). See
-  [`webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain`](webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain)
-  and [`webos25/restore/TUNING-RUNBOOK.md`](webos25/restore/TUNING-RUNBOOK.md).
+| Track | TV speakers | Optical | ARC | eARC |
+|---|---|---|---|---|
+| **DTS 5.1** | Decoded | Core as bitstream with *Send DTS to a receiver* (receiver showed DTS 5.1 on a 55UA73006LA). Without it, decoded PCM, which is stereo | Same as eARC (the TV reports ARC and eARC as one output, so the app cannot tell them apart). Not reported separately | Core as bitstream (receiver showed DTS on a G2 with a Denon AVC-X3800H). Without the option, decoded PCM, which LG sends to receivers as stereo |
+| **DTS-HD MA, DTS:X** | Decoded in software, lossless for MA, up to 7.1. No object audio, no DTS:X badge | Core only | Not reported separately | Full bitstream with *Full DTS-HD / TrueHD*, on tested sink builds. Otherwise the core |
+| **TrueHD, Atmos** | Decoded in software, up to 7.1 (the full bed, not the objects). No Atmos badge | Decoded PCM only. TrueHD needs eARC | Not reported separately | Bitstream with *Full DTS-HD / TrueHD*, on tested sink builds. Otherwise decoded |
+| **Dolby Digital, Atmos in DD+** | LG's own decoder, untouched | LG | LG | LG. For a Blu-ray style DD+ Atmos track, `adecswitch` corrects LG's label so the Atmos bitstream passes through |
 
-**Modified — CX tool hardening (root files, on top of upstream):**
-- `install.sh` / `uninstall.sh` — fixed the `#!/usr/bin/env sh` vs bash shebang, the off-by-one
-  media-player check (`[s]tarfish` never self-matches), non-idempotent `ln -s`, missing root/tool
-  preflight; added a community model allowlist, `set -u`, a self-owned payload dir (no dangling
-  symlink), and a complete uninstall (unmounts + payload removal).
-- `init_dts.sh` (shipped instead of heredoc-generated) + externalized `downmix.conf`.
-- This `README.md` (was `README.txt`): model table, persistence model, troubleshooting, changelog.
-
-The upstream CX binaries in `gst/` are unchanged.
+The speakers always fold multichannel audio into the TV's built-in array. For surround on a
+receiver, use a passthrough option, because decoded PCM reaches a receiver as stereo.
 
 ---
 
-## Requirements
+## Troubleshooting
+
+**First, collect a report.** Run this on the TV as root, right after the problem and before a
+restart (the logs reset at every boot), and paste the whole output into a GitHub issue:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/webos25/restore/report-tv.sh | sh
+```
+
+The script is read-only. It prints your model and firmware, the stock plugin hashes, what the
+app would pick for this TV, the app and boot logs, the eARC and HDMI state and the kernel module
+state. What each part means: [`webos25/README.md`](webos25/README.md#reporting-a-tv).
+
+**Where to report.** [Issues](https://github.com/josippapez/dts_restore_plus/issues) for an
+unsupported TV or a playback problem (there are templates for both), or
+[Discord](https://discord.gg/bgXKWJuCKm) for questions.
+
+Common cases:
+
+- **The app says the TV is not on the tested list.** Report it with the output above. If you want
+  to try it anyway, use **Try anyway** and press **Disable** if playback breaks. A restart does
+  not undo it.
+- **DTS or TrueHD plays but there is no sound on a receiver.** Check that *Settings > Sound >
+  Advanced Settings > Digital Sound Output* is **Pass Through**. It is only listed while the
+  receiver is the sound output. Use **Show receiver log** in the app to see why HD was refused.
+- **Loud noise on an audio-only file.** Passthrough works for videos only. Turn it off for music
+  files.
+- **webOS 11: "Message not processed" or "Denied method call".** The TV blocks the app's calls to
+  the Homebrew Channel until its permission file lists the Homebrew group. Run this once over SSH,
+  then press **Enable**:
+
+  ```sh
+  F=/var/luna-service2-dev/client-permissions.d/io.github.josippapez.dtsenabler.service.service.json; grep -q hbchannel.service.group $F || sed -i 's/"\]}$/","org.webosbrew.hbchannel.service.group"]}/' $F; ls-control scan-services
+  ```
+
+  The boot hook adds it from 2.7.43 on, but an update from 2.7.42 or older cannot run Enable to
+  install that hook.
+- **Problems on CX, BX or C1:** see [Older TVs](#troubleshooting-older-tvs).
+
+### Safety and limits
+
+- **Root is required**, and the changes affect the whole TV, not one app. That is why unknown TVs
+  are refused.
+- **Everything is reversible** from the app. Disable and Uninstall rebuild a clean stock registry.
+- **No object audio.** DTS:X and Atmos objects are not rendered by the TV. A receiver renders them
+  only when you send the full bitstream.
+- **Passthrough is experimental** and tested on few TV and receiver combinations.
+- **4K content cannot 2x fast-forward.** This is a stock LG limit that also applies to AC3 and AAC.
+- Not endorsed by LG. See [Licence](#licence).
+
+---
+
+## Older TVs (webOS 3 to 6)
+
+The original tool for OLED CX and other webOS 3 to 6 TVs comes from the upstream
+[`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore). It bind-mounts recompiled
+GStreamer libraries, built from **LG's own released sources** with DTS demux and decode switched
+back on, over the nerfed ones, and raises the DTS decoder's priority. On this tool everything is a
+bind mount that a full power-off reverts. The webOS 25 build reverts the same way, except for the
+plugin registry, which Disable or Uninstall rebuilds to stock (see
+[how safety works](#how-safety-works)).
+
+### Requirements
 
 - A **rooted** LG TV (see [webosbrew.org/rooting](https://www.webosbrew.org/rooting/)) with the
   **Homebrew Channel** installed.
-- **Root SSH access** to the TV (not telnet — telnet lacks the environment variables the
-  installer needs).
+- **Root SSH access** to the TV (not telnet, which lacks the environment variables the installer
+  needs).
 
-## Install
+### Install
 
 ```sh
 cd /home/root
@@ -101,10 +364,9 @@ cd dts_restore-2.0
 
 The installer copies its payload to `/var/lib/webosbrew/dts_restore/` and registers a boot hook
 at `/var/lib/webosbrew/init.d/restore_dts`, so the overrides **re-apply automatically on every
-boot** until you uninstall. It also applies them immediately, so no reboot is needed the first
-time.
+boot** until you uninstall. It also applies them at once, so no reboot is needed the first time.
 
-## Uninstall
+### Uninstall
 
 ```sh
 cd /home/root/dts_restore-2.0
@@ -112,10 +374,10 @@ cd /home/root/dts_restore-2.0
 ```
 
 Then **fully power off** the TV to clear the GStreamer registry overlay. If **Quick Start+** is
-enabled the TV never truly powers off — unplug it, or turn off *Settings → General → Quick Start+*
+on, the TV never truly powers off: unplug it, or turn off *Settings > General > Quick Start+*
 and power-cycle.
 
-## OLED C1/G1 (webOS 6): DTS to an optical or ARC receiver
+### OLED C1/G1 (webOS 6): DTS to an optical or ARC receiver
 
 On a C1/G1 (GStreamer 1.16) the installer and the DTS Enabler app also add a `dtsdec` built for
 GStreamer 1.16 ([source](webos25/restore/src/gst116/gstdtsdec116.c),
@@ -137,8 +399,8 @@ Reboot the TV once it finishes.
 
 In the app, use **Send DTS to a receiver**.
 
-- **Passthrough** needs the receiver as the sound output and *Settings → Sound → Advanced
-  Settings → Digital Sound Output* on **Pass Through**. The decoder checks this once a second and
+- **Passthrough** needs the receiver as the sound output and *Settings > Sound > Advanced
+  Settings > Digital Sound Output* on **Pass Through**. The decoder checks this once a second and
   decodes otherwise, because the bitstream on TV speakers is loud noise. DTS-HD tracks send their
   DTS core.
 - **After Dolby Atmos/MAT** (a PS5, for example) LG's PCM renderer keeps its metadata type at 3 and
@@ -154,13 +416,11 @@ In the app, use **Send DTS to a receiver**.
 
 `./uninstall.sh` also removes the passthrough opt-in.
 
----
-
-## Supported models
+### Supported models
 
 The shipped binaries are **GStreamer 1.14.4 / OLED CX** builds. They are field-confirmed working
 on several later LG sets (per issue #72), even though extracted C2 firmware shows that not every
-such set has a 1.14 stock runtime. There is a single library set — models outside the list below
+such set has a 1.14 stock runtime. There is a single library set. Models outside the list below
 can still install (the installer just warns first), using the same binaries.
 
 | Model family | webOS | GStreamer | Status |
@@ -168,12 +428,12 @@ can still install (the installer just warns first), using the same binaries.
 | **OLED CX** | 5.x | 1.14.4 | **Reference target** |
 | OLED BX | 5.x | 1.14-class | Same generation as CX |
 | OLED C1 / G1 | 6.x | 1.16.2 | Community-confirmed. Also gets a GStreamer 1.16 `dtsdec` with receiver passthrough ([above](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
-| OLED C2 / G2 | "22" | stock **1.18.2**; legacy payload 1.14.4 | The root CX installer still only warns and applies its one legacy recipe. DTS Enabler 2.6.0 instead offers a fail-closed, exact-firmware **experimental opt-in** for global `W22O` `04.40.93`/`04.40.93.01`; firmware/QEMU evidence only, **not hardware-verified** ([firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md)) |
-| NanoCell / LCD (UN7xxx, NANO7xx, 2020–2021) | 5.x / 6.x | 1.14-class | Community-confirmed |
+| OLED C2 / G2 | "22" | stock **1.18.2**; legacy payload 1.14.4 | The root CX installer still only warns and applies its one legacy recipe. The DTS Enabler app instead offers a fail-closed, exact-firmware **experimental opt-in** for the analysed global `W22O` firmware; firmware/QEMU evidence only, **not hardware-verified** ([firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md)) |
+| NanoCell / LCD (UN7xxx, NANO7xx, 2020-2021) | 5.x / 6.x | 1.14-class | Community-confirmed |
 | webOS 22 / 23 / 24 (C3/C4, G3/G4, Realtek B2/B3) | 22 / 23 / 24 | stock **1.18.2 / 1.18.5**; webOS 24 unextracted | C4/G4 already have DTS from LG (decode and passthrough) and need nothing from this project. C3/G3 have LG's DTS decoder too, but local MKV playback is gated. B2/B3 receive diagnostic refusal profiles. No forceable restore mechanism ([firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md)) |
-| webOS 25 (C5/G5) | "10" | **1.24** | Not these binaries — needs a separate soft-float armel 1.24 build ([webos25/README.md](webos25/README.md)) |
+| webOS 25 platform (C5, G5 and the other [tested sets](webos25/README.md#compatibility-gate-reversibility-and-self-heal)) | "10" / "11" | **1.24** | Not these binaries: needs a separate soft-float armel 1.24 build ([webos25/README.md](webos25/README.md)) |
 
-## Persistence — what survives a reboot
+### Persistence: what survives a reboot
 
 | Applied | Survives reboot? | Reverted by |
 |---|---|---|
@@ -182,17 +442,15 @@ can still install (the installer just warns first), using the same binaries.
 | `/tmp/gstcool.conf`, registry overlay, `/tmp/dv_disable` | No (`/tmp` is volatile) | reboot |
 | GStreamer registry partition | Semi (regenerated to `/tmp` and overlaid) | full power-off |
 
----
+### Tuning the stereo downmix
 
-## Tuning the stereo downmix
-
-> **CX / webOS 3–6 only.** This applies to the CX tool's binaries, whose gst-libav forces a
-> stereo downmix. The **webOS 25** build does **not** downmix — it decodes native discrete
+> **CX / webOS 3 to 6 only.** This applies to the CX tool's binaries, whose gst-libav forces a
+> stereo downmix. The **webOS 25** build does **not** downmix. It decodes native discrete
 > channels, up to 7.1 (verified on a C5), so there is no `downmix.conf` there. See
 > [`webos25/README.md`](webos25/README.md).
 
-DTS is decoded and **downmixed to 2.0 PCM** (see [Limitations](#limitations)). The mix is
-controlled by `/var/lib/webosbrew/dts_restore/downmix.conf`:
+DTS is decoded and **downmixed to 2.0 PCM** (see [Limitations](#limitations-of-the-cx-tool)). The
+mix is controlled by `/var/lib/webosbrew/dts_restore/downmix.conf`:
 
 ```ini
 front=1.25
@@ -202,67 +460,57 @@ rear=0.75
 rear2=0.70
 ```
 
-Edit it, then reboot — or, for an immediate change, delete `/tmp/gstcool.conf` and re-run
+Edit it, then reboot. For an immediate change, delete `/tmp/gstcool.conf` and re-run
 `/var/lib/webosbrew/dts_restore/init_dts.sh`.
 
-## Dolby Vision toggle
+### Dolby Vision toggle
 
-Hybrid DV+HDR MKVs play as Dolby Vision by default. To force HDR instead (e.g. if DV shows a
-black screen after seeking — see [Troubleshooting](#troubleshooting)), create `/tmp/dv_disable`.
-The flag is checked at each playback start (no reboot needed) but **resets on reboot** because
-`/tmp` is volatile. A remote-button toggle can be wired via
+Hybrid DV+HDR MKVs play as Dolby Vision by default. To force HDR instead (for example if DV shows
+a black screen after seeking, see [Troubleshooting](#troubleshooting-older-tvs)), create
+`/tmp/dv_disable`. The flag is checked at each playback start (no reboot needed) but **resets on
+reboot** because `/tmp` is volatile. A remote-button toggle can be wired via
 [magic_mapper](https://github.com/andrewfraley/magic_mapper) using
 [this gist](https://gist.github.com/pbatard/ea04494c0de63cd5d38b1f607ef64fbd).
 
----
+### Troubleshooting older TVs
 
-## Troubleshooting
-
-- **"This video does not support audio" on the first play after boot** — close the video and
+- **"This video does not support audio" on the first play after boot**: close the video and
   play it again. The LG player is sometimes slow to re-detect DTS. (Reportedly no longer occurs
   on newer webOS.)
-- **DV+HDR MKV shows a black screen after seeking / resuming** — the file's DV mastering is
+- **DV+HDR MKV shows a black screen after seeking / resuming**: the file's DV mastering is
   incompatible with LG's DV engine on a non-zero start. Use the `/tmp/dv_disable` switch to play
   it as HDR.
-- **A hybrid DV file plays as HDR, not DV** — its DV configuration is incompatible with LG's
-  implementation; forcing DV would not work anyway.
-- **Installer aborts under telnet** — use **ssh**; telnet is missing `GST_REGISTRY_1_0`.
-- **"Cannot install while the media player is running"** — close any playing video and retry.
-- **Check what happened** — the boot hook logs to `/tmp/dts_restore.log`.
-- **webOS 11: the app says "Message not processed" or "Denied method call"** — the TV
-  refuses the app's Homebrew Channel calls until its permission file has the Homebrew group.
-  The boot hook adds it from 2.7.43 on, but an update from 2.7.42 or older can't run Enable to
-  install that hook. Run this once over SSH or telnet, then press Enable:
-  `F=/var/luna-service2-dev/client-permissions.d/io.github.josippapez.dtsenabler.service.service.json; grep -q hbchannel.service.group $F || sed -i 's/"\]}$/","org.webosbrew.hbchannel.service.group"]}/' $F; ls-control scan-services`
+- **A hybrid DV file plays as HDR, not DV**: its DV configuration is incompatible with LG's
+  implementation, so forcing DV would not work anyway.
+- **Installer aborts under telnet**: use **ssh**. Telnet is missing `GST_REGISTRY_1_0`.
+- **"Cannot install while the media player is running"**: close any playing video and retry.
+- **Check what happened**: the boot hook logs to `/tmp/dts_restore.log`.
 
----
+### Limitations of the CX tool
 
-## Limitations
+> These limitations describe the **CX / webOS 3 to 6** tool (the binaries in `gst/`). The
+> **webOS 25** build is different: it decodes **discrete channels up to 7.1 (no downmix)**; see its
+> own [limitations and caveats](webos25/README.md#per-codec-status).
 
-> These limitations describe the **CX / webOS 3–6** tool (the binaries in `gst/`). The
-> **webOS 25** build is different — it decodes **discrete channels up to 7.1 (no downmix)**; see its own
-> [limitations/caveats](webos25/README.md#per-codec-status).
-
-- **Stereo (2.0) downmix only *(CX tool)*** — the CX gst-libav forces a 2.0 downmix; it does
-  not reach LG's multichannel sink. (This does **not** apply to the webOS 25 build, which emits
-  discrete channels up to 7.1 — since webos25-2.43 bit-exact against desktop ffmpeg on a C5,
-  DTS-HD MA lossless included.)
-  The CX tool decodes to PCM only; it does not pass a bitstream to a receiver, except on a
-  [C1/G1](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver). For webOS 25,
-  see the [receiver section](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in).
+- **Stereo (2.0) downmix only** (CX tool): the CX gst-libav forces a 2.0 downmix and does not reach
+  LG's multichannel sink. This does **not** apply to the webOS 25 build, which emits discrete
+  channels up to 7.1 (bit-exact against desktop ffmpeg on a C5 since webos25-2.43, DTS-HD MA
+  lossless included). The CX tool decodes to PCM only. It does not pass a bitstream to a receiver,
+  except on a [C1/G1](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver). For webOS 25, see the
+  [receiver section](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in).
 - **Root required.**
-- **4K content cannot 2× fast-forward** — a stock LG limitation that also applies to AC3/AAC.
+- **4K content cannot 2x fast-forward**: a stock LG limitation that also applies to AC3/AAC.
 
-## Changelog (reconciling the issue-#72 timeline)
+### Changelog (reconciling the issue-#72 timeline)
 
-- **Dec 2022 (pre-release hacks):** swapped in *vanilla upstream* GStreamer libs — this lost 2×
+- **Dec 2022 (pre-release hacks):** swapped in *vanilla upstream* GStreamer libs. This lost 2x
   playback on all MKVs and had various DTS edge cases. **These limitations no longer apply.**
 - **v3 (Dec 2022):** fixed floating-point-output DTS and rear-channel downmix ordering.
-- **v1.0 (Jan 2023):** rebuilt the libraries from **LG's released source**, restoring 2× playback
+- **v1.0 (Jan 2023):** rebuilt the libraries from **LG's released source**, restoring 2x playback
   (it even works for DTS, except on 4K) and making the install permanent via the boot hook.
 - **v2.0 (Nov 2025):** added `.mp4` DTS and Matroska Dolby Vision support.
 
-## Building the libraries from source
+### Building the libraries from source
 
 The overrides are built from LG's published GStreamer sources under the
 [`lgstreamer`](https://github.com/orgs/lgstreamer/repositories) org (released after an LGPL
@@ -270,36 +518,94 @@ compliance request), using the WebOSBrew SDK
 ([`meta-lg-webos-ndk`](https://github.com/webosbrew/meta-lg-webos-ndk/releases)). Per-`.so`
 provenance:
 
-- `libgstmatroska.so`, `libgstisomp4.so`, `libgstisomp4_1_8.so` — `lgstreamer/gst-plugins-good`
+- `libgstmatroska.so`, `libgstisomp4.so`, `libgstisomp4_1_8.so`: `lgstreamer/gst-plugins-good`
   @ `lg` (1.14.4): Matroska/mp4 DTS demux re-enabled + Matroska Dolby Vision added.
-- `libgstlibav.so` — `lgstreamer/gst-libav` @ `lg` (1.14.4): DTS (dca) decode with forced stereo-
+- `libgstlibav.so`: `lgstreamer/gst-libav` @ `lg` (1.14.4): DTS (dca) decode with forced stereo-
   integer downmix and `[downmix]`-coefficient support.
-- `libgstmpegtsdemux.so` — `lgstreamer/gst-plugins-bad` @ `lg` (1.14.4): MPEG-TS/BD DTS demux
-  (for `.m2ts`). *Optional — the boot hook mounts it only if present in `gst/`.*
+- `libgstmpegtsdemux.so`: `lgstreamer/gst-plugins-bad` @ `lg` (1.14.4): MPEG-TS/BD DTS demux
+  (for `.m2ts`). *Optional. The boot hook mounts it only if present in `gst/`.*
+
+For the webOS 25 binaries, see [`webos25/restore/`](webos25/restore/) and
+[`RELEASING.md`](RELEASING.md).
 
 ---
 
-## Experimental & extras
+## This fork vs. upstream
 
-This fork adds a few work-in-progress components alongside the core tool:
+This is a fork of [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore). For
+**OLED CX and other webOS 3 to 6 TVs**, the upstream project is the reference. This fork adds and
+changes the following on top of it.
 
-- **`gst-dtstolpcm/`** — an experimental GStreamer plugin that converts DTS to BluRay LPCM so it
+**Added: webOS 25 support (new platform, `webos25/`).** The upstream tool is CX-only (armv7 /
+GStreamer 1.14) and does **not** work on 2025 webOS-25 TVs (for example LG C5: 32-bit ARM
+**soft-float**, GStreamer 1.24). `webos25/` is a self-contained tool that restores **both DTS and
+TrueHD/MLP** there:
+
+- `webos25/restore/`: prebuilt soft-float decoders (patched `dtsdec` to S32LE; `avdec_truehd` from
+  a minimal ffmpeg) + patched container demuxers for **DTS and TrueHD in `.mp4`, `.ts` and
+  `.m2ts`** + a single self-contained `install.sh`. Verified playing on a real C5, including
+  against real Blu-ray DTS-HD MA samples.
+- `webos25/app/`: the "DTS Enabler" webOS homebrew app (GUI), installed through the Homebrew
+  Channel as described in [Quick start](#quick-start). `webos25/docs/`: design notes and the
+  target-detection probe.
+- **Loudness tuning:** DTS and TrueHD get a per-codec make-up gain, Dolby-style DRC presets
+  (Off/Light/Medium/Night) and a dialogue (centre-channel) boost, all tunable from the app, with an
+  in-app A/B compare that measures the difference on the bundled clip. Defaults are inert
+  (bit-identical to the previous build). See
+  [`webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain`](webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain)
+  and [`webos25/restore/TUNING-RUNBOOK.md`](webos25/restore/TUNING-RUNBOOK.md).
+
+**Modified: CX tool hardening (root files, on top of upstream).**
+
+- `install.sh` / `uninstall.sh`: fixed the `#!/usr/bin/env sh` vs bash shebang, the off-by-one
+  media-player check (`[s]tarfish` never self-matches), non-idempotent `ln -s`, missing root/tool
+  preflight; added a community model allowlist, `set -u`, a self-owned payload dir (no dangling
+  symlink), and a complete uninstall (unmounts + payload removal).
+- `init_dts.sh` (shipped instead of heredoc-generated) + externalized `downmix.conf`.
+- This `README.md` (was `README.txt`): model table, persistence model, troubleshooting, changelog.
+
+The upstream CX binaries in `gst/` are unchanged.
+
+### Experimental and extras
+
+- **`gst-dtstolpcm/`**: an experimental GStreamer plugin that converts DTS to BluRay LPCM so it
   rides LG's proprietary **multichannel** sink (real 5.1/7.1 instead of stereo downmix). See its
   own README for the design, build, and the on-TV test that gates the approach. **Not yet
   validated on hardware.**
-- **`webos25/kmod/`**: an experimental kernel module that sends DTS from an HDMI input to an
-  eARC receiver on webOS 25. The app offers it as an experimental opt-in on the 5.4.268
-  kernels. See its [README](webos25/kmod/README.md).
-- **`webos25/app/`** — the shipping "DTS Enabler" Homebrew app: a GUI for the verified
-  webOS-25 mechanism plus the exact-firmware experimental C2/G2 profile described above.
+- **`webos25/kmod/`**: the `earc_route` kernel module used by Full DTS-HD / TrueHD. Experimental.
+  See its [README](webos25/kmod/README.md).
+- **`webos25/app/`**: the shipping DTS Enabler app: a GUI for the verified webOS 25 mechanism plus
+  the exact-firmware experimental C2/G2 profile.
 
-## License
+---
+
+## Project layout
+
+| Path | What is there |
+|---|---|
+| `webos25/restore/` | The CLI: prebuilt decoders (`out/`, `truehd-out/`), container demuxers (`demux-out/`), `install.sh`, `uninstall.sh`, `init_dts25.sh` (the boot script), `report-tv.sh`, the `build*.sh` scripts and the C sources in `src/` |
+| `webos25/app/` | The DTS Enabler app: `index.html` and `js/` (the screen), `service/service.js` (the root-side logic, mirrors the CLI), [README](webos25/app/README.md) |
+| `webos25/kmod/` | The `earc_route` kernel module and its loader. [README](webos25/kmod/README.md) |
+| `webos25/docs/` | Design notes, [firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md), [passthrough findings](webos25/docs/PASSTHROUGH.md), [multi-model design](webos25/docs/MULTI-MODEL.md) |
+| `gst/`, `install.sh`, `uninstall.sh`, `init_dts.sh`, `downmix.conf` | The CX tool, carried over from upstream |
+| [`RELEASING.md`](RELEASING.md) | How a release is cut and why the prebuilt binaries are committed |
+| [`CLAUDE.md`](CLAUDE.md) | Working rules for contributors and coding agents |
+
+Contributing in one paragraph: the committed `.so` and `.ko` files are the source of truth and are
+verified on a real TV. If you change a binary-affecting source, rebuild it, test it on a TV and
+commit the binary in the same change. Releases are made by tagging. The app mechanism in
+`service.js` must stay in step with `install.sh` and `init_dts25.sh`. All of this is in
+[`RELEASING.md`](RELEASING.md).
+
+---
+
+## Licence
 
 This project's own code (installer scripts, the app, the service) is **GNU LGPL v2.1 or later**,
 same as GStreamer and its plugins. So is every shipped binary below except the HDMI
-passthrough module and its scripts, which are GPL-2.0-only; each keeps its own license:
+passthrough module and its scripts, which are GPL-2.0-only; each keeps its own licence:
 
-| Shipped artifact | License | Why |
+| Shipped artifact | Licence | Why |
 |---|---|---|
 | App, service, `install.sh`/`init_dts25.sh`/`uninstall.sh` | LGPL-2.1-or-later | this repo's own code |
 | Legacy `gst/libgst{matroska,isomp4,isomp4_1_8,libav}.so` (packaged in `payload/cx/`) | LGPL-2.1-or-later | LG GStreamer 1.14.4 sources; shared by the inherited CX mechanism and experimental C2 profile |
@@ -311,9 +617,24 @@ passthrough module and its scripts, which are GPL-2.0-only; each keeps its own l
 
 Because `libgstdtsdec.so` links ffmpeg statically, LGPL-2.1 section 6 applies: the published
 plugin source and `webos25/restore/build.sh` let anyone rebuild ffmpeg, modify it and relink the
-plugin. The webOS-25 build scripts and patched sources are in `webos25/restore/`; provenance
+plugin. The webOS 25 build scripts and patched sources are in `webos25/restore/`; provenance
 for the separately packaged legacy LG 1.14.4 files is listed above and in
 `webos25/app/payload/cx/README`.
 
 **NOT endorsed by LG.** Provided "AS IS" without warranty of any kind; the entire risk as to
 quality and performance is with you.
+
+### Credits
+
+- [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore): the upstream CX tool and
+  the LG GStreamer source releases it is built from.
+- [RootMyTV issue #72](https://github.com/RootMyTV/RootMyTV.github.io/issues/72): the community
+  thread where the work was developed and tested.
+- [Glasshouse](https://github.com/rorygallagher2024/glasshouse): designed and qualified the eARC
+  route that `earc_route` is derived from.
+- [lg-g5-dts](https://github.com/dakenf/lg-g5-dts): the DTS-from-HDMI route behind the module's
+  session load.
+- Theo Mathieu: the HBR hooks of the kernel 4.4 module.
+- [webosbrew](https://www.webosbrew.org/): rooting, the Homebrew Channel and the SDK used to
+  build the libraries.
+- Everyone who tested on their own TV and reported results on Discord and in issues.
