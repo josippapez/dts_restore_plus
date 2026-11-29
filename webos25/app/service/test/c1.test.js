@@ -11,7 +11,7 @@ var {service, sh, write, exe, loadService, ROOT} = require("./helpers");
  * of that script (the app's and the repo-root init_dts.sh) run here against a
  * temporary root: every absolute path they touch moves under it, and mount, umount,
  * chown and gst-inspect-1.0 are stubs that record what they were asked to do. */
-var TV_PATHS = /\/var\/lib\/webosbrew|\/run\/dtsc1|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
+var TV_PATHS = /\/var\/lib\/webosbrew|\/run\/dtsc1|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/proc\/aaudio|\/proc\/\[0-9\]|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
 
 var SCRIPTS = {
   app: {
@@ -151,6 +151,127 @@ Object.keys(SCRIPTS).forEach(function (kind) {
       assert.ok(m, "sound-output: " + JSON.stringify(out));
       assert.equal(t.read("run/dtsc1/watcher.pid"), m[1] + "\n");
       fs.rmSync(path.join(t.root, "var/lib/webosbrew/dtsc1/passthrough"));
+    } finally { t.done(); }
+  });
+
+  /* LG's MS12 PCM renderer as the C1 shows it: /proc/aaudio/instances/03180001 is
+   * PCMREN_P0, whose status gives module id 39. Reading the first instance's prop
+   * never returns, as reported on these TVs (a FIFO without a writer). */
+  function renderer(type) {
+    var t = tv(kind), p = path.join(t.root, "proc"), a = path.join(p, "aaudio");
+    var body, flag = path.join(t.root, "var/lib/webosbrew/dtsc1/passthrough"), script = path.join(t.root, SCRIPTS[kind].dir, "init_dts.sh");
+    t.renderer = function (v) {
+      write(path.join(a, "module/PCMREN_P0/status"), "=== PCMREN_P0[PCMREN_P0](39) Info ===\n" +
+        "= Param   : metadata type    : " + v + "\n= Working : metadata type    : 1\n");
+    };
+    t.cmd = function () { return t.read("proc/aaudio/instances/03180001/cmd"); };
+    t.decision = function (text) {
+      write(path.join(t.root, "run/dtsc1/last-decision"), (t.at = (t.at || 1700000000) + 60) + " " + text + "\n");
+    };
+    // The video's pipeline process has our dtsdec mapped until it exits.
+    t.pipeline = function (runs) {
+      if (runs) write(path.join(p, "4242/maps"), "b6f00000-b6f10000 r-xp 00000000 b3:37 99 " + t.gst116 + "/libgstdtsdec.so\n");
+      else fs.rmSync(path.join(p, "4242"), {recursive: true});
+    };
+    t.wait = function (what, expected) {
+      for (var i = 0; i < 200 && t.cmd() !== expected; i++) sh("sleep 0.05");
+      assert.equal(t.cmd(), expected, what + "\n" + t.read(SCRIPTS[kind].log));
+    };
+    t.settle = function () { sh("sleep 1"); };
+    t.renderer(type);
+    write(path.join(a, "instances/03180001/prop"), "name=(string)pcmren_03180001\nid=(int)39\n");
+    write(path.join(a, "instances/03180001/cmd"), "");
+    write(path.join(a, "instances/041b0001/prop"), "id=(int)390\n");
+    write(path.join(a, "instances/041b0001/cmd"), "");
+    fs.mkdirSync(path.join(a, "instances/02100001"));
+    assert.equal(sh("mkfifo '" + path.join(a, "instances/02100001/prop") + "'").status, 0);
+    // The C1's busybox 1.29 timeout, and usleep.
+    exe(path.join(t.root, "bin/timeout"), '[ "$1" = -t ] || exit 1; shift; exec perl -e \'alarm shift; exec @ARGV\' "$@"');
+    exe(path.join(t.root, "bin/usleep"), "exec sleep 0.1");
+    // Without Linux's /proc/self/stat (macOS) the watcher gets a pid no process has.
+    if (!fs.existsSync("/proc/self/stat")) {
+      write(path.join(p, "self-stat"), "999999 (sh) S\n");
+      body = fs.readFileSync(script, "utf8").replace("/proc/self/stat", path.join(p, "self-stat"));
+      write(script, body, 0o755);
+    }
+    write(path.join(t.root, "run/dtsc1/last-decision"), "1700000000 passthrough external_arc, passThrough\n");
+    t.stage();
+    write(flag, "");
+    t.run();
+    // Started, and past the instance that never answers.
+    sh("sleep 3");
+    var done = t.done;
+    t.done = function () { fs.rmSync(flag, {force: true}); done(); };
+    return t;
+  }
+
+  test(kind + " boot script: the PCM renderer's metadata type is 0 while DTS passes through", function () {
+    var t = renderer(3);
+    try {
+      assert.equal(t.cmd(), "", "acted on a decision from before the watcher started");
+      t.pipeline(true);
+      t.decision("passthrough external_arc, passThrough");
+      t.wait("not set to 0 at the passthrough start", "0x64040004 0\n");
+      t.renderer(0);
+      t.settle();
+      assert.equal(t.cmd(), "0x64040004 0\n", "restored while the video still plays");
+      t.pipeline(false);
+      t.wait("old value not put back after the video", "0x64040004 3\n");
+      assert.match(t.read(SCRIPTS[kind].log), /PCM renderer metadata type 3 -> 0 \(\S*\/instances\/03180001\)/);
+      assert.equal(t.read("proc/aaudio/instances/041b0001/cmd"), "");
+      // dtsdec decodes from mid-play on: bursts may still be queued, so not put back yet.
+      t.renderer(4);
+      t.pipeline(true);
+      t.decision("passthrough external_optical, passThrough");
+      t.wait("not set to 0 at the second passthrough start", "0x64040004 0\n");
+      t.renderer(0);
+      t.decision("decode sound output is tv_speaker");
+      t.settle();
+      assert.equal(t.cmd(), "0x64040004 0\n", "put back while bursts may still play");
+      t.pipeline(false);
+      t.wait("old value not put back after the second video", "0x64040004 4\n");
+    } finally { t.done(); }
+  });
+
+  test(kind + " boot script: the PCM renderer is left alone when nothing passes through or it is safe", function () {
+    var t = renderer(3);
+    try {
+      t.pipeline(true);
+      t.decision("decode passthrough not enabled");
+      t.settle();
+      assert.equal(t.cmd(), "", "acted on a decode decision");
+      [0, 1].forEach(function (v) {
+        t.renderer(v);
+        t.decision("passthrough external_arc, passThrough");
+        t.settle();
+        assert.equal(t.cmd(), "", "touched metadata type " + v);
+      });
+    } finally { t.done(); }
+  });
+
+  test(kind + " boot script: a PCM renderer metadata type LG changed meanwhile is not put back", function () {
+    var t = renderer(3);
+    try {
+      t.pipeline(true);
+      t.decision("passthrough external_arc, passThrough");
+      t.wait("not set to 0 at the passthrough start", "0x64040004 0\n");
+      t.renderer(1);
+      t.pipeline(false);
+      t.settle();
+      assert.equal(t.cmd(), "0x64040004 0\n");
+    } finally { t.done(); }
+  });
+
+  test(kind + " boot script: stopping the watcher puts the PCM renderer's metadata type back",
+      {skip: !fs.existsSync("/proc/self/stat") && "needs Linux /proc"}, function () {
+    var t = renderer(3);
+    try {
+      t.pipeline(true);
+      t.decision("passthrough external_arc, passThrough");
+      t.wait("not set to 0 at the passthrough start", "0x64040004 0\n");
+      t.renderer(0);
+      sh(service.c1WatcherStop().replace(TV_PATHS, function (p) { return t.root + p; }));
+      t.wait("old value not put back after Turn off", "0x64040004 3\n");
     } finally { t.done(); }
   });
 });

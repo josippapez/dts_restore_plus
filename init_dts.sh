@@ -109,6 +109,61 @@ if [ -n "$GST116" ] && [ -f "$PT_FLAG" ] && { [ -z "$pid" ] || ! kill -0 "$pid" 
     echo "$MY" > "$PT_RUN/watcher.pid"
     trap 'rm -f "$PT_RUN/sound-output" "$PT_RUN/watcher.pid"' EXIT
     trap 'exit 0' INT TERM HUP
+    # LG's PCM renderer scales the samples while its metadata type is above 1, and
+    # Dolby MAT leaves it at 3: the bitstream turns into noise. Set it to 0 when
+    # dtsdec starts to pass DTS through, and put the old value back once dtsdec's
+    # process is gone (a media pipeline exits with its video).
+    # Reading /proc/aaudio waits for the DSP, for ever if it never answers, and holds
+    # a lock every other reader needs, so each read has a time limit.
+    (
+      # The C1's busybox predates 1.30: its timeout takes the seconds as -t SECS.
+      if timeout -t 1 true; then T='timeout -t 2'; else T='timeout 2'; fi
+      REN=/proc/aaudio/module/PCMREN_P0/status
+      inst= old= maps= last=
+      ren_type() { $T sed -n 's/.*Param *: *metadata type *: *\([0-9]*\).*/\1/p' "$REN" | head -n 1; }
+      # The renderer's instance is the one whose prop has the id its status shows.
+      ren_find() {
+        id=$($T sed -n 's/.*](\([0-9]*\)).*/\1/p' "$REN" | head -n 1)
+        [ -n "$id" ] || return 1
+        for d in ${inst:+"$inst"} /proc/aaudio/instances/*; do
+          $T grep -qx "id=(int)$id" "$d/prop" && { inst=$d; return 0; }
+        done
+        return 1
+      }
+      ren_set() {
+        if ren_find && echo "0x64040004 $2" > "$inst/cmd"; then log "PCM renderer metadata type $1 -> $2 ($inst)"
+        else log "WARN: could not set the PCM renderer metadata type $1 -> $2"; return 1; fi
+      }
+      ren_restore() {
+        [ -z "$old" ] || [ "$(ren_type)" != 0 ] || ren_set 0 "$old"
+        old= maps=
+      }
+      # On Turn off: dtsdec may pass DTS through for up to a second more.
+      trap '[ -z "$old" ] || sleep 2; ren_restore' EXIT
+      trap 'exit 0' INT TERM HUP
+      read -r last < "$PT_RUN/last-decision"
+      ren_find   # slow, so not left for the first passthrough
+      while w= && read -r w < "$PT_RUN/watcher.pid" && [ "$w" = "$MY" ]; do
+        line=
+        read -r line < "$PT_RUN/last-decision"
+        if [ -n "$line" ] && [ "$line" != "$last" ]; then
+          last=$line
+          case "${line#* }" in
+            "passthrough "*)
+              t=$(ren_type)
+              case "$t" in ''|0|1) ;; *) ren_set "$t" 0 && old=$t ;; esac
+              [ -z "$old" ] || maps=$($T grep -l /gst116/libgstdtsdec.so /proc/[0-9]*/maps)
+              ;;
+          esac
+        fi
+        if [ -n "$maps" ]; then
+          live=
+          for m in $maps; do [ -e "$m" ] && live=1; done
+          [ -n "$live" ] || ren_restore
+        fi
+        usleep 200000 || sleep 1
+      done
+    ) &
     while [ -f "$PT_FLAG" ]; do
       out= digital=
       luna-send -i luna://com.webos.settingsservice/getSystemSettings \

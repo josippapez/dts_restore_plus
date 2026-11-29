@@ -141,6 +141,10 @@ In the app, use **Send DTS to a receiver**.
   Settings → Digital Sound Output* on **Pass Through**. The decoder checks this once a second and
   decodes otherwise, because the bitstream on TV speakers is loud noise. DTS-HD tracks send their
   DTS core.
+- **After Dolby Atmos/MAT** (a PS5, for example) LG's PCM renderer keeps its metadata type at 3 and
+  scales the samples, which turns the DTS bitstream into noise. The watcher sets it to 0 when DTS
+  starts to pass through and puts the old value back when the video ends. It logs both to
+  `/tmp/dts_restore.log` (`/tmp/dtsenabler.log` for the app).
 - **Tested** on one OLED65C17LB (firmware 03.53.45) with an optical receiver: LG Media Player
   (USB) and Moonfin with Emby Direct Play reach the receiver as DTS 5.1.
 - **Not tested:** HDMI ARC, a G1, DTS in MP4/TS/M2TS, and decoding to the TV speakers on a TV.
