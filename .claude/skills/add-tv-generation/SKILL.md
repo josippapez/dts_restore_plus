@@ -19,18 +19,26 @@ The archive index is `https://lg.slada.sk/processed_fw.json` (~3 MB).
 - **Match on `firmwareotaID`, never the version string.** LG reuses version numbers
   across boards: `23.25.55` is a C2/CS `HE_DTV_W22O_AFABATPU` build in the UK/US
   mirrors *and* a Realtek B3 `W23H` build in the JP mirror. Same number, different TV.
-- Download from **`https://tv.slada.sk/<relativePath>`**. `lg.slada.sk` is a SvelteKit
-  SPA that builds links client-side, so they are absent from the served HTML and every
-  path guess returns the same ~25 KB page. If you need to see a link, use
-  `agent-browser` and read the `href`s.
-- `curl` needs **`--globoff`**: the filenames contain parentheses.
-- LG's own `gscs-b2c.lge.com/downloadFile?fileId=<id>` (id = the prefix before `---`)
-  returns **403**.
+- Download from LG first: **`https://gscs-b2c.lge.com/downloadFile?fileId=<id>`**, where
+  `<id>` is the file name in `relativePath` up to `---`. Probe it once with `-r 0-3` and
+  **no `-L`**: 206 and the bytes `504b0304` (a zip) mean LG serves it; 302 means LG no
+  longer does. `-L` follows that 302 to an HTML "no authority" page that looks like a
+  download.
+- Otherwise use the mirror, **`https://tv.slada.sk/<relativePath>`**. One file at a time,
+  one connection: parallel ranges or repeated downloads get HTTP 429 and then refused
+  connections for this machine's IP. On a 429 or a refused connection, stop and tell the
+  user. Retrying or opening it in a browser (same IP) does not help.
+- `lg.slada.sk` is a SvelteKit SPA that builds links client-side, so they are absent from
+  the served HTML and every path guess returns the same ~25 KB page. If you need to see a
+  link, use `agent-browser` and read the `href`s.
+- `curl` needs **`--globoff`** for the mirror: its filenames contain parentheses.
 - Verify the download against the index's `zipFileSha256` before trusting anything
   you read out of it.
 
 ```sh
-curl -sL --globoff -o fw.zip 'https://tv.slada.sk/mirror2/UK/<id>---Software_File(Version_<v>).zip'
+curl -sS -r 0-3 -o probe -w '%{http_code}\n' 'https://gscs-b2c.lge.com/downloadFile?fileId=<id>'; xxd probe
+curl -fsS -o fw.zip 'https://gscs-b2c.lge.com/downloadFile?fileId=<id>'
+curl -fsS --globoff -o fw.zip 'https://tv.slada.sk/mirror2/UK/<id>---Software_File(Version_<v>).zip'   # if LG refused it
 unzip -q fw.zip -d unz && ./epk2extract unz/*.epk
 ```
 
