@@ -17,6 +17,10 @@ tools/dts-hd-route (https://github.com/dakenf/lg-g5-dts, GPL-2.0-only), which
 designed and qualified the DTS-from-HDMI kprobe route; its DSP instance values
 for DTS core and DTS-HD are what the HDMI input probes send.
 
+The HBR hooks of the kernel 4.4 module (core/core.h, core/hook.h,
+target/legacy-audio and their host test) are by Theo Mathieu, GPL-2.0-only;
+here they are armed only while an es_* parameter is set.
+
 The module contains no LG code. It calls LG's kernel functions at run time and
 reads their machine code to find the data they use. Kernel images, kallsyms
 captures and stock modules from LG TVs are LG's files: they stay outside this

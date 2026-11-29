@@ -67,7 +67,7 @@ needed; both kernels have PAC on.
 | `core/` | Shared by every target: `module.h` (struct module, parameters, modinfo), `lease.h` (`/dev/earc_route`), and for BRK targets `hook.h`, `code.h` (functions by name, accepted by link-independent shape) and `core.h` (hook table, patching) |
 | `platform/` | Per kernel ABI: `linux-5.4-6.12.h` (kprobes), `linux-4.4.h` (raw BRK hooks, webOS 6) |
 | `target/aud-hal/` | webOS 25 (LG aud_hal): `earc_route.c` (audit `mode=0`, session `mode=7`), `earc_decode.h`, `earc_hdmi.h`, `earc_probe.h` (derivations and decisions, shared with the test) |
-| `target/legacy-audio/` | LG's old AUDIO_* driver (C1, W21K; 4.4.84-229), no built-in addresses, built through `earc_route_brk.c`; experimental, ships behind the app's 4.4 DTS-HD opt-in |
+| `target/legacy-audio/` | LG's old AUDIO_* driver (C1, W21K; 4.4.84-229), no built-in addresses, built through `earc_route_brk.c`; experimental, ships behind the app's 4.4 DTS-HD opt-in (see [Kernel 4.4](#kernel-44-webos-6)) |
 | `build.sh`, `build.py` | Container build of every generation plus ABI, import and export checks against kernel captures |
 | `earc-route-load.sh` | TV-side loader (root, busybox sh + python3, or python 2.7 on 4.4) |
 | `test/run.sh` | Runs every suite below |
@@ -611,6 +611,48 @@ setter after bypass routing, without changing output mute. Counter: `mute_fixes`
 a C2 (33.31.68), PS5 DTS surround survives PCM-to-DTS transitions and TV
 mute/unmute. The removed userspace bypass unmute had left this path muted.
 **Not verified:** the format-change path and live HDMI DTS on other profiles.
+
+## Kernel 4.4 (webOS 6)
+
+`earc_route-4.4.ko` acts only while a process holds the `/dev/earc_route` lease
+(renderer index plus 1, as above) and `enabled` is 1. The load arms these hooks:
+
+| Hook | Does |
+|---|---|
+| `AUDIO_SetIecOutEncodedType` | eARC on, leased renderer is LG's main audio: encoded type MAT (6) |
+| `sndout_earc_output_type` | leased renderer is LG's main audio: clears LG's eARC mix flag |
+| `_AUDIO_SetSRCFormat+0x6c` | leased renderer: keeps its converter at 192 kHz, 8 channels, 16 bit |
+
+**HBR (off by default).** LG sets eARC up as 2 channels for an app's ES renderer; TrueHD
+(as MAT) and full-rate DTS-HD MA or DTS:X need 8 channels at 192 kHz. HBR is configured while
+`es_out`, `es_ch` or `es_rate` is not 0, and only then are these hooks armed:
+
+| Hook | Does |
+|---|---|
+| `sndout_connect_output+0x94` | takes LG's own bypass branch for the leased renderer's ES device, whatever LG's main audio is |
+| `_AUDIO_ConnectOutput_FindOutCtrlModule+0x22c` | `es_rate` instead of LG's 48 kHz default |
+| `_AUDIO_ConnectOutput_FindOutModule+0xc4` | `es_out` (1: ES) and `es_ch` instead of LG's PCM and 2 channels |
+
+With HBR the encoded type follows any lease, not only the main audio's. The first
+non-zero `es_*` checks `_AUDIO_ConnectOutput_FindOutModule`, which the load does not
+need, and is refused (`ENODEV`) on code that is not the analysed one; setting all three
+back to 0 restores LG's code at the three sites. Set them after the load: as load
+parameters they are refused (`EBUSY`). A change applies from LG's next eARC connect, which
+a starting stream makes.
+
+```sh
+cd /sys/module/earc_route/parameters
+echo 8 > es_ch; echo 192000 > es_rate; echo 1 > es_out   # the tested configuration
+echo 0 > es_ch; echo 0 > es_rate; echo 0 > es_out        # off
+```
+
+Read-only: `lease` (holder), `hits` (hook calls), `overrides`, `mix_clears`,
+`src_fixes`. The module has no exit: it stays loaded until the next reboot.
+
+Status: the author of the HBR hooks ran them, armed unconditionally, on a C1 (03.53.45)
+with an LG soundbar and a Sony STR-DN1080: DTS-HD MA, DTS:X and TrueHD Atmos lock, played
+by apps that write to LG's ES renderer. HBR has not run with the app's `dtsdec`, and this
+build, with its hooks armed only for HBR, only in QEMU.
 
 ## In the app
 

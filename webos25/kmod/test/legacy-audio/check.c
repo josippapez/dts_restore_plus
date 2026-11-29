@@ -77,8 +77,9 @@ static int run(const char *dir)
                fns[i].count != earc_functions[i].count || scan.shape != earc_functions[i].shape ? "  <- differs" : "");
         if (fns[i].count != earc_functions[i].count) fns[i].address = 0;
     }
-    error = earc_check(fns);
+    error = earc_check(fns, 0, EF_COUNT);
     if (!error) error = earc_target_derive(fns);
+    if (!error) error = earc_target_derive_hbr(fns);
     if (error) { printf("FAIL %s: refused (%s)\n", dir, error); return 1; }
     for (i = 0; i < sizeof earc_hooks / sizeof earc_hooks[0]; i++) {
         const struct earc_code *fn = &fns[earc_hooks[i].function];
@@ -87,7 +88,8 @@ static int run(const char *dir)
             return 1;
         }
     }
-    printf("PASS %s: eARC on %lx, main index %lx\n", dir, (u64)earc_on, (u64)earc_main_index);
+    printf("PASS %s: eARC on %lx, main index %lx, ARC format %lx\n", dir, (u64)earc_on, (u64)earc_main_index,
+           (u64)earc_arc_format);
     return 0;
 }
 

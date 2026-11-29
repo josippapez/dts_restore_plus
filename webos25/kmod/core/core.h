@@ -10,10 +10,9 @@ extern struct target_module __this_module;
 #define EARC_HOOK_COUNT (sizeof earc_hooks / sizeof earc_hooks[0])
 
 static u32 earc_enabled = 1, earc_hits, earc_overrides, earc_mix_clears, earc_src_fixes;
-/* Experiment knobs: eARC encoded type for SET_REG hooks valued EARC_PARAM_VALUE, and the
- * resource-manager lookup the connect hook makes (device type, subtype, index offset). */
-static u32 earc_arc_type = 6, earc_conn_type = 7, earc_conn_sub = 2, earc_conn_add;
-static u32 earc_es_out = ~0U, earc_es_mode = ~0U, earc_es_ch = ~0U, earc_es_type = ~0U, earc_es_rate;
+/* HBR parameters; 0 leaves LG's value, and HBR is configured while any is set. */
+static u32 earc_es_out, earc_es_ch, earc_es_rate;
+static u32 earc_loaded, earc_hbr_armed;
 static struct earc_code earc_fns[EF_COUNT];
 static u64 earc_sites[EARC_HOOK_COUNT];
 /* Per hook: the replaced instruction, then B back to the next one; UDF until filled at load. */
@@ -24,22 +23,25 @@ extern u32 earc_slots[EARC_SLOT_MAX][2];
 #define EARC_LEASE_COPY_BYTE(to, from) earc_platform_copy_byte(to, from)
 #include "lease.h"
 
-static int earc_hook_wanted(const struct earc_hook *hook, const struct target_pt_regs *regs)
+static int earc_hbr(void)
 {
-    u32 leased = APP_ROUTE();
+    return (__atomic_load_n(&earc_es_out, __ATOMIC_RELAXED) | __atomic_load_n(&earc_es_ch, __ATOMIC_RELAXED)
+            | __atomic_load_n(&earc_es_rate, __ATOMIC_RELAXED)) != 0;
+}
+
+static int earc_hook_wanted(const struct earc_hook *hook, const struct target_pt_regs *regs, u32 leased)
+{
     u64 base;
     if (!__atomic_load_n(&earc_enabled, __ATOMIC_RELAXED) || !leased)
         return 0;
     switch (hook->when) {
     case EARC_WHEN_EARC_PORT:
-        return *earc_on && leased - 1 == *earc_main_index
+        return *earc_on && (leased - 1 == *earc_main_index || earc_hbr())
             && (u32)regs->regs[hook->when_reg] == hook->when_value;
     case EARC_WHEN_LEASE:
         return leased - 1 == *earc_main_index;
-    case EARC_WHEN_ANY_LEASE_PORT:
-        return *earc_on && (u32)regs->regs[hook->when_reg] == hook->when_value;
-    case EARC_WHEN_ANY_LEASE:
-        return 1;
+    case EARC_WHEN_HBR:
+        return earc_hbr();
     case EARC_WHEN_LEASE_DEVICE:
         base = regs->regs[hook->when_reg];
         base = base ? *(u64 *)(base + hook->when_a) : 0;
@@ -49,21 +51,16 @@ static int earc_hook_wanted(const struct earc_hook *hook, const struct target_pt
 }
 
 /* Returns the address to resume at instead of the resume slot, or 0. */
-static u64 earc_hook_apply(const struct earc_hook *hook, struct target_pt_regs *regs)
+static u64 earc_hook_apply(const struct earc_hook *hook, struct target_pt_regs *regs, u32 leased)
 {
-    u32 *format;
+    u32 *format, out, channels, rate, changed;
     u64 *field;
     switch (hook->action) {
-    case EARC_SET_REG: {
-        u32 value = hook->value == EARC_PARAM_VALUE ? __atomic_load_n(&earc_arc_type, __ATOMIC_RELAXED)
-                  : hook->value == EARC_PARAM_RATE ? __atomic_load_n(&earc_es_rate, __ATOMIC_RELAXED) : hook->value;
-        if (!value)
-            break;
-        if ((u32)regs->regs[hook->reg] != value)
+    case EARC_SET_REG:
+        if ((u32)regs->regs[hook->reg] != hook->value)
             __atomic_add_fetch(&earc_overrides, 1, __ATOMIC_RELAXED);
-        regs->regs[hook->reg] = value;
+        regs->regs[hook->reg] = hook->value;
         break;
-    }
     case EARC_CLEAR_U64:
         field = regs->regs[hook->reg] ? (u64 *)(regs->regs[hook->reg] + hook->a) : 0;
         if (field && *field) {
@@ -80,35 +77,32 @@ static u64 earc_hook_apply(const struct earc_hook *hook, struct target_pt_regs *
             __atomic_add_fetch(&earc_src_fixes, 1, __ATOMIC_RELAXED);
         }
         break;
-    case EARC_ES_FORCE: {
-        u32 knobs[4], index, changed = 0;
-        knobs[0] = __atomic_load_n(&earc_es_out, __ATOMIC_RELAXED);
-        knobs[1] = __atomic_load_n(&earc_es_mode, __ATOMIC_RELAXED);
-        knobs[2] = __atomic_load_n(&earc_es_ch, __ATOMIC_RELAXED);
-        knobs[3] = __atomic_load_n(&earc_es_type, __ATOMIC_RELAXED);
-        for (index = 0; index < 4; index++) {
-            u32 *slot = index < 3 ? (u32 *)(regs->sp + hook->a + 4 * index)
-                                  : (u32 *)(regs->regs[hook->reg] + hook->value);
-            if (knobs[index] != ~0U && *slot != knobs[index]) {
-                *slot = knobs[index];
-                changed = 1;
-            }
-        }
-        if (knobs[0] != ~0U && earc_arc_format && *earc_arc_format != knobs[0]) {
-            *earc_arc_format = knobs[0];
-            changed = 1;
-        }
+    case EARC_ES_FORCE:
+        format = (u32 *)(regs->sp + hook->a);
+        out = __atomic_load_n(&earc_es_out, __ATOMIC_RELAXED);
+        channels = __atomic_load_n(&earc_es_ch, __ATOMIC_RELAXED);
+        changed = (out && (format[0] != out || *earc_arc_format != out)) || (channels && format[2] != channels);
+        if (out)
+            format[0] = *earc_arc_format = out;
+        if (channels)
+            format[2] = channels;
         if (changed)
             __atomic_add_fetch(&earc_overrides, 1, __ATOMIC_RELAXED);
         break;
-    }
+    case EARC_ES_RATE:
+        rate = __atomic_load_n(&earc_es_rate, __ATOMIC_RELAXED);
+        if (rate && (u32)regs->regs[hook->reg] != rate) {
+            regs->regs[hook->reg] = rate;
+            __atomic_add_fetch(&earc_overrides, 1, __ATOMIC_RELAXED);
+        }
+        break;
     case EARC_CONNECT_LEASED:
         regs->regs[22] = 0;
         regs->regs[hook->reg] = hook->value;
-        *(u32 *)(regs->sp + hook->a) = APP_ROUTE() - 1;
-        regs->regs[0] = APP_ROUTE() - 1 + __atomic_load_n(&earc_conn_add, __ATOMIC_RELAXED);
-        regs->regs[1] = __atomic_load_n(&earc_conn_type, __ATOMIC_RELAXED);
-        regs->regs[2] = __atomic_load_n(&earc_conn_sub, __ATOMIC_RELAXED);
+        *(u32 *)(regs->sp + hook->a) = leased - 1;
+        regs->regs[0] = leased - 1;
+        regs->regs[1] = 7;
+        regs->regs[2] = 2;
         __atomic_add_fetch(&earc_overrides, 1, __ATOMIC_RELAXED);
         return earc_fns[hook->function].address + hook->jump;
     }
@@ -119,6 +113,7 @@ static u64 earc_hook_apply(const struct earc_hook *hook, struct target_pt_regs *
 static int earc_break(struct target_pt_regs *regs, unsigned int syndrome)
 {
     unsigned int index;
+    u32 leased;
     u64 resume;
     if (!regs || syndrome != (0xf2000000U | EARC_BRK_IMMEDIATE) || (regs->pstate & 15) != 5)
         return 1;
@@ -126,7 +121,9 @@ static int earc_break(struct target_pt_regs *regs, unsigned int syndrome)
         const struct earc_hook *hook = &earc_hooks[index];
         if (regs->pc != earc_sites[index])
             continue;
-        resume = earc_hook_wanted(hook, regs) ? earc_hook_apply(hook, regs) : 0;
+        /* Read once: a release in between must not turn the index into -1. */
+        leased = APP_ROUTE();
+        resume = earc_hook_wanted(hook, regs, leased) ? earc_hook_apply(hook, regs, leased) : 0;
         regs->pc = resume ? resume : (u64)earc_slots[index];
         __atomic_add_fetch(&earc_hits, 1, __ATOMIC_RELAXED);
         return 0;
@@ -134,13 +131,19 @@ static int earc_break(struct target_pt_regs *regs, unsigned int syndrome)
     return 1;
 }
 
+/* What the load checks and arms, and what HBR adds while it is configured. */
+static const struct earc_part {
+    unsigned int function, functions, hook, hooks;
+} earc_base = {0, EARC_HBR_FUNCTION, 0, EARC_HBR_HOOK},
+  earc_hbr_part = {EARC_HBR_FUNCTION, EF_COUNT, EARC_HBR_HOOK, EARC_HOOK_COUNT};
+
 /* Every function by name, sized up to the next symbol, of the analysed shape; then the
  * target's data and the resume slots. The first mismatch, or 0. */
-static const char *earc_verify(void)
+static const char *earc_verify(const struct earc_part *part)
 {
     unsigned int index;
     const char *mismatch;
-    for (index = 0; index < EF_COUNT; index++) {
+    for (index = part->function; index < part->functions; index++) {
         unsigned long size = 0, offset = 1;
         earc_fns[index].address = kallsyms_lookup_name(earc_functions[index].name);
         if (earc_fns[index].address)
@@ -150,10 +153,10 @@ static const char *earc_verify(void)
         earc_fns[index].words = (const u32 *)earc_fns[index].address;
         earc_fns[index].count = earc_functions[index].count;
     }
-    mismatch = earc_check(earc_fns);
-    if (mismatch || (mismatch = earc_target_derive(earc_fns)))
+    mismatch = earc_check(earc_fns, part->function, part->functions);
+    if (mismatch || (mismatch = part == &earc_base ? earc_target_derive(earc_fns) : earc_target_derive_hbr(earc_fns)))
         return mismatch;
-    for (index = 0; index < EARC_HOOK_COUNT; index++) {
+    for (index = part->hook; index < part->hooks; index++) {
         const struct earc_hook *hook = &earc_hooks[index];
         u64 site = earc_fns[hook->function].address + hook->offset, slot = (u64)&earc_slots[index][1];
         s64 back = (s64)(site + 4 - slot);
@@ -166,61 +169,110 @@ static const char *earc_verify(void)
     return 0;
 }
 
-static int earc_sites_hold(int brk)
+static int earc_sites_hold(const struct earc_part *part, int brk)
 {
     unsigned int index;
-    for (index = 0; index < EARC_HOOK_COUNT; index++)
+    for (index = part->hook; index < part->hooks; index++)
         if (*(volatile u32 *)earc_sites[index] != (brk ? EARC_BRK_INSTRUCTION : earc_hooks[index].word))
             return 0;
     return 1;
 }
 
-static int earc_patch_sites(int brk)
+static int earc_patch_sites(const struct earc_part *part, int brk)
 {
     void *addresses[EARC_HOOK_COUNT];
     u32 words[EARC_HOOK_COUNT];
-    unsigned int index;
-    for (index = 0; index < EARC_HOOK_COUNT; index++) {
-        addresses[index] = (void *)earc_sites[index];
-        words[index] = brk ? EARC_BRK_INSTRUCTION : earc_hooks[index].word;
+    unsigned int index, count = 0;
+    for (index = part->hook; index < part->hooks; index++) {
+        addresses[count] = (void *)earc_sites[index];
+        words[count++] = brk ? EARC_BRK_INSTRUCTION : earc_hooks[index].word;
     }
-    return earc_platform_patch(addresses, words, EARC_HOOK_COUNT);
+    return earc_platform_patch(addresses, words, count);
 }
 
 /* Module text is read-only by now: the slots go through the kernel's own text patcher. */
-static int earc_fill_slots(void)
+static int earc_fill_slots(const struct earc_part *part)
 {
     void *addresses[2 * EARC_HOOK_COUNT];
     u32 words[2 * EARC_HOOK_COUNT];
-    unsigned int index;
-    for (index = 0; index < EARC_HOOK_COUNT; index++) {
+    unsigned int index, count = 0;
+    for (index = part->hook; index < part->hooks; index++) {
         u64 slot = (u64)earc_slots[index];
-        addresses[2 * index] = (void *)slot;
-        words[2 * index] = earc_hooks[index].word;
-        addresses[2 * index + 1] = (void *)(slot + 4);
-        words[2 * index + 1] = 0x14000000U | (u32)(((earc_sites[index] - slot) >> 2) & 0x3ffffffU);
+        addresses[count] = (void *)slot;
+        words[count++] = earc_hooks[index].word;
+        addresses[count] = (void *)(slot + 4);
+        words[count++] = 0x14000000U | (u32)(((earc_sites[index] - slot) >> 2) & 0x3ffffffU);
     }
-    if (earc_platform_patch(addresses, words, 2 * EARC_HOOK_COUNT))
+    if (earc_platform_patch(addresses, words, count))
         return -1;
-    for (index = 0; index < 2 * EARC_HOOK_COUNT; index++)
+    for (index = 0; index < count; index++)
         if (*(volatile u32 *)addresses[index] != words[index])
             return -1;
     return 0;
 }
 
+/* Arms the HBR hooks, or restores LG's code at their sites; the BRK handler and the resume
+ * slots stay, so a CPU already past a BRK still resumes. */
+static int earc_hbr_switch(int arm)
+{
+    const char *mismatch = arm ? earc_verify(&earc_hbr_part) : 0;
+    int result;
+    if (mismatch) {
+        printk("\0013" EARC_NAME ": HBR refused; not the analysed code (%s)\n", mismatch);
+        return -19;
+    }
+    if (arm && !earc_sites_hold(&earc_hbr_part, 0)) {
+        printk("\0013" EARC_NAME ": HBR refused; a hook site is already patched\n");
+        return -16;
+    }
+    if (arm && earc_fill_slots(&earc_hbr_part)) {
+        printk("\0013" EARC_NAME ": HBR refused; resume slots not written\n");
+        return -5;
+    }
+    result = earc_patch_sites(&earc_hbr_part, arm);
+    if (earc_sites_hold(&earc_hbr_part, arm)) {
+        earc_hbr_armed = (u32)arm;
+        printk("\0016" EARC_NAME ": HBR hooks %s\n", arm ? "armed" : "removed");
+        return 0;
+    }
+    if (arm)
+        earc_patch_sites(&earc_hbr_part, 0);
+    printk("\0013" EARC_NAME ": HBR text patch failed (%d)\n", result);
+    return result ? result : -5;
+}
+
+/* Writes to an es_* parameter; the kernel's parameter lock serialises them. The hooks are
+ * armed before the first value applies and removed after the last one is back to 0. */
+static int earc_hbr_set(const char *text, const void *parameter)
+{
+    struct target_parameter parsed = *(const struct target_parameter *)parameter;
+    u32 *knob = parsed.argument, value = 0;
+    int result;
+    if (!__atomic_load_n(&earc_loaded, __ATOMIC_ACQUIRE))
+        return -16;
+    parsed.argument = &value;
+    result = param_set_uint(text, &parsed);
+    if (!result && value && !earc_hbr_armed)
+        result = earc_hbr_switch(1);
+    if (result)
+        return result;
+    __atomic_store_n(knob, value, __ATOMIC_RELAXED);
+    return earc_hbr_armed && !earc_hbr() ? earc_hbr_switch(0) : 0;
+}
+
 int init_module(void)
 {
-    const char *mismatch = earc_verify();
+    const char *mismatch = earc_verify(&earc_base);
     int result;
     if (mismatch) {
         printk("\0013" EARC_NAME ": refused; not the analysed code (%s)\n", mismatch);
         return -19;
     }
-    if (!earc_sites_hold(0)) {
+    if (!earc_sites_hold(&earc_base, 0)) {
         printk("\0013" EARC_NAME ": refused; a hook site is already patched\n");
         return -16;
     }
-    if (earc_fill_slots()) {
+    if (earc_fill_slots(&earc_base)) {
         printk("\0013" EARC_NAME ": refused; resume slots not written\n");
         return -5;
     }
@@ -231,13 +283,14 @@ int init_module(void)
         return result;
     }
     earc_platform_hook_register();
-    result = earc_patch_sites(1);
-    if (earc_sites_hold(1)) {
+    result = earc_patch_sites(&earc_base, 1);
+    if (earc_sites_hold(&earc_base, 1)) {
         printk("\0016" EARC_NAME ": armed; %u hooks, lease /dev/earc_route minor %d\n",
-               (unsigned int)EARC_HOOK_COUNT, lease_device.minor);
+               earc_base.hooks, lease_device.minor);
+        __atomic_store_n(&earc_loaded, 1, __ATOMIC_RELEASE);
         return 0;
     }
-    if (earc_sites_hold(0)) {
+    if (earc_sites_hold(&earc_base, 0)) {
         earc_platform_hook_unregister();
         misc_deregister(&lease_device);
         printk("\0013" EARC_NAME ": refused; text patch failed (%d)\n", result);
@@ -251,17 +304,14 @@ int init_module(void)
 
 /* No exit function: the kernel then refuses rmmod (see the platform for why). */
 EARC_THIS_MODULE(EARC_NAME, init_module, 0);
+static const struct target_parameter_operations earc_hbr_operations = {0, earc_hbr_set, param_get_uint, 0};
+#define EARC_PARAM_HBR(param_name, variable) \
+    {param_name, &__this_module, &earc_hbr_operations, 0644, -1, 0, &variable}
 EARC_PARAM_TABLE = {
     EARC_PARAM_UINT("enabled", 0644, earc_enabled),
-    EARC_PARAM_UINT("arc_type", 0644, earc_arc_type),
-    EARC_PARAM_UINT("conn_type", 0644, earc_conn_type),
-    EARC_PARAM_UINT("conn_sub", 0644, earc_conn_sub),
-    EARC_PARAM_UINT("conn_add", 0644, earc_conn_add),
-    EARC_PARAM_UINT("es_out", 0644, earc_es_out),
-    EARC_PARAM_UINT("es_mode", 0644, earc_es_mode),
-    EARC_PARAM_UINT("es_ch", 0644, earc_es_ch),
-    EARC_PARAM_UINT("es_type", 0644, earc_es_type),
-    EARC_PARAM_UINT("es_rate", 0644, earc_es_rate),
+    EARC_PARAM_HBR("es_out", earc_es_out),
+    EARC_PARAM_HBR("es_ch", earc_es_ch),
+    EARC_PARAM_HBR("es_rate", earc_es_rate),
     EARC_PARAM_UINT("hits", 0444, earc_hits),
     EARC_PARAM_UINT("lease", 0444, app_route),
     EARC_PARAM_UINT("mix_clears", 0444, earc_mix_clears),

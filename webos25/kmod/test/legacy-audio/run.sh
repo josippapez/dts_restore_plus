@@ -24,7 +24,7 @@ for capture in "$@"; do
         "$capture/kallsyms.txt" > "$work/kernel-symbols.ld"
     docker run --rm -v "$here:/src:ro" -v "$work:/work" -v "$kmod:/kmod:ro" dts-kmod-native sh -eu -c '
         cd /work
-        flags="-O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables -mgeneral-regs-only -mno-outline-atomics -mcmodel=large"
+        flags="-O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables -mgeneral-regs-only -mno-outline-atomics"
         aarch64-linux-gnu-gcc -c $flags /src/harness.c -o harness.o
         aarch64-linux-gnu-gcc -c /src/harness.S -o harness-blob.o
         aarch64-linux-gnu-ld -T /src/harness.ld -T kernel-symbols.ld harness.o harness-blob.o -o harness.elf

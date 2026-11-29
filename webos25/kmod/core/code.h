@@ -97,12 +97,11 @@ static void earc_scan(const struct earc_code *fn, u32 width, int store, struct e
     }
 }
 
-/* The first function missing or not of the analysed shape, or 0. */
-static const char *earc_check(const struct earc_code *fns)
+/* The first of functions index..end - 1 missing or not of the analysed shape, or 0. */
+static const char *earc_check(const struct earc_code *fns, unsigned int index, unsigned int end)
 {
     struct earc_scan scan;
-    unsigned int index;
-    for (index = 0; index < EF_COUNT; index++) {
+    for (; index < end; index++) {
         if (!fns[index].address)
             return earc_functions[index].name;
         earc_scan(&fns[index], 0, 0, &scan);

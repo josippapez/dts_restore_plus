@@ -26,34 +26,10 @@ extern int AUDIO_SetIecOutEncodedType(u32, u32);
 extern int sndout_earc_output_type(void *, void *);
 extern void _AUDIO_SetSRCFormat(void *, u32, u32, u32, u32, u32, u32);
 extern void sndout_connect_output(u32);
+extern int _AUDIO_ConnectOutput_FindOutModule(void *, void *, u32);
+extern int _AUDIO_ConnectOutput_FindOutCtrlModule(void *, void *, u32);
+extern volatile u32 gArcOutModeFormat;
 extern u8 gAlsaSndoutOutputInfo[];
-extern volatile u32 __logm_fd_alsa_dec;
-extern volatile u32 __logm_fd_alsa_se;
-extern volatile u32 __logm_fd_alsa_sif;
-extern volatile u32 __logm_fd_aud;
-extern volatile u32 __logm_fd_aud_aad;
-extern volatile u32 __logm_fd_aud_alsa;
-extern volatile u32 __logm_fd_aud_bc;
-extern volatile u32 __logm_fd_aud_buf;
-extern volatile u32 __logm_fd_aud_buf_man;
-extern volatile u32 __logm_fd_aud_buf_poll;
-extern volatile u32 __logm_fd_aud_captur;
-extern volatile u32 __logm_fd_aud_chip;
-extern volatile u32 __logm_fd_aud_cm;
-extern volatile u32 __logm_fd_aud_decoder;
-extern volatile u32 __logm_fd_aud_drv;
-extern volatile u32 __logm_fd_aud_encoder;
-extern volatile u32 __logm_fd_aud_hal;
-extern volatile u32 __logm_fd_aud_imc;
-extern volatile u32 __logm_fd_aud_imc_noti;
-extern volatile u32 __logm_fd_aud_mip;
-extern volatile u32 __logm_fd_aud_mlp;
-extern volatile u32 __logm_fd_aud_modlist;
-extern volatile u32 __logm_fd_aud_pdm;
-extern volatile u32 __logm_fd_aud_proc;
-extern volatile u32 __logm_fd_aud_render;
-extern volatile u32 __logm_fd_aud_rm;
-extern volatile u32 __logm_fd_aud_uimc;
 extern volatile u32 sndout_earc_state[] __asm__("__logm_fd_alsa_sndout");
 extern u32 g_AudArcIecOutEncodedType[], g_AudSpdifIecOutEncodedType[];
 extern volatile u8 _gSndOutEarcOnOff;
@@ -63,6 +39,21 @@ extern volatile u32 _gMainAudioIndex, gEarcOutputType[], __logm_fd_alsa_sndout, 
 
 static u32 captured_src[9];
 static int failures;
+static u32 stress_calls, stress_errors;
+
+/* LG's three HBR hook sites and its code there. */
+static u32 *const hbr_sites[3] = {(u32 *)sndout_connect_output + 0x94 / 4,
+                                  (u32 *)_AUDIO_ConnectOutput_FindOutCtrlModule + 0x22c / 4,
+                                  (u32 *)_AUDIO_ConnectOutput_FindOutModule + 0xc4 / 4};
+static const u32 hbr_words[3] = {0x910243e0, 0x2a1903fc, 0x29489fe6};
+
+/* What LG's code passed to the stubbed functions below. */
+static struct { u32 calls, index, type, sub; } lookup;
+static struct { void *device; u32 index, output; } connected;
+static struct { u32 index, mode; } decoder;
+static struct { u32 out, mode, channels, set_channels, rate_in, rate_out, bypass; } es;
+static void *es_device;  /* LG's lookup finds this device */
+static u8 device[0x298], output_table[0x120];
 
 void *memset(void *target, int value, unsigned long length)
 {
@@ -76,6 +67,12 @@ int harness_imc(u32 command, u32 module, u32 size, const u32 *data)
 {
     u32 index;
     (void)module;
+    if (command == 0x60050004)
+        es.out = data[0];
+    if (command == 0x60070004)
+        es.mode = data[0];
+    if (command == 0x60060004)
+        es.channels = data[0];
     if (command == 0x50020020 && size == 32) {
         for (index = 0; index < 8; index++)
             captured_src[index] = data[index];
@@ -89,6 +86,61 @@ int harness_noop(void)
     return 0;
 }
 
+static void stress_expect(int condition)
+{
+    if (!condition)
+        __atomic_add_fetch(&stress_errors, 1, __ATOMIC_RELAXED);
+}
+
+void *harness_lookup(u32 index, u32 type, u32 sub)
+{
+    lookup.calls++;
+    lookup.index = index;
+    lookup.type = type;
+    lookup.sub = sub;
+    stress_expect(index < 2);
+    return es_device;
+}
+
+int harness_connect(void *found, const u32 *request)
+{
+    connected.device = found;
+    connected.index = request[1];
+    connected.output = request[2];
+    return 0;
+}
+
+int harness_decoder(u32 index, u32 mode)
+{
+    decoder.index = index;
+    decoder.mode = mode;
+    stress_expect(index < 2);
+    return 0;
+}
+
+int harness_channels(u32 channels, u32 type)
+{
+    (void)type;
+    es.set_channels = channels;
+    stress_expect(channels == 2 || channels == 8);
+    return 0;
+}
+
+int harness_rate(u32 rate_in, u32 rate_out, u32 bypass)
+{
+    es.rate_in = rate_in;
+    es.rate_out = rate_out;
+    es.bypass = bypass;
+    stress_expect(rate_in == rate_out && (rate_in == 48000 || rate_in == 192000));
+    return 0;
+}
+
+void *harness_renderer(u32 index)
+{
+    (void)index;
+    return device;
+}
+
 static void check(int condition, const char *what)
 {
     if (!condition) {
@@ -97,16 +149,22 @@ static void check(int condition, const char *what)
     }
 }
 
-static u32 param(const char *name)
+static long open_param(const char *name, int flags)
 {
-    char path[96] = "/sys/module/earc_route/parameters/", buffer[16] = {0};
-    u32 index = 0, value = 0;
-    long fd, length;
+    char path[96] = "/sys/module/earc_route/parameters/";
+    u32 index = 0;
     while (path[index])
         index++;
     while (*name)
         path[index++] = *name++;
-    fd = sys_open(path, 0, 0);
+    return sys_open(path, flags, 0);
+}
+
+static u32 param(const char *name)
+{
+    char buffer[16] = {0};
+    u32 index = 0, value = 0;
+    long fd = open_param(name, 0), length;
     if (fd < 0)
         return 0xffffffffU;
     length = sys_read(fd, buffer, sizeof buffer - 1);
@@ -116,12 +174,15 @@ static u32 param(const char *name)
     return value;
 }
 
-static long set_enabled(const char *value)
+static long set_param(const char *name, const char *value)
 {
-    long fd = sys_open("/sys/module/earc_route/parameters/enabled", 1, 0), result;
+    long fd = open_param(name, 1), result;
+    u64 length = 0;
     if (fd < 0)
         return fd;
-    result = sys_write(fd, value, 1);
+    while (value[length])
+        length++;
+    result = sys_write(fd, value, length);
     sys_close(fd);
     return result;
 }
@@ -152,52 +213,43 @@ static u32 src(u32 device_index, u32 rate, u32 channels, u32 bits)
     return captured_src[5] == 192000 && captured_src[6] == 8 && captured_src[7] == 16;
 }
 
-/* LG's eARC connect with eARC on, mode 2, MAT and mixing on; returns its arc_bypass byte. */
+/* LG's eARC connect with eARC on, mode 2, MAT and mixing on; returns its arc_bypass byte. What
+ * LG's lookup was asked for, connected and told the decoder is in the records above. */
 static u32 bypass(void)
 {
     volatile u8 *info = gAlsaSndoutOutputInfo;
     volatile u32 *earc = sndout_earc_state;
-    __logm_fd_alsa_dec = 0;
-    __logm_fd_alsa_se = 0;
-    __logm_fd_alsa_sif = 0;
-    __logm_fd_alsa_sndout = 0;
-    __logm_fd_aud = 0;
-    __logm_fd_aud_aad = 0;
-    __logm_fd_aud_alsa = 0;
-    __logm_fd_aud_bc = 0;
-    __logm_fd_aud_buf = 0;
-    __logm_fd_aud_buf_man = 0;
-    __logm_fd_aud_buf_poll = 0;
-    __logm_fd_aud_captur = 0;
-    __logm_fd_aud_chip = 0;
-    __logm_fd_aud_cm = 0;
-    __logm_fd_aud_decoder = 0;
-    __logm_fd_aud_drv = 0;
-    __logm_fd_aud_encoder = 0;
-    __logm_fd_aud_hal = 0;
-    __logm_fd_aud_imc = 0;
-    __logm_fd_aud_imc_noti = 0;
-    __logm_fd_aud_master = 0;
-    __logm_fd_aud_mip = 0;
-    __logm_fd_aud_mlp = 0;
-    __logm_fd_aud_modlist = 0;
-    __logm_fd_aud_pdm = 0;
-    __logm_fd_aud_proc = 0;
-    __logm_fd_aud_render = 0;
-    __logm_fd_aud_rm = 0;
-    __logm_fd_aud_uimc = 0;
     *(volatile u32 *)(info + 0x294) = 0x20;
     *(volatile u32 *)(info + 0x26c) = 0;
     info[0x260] = 1;
     info[0x2fa] = 0;
     earc[2] = 2; earc[3] = 6; earc[4] = 8; earc[5] = 192000; earc[6] = 1;
+    lookup.calls = 0;
     sndout_connect_output(0);
     return info[0x2fa];
 }
 
-static u32 stress_calls, stress_errors;
+/* LG's eARC connect steps for an ES renderer, device type 7: the es-out, channels and rate it sends. */
+static int es_is(u32 out, u32 channels, u32 rate)
+{
+    memset(&es, 0xff, sizeof es);
+    *(u32 *)(device + 128) = 7;
+    _AUDIO_ConnectOutput_FindOutModule(0, device, 3);
+    _AUDIO_ConnectOutput_FindOutCtrlModule(output_table, device, 3);
+    return es.out == out && gArcOutModeFormat == out && es.mode == 0 && es.channels == channels
+        && es.set_channels == channels && es.rate_in == rate && es.rate_out == rate && es.bypass == 1;
+}
 
-/* Hammers the three hooked LG functions while the lease toggles, from several CPUs. */
+static int hbr_sites_are(int brk)
+{
+    u32 index, held = 0;
+    for (index = 0; index < 3; index++)
+        held += *(volatile u32 *)hbr_sites[index] == (brk ? 0xd4298620 : hbr_words[index]);
+    return held == 3;
+}
+
+/* Hammers the three hooked LG functions (kinds 0 to 2) or the three HBR ones (3 to 5) while the
+ * lease toggles, from several CPUs. */
 static int stress_worker(void *argument)
 {
     u64 request[24];
@@ -213,12 +265,18 @@ static int stress_worker(void *argument)
                 request[9] = 9;
                 if (sndout_earc_output_type((void *)0, request) != -1)
                     __atomic_add_fetch(&stress_errors, 1, __ATOMIC_RELAXED);
-            } else {
+            } else if (kind == 2) {
                 u8 renderer[512], device[256];
                 memset(renderer, 0, sizeof renderer);
                 memset(device, 0, sizeof device);
                 *(u8 **)(renderer + 0x1b0) = device;
                 _AUDIO_SetSRCFormat(renderer, 0x789, 48000, 2, 16, 0, 0);
+            } else if (kind == 3) {
+                _AUDIO_ConnectOutput_FindOutModule(0, device, 3);
+            } else if (kind == 4) {
+                _AUDIO_ConnectOutput_FindOutCtrlModule(output_table, device, 3);
+            } else {
+                bypass();
             }
             __atomic_add_fetch(&stress_calls, 1, __ATOMIC_RELAXED);
         }
@@ -227,19 +285,24 @@ static int stress_worker(void *argument)
     return 0;
 }
 
-static void stress_test(long holder)
+static void stress_test(long holder, u32 kind)
 {
     void *workers[3];
-    u32 index, round, started = 0, hits_before = param("hits");
+    u32 index, round, toggle, started = 0, hits_before = param("hits");
+    stress_calls = stress_errors = 0;
     for (index = 0; index < 3; index++) {
-        workers[index] = kthread_create_on_node(stress_worker, (void *)(u64)index, -1, "earc-stress-%u", index);
+        workers[index] = kthread_create_on_node(stress_worker, (void *)(u64)(kind + index), -1, "earc-stress-%u", index);
         if ((u64)workers[index] >= ~4094UL)
             break;
         wake_up_process(workers[index]);
         started++;
     }
     for (round = 0; round < 40; round++) {
-        sys_write(holder, round & 1 ? "0" : "1", 1);
+        if (kind)
+            set_param("es_ch", round & 2 ? "0" : "8");
+        /* HBR: enough toggles to release the lease inside a connect. */
+        for (toggle = 0; toggle < (kind ? 10000 : 1); toggle++)
+            sys_write(holder, (round + toggle) & 1 ? "0" : "1", 1);
         msleep(5);
     }
     for (index = 0; index < started; index++)
@@ -247,8 +310,84 @@ static void stress_test(long holder)
     sys_write(holder, "0", 1);
     printk("\0016LEGACY_AUDIO: stress workers=%u calls=%u errors=%u hits=%u\n", started, stress_calls,
            stress_errors, param("hits") - hits_before);
-    check(started == 3 && stress_calls > 3000 && !stress_errors && param("hits") - hits_before >= stress_calls,
-          "concurrent hooked calls across lease toggles");
+    if (kind)
+        check(started == 3 && stress_calls > 1000 && !stress_errors && param("hits") != hits_before,
+              "concurrent HBR calls across lease toggles, arming and removal");
+    else
+        check(started == 3 && stress_calls > 3000 && !stress_errors && param("hits") - hits_before >= stress_calls,
+              "concurrent hooked calls across lease toggles");
+}
+
+/* No es_* set: LG's code at the HBR sites, and a lease changes nothing there. */
+static void hbr_off_tests(long holder)
+{
+    u32 hits, overrides, taken, lookups;
+    check(hbr_sites_are(0), "HBR off: LG's code at the three HBR sites");
+    es_device = device;
+    _gMainAudioIndex = 0;
+    check(sys_write(holder, "1", 1) == 1, "HBR off: lease taken");
+    hits = param("hits"); overrides = param("overrides");
+    taken = bypass(); lookups = lookup.calls;
+    printk("\0016LEGACY_AUDIO: HBR off connect: arc_bypass=%u lookups=%u connected=%u output=%u decoder=%u hits+%u overrides+%u\n",
+           taken, lookups, connected.index, connected.output, decoder.mode, param("hits") - hits,
+           param("overrides") - overrides);
+    check(taken == 0 && lookups == 0 && connected.device != device && connected.index == 0 && param("hits") - hits == 1,
+          "HBR off: lease leaves LG's eARC connect on the main audio");
+    hits = param("hits");
+    check(es_is(0, 2, 48000) && param("hits") == hits, "HBR off: lease leaves LG's PCM, 2 channels, 48 kHz");
+    _gMainAudioIndex = 1;
+    check(iec(0) == 0, "HBR off: lease for renderer 0 ignored while main audio is 1");
+    _gMainAudioIndex = 0;
+    sys_write(holder, "0", 1);
+}
+
+/* es_ch=8, es_rate=192000, es_out=1: the leased renderer is eARC's source, 8 channels at 192 kHz. */
+static void hbr_on_tests(long holder)
+{
+    void *address = (u32 *)_AUDIO_ConnectOutput_FindOutModule + 4;
+    u32 original = *(volatile u32 *)address, changed = 0xd503201f, hits, overrides, lease;
+    get_online_cpus();
+    aarch64_insn_patch_text(&address, &changed, 1);
+    put_online_cpus();
+    check(set_param("es_ch", "8") == -19 && param("es_ch") == 0 && hbr_sites_are(0), "HBR refused on modified LG code");
+    get_online_cpus();
+    aarch64_insn_patch_text(&address, &original, 1);
+    put_online_cpus();
+    check(set_param("es_ch", "x") == -22 && hbr_sites_are(0), "HBR: invalid value rejected");
+    check(set_param("es_ch", "8") == 1 && hbr_sites_are(1), "HBR: the first es_* arms its hooks");
+    check(set_param("es_rate", "192000") == 6 && set_param("es_out", "1") == 1 && param("es_ch") == 8
+          && param("es_rate") == 192000 && param("es_out") == 1, "HBR: es_ch, es_rate, es_out set");
+    _gMainAudioIndex = 1;
+    check(bypass() == 0 && lookup.calls == 0 && iec(0) == 0 && es_is(0, 2, 48000), "HBR, no lease: LG's behaviour");
+    for (lease = 1; lease <= 2; lease++) {
+        _gMainAudioIndex = 2 - lease;  /* never the leased renderer */
+        sys_write(holder, lease == 1 ? "1" : "2", 1);
+        check(iec(0) == 6 && mix(1) == 1, "HBR: any lease keeps the HBR type, mixing untouched");
+        hits = param("hits"); overrides = param("overrides");
+        memset(&decoder, 0xff, sizeof decoder);
+        check(bypass() == 1 && lookup.calls == 1 && lookup.index == lease - 1 && lookup.type == 7 && lookup.sub == 2,
+              "HBR: LG's bypass branch looks up the leased ES renderer");
+        check(connected.device == device && connected.index == lease - 1 && connected.output == 3
+              && decoder.index == lease - 1 && decoder.mode == 0 && ARC_TYPE == 6,
+              "HBR: the leased renderer is connected to eARC as MAT");
+        printk("\0016LEGACY_AUDIO: HBR connect: lease=%u lookup=%u connected=%u hits+%u overrides+%u\n", lease,
+               lookup.index, connected.index, param("hits") - hits, param("overrides") - overrides);
+        check(param("hits") - hits == 2 && param("overrides") - overrides == 2, "HBR: connect counted");
+        hits = param("hits"); overrides = param("overrides");
+        check(es_is(1, 8, 192000), "HBR: ES, 8 channels, 192 kHz");
+        check(param("hits") - hits == 2 && param("overrides") - overrides == 2, "HBR: ES settings counted");
+    }
+    es_device = 0;
+    check(bypass() == 0 && lookup.calls == 1, "HBR: no ES renderer falls to LG's default device, none here");
+    _gSndOutEarcOnOff = 0;
+    check(iec(0) == 0, "HBR: eARC off keeps the stock type");
+    _gSndOutEarcOnOff = 1;
+    check(set_param("enabled", "0") == 1 && iec(0) == 0 && bypass() == 0 && lookup.calls == 0 && es_is(0, 2, 48000),
+          "HBR: enabled=0 is LG's behaviour");
+    check(set_param("enabled", "1") == 1 && set_param("es_rate", "0") == 1 && es_is(1, 8, 48000), "HBR: es_rate=0 is LG's rate");
+    check(set_param("es_out", "0") == 1 && es_is(0, 8, 48000) && hbr_sites_are(1), "HBR: es_out=0 is LG's output");
+    check(set_param("es_ch", "0") == 1 && hbr_sites_are(0), "HBR: all 0 removes the hooks");
+    sys_write(holder, "0", 1);
 }
 
 static void policy_tests(void)
@@ -261,28 +400,18 @@ static void policy_tests(void)
     _gSndOutEarcOnOff = 1;
     _gMainAudioIndex = 0;
     check(iec(0) == 0 && mix(1) == 1 && !src(0, 192000, 8, 16), "no lease: stock PCM, mixing, 48k/32 converter");
-    check(bypass() == 0, "no lease: eARC connect stays on the mixer");
 
     check(sys_write(first, "1", 1) == 1 && param("lease") == 1, "lease 1 taken");
     check(iec(0) == 6, "lease on main 0: eARC encoded type forced to HBR(6)");
     check(iec(1) == 6, "lease on main 0: DD request also forced to HBR");
     check(mix(0) == 0, "lease: LG eARC mix flag cleared");
-    {
-        u32 hits = param("hits"), overrides = param("overrides"), taken = bypass();
-        printk("\0016LEGACY_AUDIO: bypass=%u arc_type=%u hits+%u overrides+%u\n", taken, ARC_TYPE,
-               param("hits") - hits, param("overrides") - overrides);
-        /* arc_bypass needs a resource-manager device, which the emulation has none of. */
-        check(param("overrides") - overrides == 2 && ARC_TYPE == 6 && taken == 0,
-              "lease: eARC connect takes LG's bypass branch with the HBR type");
-    }
     check(src(0, 192000, 8, 16), "lease: converter kept at 192k/8ch/16bit");
     check(!src(1, 192000, 8, 16), "lease: other renderer converter untouched");
     check(!src(0, 48000, 2, 16), "lease: stereo 48k converter untouched");
     AUDIO_SetIecOutEncodedType(2, 1);
     check(*(volatile u32 *)g_AudSpdifIecOutEncodedType == 1 && ARC_TYPE == 6, "optical port untouched");
     _gMainAudioIndex = 1;
-    /* C1: dtsdec plays on renderer 1 while LG's main audio stays 0, so the HBR type follows any lease. */
-    check(iec(0) == 6 && mix(1) == 1, "lease for renderer 0 keeps HBR while main audio is 1, mixing untouched");
+    check(iec(0) == 0 && mix(1) == 1, "lease for renderer 0 ignored while main audio is 1");
     _gMainAudioIndex = 0;
     _gSndOutEarcOnOff = 0;
     check(iec(0) == 0, "eARC off: stock type kept");
@@ -290,8 +419,8 @@ static void policy_tests(void)
     check(sys_write(first, "9", 1) == -22 && sys_write(first, "", 0) == -22
           && sys_write(first, "111", 3) == -22 && param("lease") == 1, "invalid lease writes rejected");
 
-    check(set_enabled("0") == 1 && iec(0) == 0 && mix(1) == 1 && !src(0, 192000, 8, 16), "enabled=0: full stock behaviour");
-    check(set_enabled("1") == 1 && iec(0) == 6, "enabled=1: policy back");
+    check(set_param("enabled", "0") == 1 && iec(0) == 0 && mix(1) == 1 && !src(0, 192000, 8, 16), "enabled=0: full stock behaviour");
+    check(set_param("enabled", "1") == 1 && iec(0) == 6, "enabled=1: policy back");
 
     check(sys_write(second, "2", 1) == 1 && param("lease") == 2, "second holder takes lease 2");
     _gMainAudioIndex = 1;
@@ -304,7 +433,16 @@ static void policy_tests(void)
     check(param("lease") == 0 && iec(0) == 0 && mix(1) == 1, "owner close releases lease and restores stock");
     _gMainAudioIndex = 0;
     first = sys_open("/dev/earc_route", 2, 0);
-    stress_test(first);
+    hbr_off_tests(first);
+    printk("\0016LEGACY_AUDIO: HBR off counters hits=%u overrides=%u mix_clears=%u src_fixes=%u\n",
+           param("hits"), param("overrides"), param("mix_clears"), param("src_fixes"));
+    stress_test(first, 0);
+    hbr_on_tests(first);
+    hbr_off_tests(first);
+    es_device = device;
+    stress_test(first, 3);
+    set_param("es_ch", "0");
+    hbr_off_tests(first);
     sys_close(first);
     flush_delayed_fput();
 
@@ -355,6 +493,7 @@ __attribute__((section(".text.entry"))) int harness_entry(void)
     check(sys_mount("sysfs", "/sys", "sysfs", 0, 0) == 0, "mount sysfs");
     printk("\0016LEGACY_AUDIO: loading the real earc_route-4.4.ko through sys_init_module\n");
     check(refusal_test(), "fingerprint refusal");
+    check(sys_init_module(real_module, real_module_end - real_module, "es_ch=8") == -16, "es_* refused as a load parameter");
     result = sys_init_module(real_module, real_module_end - real_module, "");
     printk("\0016LEGACY_AUDIO: load result=%ld\n", result);
     check(result == 0, "real module loads");
