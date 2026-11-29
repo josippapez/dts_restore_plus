@@ -405,6 +405,20 @@ echo "legacy-log starts: $(head -n 1 /var/log/legacy-log 2>/dev/null | cut -c1-4
 grep -a -E "gst_lg_audio_render_set_caps|BYPASS|setArcOnOff|setEArcOutputType|outputType Error|CONTROL_ELEMENT_SET_ERROR|sndout_connect|sndout_disconnect|NL_SOUND|NL_SETTING_CHANGE|is not suppported" \
   /var/log/legacy-log 2>/dev/null | sed 's/^[^T]*T\([0-9:.]*\)Z.*) /\1 /' | cut -c1-400 | tail -n 60
 
+# HDMI picture drops: LG restarts hot-plug itself at boot, and the source changes
+# mode on its own. Uptimes line up with earc_route's kernel log lines above.
+echo
+echo "--- HDMI input link events (uptime, last 30) ---"
+grep -a -E "Set_RestartHPD|__HDMI21_HAL_Rx_Set_HPD|Set_EDID|SCDC TMDS Config Change|ResetLink" /var/log/legacy-log 2>/dev/null |
+  sed 's/^[^[]*\(\[[0-9.]*\]\).*hdmi20 */\1 /' | cut -c1-160 | tail -n 30
+
+# MS12 scales the samples while this is above 1, which turns a DTS core carrier
+# into noise (a C1 after a Dolby Atmos source, #48). Newer TVs have no such file.
+echo
+echo "--- PCM renderer ---"
+pcm_renderer() { grep -E "metadata type" /proc/aaudio/module/PCMREN_P0/status 2>/dev/null; }
+echo "$(bounded pcm_renderer)"
+
 echo
 echo "--- audio DSP crashes ---"
 { zcat /var/log/audio_dspdump_dmesg0.gz 2>/dev/null; cat /var/log/legacy-log 2>/dev/null; } \
