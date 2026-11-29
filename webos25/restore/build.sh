@@ -36,7 +36,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$HERE/out}"
 mkdir -p "$OUT"
 
-docker build -t dts25-dtsdec-build - <<'DOCKERFILE_EOF'
+# The recipe comes on stdin with an empty context: Apple's `container build`
+# cannot read a context-less build from stdin (`docker build -`).
+CTX="$(mktemp -d)"
+trap 'rmdir "$CTX"' EXIT
+docker build -t dts25-dtsdec-build -f - "$CTX" <<'DOCKERFILE_EOF'
 FROM debian:12-slim
 ENV DEBIAN_FRONTEND=noninteractive
 
