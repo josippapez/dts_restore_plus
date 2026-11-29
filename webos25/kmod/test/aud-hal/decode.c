@@ -980,23 +980,36 @@ HDMI_MUTATION(adec_scaling) {
         if ((w[i] & 0xffe0fc00U) == 0x8b001400U) { w[i] = (w[i] & ~(0x3fU << 10)) | (6U << 10); return 1; }
     return 0;
 }
-/* cmp wI,#1 (before b.hi) -> nop. */
+/* The cmp wI,#1 before the bound branch: b.hi, or b.gt on ptl4tv.2. */
+static ed_u32 *adec_bound(ed_u32 *w, ed_u32 n) {
+    ed_u32 i, cond;
+    for (i = 0; i + 1 < n; i++) {
+        cond = w[i + 1] & 0xff00001fU;
+        if ((w[i] & 0xfffffc1fU) == 0x7100041fU && (cond == 0x54000008U || cond == 0x5400000cU)) return w + i;
+    }
+    return 0;
+}
+/* cmp wI,#1 -> nop. */
 HDMI_MUTATION(adec_no_bound) {
-    ed_u32 i;
+    ed_u32 *cmp = adec_bound(w, n);
     HDMI_UNUSED;
-    for (i = 0; i + 1 < n; i++)
-        if ((w[i] & 0xfffffc1fU) == 0x7100041fU && (w[i + 1] & 0xff00001fU) == 0x54000008U) { w[i] = NOP; return 1; }
-    return 0;
+    if (cmp) cmp[0] = NOP;
+    return cmp != 0;
 }
-/* The b.hi after cmp wI,#1 -> cond (b.gt as on ptl4tv.2: equivalent; b.ge would reject index 1). */
-static int adec_bound_cond(ed_u32 *w, ed_u32 n, ed_u32 cond) {
-    ed_u32 i;
-    for (i = 0; i + 1 < n; i++)
-        if ((w[i] & 0xfffffc1fU) == 0x7100041fU && (w[i + 1] & 0xff00001fU) == 0x54000008U) { w[i + 1] = (w[i + 1] & ~15U) | cond; return 1; }
-    return 0;
+/* b.hi <-> b.gt: equivalent. */
+HDMI_MUTATION(adec_bound_signed) {
+    ed_u32 *cmp = adec_bound(w, n);
+    HDMI_UNUSED;
+    if (cmp) cmp[1] ^= 4U;
+    return cmp != 0;
 }
-HDMI_MUTATION(adec_bound_signed) { HDMI_UNUSED; return adec_bound_cond(w, n, 0xc); }
-HDMI_MUTATION(adec_bound_ge) { HDMI_UNUSED; return adec_bound_cond(w, n, 0xa); }
+/* b.ge would reject index 1. */
+HDMI_MUTATION(adec_bound_ge) {
+    ed_u32 *cmp = adec_bound(w, n);
+    HDMI_UNUSED;
+    if (cmp) cmp[1] = (cmp[1] & ~15U) | 0xaU;
+    return cmp != 0;
+}
 /* The codec store: the first str wT,[xS,#off] after `add xS,xB,xA,lsl #5`. */
 static ed_u32 adec_store(const ed_u32 *w, ed_u32 n) {
     ed_u32 i, j;
@@ -1100,8 +1113,8 @@ static void hdmi_refusal_tests(const struct kernel *k, ed_u64 nonpcm, const stru
     hdmi_refuse(k, HF_alsa_decoder_codec, "ADEC slot scaling lsl #5 -> #6", "not found in alsa_decoder_codec", adec_scaling, adec_reason, nonpcm, good);
     hdmi_refuse(k, HF_alsa_decoder_start, "ADEC slot scaling changed in alsa_decoder_start only", "not found in alsa_decoder_start", adec_scaling, adec_reason, nonpcm, good);
     hdmi_refuse(k, HF_alsa_decoder_codec, "ADEC index bound check removed", "bound check", adec_no_bound, adec_reason, nonpcm, good);
-    hdmi_refuse(k, HF_alsa_decoder_codec, "ADEC index bound signed (b.gt) is not a refusal", 0, adec_bound_signed, adec_reason, nonpcm, good);
-    check("hdmi refusal", "ADEC 1 codec unchanged by a signed bound", hdmi_last.adec1_codec, good->adec1_codec);
+    hdmi_refuse(k, HF_alsa_decoder_codec, "ADEC index bound of the other signedness (b.hi/b.gt) is not a refusal", 0, adec_bound_signed, adec_reason, nonpcm, good);
+    check("hdmi refusal", "ADEC 1 codec unchanged by the bound's signedness", hdmi_last.adec1_codec, good->adec1_codec);
     hdmi_refuse(k, HF_alsa_decoder_codec, "ADEC index bound b.ge (rejects index 1)", "bound check", adec_bound_ge, adec_reason, nonpcm, good);
     hdmi_refuse(k, HF_alsa_decoder_codec, "codec store removed", "codec store", adec_no_store, adec_reason, nonpcm, good);
     hdmi_refuse(k, HF_alsa_decoder_codec, "a second 32-bit store through the slot", "more than one 32-bit store", adec_two_stores, adec_reason, nonpcm, good);
@@ -1439,6 +1452,9 @@ static void input_capture_tests(const struct kernel *kernel, const struct earc_h
         check(kernel->dir, "start compare oracle", layout->input_compare, 0xffffffc010d02170ULL);
         check(kernel->dir, "decoder lock oracle", layout->decoder_lock, 0xffffffc01232a470ULL);
         check(kernel->dir, "index register oracle", layout->input_index_reg, 26);
+    } else if (!strcmp(kernel->sha256, "0192cf4f875affcbd505732ecc13d5fc67b38ae16f09d132ab21cbebdfa22503")) {
+        /* G2 33.22.95 (ptl4tv.2): the table follows the slots (x19 + 0x110), not 32 bytes before them. */
+        check(kernel->dir, "input table oracle", layout->input_table, 0xffffffc0125f42f0ULL);
     } else {
         check(kernel->dir, "input table oracle", layout->input_table, layout->adec_base - 32);
     }
