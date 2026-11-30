@@ -531,7 +531,7 @@
   function doHd44(on) {
     if (on && !hd44Pending) {
       hd44Pending = true;
-      $("btnHd44On").textContent = "Press again: untested, stays loaded until restart";
+      $("btnHd44On").textContent = "Press again: plain DTS for now, module stays until restart";
       return;
     }
     toast(on ? "Turning on DTS-HD…" : "Turning off DTS-HD…", "busy");

@@ -91,7 +91,7 @@ check) are in [`webos25/README.md`](webos25/README.md).
 | **Test the patch** | Self-test and short sample playback for DTS in MP4, TS, M2TS and TrueHD in MKV |
 | **Show DTS tracks in apps** (experimental) | Makes apps such as Stremio and Kodi offer DTS tracks. Off by default |
 | **Send DTS to a receiver** (experimental) | Sends the DTS core to a receiver. Holds the **Full DTS-HD / TrueHD** option and, for soundbars that take Dolby but not DTS, **TrueHD only, decode DTS on the TV** |
-| **DTS-HD to an eARC receiver (webOS 6, untested)** | C1 only, very experimental: testers' C1s have loaded it, and not every file plays with sound yet |
+| **DTS-HD to an eARC receiver (webOS 6, in testing)** | C1 only. DTS-HD does not play on a C1 yet: for now it sends plain DTS while a new method is tested |
 
 ---
 
