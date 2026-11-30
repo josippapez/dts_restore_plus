@@ -14,6 +14,11 @@ LOG=/var/lib/webosbrew/dtsenabler/hd-4.4.log
 MYDTS=$HD44_DIR/libgstdtsdec.so
 SINK=/usr/lib/gstreamer-1.0/libgstlxaudiosink.so
 SINK_SHA256=a3e8dc6ad3ed584c29008ca48579eed94ac7b27284982648f9d65d2a32d26f8d
+# dtsddp also depends on how these two treat E-AC-3. From the same 03.53.45 firmware.
+ADEC=/usr/lib/gstreamer-1.0/libgstlxaudiodec.so
+ADEC_SHA256=e1f1e251ccfdb7317c29d18ff967bb9c4a645feb91c962c0e84bec5893c15b4c
+LXA=/usr/lib/liblxa.so.2.0.0
+LXA_SHA256=873a3784306be7ae206f447265a96fe038f75d3b897ee86de994b78315edd8ed
 # Our files go in $RUN, which only root can write: /tmp is open to every user.
 REG_TMP=$RUN/registry.bin
 # LG's registry path, which the CX boot hook has already bound its own registry over. Not
@@ -52,9 +57,9 @@ hd44_stop() {
   : > "$RUN/stopping" 2>/dev/null
   P=$(cat "$RUN/watcher.pid" 2>/dev/null)
   [ -n "$P" ] && kill "$P" 2>/dev/null
-  rm -f "$RUN/sound-output" "$RUN/watcher.pid" "$RUN/sink-ok" /var/lib/webosbrew/dts25/passthrough \
+  rm -f "$RUN/sound-output" "$RUN/watcher.pid" "$RUN/sink-ok" "$RUN/ddp-ok" /var/lib/webosbrew/dts25/passthrough \
     /var/lib/webosbrew/dts25/passthrough-hd
-  [ -f /tmp/gstcool.conf ] && sed '/^dtsdec=/d' /tmp/gstcool.conf > "$RUN/gstcool.conf" \
+  [ -f /tmp/gstcool.conf ] && sed '/^dtsdec=/d;/^dtsddp=/d' /tmp/gstcool.conf > "$RUN/gstcool.conf" \
     && cat "$RUN/gstcool.conf" > /tmp/gstcool.conf; rm -f "$RUN/gstcool.conf"
   # dtsdec stays registered until the next boot but decodes again: its markers are gone.
   hd44_log "stopped; dtsdec decodes again, earc_route stays loaded until reboot, idle without the lease"
@@ -66,12 +71,16 @@ if [ "${HD44:-}" = stop ]; then hd44_stop; exit 0; fi
 [ -f "$MYDTS" ] || { hd44_log "refused: $MYDTS missing"; exit 0; }
 mkdir -p "$RUN" && rm -f "$RUN/stopping"
 
-# dtsdec only arms the HD route when both markers exist and the sink is the analysed build.
+# dtsdec passes the DTS core with the first marker; dtsddp also needs the second one, and
+# LG's libraries to be the analysed builds.
 : > /var/lib/webosbrew/dts25/passthrough
 : > /var/lib/webosbrew/dts25/passthrough-hd
 SHA=$(sha256sum "$SINK" 2>/dev/null)
 if [ "${SHA%% *}" = "$SINK_SHA256" ]; then : > "$RUN/sink-ok"
 else hd44_log "HD refused: untested LG sink build (${SHA%% *})"; rm -f "$RUN/sink-ok"; fi
+SHA_ADEC=$(sha256sum "$ADEC" 2>/dev/null); SHA_LXA=$(sha256sum "$LXA" 2>/dev/null)
+if [ -f "$RUN/sink-ok" ] && [ "${SHA_ADEC%% *}" = "$ADEC_SHA256" ] && [ "${SHA_LXA%% *}" = "$LXA_SHA256" ]; then : > "$RUN/ddp-ok"
+else hd44_log "ddp-test refused: untested LG decoder or liblxa build (${SHA_ADEC%% *} ${SHA_LXA%% *})"; rm -f "$RUN/ddp-ok"; fi
 
 # LG ships no dtsdec on webOS 6. As on webOS 25, the registry is rescanned with our directory
 # added and bound over LG's, so the read-only /usr is never written.
@@ -104,6 +113,14 @@ if [ -f "$GC_TMP" ] && ! grep -q '^dtsdec=' "$GC_TMP"; then
   rm -f "$RUN/gstcool.conf"
   grep -q '^dtsdec=300$' "$GC_TMP" && hd44_log "dtsdec ranked 300, above avdec_dca" \
     || hd44_log "WARN could not rank dtsdec in $GC_TMP"
+fi
+# dtsddp is for testers: only with its marker does it go above dtsdec. Without the marker it
+# would be dtsdec in a bin, so every other TV keeps dtsdec itself.
+if [ -f "$HD44_DIR/ddp-test" ] && [ -f "$GC_TMP" ] && ! grep -q '^dtsddp=' "$GC_TMP"; then
+  sed 's/^\[rank\]$/[rank]\ndtsddp=310/' "$GC_TMP" > "$RUN/gstcool.conf" && cat "$RUN/gstcool.conf" > "$GC_TMP"
+  rm -f "$RUN/gstcool.conf"
+  grep -q '^dtsddp=310$' "$GC_TMP" && hd44_log "dtsddp ranked 310, above dtsdec (ddp-test)" \
+    || hd44_log "WARN could not rank dtsddp in $GC_TMP"
 fi
 
 P=$(cat "$RUN/watcher.pid" 2>/dev/null)

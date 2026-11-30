@@ -6,7 +6,7 @@
 # Same source as build.sh, compiled against Debian buster's GStreamer 1.14 and glibc
 # 2.28: gst_plugin_check_version() loads an older-minor plugin on a newer core, and a
 # binary linked against glibc 2.28 runs on webOS 6's 2.28. src/lgroute-4.4.c replaces
-# webOS 25's src/lgroute.c.
+# webOS 25's src/lgroute.c, and src/gstdtsddp.c (which includes gstdtsdec.c) adds dtsddp.
 #
 # Produces webos25/restore/4.4-out/libgstdtsdec.so. EXPERIMENTAL: no TV has run it;
 # it ships behind the app's opt-in only (see RELEASING.md).
@@ -56,7 +56,8 @@ docker run --rm -i -v "$HERE/src":/work:ro -v "$OUT":/out dts25-dtsdec-4.4-build
     CF=$(pkg-config --cflags gstreamer-1.0 gstreamer-audio-1.0 gstreamer-base-1.0)
     LB=$(pkg-config --libs   gstreamer-1.0 gstreamer-audio-1.0 gstreamer-base-1.0)
     arm-linux-gnueabi-gcc -std=gnu11 -shared -fPIC -O2 -Wall -Werror -D_GNU_SOURCE= -include compat-4.4.h \
-      -o /out/libgstdtsdec.so gstdtsdec.c lgroute-4.4.c lgroute-control.c \
+      -DLGROUTE_CONTROL_OUTPUT \
+      -o /out/libgstdtsdec.so gstdtsddp.c lgroute-4.4.c lgroute-control.c \
       -I/tmp/ffdca/include \
       -DVERSION='"1.14.0-webosdts-4.4"' -DPACKAGE='"gst-plugins-bad"' \
       -DGST_PACKAGE_NAME='"WebOS DTS restore"' \

@@ -152,6 +152,32 @@ int lgroute_control_unmixed (void)
   return lgroute_control_unmixed_why (why);
 }
 
+#ifdef LGROUTE_CONTROL_OUTPUT   /* gstdtsddp.c, webOS 6 only */
+int lgroute_control_get_output (long output[5])
+{
+  int fd = open ("/dev/snd/controlC0", O_RDONLY | O_CLOEXEC);
+  int ok = fd >= 0 && lgroute_control_read (fd, "Sndout EARC Outputtype", output, 5) == 0 && valid (output);
+  if (fd >= 0)
+    close (fd);
+  return ok ? 0 : -1;
+}
+
+int lgroute_control_set_output (const long output[5])
+{
+  struct snd_ctl_elem_value value;
+  int fd = open ("/dev/snd/controlC0", O_RDWR | O_CLOEXEC), ok = -1;
+  memset (&value, 0, sizeof value);
+  if (fd >= 0 && valid (output) && describe (fd, "Sndout EARC Outputtype", 5, &value.id) == 0) {
+    for (int i = 0; i < 5; i++)
+      value.value.integer.value[i] = output[i];
+    ok = ioctl (fd, SNDRV_CTL_IOCTL_ELEM_WRITE, &value) < 0 ? -1 : 0;
+  }
+  if (fd >= 0)
+    close (fd);
+  return ok;
+}
+#endif
+
 #ifdef LGROUTE_CONTROL_MAIN
 int main (int argc, char **argv)
 {

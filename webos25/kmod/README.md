@@ -615,7 +615,8 @@ mute/unmute. The removed userspace bypass unmute had left this path muted.
 ## Kernel 4.4 (webOS 6)
 
 `earc_route-4.4.ko` acts only while a process holds the `/dev/earc_route` lease
-(renderer index plus 1, as above) and `enabled` is 1. The load arms these hooks:
+(renderer index plus 1, as above) and `enabled` is 1. The app's `dtsdec` no longer takes it:
+its 8-channel PCM carrier was silent on a C1 and crashed audio DSP0. The load arms these hooks:
 
 | Hook | Does |
 |---|---|

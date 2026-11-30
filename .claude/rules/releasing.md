@@ -15,7 +15,7 @@ it does **not** rebuild from source. Two obligations follow:
      `gstadecswitch.h`, `edidaudio.c`, `edidaudio.h`, `gst116/gstdtsdec116.c` (the C1/G1
      dtsdec: re-verify it on a C1, not a C5)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`
-   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-gst116.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/compat-4.4.h`
+   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-gst116.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
    - the kernel module: `webos25/kmod/core/`, `platform/`, `target/`, `earc_route_brk.c`,
      `build.sh`, `build.py`
 

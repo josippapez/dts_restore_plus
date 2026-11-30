@@ -83,27 +83,32 @@ var TIMEOUTS = {
   "busybox before 1.30": '[ "$1" = -t ] || { echo "timeout: can\'t execute \'$1\': No such file or directory" >&2; exit 127; }; shift 2; exec "$@"',
   "busybox 1.30 and coreutils": 'case "$1" in -*) echo "timeout: invalid option -- \'${1#-}\'" >&2; exit 1;; esac; shift; exec "$@"',
 };
-Object.keys(TIMEOUTS).forEach(function (flavour) {
-test("init_4.4.sh binds the rescanned registry over one the CX hook already bound (" + flavour + " timeout)", function () {
+/* A TV's files under a temporary root, with init_4.4.sh rewritten to it. */
+function hd44Tv(flavour) {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-")));
   var bin = path.join(r, "bin"), live = path.join(r, "registry.bin");
+  exe(path.join(bin, "timeout"), TIMEOUTS[flavour]);
+  write(path.join(r, "var/lib/webosbrew/dts25/4.4/enabled"), "");
+  write(path.join(r, "var/lib/webosbrew/dts25/4.4/libgstdtsdec.so"), "dtsdec-4.4");
+  write(path.join(r, "var/lib/webosbrew/dts25/4.4/earc-route-load.sh"), "echo loaded");
+  write(live, "stock");
+  write(path.join(r, "proc/mounts"), "x " + live + " bind 0 0\n");
+  exe(path.join(bin, "uname"), "echo 4.4.84-229.kcl4tv.6");
+  exe(path.join(bin, "mount"), 'for a in "$@"; do s=$t; t=$a; done; echo "$s $t" >> "' + r + '/binds"');
+  exe(path.join(bin, "chown"), "exit 0");
+  exe(path.join(bin, "luna-send"), "exit 0");
+  exe(path.join(bin, "gst-inspect-1.0"), '[ "${GST_REGISTRY_UPDATE:-}" = yes ] && echo with-dtsdec > "$GST_REGISTRY_1_0"; [ -f "$GST_REGISTRY_1_0" ]');
+  var script = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")
+    .replace(/\/usr\/bin\/gst-inspect-1\.0/g, "gst-inspect-1.0")
+    .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/proc\/mounts|\/tmp\/|\/usr\/lib\//g, function (p) { return r + p; });
+  fs.mkdirSync(path.join(r, "tmp"));
+  write(path.join(r, "init_4.4.sh"), script, 0o755);
+  return {r: r, bin: bin, live: live};
+}
+Object.keys(TIMEOUTS).forEach(function (flavour) {
+test("init_4.4.sh binds the rescanned registry over one the CX hook already bound (" + flavour + " timeout)", function () {
+  var tv = hd44Tv(flavour), r = tv.r, bin = tv.bin, live = tv.live;
   try {
-    exe(path.join(bin, "timeout"), TIMEOUTS[flavour]);
-    write(path.join(r, "var/lib/webosbrew/dts25/4.4/enabled"), "");
-    write(path.join(r, "var/lib/webosbrew/dts25/4.4/libgstdtsdec.so"), "dtsdec-4.4");
-    write(path.join(r, "var/lib/webosbrew/dts25/4.4/earc-route-load.sh"), "echo loaded");
-    write(live, "stock");
-    write(path.join(r, "proc/mounts"), "x " + live + " bind 0 0\n");
-    exe(path.join(bin, "uname"), "echo 4.4.84-229.kcl4tv.6");
-    exe(path.join(bin, "mount"), 'for a in "$@"; do s=$t; t=$a; done; echo "$s $t" >> "' + r + '/binds"');
-    exe(path.join(bin, "chown"), "exit 0");
-    exe(path.join(bin, "luna-send"), "exit 0");
-    exe(path.join(bin, "gst-inspect-1.0"), '[ "${GST_REGISTRY_UPDATE:-}" = yes ] && echo with-dtsdec > "$GST_REGISTRY_1_0"; [ -f "$GST_REGISTRY_1_0" ]');
-    var script = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")
-      .replace(/\/usr\/bin\/gst-inspect-1\.0/g, "gst-inspect-1.0")
-      .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/proc\/mounts|\/tmp\/|\/usr\/lib\/gstreamer-1\.0/g, function (p) { return r + p; });
-    fs.mkdirSync(path.join(r, "tmp"));
-    write(path.join(r, "init_4.4.sh"), script, 0o755);
     // As the CX hook runs it: GST_REGISTRY_1_0 is the hook's copy, env.conf has LG's path.
     var copy = path.join(r, "tmp/gst_1_0_registry.arm.bin");
     write(copy, "cx");
@@ -115,4 +120,49 @@ test("init_4.4.sh binds the rescanned registry over one the CX hook already boun
     assert.strictEqual(fs.existsSync(path.join(r, "binds")) && fs.readFileSync(path.join(r, "binds"), "utf8"), reg + " " + live + "\n");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
+});
+
+// dtsddp drives LG's E-AC-3 decoder: only the analysed firmware and a tester's marker reach it.
+test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and its marker to be ranked", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var run = path.join(r, "run/dts25"), gc = path.join(r, "tmp/gstcool.conf");
+  var marker = path.join(r, "var/lib/webosbrew/dts25/4.4/ddp-test");
+  var GSTCOOL = "[buffering]\nlow=1\n\n[rank]\ndecproxy=300\n\n[sw_decoder]\navdec_dca=290\n";
+  var libs = {
+    "gstreamer-1.0/libgstlxaudiosink.so": "a3e8dc6ad3ed584c29008ca48579eed94ac7b27284982648f9d65d2a32d26f8d",
+    "gstreamer-1.0/libgstlxaudiodec.so": "e1f1e251ccfdb7317c29d18ff967bb9c4a645feb91c962c0e84bec5893c15b4c",
+    "liblxa.so.2.0.0": "873a3784306be7ae206f447265a96fe038f75d3b897ee86de994b78315edd8ed",
+  };
+  var lib = function (name) { return path.join(r, "usr/lib", name); };
+  var boot = function (env) {
+    var res = sh((env || "") + ' sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.strictEqual(res.stderr, "");
+  };
+  var ok = function (name) { return fs.existsSync(path.join(run, name)); };
+  try {
+    exe(path.join(tv.bin, "sha256sum"), 'printf "%s  %s\\n" "$(cat "$1")" "$1"');
+    Object.keys(libs).forEach(function (name) { write(lib(name), libs[name]); });
+    write(gc, GSTCOOL);
+    boot();
+    assert.ok(ok("sink-ok") && ok("ddp-ok"));
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL.replace("[rank]\n", "[rank]\ndtsdec=300\n"), "no marker: no dtsddp");
+    write(marker, "1\n");
+    boot(); boot();
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL.replace("[rank]\n", "[rank]\ndtsddp=310\ndtsdec=300\n"), "once, in [rank]");
+    Object.keys(libs).forEach(function (name) {
+      write(lib(name), "other");
+      boot();
+      assert.ok(!ok("ddp-ok"), name);
+      fs.unlinkSync(lib(name));
+      boot();
+      assert.ok(!ok("ddp-ok"), "no " + name);
+      write(lib(name), libs[name]);
+      boot();
+      assert.ok(ok("ddp-ok"));
+    });
+    boot("HD44=stop");
+    assert.ok(!ok("ddp-ok") && !ok("sink-ok"));
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });

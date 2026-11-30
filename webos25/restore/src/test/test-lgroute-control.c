@@ -42,6 +42,7 @@ static int fake_ioctl(int fd, unsigned long command, ...)
   else memcpy(value->value.integer.value,output,sizeof output);
   return 0;
 }
+#define LGROUTE_CONTROL_OUTPUT
 #define LGROUTE_PT LGROUTE_RUN "/passthrough"
 #define LGROUTE_HD LGROUTE_RUN "/passthrough-hd"
 #define ioctl fake_ioctl
@@ -98,6 +99,17 @@ int main(void)
   unsupported=1;assert(lgroute_control_unmix()<0&&writes==2);unsupported=0;
   output[2]=99;assert(lgroute_control_unmix()<0&&writes==2);
   memcpy(output,expected,sizeof output);
+  /* The whole word, for webOS 6's dtsddp: read and written as it is, garbage neither way. */
+  long word[5],dd[5]={2,5,0,0,0},bad[5]={2,0,0,0,0};
+  assert(!lgroute_control_get_output(word)&&!memcmp(word,expected,sizeof word));
+  assert(!lgroute_control_set_output(dd)&&writes==3&&!memcmp(output,dd,sizeof dd));
+  assert(lgroute_control_set_output(bad)<0&&writes==3);
+  write_fails=1;assert(lgroute_control_set_output(expected)<0&&writes==4);write_fails=0;
+  missing="Sndout EARC Outputtype";
+  assert(lgroute_control_get_output(word)<0&&lgroute_control_set_output(dd)<0&&writes==4);missing=NULL;
+  output[1]=0;assert(lgroute_control_get_output(word)<0);
+  open_fails=1;assert(lgroute_control_get_output(word)<0&&lgroute_control_set_output(dd)<0&&writes==4);open_fails=0;
+  memcpy(output,expected,sizeof output);
   sound_output("auto");char mode[64];assert(lgroute_sound_output(mode)&&!strcmp(mode,"auto"));
   assert(lgroute_core_output(mode)&&!strcmp(mode,"auto"));
   /* Optical carries the DTS core, never the HD carrier. */
@@ -110,6 +122,6 @@ int main(void)
   sound_output("auto");
   unlink(LGROUTE_PT);assert(!lgroute_control_receiver());
   unlink(LGROUTE_HD);unlink(LGROUTE_OUTPUT);assert(!lgroute_sound_output(mode));assert(!lgroute_core_output(mode));
-  puts("LG mixer: ABI, Pass Through only, optical core-only, mix-only writes and unavailable eARC with its reason pass");
+  puts("LG mixer: ABI, Pass Through only, optical core-only, mix-only writes, webOS 6 output word and unavailable eARC with its reason pass");
   return 0;
 }

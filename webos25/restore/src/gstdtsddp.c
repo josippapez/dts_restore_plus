@@ -1,0 +1,871 @@
+/* DTS-HD MA to an eARC receiver through LG's own E-AC-3 passthrough. Kernel 4.4 (webOS 6)
+ * only, EXPERIMENTAL: off without the test marker below, and no TV has run it.
+ *
+ * dtsddp is a bin around dtsdec. When ddp_decide() allows it, the first DTS frame switches
+ * the bin from dtsdec to
+ *     dts2eac3 ! ac3_audiodec
+ * dts2eac3 turns three DTS frames (3 x 512 samples) into one silent E-AC-3 frame (1536
+ * samples) and queues them as three 8192-byte IEC 61937 type IV bursts. For every E-AC-3
+ * frame LG's decoder pushes, on its one src pad, PCM and a bitstream (ES) buffer carrying
+ * buffer flag 1 << 17, which LG's sink hands whole to its ES renderer. The payload of that
+ * buffer is swapped for the queued bursts: 24576 bytes, a 192 kHz stereo carrier, for both.
+ *
+ * What cannot be paired goes out as zeros, and any surprise hands the stream back to
+ * dtsdec, so a fault is silence or the DTS core, never noise.
+ *
+ * gstdtsdec.c is included, not linked: the framing and packing below are its static
+ * functions, and sharing them through a header would change webOS 25's verified binary.
+ * SPDX-License-Identifier: LGPL-2.1-or-later */
+#include <gst/gst.h>
+#include <gst/base/gstadapter.h>
+
+static gboolean ddp_register (GstPlugin *plugin);
+#undef GST_ELEMENT_REGISTER
+#define GST_ELEMENT_REGISTER(e, p) (gst_element_register_##e (p) && ddp_register (p))
+#include "gstdtsdec.c"
+
+#include "eac3-silence.h"
+#include "lgroute-4.4.h"
+
+/* '1': LG's decoder runs on the silent frames and its ES buffers pass untouched, which
+ * measures them. '2': they are swapped. Anything else, or no file: plain dtsdec. */
+#ifndef DDP_MARKER
+#define DDP_MARKER "/var/lib/webosbrew/dts25/4.4/ddp-test"
+#endif
+/* Written by init_4.4.sh when LG's sink, decoder and liblxa are the analysed builds. */
+#define DDP_OK LGROUTE_RUN "/ddp-ok"
+
+#define DDP_RATE 192000
+#define DDP_FRAMES 3
+#define DDP_CORE_PERIOD 2048    /* dts_iec61937_pack()'s period for 512 samples */
+#define DDP_BURST 8192
+#define DDP_CHUNK (DDP_FRAMES * DDP_BURST)
+/* Pa Pb Pc Pd, then the DTS-HD start code and length. */
+#define DDP_MAX_FRAME (DDP_BURST - 8 - 12)
+#define DDP_GROUP (32 * GST_MSECOND)
+#define DDP_RESYNC (100 * GST_MSECOND)
+#define DDP_MAX_BAD 6
+/* 4 s. liblxa takes at most 0.5 s of E-AC-3 ahead (1 s when sped up). */
+#define DDP_MAX_QUEUE 128
+/* LG's decoder marks a bitstream buffer with this. */
+#define DDP_FLAG_ES (1u << 17)
+
+/* LG's own word for E-AC-3 in Pass Through: st, ct, channel, rate, mix. */
+static const long ddp_output[5] = { 2, 5, 0, 0, 0 };
+
+typedef struct
+{
+  GstClockTime pts;
+  guint8 data[DDP_CHUNK];
+} DdpChunk;
+
+typedef struct
+{
+  GstBin parent;
+  GstPad *sinkpad, *srcpad;
+  GstElement *dtsdec;
+  GstElement *conv, *adec;      /* NULL until the bin switches to DDP */
+  GstElement *lgsink;
+  GstPad *lgpad;
+  gulong lgprobe;
+  guint index;
+  gint mode;
+  gboolean decided;
+  gint waited;                  /* buffers without a DTS core before the decision */
+
+  /* LG's decoder pushes from its own thread. */
+  GMutex lock;
+  gboolean armed;               /* the DDP chain is the one linked, not parked */
+  const gchar *failed;          /* why dtsdec takes over at the next DTS buffer */
+  gboolean lost;                /* the sound output stopped being the receiver */
+  gboolean unpaired_logged;
+  GQueue chunks;
+  long start[5], seen[5];
+  gboolean wrote;
+  guint rewrites, lines;
+  gint64 wrote_at, logged_at, stats_at;
+  guint groups, core_only, bad, es, pcm, swapped, zeroed, dropped, overflow;
+} GstDtsDdp;
+typedef struct { GstBinClass parent; } GstDtsDdpClass;
+
+typedef struct
+{
+  GstElement parent;
+  GstPad *sinkpad, *srcpad;
+  GstDtsDdp *ddp;               /* the bin, which outlives its child */
+  GstAdapter *adapter;
+  AVFormatContext *mux;
+  AVPacket *pkt;
+  DdpChunk *chunk;              /* the group being filled; unfilled slots are zero */
+  gint frames;
+  gint bad;                     /* consecutive slots left silent */
+  GstClockTime next_pts;        /* the next group's, NONE to take the source's */
+  gboolean discont;
+} GstDts2Eac3;
+typedef struct { GstElementClass parent; } GstDts2Eac3Class;
+
+GType gst_dtsddp_get_type (void);
+GType gst_dts2eac3_get_type (void);
+G_DEFINE_TYPE (GstDtsDdp, gst_dtsddp, GST_TYPE_BIN)
+G_DEFINE_TYPE (GstDts2Eac3, gst_dts2eac3, GST_TYPE_ELEMENT)
+
+/* ---- shared between the two elements ---- */
+
+static void
+ddp_fail (GstDtsDdp * self, const gchar * reason)
+{
+  g_mutex_lock (&self->lock);
+  if (!self->failed) {
+    self->failed = reason;
+    lgroute_log ("ddp: failed: %s", reason);
+  }
+  g_mutex_unlock (&self->lock);
+}
+
+static void
+ddp_queue (GstDtsDdp * self, DdpChunk * chunk)
+{
+  g_mutex_lock (&self->lock);
+  self->groups++;
+  g_queue_push_tail (&self->chunks, chunk);
+  if (g_queue_get_length (&self->chunks) > DDP_MAX_QUEUE) {
+    g_free (g_queue_pop_head (&self->chunks));
+    self->overflow++;
+  }
+  g_mutex_unlock (&self->lock);
+}
+
+static void
+ddp_clear (GstDtsDdp * self)
+{
+  g_mutex_lock (&self->lock);
+  while (!g_queue_is_empty (&self->chunks))
+    g_free (g_queue_pop_head (&self->chunks));
+  g_mutex_unlock (&self->lock);
+}
+
+/* Takes the chunk whose PTS is nearest, and drops the ones queued before it. NULL, with
+ * the queue kept, when none is within half a group. Called with the lock held. */
+static DdpChunk *
+ddp_take (GstDtsDdp * self, GstClockTime pts)
+{
+  GList *best = NULL;
+  GstClockTimeDiff nearest = 0;
+
+  for (GList * l = GST_CLOCK_TIME_IS_VALID (pts) ? self->chunks.head : NULL; l; l = l->next) {
+    GstClockTimeDiff diff = ABS (GST_CLOCK_DIFF (pts, ((DdpChunk *) l->data)->pts));
+    if (!best || diff < nearest) {
+      best = l;
+      nearest = diff;
+    }
+  }
+  if (!best || nearest > (GstClockTimeDiff) (DDP_GROUP / 2)) {
+    if (!self->unpaired_logged)
+      lgroute_log ("ddp: no bursts for the ES buffer at %" GST_TIME_FORMAT " (%u queued, the first at %"
+          GST_TIME_FORMAT ")", GST_TIME_ARGS (pts), g_queue_get_length (&self->chunks),
+          GST_TIME_ARGS (self->chunks.head ? ((DdpChunk *) self->chunks.head->data)->pts
+              : GST_CLOCK_TIME_NONE));
+    self->unpaired_logged = TRUE;
+    return NULL;
+  }
+  while (self->chunks.head != best)
+    g_free (g_queue_pop_head (&self->chunks));
+  return g_queue_pop_head (&self->chunks);
+}
+
+/* Reads LG's eARC output word, logs what changed, and writes LG's own E-AC-3 value over one
+ * with which liblxa does not connect its ES renderer (it decides in lxao_play). point names
+ * a set-up step for the log; set_up writes whatever the pace, and a rewrite while buffers
+ * flow happens at most 3 times, 1 s apart. TRUE while LG does not mix eARC. A parked
+ * decoder must not write: ddp_fall_back() clears armed, then puts LG's word back. */
+static gboolean
+ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
+{
+  gint64 now = g_get_monotonic_time ();
+  long out[5];
+  gboolean ok;
+
+  g_mutex_lock (&self->lock);
+  ok = self->armed && lgroute_control_get_output (out) == 0;
+  if (ok && (point || (memcmp (out, self->seen, sizeof out)
+              && now - self->logged_at >= G_TIME_SPAN_SECOND && self->lines < 20))) {
+    lgroute_log ("ddp: eARC output %ld,%ld,%ld,%ld,%ld (%s)", out[0], out[1], out[2], out[3],
+        out[4], point ? point : "changed");
+    memcpy (self->seen, out, sizeof out);
+    self->logged_at = now;
+    self->lines++;
+  }
+  if (ok && out[4] == 0 && out[0] != 1 && !(out[0] == 2 && out[1] >= 5 && out[1] <= 7)
+      && (set_up || (!point && self->rewrites < 3
+              && now - self->wrote_at >= G_TIME_SPAN_SECOND))) {
+    if (!set_up)
+      self->rewrites++;
+    self->wrote = TRUE;
+    self->wrote_at = now;
+    lgroute_log ("ddp: eARC output set to LG's E-AC-3 value: %s",
+        lgroute_control_set_output (ddp_output) == 0 ? "accepted" : "refused");
+  }
+  g_mutex_unlock (&self->lock);
+  return ok && out[4] == 0;
+}
+
+/* Puts the word LG had back, unless LG has changed it since. */
+static void
+ddp_restore (GstDtsDdp * self)
+{
+  long out[5];
+
+  g_mutex_lock (&self->lock);
+  if (self->wrote && lgroute_control_get_output (out) == 0
+      && !memcmp (out, ddp_output, sizeof out))
+    lgroute_log ("ddp: eARC output back to %ld,%ld,%ld,%ld,%ld: %s", self->start[0],
+        self->start[1], self->start[2], self->start[3], self->start[4],
+        lgroute_control_set_output (self->start) == 0 ? "accepted" : "refused");
+  self->wrote = FALSE;
+  g_mutex_unlock (&self->lock);
+}
+
+/* ---- dts2eac3 ---- */
+
+static AVFormatContext *
+ddp_muxer (void)
+{
+  AVFormatContext *mux = NULL;
+  AVStream *st;
+  guint8 *hdr = NULL;
+  gboolean ok = avformat_alloc_output_context2 (&mux, NULL, "spdif", NULL) >= 0
+      && (st = avformat_new_stream (mux, NULL)) && avio_open_dyn_buf (&mux->pb) >= 0;
+
+  if (ok) {
+    st->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
+    st->codecpar->codec_id = AV_CODEC_ID_DTS;
+    st->codecpar->sample_rate = 48000;
+    ok = av_opt_set_int (mux->priv_data, "dtshd_rate", DDP_RATE, 0) >= 0
+        && av_opt_set_int (mux->priv_data, "dtshd_fallback_time", 0, 0) >= 0
+        && av_opt_set (mux->priv_data, "spdif_flags", "be", 0) >= 0
+        && avformat_write_header (mux, NULL) >= 0;
+    avio_close_dyn_buf (mux->pb, &hdr);
+    av_free (hdr);
+    mux->pb = NULL;
+  }
+  if (!ok) {
+    avformat_free_context (mux);
+    mux = NULL;
+  }
+  return mux;
+}
+
+/* One burst into out. spdif_header_dts4() sends a frame too large for the period as its
+ * core alone; the core is asked for here, so that a burst holds exactly what was asked or
+ * is not used. FALSE leaves the slot silent. */
+static gboolean
+dts2eac3_burst (GstDts2Eac3 * self, const guint8 * d, gsize size, guint8 * out)
+{
+  gboolean core_only = size > DDP_MAX_FRAME, ok;
+  guint8 *data = NULL;
+  gint len;
+
+  if (core_only)
+    size = dts_core_size (d, (gint) size);
+  if (avio_open_dyn_buf (&self->mux->pb) < 0)
+    return FALSE;
+  self->pkt->data = (guint8 *) d;
+  self->pkt->size = (int) size;
+  ok = av_write_frame (self->mux, self->pkt) >= 0;
+  self->pkt->data = NULL;
+  self->pkt->size = 0;
+  len = avio_close_dyn_buf (self->mux->pb, &data);
+  self->mux->pb = NULL;
+  ok = ok && len == DDP_BURST && GST_READ_UINT16_BE (data + DTS_HD_LEN_OFFSET) == size;
+  if (ok)
+    memcpy (out, data, DDP_BURST);
+  av_free (data);
+  if (ok && core_only) {
+    g_mutex_lock (&self->ddp->lock);
+    if (!self->ddp->core_only++)
+      lgroute_log ("ddp: a DTS-HD frame does not fit its burst, sending its core");
+    g_mutex_unlock (&self->ddp->lock);
+  }
+  return ok;
+}
+
+/* Queues the group, the slots still empty as zero bursts, and sends its E-AC-3 frame. The
+ * chunk is queued first: LG's decoder may answer before the push returns. */
+static GstFlowReturn
+dts2eac3_push_group (GstDts2Eac3 * self)
+{
+  GstBuffer *out;
+  GstFlowReturn ret;
+
+  if (self->frames == 0)
+    return GST_FLOW_OK;
+  out = gst_buffer_new_allocate (NULL, sizeof eac3_silence, NULL);
+  gst_buffer_fill (out, 0, eac3_silence, sizeof eac3_silence);
+  GST_BUFFER_PTS (out) = self->chunk->pts = self->next_pts;
+  GST_BUFFER_DURATION (out) = DDP_GROUP;
+  if (self->discont)
+    GST_BUFFER_FLAG_SET (out, GST_BUFFER_FLAG_DISCONT);
+  ddp_queue (self->ddp, self->chunk);
+  self->chunk = g_new0 (DdpChunk, 1);
+  self->frames = 0;
+  self->discont = FALSE;
+  self->next_pts += DDP_GROUP;
+
+  ret = gst_pad_push (self->srcpad, out);
+  if (ret == GST_FLOW_ERROR || ret == GST_FLOW_NOT_NEGOTIATED) {
+    ddp_fail (self->ddp, "LG's decoder refused an E-AC-3 frame");
+    ret = GST_FLOW_OK;
+  }
+  return ret;
+}
+
+/* One frame into the next slot. Groups run in 32 ms steps from the first frame's PTS; only
+ * a source PTS more than 100 ms off that line starts a new one, in a new group. */
+static GstFlowReturn
+dts2eac3_frame (GstDts2Eac3 * self, const guint8 * d, gsize size, GstClockTime pts)
+{
+  GstFlowReturn ret = GST_FLOW_OK;
+  GstClockTime expected = self->next_pts + self->frames * (DDP_GROUP / DDP_FRAMES);
+
+  if (!GST_CLOCK_TIME_IS_VALID (self->next_pts) || (GST_CLOCK_TIME_IS_VALID (pts)
+          && ABS (GST_CLOCK_DIFF (expected, pts)) > (GstClockTimeDiff) DDP_RESYNC)) {
+    ret = dts2eac3_push_group (self);
+    self->next_pts = GST_CLOCK_TIME_IS_VALID (pts) ? pts : 0;
+    self->discont = TRUE;
+  }
+
+  if (dts_iec61937_pack (d, size, NULL, 0) == DDP_CORE_PERIOD
+      && dts2eac3_burst (self, d, size, self->chunk->data + self->frames * DDP_BURST)) {
+    self->bad = 0;
+  } else {
+    g_mutex_lock (&self->ddp->lock);
+    self->ddp->bad++;
+    g_mutex_unlock (&self->ddp->lock);
+    if (++self->bad > DDP_MAX_BAD)
+      ddp_fail (self->ddp, "the DTS frames are no longer 512 samples at 48 kHz");
+  }
+  if (++self->frames == DDP_FRAMES && ret == GST_FLOW_OK)
+    ret = dts2eac3_push_group (self);
+  return ret;
+}
+
+/* Ends the current timeline: the group is padded and sent, half a frame is dropped. */
+static GstFlowReturn
+dts2eac3_break (GstDts2Eac3 * self)
+{
+  GstFlowReturn ret = dts2eac3_push_group (self);
+
+  gst_adapter_clear (self->adapter);
+  self->next_pts = GST_CLOCK_TIME_NONE;
+  return ret;
+}
+
+static GstFlowReturn
+dts2eac3_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
+{
+  GstDts2Eac3 *self = (GstDts2Eac3 *) parent;
+  GstFlowReturn ret = GST_FLOW_OK;
+  gsize avail;
+
+  if (GST_BUFFER_IS_DISCONT (buffer))
+    ret = dts2eac3_break (self);
+  gst_adapter_push (self->adapter, buffer);
+  while (ret == GST_FLOW_OK && (avail = gst_adapter_available (self->adapter)) >= 4) {
+    const guint8 *d = gst_adapter_map (self->adapter, avail);
+    gsize junk = 0;
+    gint len = 0;
+
+    while (avail - junk >= 4 && !(len = dts_frame_size (d + junk, (gint) (avail - junk))))
+      junk++;
+    gst_adapter_unmap (self->adapter);
+    gst_adapter_flush (self->adapter, junk);
+    avail -= junk;
+    if (len <= 0 || (gsize) len > avail)
+      break;
+    guint64 distance;
+    GstClockTime pts = gst_adapter_prev_pts (self->adapter, &distance);
+    d = gst_adapter_map (self->adapter, len);
+    ret = dts2eac3_frame (self, d, len, distance == 0 ? pts : GST_CLOCK_TIME_NONE);
+    gst_adapter_unmap (self->adapter);
+    gst_adapter_flush (self->adapter, len);
+  }
+  return ret;
+}
+
+static gboolean
+dts2eac3_event (GstPad * pad, GstObject * parent, GstEvent * event)
+{
+  GstDts2Eac3 *self = (GstDts2Eac3 *) parent;
+  gboolean ret;
+
+  switch (GST_EVENT_TYPE (event)) {
+    case GST_EVENT_CAPS:
+    {
+      GstCaps *caps = gst_caps_new_simple ("audio/x-eac3", "framed", G_TYPE_BOOLEAN, TRUE,
+          "parsed", G_TYPE_BOOLEAN, TRUE, "rate", G_TYPE_INT, 48000,
+          "channels", G_TYPE_INT, 2, NULL);
+      gst_event_unref (event);
+      ret = gst_pad_push_event (self->srcpad, gst_event_new_caps (caps));
+      gst_caps_unref (caps);
+      return ret;
+    }
+    case GST_EVENT_SEGMENT:
+    case GST_EVENT_EOS:
+      dts2eac3_break (self);
+      break;
+    case GST_EVENT_FLUSH_STOP:
+      ret = gst_pad_event_default (pad, parent, event);
+      gst_adapter_clear (self->adapter);
+      memset (self->chunk, 0, sizeof *self->chunk);
+      self->frames = 0;
+      self->bad = 0;
+      self->next_pts = GST_CLOCK_TIME_NONE;
+      /* After LG's decoder was flushed: what it still had must not take the new bursts. */
+      ddp_clear (self->ddp);
+      return ret;
+    default:
+      break;
+  }
+  return gst_pad_event_default (pad, parent, event);
+}
+
+static GstStaticPadTemplate dts2eac3_src = GST_STATIC_PAD_TEMPLATE ("src", GST_PAD_SRC,
+    GST_PAD_ALWAYS, GST_STATIC_CAPS ("audio/x-eac3"));
+
+static void
+gst_dts2eac3_init (GstDts2Eac3 * self)
+{
+  self->sinkpad = gst_pad_new_from_static_template (&sink_factory, "sink");
+  gst_pad_set_chain_function (self->sinkpad, dts2eac3_chain);
+  gst_pad_set_event_function (self->sinkpad, dts2eac3_event);
+  gst_element_add_pad (GST_ELEMENT (self), self->sinkpad);
+  self->srcpad = gst_pad_new_from_static_template (&dts2eac3_src, "src");
+  gst_element_add_pad (GST_ELEMENT (self), self->srcpad);
+  self->adapter = gst_adapter_new ();
+  self->mux = ddp_muxer ();
+  self->pkt = av_packet_alloc ();
+  self->chunk = g_new0 (DdpChunk, 1);
+  self->next_pts = GST_CLOCK_TIME_NONE;
+}
+
+static void
+gst_dts2eac3_finalize (GObject * object)
+{
+  GstDts2Eac3 *self = (GstDts2Eac3 *) object;
+
+  g_object_unref (self->adapter);
+  avformat_free_context (self->mux);
+  av_packet_free (&self->pkt);
+  g_free (self->chunk);
+  G_OBJECT_CLASS (gst_dts2eac3_parent_class)->finalize (object);
+}
+
+static void
+gst_dts2eac3_class_init (GstDts2Eac3Class * klass)
+{
+  GstElementClass *element = GST_ELEMENT_CLASS (klass);
+
+  G_OBJECT_CLASS (klass)->finalize = gst_dts2eac3_finalize;
+  gst_element_class_add_static_pad_template (element, &sink_factory);
+  gst_element_class_add_static_pad_template (element, &dts2eac3_src);
+  gst_element_class_set_static_metadata (element, "DTS to silent E-AC-3", "Codec/Parser/Audio",
+      "Drives LG's E-AC-3 decoder while DTS-HD bursts wait for its bitstream output",
+      "DTS restore");
+}
+
+/* ---- dtsddp ---- */
+
+static void
+ddp_target (GstDtsDdp * self, GstElement * first, GstElement * last)
+{
+  GstPad *pad = gst_element_get_static_pad (first, "sink");
+
+  gst_ghost_pad_set_target (GST_GHOST_PAD (self->sinkpad), pad);
+  gst_object_unref (pad);
+  pad = gst_element_get_static_pad (last, "src");
+  gst_ghost_pad_set_target (GST_GHOST_PAD (self->srcpad), pad);
+  gst_object_unref (pad);
+}
+
+/* What LG's decoder pushes, on its own thread; once parked, nothing of it goes on. */
+static GstPadProbeReturn
+ddp_decoded (GstPad * pad, GstPadProbeInfo * info, gpointer data)
+{
+  GstDtsDdp *self = data;
+  GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER (info);
+  gboolean es = GST_BUFFER_FLAG_IS_SET (buffer, DDP_FLAG_ES);
+  gsize size = gst_buffer_get_size (buffer);
+  gboolean receiver = lgroute_control_receiver ();
+  gboolean unmixed = ddp_control (self, NULL, FALSE);
+  gint64 now = g_get_monotonic_time ();
+  GstPadProbeReturn ret = GST_PAD_PROBE_OK;
+  DdpChunk *chunk = NULL;
+  gboolean swap = FALSE, zero = FALSE;
+
+  g_mutex_lock (&self->lock);
+  if (!self->armed) {
+    g_mutex_unlock (&self->lock);
+    return GST_PAD_PROBE_DROP;
+  }
+  if (!receiver && !self->lost) {
+    self->lost = TRUE;
+    lgroute_log ("ddp: sound output is no longer the receiver, silence until the next stream");
+  }
+  if (es) {
+    if (self->es++ < 3) {
+      guint8 head[8] = { 0 };
+      gst_buffer_extract (buffer, 0, head, sizeof head);
+      lgroute_log ("ddp: ES buffer, %" G_GSIZE_FORMAT " bytes, %02x%02x%02x%02x%02x%02x%02x%02x, pts %"
+          GST_TIME_FORMAT, size, head[0], head[1], head[2], head[3], head[4], head[5], head[6],
+          head[7], GST_TIME_ARGS (GST_BUFFER_PTS (buffer)));
+    }
+    chunk = ddp_take (self, GST_BUFFER_PTS (buffer));
+    if (self->mode == 2) {
+      if (size != DDP_CHUNK && !self->failed) {
+        self->failed = "LG's ES buffer is not 24576 bytes";
+        lgroute_log ("ddp: failed: LG's ES buffer is %" G_GSIZE_FORMAT " bytes, not %d", size, DDP_CHUNK);
+      }
+      if (self->failed)
+        ret = GST_PAD_PROBE_DROP;
+      else
+        zero = !(swap = chunk && unmixed && !self->lost);
+    }
+  } else {
+    self->pcm++;
+    zero = self->lost;
+  }
+
+  if (swap || zero) {
+    GST_PAD_PROBE_INFO_DATA (info) = buffer = gst_buffer_make_writable (buffer);
+    if ((swap ? gst_buffer_fill (buffer, 0, chunk->data, size)
+            : gst_buffer_memset (buffer, 0, 0, size)) != size)
+      ret = GST_PAD_PROBE_DROP;
+  }
+  self->swapped += swap;
+  self->zeroed += es && zero;
+  self->dropped += ret == GST_PAD_PROBE_DROP;
+  if (now - self->stats_at >= 10 * G_TIME_SPAN_SECOND) {
+    if (self->stats_at)
+      lgroute_log ("ddp: %u groups, %u core-only and %u bad frames; %u ES buffers (%u swapped, %u zeroed, "
+          "%u dropped), %u PCM; %u queued, %u lost", self->groups, self->core_only, self->bad, self->es,
+          self->swapped, self->zeroed, self->dropped, self->pcm, g_queue_get_length (&self->chunks),
+          self->overflow);
+    self->stats_at = now;
+  }
+  g_mutex_unlock (&self->lock);
+  g_free (chunk);
+  return ret;
+}
+
+/* LG's sink opens its renderer for new caps, so the output word is checked here too. */
+static GstPadProbeReturn
+ddp_sink_event (GstPad * pad, GstPadProbeInfo * info, gpointer data)
+{
+  GstDtsDdp *self = data;
+  GstElement *sink = GST_PAD_PARENT (pad);
+  GstCaps *caps = NULL;
+  gchar *text;
+  guint index = 0;
+  gboolean mixer = FALSE, pcm = FALSE, armed;
+
+  if (GST_EVENT_TYPE (GST_PAD_PROBE_INFO_EVENT (info)) != GST_EVENT_CAPS)
+    return GST_PAD_PROBE_OK;
+  g_mutex_lock (&self->lock);
+  armed = self->armed;
+  g_mutex_unlock (&self->lock);
+  if (!armed)
+    return GST_PAD_PROBE_OK;
+  gst_event_parse_caps (GST_PAD_PROBE_INFO_EVENT (info), &caps);
+  text = gst_caps_to_string (caps);
+  g_object_get (sink, "index", &index, "mixer", &mixer, "pcm-multi-ch", &pcm, NULL);
+  lgroute_log ("ddp: caps reach %s%u, PCM bypass %s: %s", mixer ? "AMIXER" : "ADEC", index,
+      pcm ? "on" : "off", text);
+  g_free (text);
+  if (mixer || pcm || index != self->index)
+    ddp_fail (self, "LG's sink is not the one the stream started on");
+  ddp_control (self, "caps", TRUE);
+  return GST_PAD_PROBE_OK;
+}
+
+/* Back to dtsdec, on the streaming thread. LG's decoder is only parked, unlinked and
+ * locked in its state: as gstadecswitch.c measured on a C5, taking one to NULL while a
+ * flush can reach it kills the audio DSP. ddp_stop() does that once the bin left PAUSED. */
+static void
+ddp_fall_back (GstDtsDdp * self)
+{
+  lgroute_log ("ddp: dtsdec takes over: %s", self->failed);
+  g_mutex_lock (&self->lock);
+  self->armed = FALSE;
+  g_mutex_unlock (&self->lock);
+  ddp_restore (self);
+  gst_element_set_locked_state (self->conv, TRUE);
+  gst_element_set_locked_state (self->adec, TRUE);
+  gst_element_set_locked_state (self->dtsdec, FALSE);
+  gst_element_sync_state_with_parent (self->dtsdec);
+  ddp_target (self, self->dtsdec, self->dtsdec);
+}
+
+/* Nothing streams through the DDP chain any more: it never started, or the bin left PAUSED. */
+static void
+ddp_stop (GstDtsDdp * self)
+{
+  if (!self->conv)
+    return;
+  g_mutex_lock (&self->lock);
+  self->armed = FALSE;
+  g_mutex_unlock (&self->lock);
+  ddp_restore (self);
+  if (self->lgpad && self->lgprobe)
+    gst_pad_remove_probe (self->lgpad, self->lgprobe);
+  self->lgprobe = 0;
+  g_clear_object (&self->lgpad);
+  g_clear_object (&self->lgsink);
+  ddp_target (self, self->dtsdec, self->dtsdec);
+  gst_element_set_state (self->adec, GST_STATE_NULL);
+  gst_element_set_state (self->conv, GST_STATE_NULL);
+  gst_bin_remove_many (GST_BIN (self), self->conv, self->adec, NULL);
+  gst_element_set_locked_state (self->dtsdec, FALSE);
+  self->conv = self->adec = NULL;
+  ddp_clear (self);
+  lgroute_log ("ddp: stopped after %u groups (%u core-only, %u bad frames), %u ES buffers "
+      "(%u swapped, %u zeroed, %u dropped), %u PCM, %u lost", self->groups, self->core_only,
+      self->bad, self->es, self->swapped, self->zeroed, self->dropped, self->pcm, self->overflow);
+}
+
+/* The bin is at PAUSED or above, or on its way. FALSE leaves dtsdec in place. */
+static gboolean
+ddp_start (GstDtsDdp * self)
+{
+  GstElement *conv = gst_element_factory_make ("dts2eac3", NULL);
+  GstElement *adec = gst_element_factory_make ("ac3_audiodec", NULL);
+  GstPad *pad;
+
+  if (!conv || !((GstDts2Eac3 *) conv)->mux || !adec
+      || !g_object_class_find_property (G_OBJECT_GET_CLASS (adec), "index")) {
+    g_clear_object (&conv);
+    g_clear_object (&adec);
+    return FALSE;
+  }
+  ((GstDts2Eac3 *) conv)->ddp = self;
+  g_object_set (adec, "index", self->index, NULL);
+  self->conv = conv;
+  self->adec = adec;
+  gst_bin_add_many (GST_BIN (self), conv, adec, NULL);
+
+  pad = gst_element_get_static_pad (adec, "src");
+  gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, ddp_decoded, self, NULL);
+  gst_object_unref (pad);
+  self->lgpad = gst_element_get_static_pad (self->lgsink, "sink");
+  self->lgprobe = gst_pad_add_probe (self->lgpad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
+      ddp_sink_event, gst_object_ref (self), gst_object_unref);
+  g_mutex_lock (&self->lock);
+  self->armed = TRUE;
+  g_mutex_unlock (&self->lock);
+  lgroute_control_get_output (self->start);
+  ddp_control (self, "arm", TRUE);
+
+  if (!gst_element_link (conv, adec) || !gst_element_sync_state_with_parent (adec)
+      || !gst_element_sync_state_with_parent (conv)) {
+    ddp_stop (self);
+    return FALSE;
+  }
+  ddp_target (self, conv, adec);
+  /* dtsdec still holds this stream's first segment; ddp_fall_back() needs it without. */
+  gst_element_set_locked_state (self->dtsdec, TRUE);
+  gst_element_set_state (self->dtsdec, GST_STATE_READY);
+  return TRUE;
+}
+
+static gint
+ddp_mode (void)
+{
+  FILE *file = fopen (DDP_MARKER, "r");
+  gint c = file ? fgetc (file) : 0;
+
+  if (file)
+    fclose (file);
+  return c == '1' ? 1 : c == '2' ? 2 : 0;
+}
+
+/* NULL when the stream may go out over E-AC-3, with the sink held, else why not. */
+static const gchar *
+ddp_refusal (GstDtsDdp * self, const guint8 * d, gsize size, gchar why[LGROUTE_WHY])
+{
+  gboolean mixer = TRUE, pcm = TRUE;
+  gint core, frame;
+
+  if (!(self->mode = ddp_mode ()))
+    return "no test marker";
+  if (!lgroute_control_receiver ())
+    return "sound output is not an eARC receiver in Pass Through";
+  if (access (DDP_OK, F_OK))
+    return "LG's audio libraries are not the analysed builds";
+  if (dtsdec_decode_dts (LGROUTE_HD, DTS_DECODE_MARKER))
+    return "DTS is set to decode";
+  core = dts_core_size (d, (gint) size);
+  frame = dts_frame_size (d, (gint) size);
+  if (dts_iec61937_pack (d, size, NULL, 0) != DDP_CORE_PERIOD || frame <= core
+      || (gsize) frame > size)
+    return "not a 48 kHz DTS-HD frame with a 512-sample core";
+  if (lgroute_control_unmixed_why (why) < 0)
+    return why;
+  if (!(self->lgsink = lgroute_sink (GST_ELEMENT (self))))
+    return "no LG sink";
+  g_object_get (self->lgsink, "index", &self->index, "mixer", &mixer, "pcm-multi-ch", &pcm, NULL);
+  if (mixer || self->index > 1 || pcm) {
+    g_snprintf (why, LGROUTE_WHY, "LG's sink is %s%u%s", mixer ? "AMIXER" : "ADEC", self->index,
+        pcm ? " with PCM bypass" : "");
+    return why;
+  }
+  return NULL;
+}
+
+/* Once per stream, on its first buffer that starts with a DTS core: as dtsdec, at most 8
+ * stray ones before it are let through. */
+static void
+ddp_decide (GstDtsDdp * self, GstBuffer * buffer)
+{
+  gchar why[LGROUTE_WHY] = "";
+  const gchar *refusal;
+  GstMapInfo map;
+
+  if (!gst_buffer_map (buffer, &map, GST_MAP_READ))
+    return;
+  if (ddp_mode () && dts_core_size (map.data, (gint) map.size) <= 0 && self->waited++ < 8) {
+    gst_buffer_unmap (buffer, &map);
+    return;
+  }
+  self->decided = TRUE;
+  refusal = ddp_refusal (self, map.data, map.size, why);
+  gst_buffer_unmap (buffer, &map);
+  if (!refusal && !ddp_start (self))
+    refusal = "LG's E-AC-3 decoder did not start";
+  if (!refusal) {
+    lgroute_log ("ddp: armed on ADEC%u, mode %d", self->index, self->mode);
+    return;
+  }
+  g_clear_object (&self->lgsink);
+  lgroute_log ("ddp: not used: %s", refusal);
+}
+
+/* The bin's input, on the streaming thread: the one place the inner decoder is switched. */
+static GstPadProbeReturn
+ddp_input (GstPad * pad, GstPadProbeInfo * info, gpointer data)
+{
+  GstDtsDdp *self = data;
+  gboolean lost, fall_back;
+
+  g_mutex_lock (&self->lock);
+  lost = self->armed && self->lost;
+  fall_back = self->armed && self->failed;
+  g_mutex_unlock (&self->lock);
+  if (GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
+    if (lost && GST_EVENT_TYPE (GST_PAD_PROBE_INFO_EVENT (info)) == GST_EVENT_STREAM_START)
+      ddp_fail (self, "the sound output is not the receiver");
+    return GST_PAD_PROBE_OK;
+  }
+  if (fall_back)
+    ddp_fall_back (self);
+  else if (!self->decided)
+    ddp_decide (self, GST_PAD_PROBE_INFO_BUFFER (info));
+  return GST_PAD_PROBE_OK;
+}
+
+static GstStateChangeReturn
+gst_dtsddp_change_state (GstElement * element, GstStateChange transition)
+{
+  GstDtsDdp *self = (GstDtsDdp *) element;
+  GstStateChangeReturn ret;
+  gboolean armed;
+
+  g_mutex_lock (&self->lock);
+  armed = self->armed;
+  g_mutex_unlock (&self->lock);
+  if (transition == GST_STATE_CHANGE_PAUSED_TO_PLAYING && armed)
+    ddp_control (self, "PLAYING", FALSE);
+  ret = GST_ELEMENT_CLASS (gst_dtsddp_parent_class)->change_state (element, transition);
+  if (transition == GST_STATE_CHANGE_PAUSED_TO_READY) {
+    ddp_stop (self);
+    self->decided = self->lost = self->unpaired_logged = FALSE;
+    self->failed = NULL;
+    self->waited = 0;
+    self->rewrites = self->lines = 0;
+    self->wrote_at = self->logged_at = self->stats_at = 0;
+    self->groups = self->core_only = self->bad = self->es = self->pcm = 0;
+    self->swapped = self->zeroed = self->dropped = self->overflow = 0;
+  }
+  return ret;
+}
+
+/* An error of LG's decoder, armed or parked, would end playback; dtsdec can go on. */
+static void
+gst_dtsddp_handle_message (GstBin * bin, GstMessage * message)
+{
+  GstDtsDdp *self = (GstDtsDdp *) bin;
+
+  if (GST_MESSAGE_TYPE (message) == GST_MESSAGE_ERROR && self->adec
+      && gst_object_has_as_ancestor (GST_MESSAGE_SRC (message), GST_OBJECT (self->adec))) {
+    ddp_fail (self, "LG's decoder reported an error");
+    gst_message_unref (message);
+    return;
+  }
+  GST_BIN_CLASS (gst_dtsddp_parent_class)->handle_message (bin, message);
+}
+
+static GstStaticPadTemplate ddp_src = GST_STATIC_PAD_TEMPLATE ("src", GST_PAD_SRC,
+    GST_PAD_ALWAYS, GST_STATIC_CAPS ("audio/x-raw"));
+
+static void
+gst_dtsddp_init (GstDtsDdp * self)
+{
+  GstPadTemplate *tmpl = gst_static_pad_template_get (&sink_factory);
+
+  g_mutex_init (&self->lock);
+  g_queue_init (&self->chunks);
+  self->sinkpad = gst_ghost_pad_new_no_target_from_template ("sink", tmpl);
+  gst_object_unref (tmpl);
+  gst_pad_add_probe (self->sinkpad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_BUFFER,
+      ddp_input, self, NULL);
+  gst_element_add_pad (GST_ELEMENT (self), self->sinkpad);
+  tmpl = gst_static_pad_template_get (&ddp_src);
+  self->srcpad = gst_ghost_pad_new_no_target_from_template ("src", tmpl);
+  gst_object_unref (tmpl);
+  gst_element_add_pad (GST_ELEMENT (self), self->srcpad);
+
+  self->dtsdec = gst_element_factory_make ("dtsdec", NULL);
+  gst_bin_add (GST_BIN (self), self->dtsdec);
+  ddp_target (self, self->dtsdec, self->dtsdec);
+}
+
+static void
+gst_dtsddp_finalize (GObject * object)
+{
+  GstDtsDdp *self = (GstDtsDdp *) object;
+
+  ddp_restore (self);
+  ddp_clear (self);
+  g_mutex_clear (&self->lock);
+  G_OBJECT_CLASS (gst_dtsddp_parent_class)->finalize (object);
+}
+
+static void
+gst_dtsddp_class_init (GstDtsDdpClass * klass)
+{
+  GstElementClass *element = GST_ELEMENT_CLASS (klass);
+
+  G_OBJECT_CLASS (klass)->finalize = gst_dtsddp_finalize;
+  element->change_state = gst_dtsddp_change_state;
+  GST_BIN_CLASS (klass)->handle_message = gst_dtsddp_handle_message;
+  gst_element_class_add_static_pad_template (element, &sink_factory);
+  gst_element_class_add_static_pad_template (element, &ddp_src);
+  gst_element_class_set_static_metadata (element, "DTS over LG's E-AC-3 passthrough",
+      "Codec/Decoder/Audio", "dtsdec, or DTS-HD MA to an eARC receiver (test)", "DTS restore");
+}
+
+/* init_4.4.sh ranks dtsddp above dtsdec; nothing picks it without that. */
+static gboolean
+ddp_register (GstPlugin * plugin)
+{
+  return gst_element_register (plugin, "dts2eac3", GST_RANK_NONE, gst_dts2eac3_get_type ())
+      && gst_element_register (plugin, "dtsddp", GST_RANK_NONE, gst_dtsddp_get_type ());
+}
