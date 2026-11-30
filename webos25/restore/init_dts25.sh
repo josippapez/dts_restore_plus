@@ -129,7 +129,8 @@ EXPECT_GST=1.24
 #   60 refreshes idle media workers after registry commit for MP4 TrueHD activation.
 #   61 earc_route is refused as "signed" where the kernel enforces module signatures.
 #   62 DTS-HD/TrueHD over eARC allowed on the C3's LG sink build (43.21.71).
-W25_GATE_VERSION=62
+#   63 ... and on the G5's (43.21.77, webOS 26), which the C5, C2 and G2 share.
+W25_GATE_VERSION=63
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -907,6 +908,10 @@ w25_pt_sink_verified() {
     # bitstream on the soundbar in LG's USB player, seeking included (Discord,
     # 2026-11-27).
     0180ba9fc389b7a9cf9a417adf1f2a576144d24b5b7aeefdf81adae53d83cbf2) return 0 ;;
+    # G5 OLED65G56LS, firmware 43.21.77 (webOS 26), Sonos Beam Gen 2: TrueHD 5.1, 7.1 and
+    # Atmos bitstream on the soundbar (Discord, 2026-11-30). Firmware 43.21.7x of the C5,
+    # C2 and G2 ships the same build.
+    8dff6d1b17f0d451e9965247ee1741fbb9f7081e1c4e818db05db9f30d225d35) return 0 ;;
   esac
   return 1
 }

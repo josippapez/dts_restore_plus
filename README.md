@@ -206,7 +206,7 @@ What the three modes mean:
   | Needs | Why |
   |---|---|
   | eARC receiver, *Digital Sound Output* on **Pass Through** (not Auto) | Auto makes LG re-encode and mix TV sounds in |
-  | An LG audio sink build on the tested list (four builds) | The routing uses private LG behaviour, so only builds seen working are allowed. Otherwise the app says "This TV's LG audio sink build is not on the tested list" and falls back to core or decode |
+  | An LG audio sink build on the tested list (five builds) | The routing uses private LG behaviour, so only builds seen working are allowed. Otherwise the app says "This TV's LG audio sink build is not on the tested list" and falls back to core or decode |
   | The `earc_route` kernel module, where the TV needs it | The app loads it while this option is on, and unloads it when you turn it off, Disable or Uninstall. A kernel module is code that runs inside the TV's operating system. See [`webos25/kmod/`](webos25/kmod/README.md) |
 
 - **TrueHD only, decode DTS on the TV.** A checkbox under Full DTS-HD / TrueHD, for a soundbar that
@@ -217,8 +217,9 @@ What the three modes mean:
 Over optical only the DTS core is possible: S/PDIF has no room for DTS-HD, DTS:X or TrueHD.
 
 Reports of Full DTS-HD / TrueHD working: a C2 with a Samsung Q995GF, a G2 with a Denon AVR-S770H
-(DTS-HD and TrueHD 7.1), a G3 with a Marantz receiver (TrueHD Atmos) and a C3 on webOS 26 with a
-Denon DHT-S517 (TrueHD Atmos). Other TV and receiver combinations are unverified. Details and the
+(DTS-HD and TrueHD 7.1), a G3 with a Marantz receiver (TrueHD Atmos), a C3 on webOS 26 with a
+Denon DHT-S517 (TrueHD Atmos) and a G5 on webOS 26 with a Sonos Beam Gen 2 (TrueHD 5.1, 7.1 and
+Atmos). Other TV and receiver combinations are unverified. Details and the
 exact builds: [`webos25/README.md`](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in) and
 [`webos25/docs/PASSTHROUGH.md`](webos25/docs/PASSTHROUGH.md).
 
