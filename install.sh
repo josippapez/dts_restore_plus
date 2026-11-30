@@ -90,19 +90,22 @@ done
 
 # --- Platform check (community-confirmed allowlist) ---
 # The shipped binaries are GStreamer 1.14.4 / OLED CX builds. They are field-confirmed
-# on other 1.14-class LG sets (issue #72): BX, C1/G1, C2/G2 and 2020-2022 NanoCell/LCD.
+# on other 1.14-class LG sets (issue #72): BX, C1/G1, C2/G2 and 2020-2022 NanoCell/LCD,
+# and with the GStreamer 1.16 dtsdec on webOS 6: C1/G1 and A1.
 # There is only ONE library set - the allowlist just suppresses the off-target warning;
 # it never selects different binaries.
 WEBOS_VERSION=$(nyx-cmd OSInfo query webos_release)
 MODEL_NAME=$(nyx-cmd DeviceInfo query product_id)
 SUPPORTED=0
-case "$MODEL_NAME" in
-  OLED*CX*|OLED*BX*|OLED*C1*|OLED*G1*|OLED*C2*|OLED*G2*|*UN7*|*NANO7*) SUPPORTED=1 ;;
+case "$GST_VERSION:$MODEL_NAME" in
+  1.14.4:OLED*CX*|1.14.4:OLED*BX*|1.14.4:OLED*C1*|1.14.4:OLED*G1*) SUPPORTED=1 ;;
+  1.14.4:OLED*C2*|1.14.4:OLED*G2*|1.14.4:*UN7*|1.14.4:*NANO7*) SUPPORTED=1 ;;
+  1.16.*:OLED*A1*|1.16.*:OLED*C1*|1.16.*:OLED*G1*) SUPPORTED=1 ;;
 esac
-if [ "$SUPPORTED" -ne 1 ] || [ "$GST_VERSION" != "1.14.4" ]; then
+if [ "$SUPPORTED" -ne 1 ]; then
   echo
   echo "This installer targets LG OLED CX (webOS 5.x, GStreamer 1.14.4) and is"
-  echo "community-confirmed on BX, C1/G1, C2/G2 and 2020-2022 NanoCell/LCD sets."
+  echo "community-confirmed on BX, A1/C1/G1, C2/G2 and 2020-2022 NanoCell/LCD sets."
   echo "You are on a(n) $MODEL_NAME TV with webOS $WEBOS_VERSION and GStreamer $GST_VERSION,"
   echo "which is not on that list. The SAME CX libraries will be used regardless."
   echo

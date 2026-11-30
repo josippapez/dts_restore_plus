@@ -25,7 +25,7 @@ LG's own firmware files are never edited in place, and everything can be undone 
 | TV | What you get | How |
 |---|---|---|
 | **webOS 25 platform**: the tested sets are C5, G5, G3, G2, C2, CS, UR7500 and UA73 (exact models and firmware in the [tested list](webos25/README.md#compatibility-gate-reversibility-and-self-heal)) | DTS and TrueHD decoded up to 7.1 channels, in MKV, MP4, TS and M2TS. Dolby Vision profile 7 plays as Dolby Vision. Optional: send the DTS core, or full DTS-HD and TrueHD, to a receiver | DTS Enabler app, or the CLI in [`webos25/`](webos25/README.md) |
-| **OLED C1 / G1** (webOS 6) | DTS decoded to stereo, or the DTS core sent to an optical or ARC receiver | DTS Enabler app, or the root `install.sh` ([steps below](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
+| **OLED A1 / C1 / G1** (webOS 6) | DTS decoded to stereo, or the DTS core sent to an optical or ARC receiver | DTS Enabler app, or the root `install.sh` ([steps below](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
 | **OLED CX, BX, some NanoCell** (webOS 3 to 6) | DTS decoded to stereo, plus Matroska Dolby Vision | Root `install.sh` ([steps below](#older-tvs-webos-3-to-6)) |
 | **OLED C2 / G2 on webOS 22 firmware** | DTS in MKV and MP4 only. Experimental, not verified on hardware, needs a two-step opt-in, exact firmware only | DTS Enabler app ([details](webos25/app/README.md#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified)) |
 | **C4, G4, M4, T4** (webOS 24), and **C3, G3, M3** on webOS 23 firmware | LG's own DTS decoder, so there is no DTS to restore. The app says so. On a C3, local MKV playback can still be gated by LG | None needed |
@@ -413,7 +413,9 @@ In the app, use **Send DTS to a receiver**.
   `/tmp/dts_restore.log` (`/tmp/dtsenabler.log` for the app).
 - **Tested** on one OLED65C17LB (firmware 03.53.45) with an optical receiver: LG Media Player
   (USB) and Moonfin with Emby Direct Play reach the receiver as DTS 5.1.
-- **Not tested:** HDMI ARC, a G1, DTS in MP4/TS/M2TS, and decoding to the TV speakers on a TV.
+- **Decoding to the TV speakers** works on an OLED48A16LA (A1, webOS 6.5.3): DTS core and
+  DTS-HD MA, Moonfin with Jellyfin Direct Play (discussion #50).
+- **Not tested:** HDMI ARC, a G1, and DTS in MP4/TS/M2TS.
 - **Native Emby app:** it decides DTS support from the model year, so the server transcodes.
 - **Kodi** decodes DTS itself. Don't make `tv.model.edidType` advertise DTS: Kodi's playback
   then fails with `Resource Allocation Error` (601).
@@ -431,7 +433,7 @@ can still install (the installer just warns first), using the same binaries.
 |---|---|---|---|
 | **OLED CX** | 5.x | 1.14.4 | **Reference target** |
 | OLED BX | 5.x | 1.14-class | Same generation as CX |
-| OLED C1 / G1 | 6.x | 1.16.2 | Community-confirmed. Also gets a GStreamer 1.16 `dtsdec` with receiver passthrough ([above](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
+| OLED A1 / C1 / G1 | 6.x | 1.16.2 | Community-confirmed. Also gets a GStreamer 1.16 `dtsdec` with receiver passthrough ([above](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
 | OLED C2 / G2 | "22" | stock **1.18.2**; legacy payload 1.14.4 | The root CX installer still only warns and applies its one legacy recipe. The DTS Enabler app instead offers a fail-closed, exact-firmware **experimental opt-in** for the analysed global `W22O` firmware; firmware/QEMU evidence only, **not hardware-verified** ([firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md)) |
 | NanoCell / LCD (UN7xxx, NANO7xx, 2020-2021) | 5.x / 6.x | 1.14-class | Community-confirmed |
 | webOS 22 / 23 / 24 (C3/C4, G3/G4, Realtek B2/B3) | 22 / 23 / 24 | stock **1.18.2 / 1.18.5**; webOS 24 unextracted | C4/G4 already have DTS from LG (decode and passthrough) and need nothing from this project. C3/G3 have LG's DTS decoder too, but local MKV playback is gated. B2/B3 receive diagnostic refusal profiles. No forceable restore mechanism ([firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md)) |
