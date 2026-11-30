@@ -2,8 +2,9 @@
 # init_4.4.sh -- kernel 4.4.84-229 (webOS 6) DTS-HD passthrough, EXPERIMENTAL.
 #
 # Runs only while the opt-in marker exists ($HD44_DIR/enabled); the app writes it.
-#   sh init_4.4.sh          boot or apply: bind dtsdec, start the sound-output watcher, load
-#                          earc_route-4.4.ko (it stays until reboot: the 4.4 build has no exit)
+#   sh init_4.4.sh          boot or apply: take the app's newer 4.4 files, bind dtsdec, start
+#                          the sound-output watcher, load earc_route-4.4.ko (it stays until
+#                          reboot: the 4.4 build has no exit)
 #   HD44=stop sh init_4.4.sh   stop the watcher and unbind dtsdec; the module stays loaded
 #                          but holds nothing without the lease, so LG's audio is stock
 # Always exits 0 at boot: a non-zero webosbrew init script disables root customisations.
@@ -67,6 +68,34 @@ hd44_stop() {
 
 if [ "${HD44:-}" = stop ]; then hd44_stop; exit 0; fi
 [ -f "$HD44_DIR/enabled" ] || exit 0
+
+# An app update changes the app's payload, not these staged copies, and a tester restarted
+# without pressing Enable (which copies them) and kept the old init_4.4.sh. Each goes in as a
+# new inode, so a process that maps the old .so keeps it, and so does this shell's script.
+if [ -z "${HD44_REFRESHED:-}" ]; then
+  APPBASE=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler
+  [ -d "$APPBASE" ] || APPBASE=/usr/palm/applications/io.github.josippapez.dtsenabler
+  NEW=''
+  # init_4.4.sh last: the new one starts with the other new files in place.
+  for f in libgstdtsdec.so earc_route-4.4.ko earc-route-load.sh init_4.4.sh; do
+    [ -f "$APPBASE/payload/4.4/$f" ] || continue
+    cmp -s "$APPBASE/payload/4.4/$f" "$HD44_DIR/$f" 2>/dev/null && continue
+    if cp -f "$APPBASE/payload/4.4/$f" "$HD44_DIR/$f.new" && mv -f "$HD44_DIR/$f.new" "$HD44_DIR/$f"; then
+      NEW="$NEW $f"
+    else
+      rm -f "$HD44_DIR/$f.new"; NEW="$NEW $f(failed)"
+    fi
+  done
+  if [ -n "$NEW" ]; then
+    chmod 0755 "$HD44_DIR/init_4.4.sh"
+    hd44_log "refreshed from the app:$NEW"
+  fi
+  # Once: the guard keeps the new script from refreshing, so a copy that never compares
+  # equal cannot loop.
+  case "$NEW" in *" init_4.4.sh")
+    HD44_REFRESHED=1; export HD44_REFRESHED; exec sh "$HD44_DIR/init_4.4.sh" ;;
+  esac
+fi
 [ "$(uname -r)" = 4.4.84-229.kcl4tv.6 ] || { hd44_log "refused: kernel $(uname -r) is not 4.4.84-229.kcl4tv.6"; exit 0; }
 [ -f "$MYDTS" ] || { hd44_log "refused: $MYDTS missing"; exit 0; }
 mkdir -p "$RUN" && rm -f "$RUN/stopping"

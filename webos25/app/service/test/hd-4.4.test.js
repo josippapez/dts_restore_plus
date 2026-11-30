@@ -100,7 +100,7 @@ function hd44Tv(flavour) {
   exe(path.join(bin, "gst-inspect-1.0"), '[ "${GST_REGISTRY_UPDATE:-}" = yes ] && echo with-dtsdec > "$GST_REGISTRY_1_0"; [ -f "$GST_REGISTRY_1_0" ]');
   var script = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")
     .replace(/\/usr\/bin\/gst-inspect-1\.0/g, "gst-inspect-1.0")
-    .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/proc\/mounts|\/tmp\/|\/usr\/lib\//g, function (p) { return r + p; });
+    .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/proc\/mounts|\/tmp\/|\/usr\/lib\/|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return r + p; });
   fs.mkdirSync(path.join(r, "tmp"));
   write(path.join(r, "init_4.4.sh"), script, 0o755);
   return {r: r, bin: bin, live: live};
@@ -164,5 +164,69 @@ test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and its marker 
     boot("HD44=stop");
     assert.ok(!ok("ddp-ok") && !ok("sink-ok"));
     assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
+// A tester updated the app to 2.87.3 and restarted without pressing Enable: the boot chain ran
+// the old staged init_4.4.sh, so ddp-ok and the dtsddp rank never came.
+test("init_4.4.sh at boot takes the app's newer 4.4 files and runs the new script once", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var staged = path.join(r, "var/lib/webosbrew/dts25/4.4"), runs = path.join(r, "runs");
+  var app = "/usr/palm/applications/io.github.josippapez.dtsenabler/payload/4.4";
+  var media = path.join(r, "media/developer/apps" + app), rom = path.join(r, app.slice(1));
+  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var others = ["libgstdtsdec.so", "earc_route-4.4.ko", "earc-route-load.sh"];
+  // This release's script is the staged one; the app's is it with a line that counts its runs
+  // (and ends a loop at the tenth).
+  var current = fs.readFileSync(path.join(r, "init_4.4.sh"), "utf8");
+  var next = current.replace("\nset -u\n", '\nset -u\necho "new ${HD44_REFRESHED:-}" >> "' + runs +
+    '"; [ "$(wc -l < "' + runs + '")" -lt 10 ] || exit 0\n');
+  assert.notStrictEqual(next, current);
+  var boot = function () {
+    var res = sh('sh "' + staged + '/init_4.4.sh" </dev/null', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.strictEqual(res.stderr, "");
+  };
+  var read = function (file) { return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null; };
+  var refreshes = function () { return (read(log) || "").split("refreshed from the app").length - 1; };
+  var payload = function (dir, tag) {
+    others.forEach(function (f) { write(path.join(dir, f), tag + " " + f + (f === "earc-route-load.sh" ? "\necho loaded" : "")); });
+    write(path.join(dir, "init_4.4.sh"), next, 0o644);
+  };
+  try {
+    others.forEach(function (f) { write(path.join(staged, f), "old " + f + (f === "earc-route-load.sh" ? "\necho loaded" : "")); });
+    write(path.join(staged, "init_4.4.sh"), current, 0o755);
+    payload(media, "new");
+    var inode = fs.statSync(path.join(staged, "libgstdtsdec.so")).ino;
+    boot();
+    others.concat("init_4.4.sh").forEach(function (f) { assert.strictEqual(read(path.join(staged, f)), read(path.join(media, f)), f); });
+    assert.notStrictEqual(fs.statSync(path.join(staged, "libgstdtsdec.so")).ino, inode, "a new inode");
+    assert.strictEqual(fs.statSync(path.join(staged, "init_4.4.sh")).mode & 0o777, 0o755);
+    assert.ok(!fs.readdirSync(staged).some(function (f) { return /\.new$/.test(f); }));
+    assert.strictEqual(read(runs), "new 1\n", "the new script ran once, without refreshing again");
+    assert.ok(read(log).includes("refreshed from the app: libgstdtsdec.so earc_route-4.4.ko earc-route-load.sh init_4.4.sh\n"));
+    assert.ok(fs.existsSync(path.join(r, "var/lib/webosbrew/dts25/passthrough")), "and went on to set up");
+    // Unchanged: nothing copied, no second start.
+    boot();
+    assert.strictEqual(read(runs), "new 1\nnew \n");
+    assert.strictEqual(refreshes(), 1);
+    // A cmp that never says equal (or none at all): the staged script starts the copy once,
+    // and the copy does not refresh again.
+    exe(path.join(tv.bin, "cmp"), "exit 2");
+    boot();
+    assert.strictEqual(read(runs), "new 1\nnew \nnew \nnew 1\n");
+    fs.unlinkSync(path.join(tv.bin, "cmp"));
+    // Without the opt-in marker nothing is copied.
+    fs.unlinkSync(path.join(staged, "enabled"));
+    payload(media, "newer");
+    boot();
+    assert.strictEqual(read(path.join(staged, "libgstdtsdec.so")), "new libgstdtsdec.so");
+    // An app in the TV's own /usr/palm when /media has none.
+    write(path.join(staged, "enabled"), "");
+    fs.rmSync(path.join(r, "media"), {recursive: true});
+    payload(rom, "rom");
+    boot();
+    assert.strictEqual(read(path.join(staged, "libgstdtsdec.so")), "rom libgstdtsdec.so");
+    assert.strictEqual(refreshes(), 3);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
