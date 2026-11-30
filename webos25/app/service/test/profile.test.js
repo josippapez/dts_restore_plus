@@ -222,6 +222,11 @@ test("the DTS-tracks opt-in keeps DTS off the HDMI inputs", function () {
   assert.deepStrictEqual(t.log(), ["systemctl restart eim", "set"], "hook first, then edidType");
   assert.strictEqual(fs.readFileSync(t.eimEnv, "utf8"), "LD_PRELOAD=" + t.myEdid + ":/usr/lib/libsystrim.so.3\n");
   assert.doesNotMatch(out, /HDMI devices/);
+  // A G5 (43.21.77, webOS 26) has no env folder.
+  t = appDtsShell("TrueHD", "TrueHD");
+  var noDir = path.join(path.dirname(t.eimEnv), "system", "env", "eim.env");
+  assert.doesNotMatch(t.run("EIM_ENV=" + noDir + "; w25_appdts_apply"), /HDMI devices/);
+  assert.match(fs.readFileSync(noDir, "utf8"), /libedidaudio/);
   // Boot: eim already loaded it from the env file, so it is not restarted.
   t = appDtsShell("TrueHD", "TrueHD+dts");
   write(t.eimEnv, "LD_PRELOAD=" + t.myEdid + "\n");

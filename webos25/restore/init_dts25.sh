@@ -130,7 +130,8 @@ EXPECT_GST=1.24
 #   61 earc_route is refused as "signed" where the kernel enforces module signatures.
 #   62 DTS-HD/TrueHD over eARC allowed on the C3's LG sink build (43.21.71).
 #   63 ... and on the G5's (43.21.77, webOS 26), which the C5, C2 and G2 share.
-W25_GATE_VERSION=63
+#   64 the HDMI EDID hook creates eim's env folder where the TV has none.
+W25_GATE_VERSION=64
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -996,7 +997,8 @@ w25_hdmi_hook_on() {
     return 1
   fi
   LGPRE=$(sed -n 's/^Environment=LD_PRELOAD=\$LD_PRELOAD://p' "$EIM_UNIT" 2>/dev/null | head -n1)
-  echo "LD_PRELOAD=$MYEDID${LGPRE:+:$LGPRE}" > "$EIM_ENV" || return 1
+  # A G5 on webOS 26 (43.21.77) has LG's unit but not its env folder.
+  mkdir -p "${EIM_ENV%/*}" && echo "LD_PRELOAD=$MYEDID${LGPRE:+:$LGPRE}" > "$EIM_ENV" || return 1
   if ! w25_eim_hooked; then
     rm -f "$EDID_STATE"
     systemctl restart eim
