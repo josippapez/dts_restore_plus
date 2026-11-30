@@ -265,6 +265,8 @@
     var canPt = canW25Test || canC1Pt;
     $("cardPassthrough").hidden = !canPt;
     $("ptHd").hidden = !canW25Test;
+    // webOS 26 reports 11.x. A C5 and a G5 tester got noise there; nobody has reported clean DTS.
+    $("ptWebos26").hidden = !/^11\./.test(s.webosVersion || "");
     $("btnPtOn").disabled  = !canPt || s.passthroughRequested === true;
     $("btnPtOff").disabled = !canPt || s.passthroughRequested !== true;
     var trueHdOnly = s.passthroughHdRequested === true && s.decodeDtsRequested === true;

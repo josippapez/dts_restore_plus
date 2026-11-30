@@ -301,6 +301,9 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   Without Full DTS-HD / TrueHD it does nothing and the DTS core passes through.
 - **Videos only.** LG applies −3 dB / +3 dB to audio-only files (music), which breaks
   the bitstream, so an audio-only DTS file can come out as loud noise.
+- **Loud noise on webOS 26.** Testers on a C5 and a G5 (43.21.77, Sonos Beam Gen 2) got
+  noise instead of DTS, cause not known yet, and nobody has reported it working there. The
+  app warns about it on webOS 26.
 - **48 kHz, 16-bit DTS core** (every DTS track in MKV, MP4 and TS). Anything else is
   decoded.
 
