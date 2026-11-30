@@ -16,9 +16,11 @@ SINK=/usr/lib/gstreamer-1.0/libgstlxaudiosink.so
 SINK_SHA256=a3e8dc6ad3ed584c29008ca48579eed94ac7b27284982648f9d65d2a32d26f8d
 # Our files go in $RUN, which only root can write: /tmp is open to every user.
 REG_TMP=$RUN/registry.bin
-# LG's registry path, which the CX boot hook has already bound its own registry over.
-REG_LIVE=${GST_REGISTRY_1_0:-}
-[ -n "$REG_LIVE" ] || { [ -f /var/lib/webosbrew/dtsenabler/cx/env.conf ] && . /var/lib/webosbrew/dtsenabler/cx/env.conf; REG_LIVE=${BAKED_GST_REGISTRY:-}; }
+# LG's registry path, which the CX boot hook has already bound its own registry over. Not
+# GST_REGISTRY_1_0 first: that hook exports it as its own copy in /tmp, and a bind over the
+# copy never reaches LG's player (a C1 tester got the plain DTS decoder after every restart).
+[ -f /var/lib/webosbrew/dtsenabler/cx/env.conf ] && . /var/lib/webosbrew/dtsenabler/cx/env.conf
+REG_LIVE=${BAKED_GST_REGISTRY:-${GST_REGISTRY_1_0:-}}
 
 hd44_log() { mkdir -p "$(dirname "$LOG")" && echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
 
