@@ -143,8 +143,8 @@ typedef struct {
 typedef struct { GstElementClass parent; } FakeDecClass;
 G_DEFINE_TYPE (FakeDec, fake_dec, GST_TYPE_ELEMENT)
 static gsize es_size = DDP_CHUNK;
-static GstClockTimeDiff es_shift;
-static gboolean es_off, async_dec, dec_fails, dec_refuses;
+static gboolean es_off, es_hold, async_dec, dec_fails, dec_refuses;
+static GQueue held = G_QUEUE_INIT;  /* ES buffers held back, for release () */
 static gint decs_made;
 static GstFlowReturn pcm_flow, es_flow;
 static FakeDec *last_dec;
@@ -158,11 +158,20 @@ static void fake_dec_output (FakeDec *self, GstClockTime pts)
   gst_buffer_memset (pcm, 0, 0x11, PCM_SIZE);
   gst_buffer_memset (es, 0, 0xe5, es_size);
   GST_BUFFER_PTS (pcm) = pts;
-  GST_BUFFER_PTS (es) = pts + es_shift;
+  GST_BUFFER_PTS (es) = pts;
   GST_MINI_OBJECT_FLAGS (es) |= 0x20000;
   pcm_flow = gst_pad_push (self->srcpad, pcm);
   if (es_off) gst_buffer_unref (es);
+  else if (es_hold) g_queue_push_tail (&held, es);
   else es_flow = gst_pad_push (self->srcpad, es);
+}
+/* The oldest ES buffer held back, out with the PTS LG gave it. */
+static void release (GstClockTime pts)
+{
+  GstBuffer *es = g_queue_pop_head (&held);
+  g_assert_nonnull (es);
+  GST_BUFFER_PTS (es) = pts;
+  g_assert_cmpint (gst_pad_push (last_dec->srcpad, es), ==, GST_FLOW_OK);
 }
 static gpointer fake_dec_run (gpointer data)
 {
@@ -417,6 +426,29 @@ static void assert_dtsdec (const gchar *why)
   g_free (line);
 }
 static const guint8 core_head[4] = { 0x72, 0xf8, 0x1f, 0x4e };
+static const guint8 zero_burst[DDP_BURST];
+/* Group k of a run whose bursts tell the groups apart: slot k % 4 - 1 holds a 1024-sample
+ * frame, so it is a zero burst. */
+static void push_marked (int k, GstClockTime pts)
+{
+  for (int i = 0; i < 3; i++) {
+    if (i != k % 4 - 1) {
+      push (i, pts + i * FRAME_TIME);
+      continue;
+    }
+    guint8 *odd = g_memdup (dts + frame_at[i], frame_at[i + 1] - frame_at[i]);
+    odd[5] = (odd[5] & 3) | 31 << 2;
+    push_data (odd, frame_at[i + 1] - frame_at[i], pts + i * FRAME_TIME, FALSE);
+    g_free (odd);
+  }
+}
+static gboolean is_marked (GstBuffer *es, int k)
+{
+  for (int i = 0; i < 3; i++)
+    if (gst_buffer_memcmp (es, i * DDP_BURST, i == k % 4 - 1 ? zero_burst : ref + i * DDP_BURST, DDP_BURST))
+      return FALSE;
+  return gst_buffer_get_size (es) == DDP_CHUNK;
+}
 
 static void test_gates (void)
 {
@@ -640,32 +672,52 @@ static void test_timeline (void)
   g_assert_true (holds (nth (1, TRUE), ref, DDP_CHUNK));
   stop ();
 
-  /* LG's PTS decides which bursts go: an ES buffer that never came drops its bursts, one
-   * with no bursts near it is silence and leaves the queue alone. */
+  /* LG's ES buffers take the bursts in order. LG can repeat a PTS: a tester's C1 gave the
+   * third buffer the second one's (41.749 s twice). Each still gets its own group. */
+#define G(k) (41717 * GST_MSECOND + (k) * DDP_GROUP)
   start ("2");
-  push_group (0);
-  es_off = TRUE;
-  push_group (32 * GST_MSECOND); push_group (64 * GST_MSECOND);
-  g_assert_cmpint (g_queue_get_length (&bin->chunks), ==, 2);
-  es_off = FALSE;
-  push_group (96 * GST_MSECOND);
+  es_hold = TRUE;
+  for (int k = 0; k < 14; k++) push_marked (k, G (k));
+  g_assert_cmpint (g_queue_get_length (&bin->chunks), ==, 14);
+  static const int lg[] = { 0, 1, 1, 3, 3, 5 };
+  for (int k = 0; k < 6; k++) {
+    g_mutex_lock (&bin->lock);
+    bin->stats_at -= k == 5 ? 10 * G_TIME_SPAN_SECOND : 0;
+    g_mutex_unlock (&bin->lock);
+    release (G (lg[k]));
+  }
+  for (int k = 0; k < 6; k++) g_assert_true (is_marked (nth (k, TRUE), k));
+  g_assert_cmpint (logged ("6 ES buffers (6 swapped, 0 zeroed, 0 dropped, 2 with a repeated PTS), 14 PCM; "
+      "8 queued, 0 skipped by LG, 0 lost\n"), ==, 1);
+  /* LG skipped frame 7: its bursts go, and frame 8's buffer takes frame 8's. */
+  gst_buffer_unref (g_queue_pop_nth (&held, 1));
+  release (G (6)); release (G (8)); release (G (9));
+  g_assert_true (is_marked (nth (6, TRUE), 6));
+  g_assert_true (is_marked (nth (7, TRUE), 8));
+  g_assert_true (is_marked (nth (8, TRUE), 9));
+  g_assert_cmpint (bin->skipped, ==, 1);
+  /* Three groups behind (three misses in a row) still takes the head. Four is silence, which
+   * leaves the queue and is logged once. 10 ms late is still the same group. */
+  release (G (10) - 3 * DDP_GROUP);
+  g_assert_true (is_marked (nth (9, TRUE), 10));
+  release (G (11) - 4 * DDP_GROUP);
+  g_assert_true (all (nth (10, TRUE), 0));
+  g_assert_cmpint (g_queue_get_length (&bin->chunks), ==, 3);
+  g_assert_cmpint (logged ("ddp: no bursts for the ES buffer at 0:00:41.941000000 (3 queued, the first at 0:00:42.069000000)\n"), ==, 1);
+  release (G (11) + 10 * GST_MSECOND);
+  g_assert_true (is_marked (nth (11, TRUE), 11));
+  /* Far after every queued group: LG skipped them all. */
+  release (G (13) + GST_SECOND);
+  g_assert_true (all (nth (12, TRUE), 0));
   g_assert_cmpint (g_queue_get_length (&bin->chunks), ==, 0);
-  g_assert_true (holds (nth (1, TRUE), ref, DDP_CHUNK));
-  es_shift = GST_SECOND;
-  push_group (128 * GST_MSECOND);
-  g_assert_true (all (nth (2, TRUE), 0));
-  g_assert_cmpint (g_queue_get_length (&bin->chunks), ==, 1);
-  g_assert_cmpint (logged ("ddp: no bursts for the ES buffer at 0:00:01.128000000 (1 queued, the first at 0:00:00.128000000)\n"), ==, 1);
-  push_group (160 * GST_MSECOND);
+  g_assert_cmpint (bin->skipped, ==, 3);
+  g_assert_cmpint (bin->zeroed, ==, 2);
   g_assert_cmpint (logged ("no bursts for the ES buffer"), ==, 1);
-  /* 10 ms off is the same group; 40 ms off is the next one. */
-  es_shift = 10 * GST_MSECOND;
-  push_group (192 * GST_MSECOND);
-  g_assert_true (holds (nth (4, TRUE), ref, DDP_CHUNK));
-  es_shift = 0;
+  g_assert_true (g_queue_is_empty (&held));
+  es_hold = FALSE;
   /* The decoder gives no ES at all: the queue stays bounded. */
   es_off = TRUE;
-  for (int i = 0; i < 200; i++) push_group (224 * GST_MSECOND + i * 32 * GST_MSECOND);
+  for (int i = 0; i < 200; i++) push_group (G (14 + i));
   g_assert_cmpint (g_queue_get_length (&bin->chunks), ==, DDP_MAX_QUEUE);
   g_assert_cmpint (bin->overflow, ==, 200 - DDP_MAX_QUEUE);
   es_off = FALSE;
@@ -705,7 +757,7 @@ static void test_timeline (void)
   g_assert_cmpint (AT (1), ==, 40 * GST_SECOND + 100 * GST_MSECOND);
   g_assert_true (holds (nth (1, TRUE), ref, DDP_CHUNK));
   stop ();
-  g_print ("ok   dtsddp: 32 ms steps, resync, pairing by PTS, bounded queue, seek\n");
+  g_print ("ok   dtsddp: 32 ms steps, resync, pairing in order, bounded queue, seek\n");
 }
 
 static void assert_segment (GstPad *pad, GstClockTime start)

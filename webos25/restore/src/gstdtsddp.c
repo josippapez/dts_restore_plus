@@ -44,6 +44,12 @@ static gboolean ddp_register (GstPlugin *plugin);
 #define DDP_MAX_FRAME (DDP_BURST - 8 - 12)
 #define DDP_GROUP (32 * GST_MSECOND)
 #define DDP_RESYNC (100 * GST_MSECOND)
+/* How far LG's ES PTS may trail its frame. liblxa gives each ES buffer the PTS it last found
+ * for a decoded frame (lxadec_decoder_get_capture_data keeps the old one on "find timestamp
+ * Err"), so every miss adds a group; a tester's C1 missed once. Two frames never share a
+ * buffer: LG cuts a backlog over 40320 bytes into 20160-byte pieces, which fail the size
+ * check. So the lag is a run of misses, and up to three are allowed. */
+#define DDP_LAG (3 * DDP_GROUP)
 #define DDP_MAX_BAD 6
 /* 4 s. liblxa takes at most 0.5 s of E-AC-3 ahead (1 s when sped up). */
 #define DDP_MAX_QUEUE 128
@@ -80,11 +86,12 @@ typedef struct
   gboolean lost;                /* the sound output stopped being the receiver */
   gboolean unpaired_logged;
   GQueue chunks;
+  GstClockTime es_pts;          /* the last ES buffer's, to count repeats */
   long start[5], seen[5];
   gboolean wrote;
   guint rewrites, lines;
   gint64 wrote_at, logged_at, stats_at;
-  guint groups, core_only, bad, es, pcm, swapped, zeroed, dropped, overflow;
+  guint groups, core_only, bad, es, pcm, swapped, zeroed, dropped, overflow, repeated, skipped;
 } GstDtsDdp;
 typedef struct { GstBinClass parent; } GstDtsDdpClass;
 
@@ -144,22 +151,24 @@ ddp_clear (GstDtsDdp * self)
   g_mutex_unlock (&self->lock);
 }
 
-/* Takes the chunk whose PTS is nearest, and drops the ones queued before it. NULL, with
- * the queue kept, when none is within half a group. Called with the lock held. */
+/* LG's ES buffers come in the order of its E-AC-3 frames, so they take the queue in order.
+ * Their PTS is only a lower bound (DDP_LAG): chunks more than half a group before it were
+ * skipped by LG and go, and the head is taken unless it is more than DDP_LAG after it. NULL,
+ * with the queue kept, otherwise. Called with the lock held. */
 static DdpChunk *
 ddp_take (GstDtsDdp * self, GstClockTime pts)
 {
-  GList *best = NULL;
-  GstClockTimeDiff nearest = 0;
+  DdpChunk *head = NULL;
 
-  for (GList * l = GST_CLOCK_TIME_IS_VALID (pts) ? self->chunks.head : NULL; l; l = l->next) {
-    GstClockTimeDiff diff = ABS (GST_CLOCK_DIFF (pts, ((DdpChunk *) l->data)->pts));
-    if (!best || diff < nearest) {
-      best = l;
-      nearest = diff;
+  if (GST_CLOCK_TIME_IS_VALID (pts)) {
+    self->repeated += pts == self->es_pts;
+    self->es_pts = pts;
+    while ((head = g_queue_peek_head (&self->chunks)) && head->pts + DDP_GROUP / 2 < pts) {
+      g_free (g_queue_pop_head (&self->chunks));
+      self->skipped++;
     }
   }
-  if (!best || nearest > (GstClockTimeDiff) (DDP_GROUP / 2)) {
+  if (!head || head->pts > pts + DDP_LAG) {
     if (!self->unpaired_logged)
       lgroute_log ("ddp: no bursts for the ES buffer at %" GST_TIME_FORMAT " (%u queued, the first at %"
           GST_TIME_FORMAT ")", GST_TIME_ARGS (pts), g_queue_get_length (&self->chunks),
@@ -168,8 +177,6 @@ ddp_take (GstDtsDdp * self, GstClockTime pts)
     self->unpaired_logged = TRUE;
     return NULL;
   }
-  while (self->chunks.head != best)
-    g_free (g_queue_pop_head (&self->chunks));
   return g_queue_pop_head (&self->chunks);
 }
 
@@ -547,9 +554,9 @@ ddp_decoded (GstPad * pad, GstPadProbeInfo * info, gpointer data)
   if (now - self->stats_at >= 10 * G_TIME_SPAN_SECOND) {
     if (self->stats_at)
       lgroute_log ("ddp: %u groups, %u core-only and %u bad frames; %u ES buffers (%u swapped, %u zeroed, "
-          "%u dropped), %u PCM; %u queued, %u lost", self->groups, self->core_only, self->bad, self->es,
-          self->swapped, self->zeroed, self->dropped, self->pcm, g_queue_get_length (&self->chunks),
-          self->overflow);
+          "%u dropped, %u with a repeated PTS), %u PCM; %u queued, %u skipped by LG, %u lost", self->groups,
+          self->core_only, self->bad, self->es, self->swapped, self->zeroed, self->dropped, self->repeated,
+          self->pcm, g_queue_get_length (&self->chunks), self->skipped, self->overflow);
     self->stats_at = now;
   }
   g_mutex_unlock (&self->lock);
@@ -628,8 +635,9 @@ ddp_stop (GstDtsDdp * self)
   self->conv = self->adec = NULL;
   ddp_clear (self);
   lgroute_log ("ddp: stopped after %u groups (%u core-only, %u bad frames), %u ES buffers "
-      "(%u swapped, %u zeroed, %u dropped), %u PCM, %u lost", self->groups, self->core_only,
-      self->bad, self->es, self->swapped, self->zeroed, self->dropped, self->pcm, self->overflow);
+      "(%u swapped, %u zeroed, %u dropped, %u with a repeated PTS), %u PCM, %u skipped by LG, %u lost",
+      self->groups, self->core_only, self->bad, self->es, self->swapped, self->zeroed, self->dropped,
+      self->repeated, self->pcm, self->skipped, self->overflow);
 }
 
 /* The bin is at PAUSED or above, or on its way. FALSE leaves dtsdec in place. */
@@ -792,7 +800,7 @@ gst_dtsddp_change_state (GstElement * element, GstStateChange transition)
     self->rewrites = self->lines = 0;
     self->wrote_at = self->logged_at = self->stats_at = 0;
     self->groups = self->core_only = self->bad = self->es = self->pcm = 0;
-    self->swapped = self->zeroed = self->dropped = self->overflow = 0;
+    self->swapped = self->zeroed = self->dropped = self->overflow = self->repeated = self->skipped = 0;
   }
   return ret;
 }
@@ -822,6 +830,7 @@ gst_dtsddp_init (GstDtsDdp * self)
 
   g_mutex_init (&self->lock);
   g_queue_init (&self->chunks);
+  self->es_pts = GST_CLOCK_TIME_NONE;
   self->sinkpad = gst_ghost_pad_new_no_target_from_template ("sink", tmpl);
   gst_object_unref (tmpl);
   gst_pad_add_probe (self->sinkpad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_BUFFER,
