@@ -18,6 +18,8 @@
 #define LGROUTE_SNDOUT "/tmp/lgroute-test-run/sndout"
 #define LGROUTE_LEASE "/tmp/lgroute-test-run/earc_route"
 #define LGROUTE_HD_PROBES "/tmp/lgroute-test-run/hd_probes_registered"
+#define LGROUTE_PT "/tmp/lgroute-test-run/passthrough"
+#define LGROUTE_HD "/tmp/lgroute-test-run/passthrough-hd"
 #include "../lgroute.h"
 #include "../lgroute-graph.h"
 
@@ -80,6 +82,8 @@ static int close_property (int fd)
   return 0;
 }
 int lgroute_control_receiver (void) { return receiver; }
+static gboolean arc_output;
+int lgroute_sound_output (char mode[64]) { g_strlcpy (mode, "auto", 64); return arc_output; }
 /* -1 for this many reads, then unmixed_result. */
 static int unavailable_reads;
 int lgroute_control_unmixed_why (char why[LGROUTE_WHY])
@@ -1395,11 +1399,22 @@ int main (int argc, char **argv)
     g_assert_false (fresh.failed);
     receiver = FALSE;
     g_assert_false (lgroute_arm (&fresh));
+    g_assert_true (g_file_set_contents (LGROUTE_PT, "", 0, NULL));
+    g_assert_false (lgroute_arm (&fresh));
+    g_assert_true (g_file_set_contents (LGROUTE_HD, "", 0, NULL));
+    g_assert_false (lgroute_arm (&fresh));
+    arc_output = TRUE;
+    g_assert_false (lgroute_arm (&fresh));
+    arc_output = FALSE;
+    g_unlink (LGROUTE_PT); g_unlink (LGROUTE_HD);
     receiver = TRUE;
     gchar *refusals = NULL;
     g_assert_true (g_file_get_contents (ROUTE_LOG, &refusals, NULL, NULL));
     g_assert_nonnull (strstr (refusals, "not armed: gave up earlier on this track (LG plays the carrier too slowly)"));
-    g_assert_nonnull (strstr (refusals, "not armed: sound output is not a receiver"));
+    g_assert_nonnull (strstr (refusals, "not armed: Send DTS to a receiver is off\n"));
+    g_assert_nonnull (strstr (refusals, "not armed: Full DTS-HD / TrueHD is off\n"));
+    g_assert_nonnull (strstr (refusals, "not armed: sound output is not ARC/eARC\n"));
+    g_assert_nonnull (strstr (refusals, "not armed: Digital Sound Out is not on Pass Through\n"));
     g_free (refusals);
   }
   /* No LG sink: the route log says what the pipeline holds and what state it is in. */

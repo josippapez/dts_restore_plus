@@ -57,9 +57,9 @@ libgstdtsdec.so
                 gst_plugin_dtsdec_get_desc, gst_truehd_mat_get_type and the
                 lgroute_* / lgroute_control_* helpers
   size        : 3472792 bytes
-  md5         : ca50258949d97b8176a3d12ab32621f6
-  sha1        : 51f2f713f45cf0a4981c51c106d1a4243195025f
-  sha256      : 861f781d633bad5cacae763257e33ed53ac9d7966749c5b880f9cf16da4fa67c
+  md5         : fb3aa5e36bd857d58afd705c0df8d720
+  sha1        : ed95cee497b93b53301150e85ea16f846f20eedb
+  sha256      : def26426ed15a0c3ae37b827a49a2a0a4336862aac432a18c2861695d8895c00
 
 lgroute-control
 ---------------

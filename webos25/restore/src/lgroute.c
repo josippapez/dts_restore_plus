@@ -1015,6 +1015,19 @@ static int earc_after_switch (LgRoute *route, char why[LGROUTE_WHY])
   return unmixed;
 }
 
+/* Why lgroute_control_receiver() says no. A G5 tester with Full DTS-HD off was
+ * told the sound output was wrong. */
+static const gchar *not_receiver_why (void)
+{
+  gchar mode[64];
+  if (access (LGROUTE_PT, F_OK))
+    return "Send DTS to a receiver is off";
+  if (access (LGROUTE_HD, F_OK))
+    return "Full DTS-HD / TrueHD is off";
+  return lgroute_sound_output (mode) ? "Digital Sound Out is not on Pass Through"
+      : "sound output is not ARC/eARC";
+}
+
 gboolean lgroute_arm (LgRoute *route)
 {
   char why[LGROUTE_WHY];
@@ -1028,7 +1041,7 @@ gboolean lgroute_arm (LgRoute *route)
     return FALSE;
   }
   if (!lgroute_control_receiver ()) {
-    lgroute_log ("not armed: sound output is not a receiver");
+    lgroute_log ("not armed: %s", not_receiver_why ());
     return FALSE;
   }
   if (access (LGROUTE_LEASE, W_OK)) {
