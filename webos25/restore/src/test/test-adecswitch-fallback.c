@@ -1,4 +1,29 @@
+#include <glib/gstdio.h>
+#include <unistd.h>
+#include <gst/gst.h>
+
+/* LG's eARC mix state, the pipeline id and luna-send, faked for the
+ * multichannel PCM test; LGROUTE_RUN and MULTICH_MARKER come from run-tests.sh. */
+static gint mixed_state = -1;
+static gchar luna_path[128];
+static int fake_unmixed (void) { return g_atomic_int_get (&mixed_state); }
+static gboolean
+fake_contents (const gchar *name, gchar **contents, gsize *length, GError **error)
+{
+  static const gchar args[] = "starfish-media-pipeline\0-scom.webos.pipeline._t";
+  (void) error;
+  g_assert_cmpstr (name, ==, "/proc/self/cmdline");
+  *contents = g_malloc (sizeof args);
+  memcpy (*contents, args, sizeof args);
+  *length = sizeof args;
+  return TRUE;
+}
+#define LUNA_SEND luna_path
+#define MULTICH_SETTLE_US 0
+#define lgroute_control_unmixed fake_unmixed
+#define g_file_get_contents fake_contents
 #include "../gstadecswitch.c"
+#undef g_file_get_contents
 
 static guint hd_frames, pcm_frames;
 static _Thread_local gboolean in_chain;
@@ -63,6 +88,214 @@ test_decoder_init (TestDecoder *self)
   gst_element_add_pad (GST_ELEMENT (self), self->src);
 }
 
+typedef struct { GstElement parent; gboolean multi; } TestSink;
+typedef struct { GstElementClass parent; } TestSinkClass;
+G_DEFINE_TYPE (TestSink, test_sink, GST_TYPE_ELEMENT)
+static void test_sink_init (TestSink *self) { (void) self; }
+static void
+test_sink_set (GObject *object, guint id, const GValue *value, GParamSpec *spec)
+{
+  (void) spec;
+  if (id == 3) ((TestSink *) object)->multi = g_value_get_boolean (value);
+}
+static void
+test_sink_get (GObject *object, guint id, GValue *value, GParamSpec *spec)
+{
+  (void) object; (void) spec;
+  if (id == 1) g_value_set_uint (value, 1);
+}
+static void
+test_sink_class_init (TestSinkClass *klass)
+{
+  GObjectClass *object = G_OBJECT_CLASS (klass);
+  object->set_property = test_sink_set;
+  object->get_property = test_sink_get;
+  g_object_class_install_property (object, 1, g_param_spec_uint ("index", "", "", 0, 9, 0, G_PARAM_READWRITE));
+  g_object_class_install_property (object, 2, g_param_spec_boolean ("mixer", "", "", FALSE, G_PARAM_READWRITE));
+  g_object_class_install_property (object, 3, g_param_spec_boolean ("pcm-multi-ch", "", "", FALSE, G_PARAM_READWRITE));
+  gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "Test sink", "Sink/Audio", "Test", "test");
+}
+
+static GstBuffer *out_buffer;
+static GstFlowReturn
+out_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
+{
+  (void) pad; (void) parent;
+  gst_buffer_replace (&out_buffer, buffer);
+  gst_buffer_unref (buffer);
+  return GST_FLOW_OK;
+}
+
+static gboolean out_event (GstPad *pad, GstObject *parent, GstEvent *event)
+{
+  (void) pad; (void) parent;
+  gst_event_unref (event);
+  return TRUE;
+}
+
+static int
+luna_count (const gchar *log, const gchar *needle)
+{
+  gchar *text = NULL;
+  int n = 0;
+  if (g_file_get_contents (log, &text, NULL, NULL))
+    for (const gchar *p = text; (p = strstr (p, needle)); p++) n++;
+  g_free (text);
+  return n;
+}
+
+static gboolean
+luna_waits (const gchar *log, const gchar *needle, int count)
+{
+  for (int i = 0; i < 100 && luna_count (log, needle) < count; i++)
+    g_usleep (100 * G_TIME_SPAN_MILLISECOND);
+  return luna_count (log, needle) >= count;
+}
+
+static void
+multichannel (void)
+{
+  guint fold = 9;
+  GstCaps *caps = gst_caps_from_string ("audio/x-raw,format=S32LE,channels=6,channel-mask=(bitmask)0x60f");
+  g_assert_cmpuint (gst_adecswitch_multich_wanted (caps, &fold), ==, 6);
+  g_assert_cmpuint (fold, ==, 0);
+  gst_caps_unref (caps);
+  /* Stereo (the DTS core too), the HD carrier, 6.1 and an unknown 7.1 layout stay as they are. */
+  const gchar *left[] = { "audio/x-raw,format=S16LE,channels=2,channel-mask=(bitmask)0x3",
+    "audio/x-raw,format=S16LE,channels=8,channel-mask=(bitmask)0xc3f,es=true,rate=192000",
+    "audio/x-raw,format=S32LE,channels=7,channel-mask=(bitmask)0x70f",
+    "audio/x-raw,format=S32LE,channels=8,channel-mask=(bitmask)0xff",
+    "audio/x-raw,format=F32LE,channels=8,channel-mask=(bitmask)0xc3f", "audio/x-media" };
+  for (guint i = 0; i < G_N_ELEMENTS (left); i++) {
+    caps = gst_caps_from_string (left[i]);
+    g_assert_cmpuint (gst_adecswitch_multich_wanted (caps, &fold), ==, 0);
+    g_assert_cmpuint (fold, ==, 0);
+    gst_caps_unref (caps);
+  }
+  /* 7.1: the sides go into the rears at -3 dB and fall silent themselves. */
+  gint32 wide[16] = { 1, 2, 3, 4, 1000000, -2000000, 3000000, 0,
+    1, 2, 3, 4, G_MAXINT32, G_MININT32, G_MAXINT32, G_MININT32 };
+  gst_adecswitch_fold_sides ((guint8 *) wide, sizeof wide, 4);
+  g_assert_cmpint (wide[0], ==, 1); g_assert_cmpint (wide[3], ==, 4);
+  g_assert_cmpint (ABS (wide[4] - 2828427), <, 100);
+  g_assert_cmpint (ABS (wide[5] + 1414213), <, 100);
+  g_assert_cmpint (wide[6], ==, 0); g_assert_cmpint (wide[7], ==, 0);
+  g_assert_cmpint (wide[12], ==, G_MAXINT32); g_assert_cmpint (wide[13], ==, G_MININT32);
+  gint16 narrow[8] = { 1, 2, 3, 4, 10000, -32768, 10000, -32768 };
+  gst_adecswitch_fold_sides ((guint8 *) narrow, sizeof narrow, 2);
+  g_assert_cmpint (ABS (narrow[4] - 14142), <=, 1);
+  g_assert_cmpint (narrow[5], ==, -32768);
+  g_assert_cmpint (narrow[6], ==, 0);
+  gchar codec[32];
+  g_assert_true (gst_adecswitch_label_codec ("{\"a\":[{\"codec\":\"ac3\",\"pipelineId\":\"_b\"},"
+      "{\"codec\":\"dts\",\"pipelineId\":\"_t\"}]}", "_t", codec));
+  g_assert_cmpstr (codec, ==, "dts");
+  g_assert_false (gst_adecswitch_label_codec ("{\"a\":[]}", "_t", codec));
+
+  /* LG's side: luna-send answers with the last label and logs every write. */
+  gchar *log = g_build_filename (LGROUTE_RUN, "luna.log", NULL);
+  gchar *reply = g_build_filename (LGROUTE_RUN, "label", NULL), *script, *output;
+  g_mkdir_with_parents (LGROUTE_RUN, 0755);
+  g_snprintf (luna_path, sizeof luna_path, "%s/luna-send", LGROUTE_RUN);
+  script = g_strdup_printf ("#!/bin/sh\ncase $5 in\n*getAudioInputProperty) cat %s ;;\n"
+      "*) echo \"$6\" >> %s; echo \"$6\" | sed 's/.*\"codec\":\"\\([^\"]*\\)\".*/{\"returnValue\":true,\"p\":"
+      "[{\"codec\":\"\\1\",\"pipelineId\":\"_t\"}]}/' > %s; echo '{\"returnValue\":true}' ;;\nesac\n",
+      reply, log, reply);
+  g_assert_true (g_file_set_contents (luna_path, script, -1, NULL));
+  g_assert_cmpint (g_chmod (luna_path, 0755), ==, 0);
+  g_assert_true (g_file_set_contents (reply,
+      "{\"returnValue\":true,\"p\":[{\"codec\":\"true-hd\",\"pipelineId\":\"_t\"}]}", -1, NULL));
+  output = g_strdup_printf ("%d external_arc passThrough\n", (int) getpid ());
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, output, -1, NULL));
+
+  g_assert_true (gst_element_register (NULL, "audiosink", GST_RANK_NONE, test_sink_get_type ()));
+  GstElement *pipeline = gst_pipeline_new (NULL), *sink = gst_element_factory_make ("audiosink", NULL);
+  GstAdecSwitch *self = g_object_new (GST_TYPE_ADECSWITCH, NULL);
+  gst_bin_add_many (GST_BIN (pipeline), GST_ELEMENT (self), sink, NULL);
+  gst_element_set_state (pipeline, GST_STATE_PAUSED);
+  GstCaps *input = gst_caps_from_string ("audio/x-true-hd,rate=44100");
+  g_assert_cmpint (gst_adecswitch_plug (self, "avdec_truehd", input), ==, GST_PAD_PROBE_OK);
+  static GstStaticPadTemplate out = GST_STATIC_PAD_TEMPLATE ("out", GST_PAD_SINK, GST_PAD_ALWAYS,
+      GST_STATIC_CAPS ("audio/x-raw"));
+  GstPad *peer = gst_pad_new_from_static_template (&out, "out");
+  GstPad *src = gst_element_get_static_pad (self->decoder, "src");
+  gst_pad_set_chain_function (peer, out_chain);
+  gst_pad_set_event_function (peer, out_event);
+  gst_pad_set_active (peer, TRUE);
+  g_assert_cmpint (gst_pad_link (self->srcpad, peer), ==, GST_PAD_LINK_OK);
+  GstSegment segment;
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  gst_pad_push_event (src, gst_event_new_stream_start ("t"));
+  GstCaps *six = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=6,channel-mask=(bitmask)0x60f");
+  GstCaps *eight = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=8,channel-mask=(bitmask)0xc3f");
+  GstCaps *two = gst_caps_from_string ("audio/x-raw,format=S16LE,rate=48000,channels=2,channel-mask=(bitmask)0x3");
+
+  /* Without the opt-in nothing changes. */
+  g_unlink (MULTICH_MARKER);
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  gst_pad_push_event (src, gst_event_new_segment (&segment));
+  g_assert_false (((TestSink *) sink)->multi);
+  g_assert_null (self->multich_sink);
+
+  /* With it, 5.1 sets LG's property, and the label follows while eARC is mixed. */
+  g_assert_true (g_file_set_contents (MULTICH_MARKER, "", 0, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  g_atomic_int_set (&mixed_state, 0);
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_true (((TestSink *) sink)->multi);
+  g_assert_true (luna_waits (log, "\"resource\":\"ADEC1\"", 1));
+  g_assert_true (luna_waits (log, "\"codec\":\"pcm\",\"channel\":\"6\"", 1));
+  g_atomic_int_set (&mixed_state, 1);
+  g_usleep (900 * G_TIME_SPAN_MILLISECOND);
+  int before = luna_count (log, "\"codec\":\"pcm\"");
+  g_usleep (900 * G_TIME_SPAN_MILLISECOND);
+  g_assert_cmpint (luna_count (log, "\"codec\":\"pcm\""), ==, before);
+  /* LG mixes again after a seek: described again. */
+  g_atomic_int_set (&mixed_state, 0);
+  g_assert_true (luna_waits (log, "\"codec\":\"pcm\"", before + 1));
+  g_atomic_int_set (&mixed_state, 1);
+
+  /* Stereo takes it back, the label included. */
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  g_assert_false (((TestSink *) sink)->multi);
+  g_assert_true (luna_waits (log, "\"codec\":\"true-hd\"", 1));
+
+  /* 7.1: described as 8 channels, and its buffers are folded. */
+  g_atomic_int_set (&mixed_state, 0);
+  gst_pad_push_event (src, gst_event_new_caps (eight));
+  g_assert_true (((TestSink *) sink)->multi);
+  g_assert_true (luna_waits (log, "\"channel\":\"8\"", 1));
+  gint32 *frame = g_new0 (gint32, 8), side = -1;
+  frame[6] = 1000000;
+  g_assert_cmpint (gst_pad_push (src, gst_buffer_new_wrapped (frame, 32)), ==, GST_FLOW_OK);
+  gst_buffer_extract (out_buffer, 16, &side, 4);
+  g_assert_cmpint (ABS (side - 707106), <, 100);
+  gst_buffer_extract (out_buffer, 24, &side, 4);
+  g_assert_cmpint (side, ==, 0);
+
+  /* The TV's speakers, or PCM as the output mode: LG's normal path. */
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, "1 tv_speaker auto\n", -1, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_false (((TestSink *) sink)->multi);
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, output, -1, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_true (((TestSink *) sink)->multi);
+  /* Stopping turns it off on LG's sink. */
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  g_assert_false (((TestSink *) sink)->multi);
+  g_atomic_int_set (&mixed_state, -1);
+  gst_pad_unlink (self->srcpad, peer);
+  gst_pad_set_active (peer, FALSE);
+  gst_object_unref (peer);
+  gst_object_unref (src);
+  gst_object_unref (pipeline);
+  gst_buffer_replace (&out_buffer, NULL);
+  gst_caps_unref (input); gst_caps_unref (six); gst_caps_unref (eight); gst_caps_unref (two);
+  g_free (script); g_free (output); g_free (log); g_free (reply);
+  g_print ("Multichannel PCM: caps, 7.1 fold, LG's property and label, opt-in, speakers and stop pass\n");
+}
+
 int
 main (int argc, char **argv)
 {
@@ -125,5 +358,6 @@ main (int argc, char **argv)
   gst_object_unref (pipeline);
   gst_caps_unref (caps);
   g_print ("TrueHD fallback switches on the next input, without in-chain teardown\n");
+  multichannel ();
   return 0;
 }

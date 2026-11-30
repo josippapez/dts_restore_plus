@@ -227,10 +227,9 @@ gst_adecswitch_is_decproxy (GstElement * element)
 #define LABEL_POLLS 16
 #define LABEL_POLL_US (300 * G_TIME_SPAN_MILLISECOND)
 
-/* TRUE when a getAudioInputProperty @reply has @pipeline as codec "ac3" with
- * immersive "atmos". */
-static gboolean
-gst_adecswitch_label_wrong (const gchar * reply, const gchar * pipeline)
+/* @pipeline's object in a getAudioInputProperty @reply and its length, or NULL. */
+static const gchar *
+gst_adecswitch_label_object (const gchar * reply, const gchar * pipeline, gsize * length)
 {
   gchar *key = g_strdup_printf ("\"pipelineId\":\"%s\"", pipeline);
   const gchar *match = strstr (reply, key), *start = match, *end;
@@ -239,9 +238,39 @@ gst_adecswitch_label_wrong (const gchar * reply, const gchar * pipeline)
   while (start != NULL && start > reply && *start != '{')
     start--;
   end = match != NULL ? strchr (match, '}') : NULL;
-  return end != NULL
-      && g_strstr_len (start, end - start, "\"codec\":\"ac3\"") != NULL
-      && g_strstr_len (start, end - start, "\"immersive\":\"atmos\"") != NULL;
+  if (end == NULL)
+    return NULL;
+  *length = end - start;
+  return start;
+}
+
+/* TRUE when a getAudioInputProperty @reply has @pipeline as codec "ac3" with
+ * immersive "atmos". */
+static gboolean
+gst_adecswitch_label_wrong (const gchar * reply, const gchar * pipeline)
+{
+  gsize length = 0;
+  const gchar *object = gst_adecswitch_label_object (reply, pipeline, &length);
+
+  return object != NULL
+      && g_strstr_len (object, length, "\"codec\":\"ac3\"") != NULL
+      && g_strstr_len (object, length, "\"immersive\":\"atmos\"") != NULL;
+}
+
+/* @pipeline's codec in a getAudioInputProperty @reply. */
+static gboolean
+gst_adecswitch_label_codec (const gchar * reply, const gchar * pipeline, gchar codec[32])
+{
+  static const gchar key[] = "\"codec\":\"";
+  gsize length = 0;
+  const gchar *object = gst_adecswitch_label_object (reply, pipeline, &length), *value, *end;
+
+  value = object != NULL ? g_strstr_len (object, length, key) : NULL;
+  end = value != NULL ? strchr (value + sizeof key - 1, '"') : NULL;
+  if (end == NULL || end - value - (sizeof key - 1) >= 32)
+    return FALSE;
+  g_strlcpy (codec, value + sizeof key - 1, end - value - (sizeof key - 1) + 1);
+  return codec[0] != 0;
 }
 
 static gboolean
@@ -281,14 +310,14 @@ gst_adecswitch_pipeline_id (gchar id[64])
           "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")] == 0;
 }
 
-/* LG keys its reports by the audio sink's resource: ADEC<n> or AMIXER<n>. */
-static gboolean
-gst_adecswitch_resource (GstAdecSwitch * self, gchar resource[16])
+/* LG's audio sink in the pipeline we are in, or NULL. Returns a ref. */
+static GstElement *
+gst_adecswitch_find_sink (GstAdecSwitch * self)
 {
   GstObject *top = gst_object_ref (GST_OBJECT_CAST (self)), *parent;
   GstIterator *iterator;
   GValue value = G_VALUE_INIT;
-  gboolean found = FALSE;
+  GstElement *found = NULL;
 
   while ((parent = gst_object_get_parent (top)) != NULL) {
     gst_object_unref (top);
@@ -296,7 +325,7 @@ gst_adecswitch_resource (GstAdecSwitch * self, gchar resource[16])
   }
   iterator = GST_IS_BIN (top)
       ? gst_bin_iterate_all_by_element_factory_name (GST_BIN (top), "audiosink") : NULL;
-  while (iterator != NULL && !found) {
+  while (iterator != NULL && found == NULL) {
     GstIteratorResult result = gst_iterator_next (iterator, &value);
 
     if (result == GST_ITERATOR_RESYNC) {
@@ -308,14 +337,8 @@ gst_adecswitch_resource (GstAdecSwitch * self, gchar resource[16])
     GObject *sink = g_value_get_object (&value);
     GObjectClass *klass = G_OBJECT_GET_CLASS (sink);
     if (g_object_class_find_property (klass, "index")
-        && g_object_class_find_property (klass, "mixer")) {
-      guint index = 0;
-      gboolean mixer = FALSE;
-
-      g_object_get (sink, "index", &index, "mixer", &mixer, NULL);
-      g_snprintf (resource, 16, "%s%u", mixer ? "AMIXER" : "ADEC", index);
-      found = TRUE;
-    }
+        && g_object_class_find_property (klass, "mixer"))
+      found = gst_object_ref (GST_ELEMENT (sink));
     g_value_reset (&value);
   }
   g_value_unset (&value);
@@ -323,6 +346,22 @@ gst_adecswitch_resource (GstAdecSwitch * self, gchar resource[16])
     gst_iterator_free (iterator);
   gst_object_unref (top);
   return found;
+}
+
+/* LG keys its reports by the audio sink's resource: ADEC<n> or AMIXER<n>. */
+static gboolean
+gst_adecswitch_resource (GstAdecSwitch * self, gchar resource[16])
+{
+  GstElement *sink = gst_adecswitch_find_sink (self);
+  guint index = 0;
+  gboolean mixer = FALSE;
+
+  if (sink == NULL)
+    return FALSE;
+  g_object_get (sink, "index", &index, "mixer", &mixer, NULL);
+  g_snprintf (resource, 16, "%s%u", mixer ? "AMIXER" : "ADEC", index);
+  gst_object_unref (sink);
+  return TRUE;
 }
 
 /* One line in the receiver log testers send (lgroute.c writes the rest). */
@@ -398,6 +437,254 @@ gst_adecswitch_check_label (GstAdecSwitch * self, gint serial)
   check->self = gst_object_ref (self);
   check->serial = serial;
   g_thread_unref (g_thread_new ("adecswitch-label", gst_adecswitch_label_thread, check));
+}
+
+/* ---------------------------------------------------------------------------
+ * Decoded DTS/TrueHD to an eARC receiver as multichannel PCM (opt-in marker).
+ *
+ * LG sends non-Dolby PCM to a receiver as a 2-channel 16-bit copy, so decoded
+ * 5.1 arrives as stereo. Two things change that: LG's own sink property
+ * pcm-multi-ch, which skips the copy (measured on a C5), and LG's audio label
+ * for the pipeline reading codec "pcm" with the channel count instead of the
+ * source codec. The property alone left a G5 tester's soundbar at stereo
+ * (GitHub #16); with both it showed multichannel PCM, as did a Sonos Beam on a
+ * C2 running File48/webos-lghd, which makes the same two changes.
+ *
+ * LG rewrites its label at track starts, seeks and resumes, and then mixes
+ * eARC again, so the label is written whenever eARC reads mixed.
+ * ------------------------------------------------------------------------- */
+#ifndef MULTICH_MARKER
+#define MULTICH_MARKER "/var/lib/webosbrew/dts25/multich"
+#endif
+#define MULTICH_SINK_WAIT_US (2 * G_TIME_SPAN_SECOND)
+#define MULTICH_TRIES 10
+#ifndef MULTICH_SETTLE_US
+#define MULTICH_SETTLE_US (700 * G_TIME_SPAN_MILLISECOND)
+#endif
+
+/* The channels to ask LG for: 6, 8, or 0 for anything else, such as the HD
+ * carrier (it has an "es" field) and the stereo DTS core. An 8-channel stream
+ * is only taken in the layout gst_adecswitch_fold_sides knows. */
+static guint
+gst_adecswitch_multich_wanted (GstCaps * caps, guint * fold)
+{
+  const GstStructure *s = gst_caps_get_structure (caps, 0);
+  const gchar *format = gst_structure_get_string (s, "format");
+  guint64 mask = 0;
+  gint channels = 0;
+
+  *fold = 0;
+  if (!gst_structure_has_name (s, "audio/x-raw") || gst_structure_has_field (s, "es")
+      || !gst_structure_get_int (s, "channels", &channels))
+    return 0;
+  if (channels == 6)
+    return 6;
+  if (channels != 8 || !gst_structure_get (s, "channel-mask", GST_TYPE_BITMASK, &mask, NULL)
+      || mask != 0xc3f)
+    return 0;
+  *fold = !g_strcmp0 (format, "S32LE") ? 4 : !g_strcmp0 (format, "S16LE") ? 2 : 0;
+  return *fold != 0 ? 8 : 0;
+}
+
+/* LG plays 8 channels as 3/2.1: a tester's side surrounds were silent in every
+ * 7.1 file. FL FR FC LFE RL RR SL SR: the sides go into the rears, both at -3 dB. */
+static void
+gst_adecswitch_fold_sides (guint8 * data, gsize size, guint width)
+{
+  for (gsize frame = 0; frame + 8 * width <= size; frame += 8 * width) {
+    for (guint c = 4; c < 6; c++) {
+      if (width == 4) {
+        gint32 *x = (gint32 *) (data + frame);
+        gint64 sum = (((gint64) x[c] + x[c + 2]) * 46341) >> 16;
+
+        x[c] = CLAMP (sum, G_MININT32, G_MAXINT32);
+        x[c + 2] = 0;
+      } else {
+        gint16 *x = (gint16 *) (data + frame);
+        gint sum = (gint) ((((gint64) x[c] + x[c + 2]) * 46341) >> 16);
+
+        x[c] = CLAMP (sum, G_MININT16, G_MAXINT16);
+        x[c + 2] = 0;
+      }
+    }
+  }
+}
+
+static gboolean
+gst_adecswitch_set_label (const gchar * pipeline, const gchar * resource,
+    const gchar * codec, guint channels)
+{
+  gchar *channel = channels ? g_strdup_printf (",\"channel\":\"%u\"", channels) : g_strdup ("");
+  gchar *payload = g_strdup_printf ("{\"categoryType\":\"audioInputInfo\","
+      "\"requestType\":\"setAudioInputInfo\",\"pipelineInfo\":{\"pipelineId\":\"%s\","
+      "\"resource\":\"%s\",\"sourceType\":\"MEDIA\"},\"categoryInfo\":{\"codec\":\"%s\"%s,"
+      "\"immersive\":\"none\"}}", pipeline, resource, codec, channel);
+  gboolean ok = gst_adecswitch_luna
+      ("luna://com.webos.service.audio/tv/setQualityAttribute", payload, NULL);
+
+  g_free (payload);
+  g_free (channel);
+  return ok;
+}
+
+typedef struct
+{
+  GstAdecSwitch *self;
+  gint serial;
+  guint channels;
+} MultichLabel;
+
+static gpointer
+gst_adecswitch_multich_thread (gpointer data)
+{
+  MultichLabel *label = data;
+  GstAdecSwitch *self = label->self;
+  gchar pipeline[64], resource[16], codec[32], saved[32] = "", *reply, *text;
+  gboolean known = gst_adecswitch_pipeline_id (pipeline), sent_ok = FALSE, reported = FALSE;
+  guint tries = 0;
+
+  while (known && g_atomic_int_get (&self->multich_serial) == label->serial) {
+    gint unmixed;
+
+    g_usleep (LABEL_POLL_US);
+    unmixed = lgroute_control_unmixed ();
+    if (unmixed > 0 && tries > 0 && !reported) {
+      gst_adecswitch_note ("pcm: LG sends multichannel PCM to the receiver");
+      reported = TRUE;
+    }
+    if (unmixed > 0)
+      tries = MIN (tries, 1);
+    if (unmixed != 0 || tries >= MULTICH_TRIES)
+      continue;
+    reply = NULL;
+    if (gst_adecswitch_luna
+        ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply)
+        && gst_adecswitch_label_codec (reply, pipeline, codec)
+        && gst_adecswitch_resource (self, resource)
+        && g_atomic_int_get (&self->multich_serial) == label->serial) {
+      if (strcmp (codec, "pcm"))
+        g_strlcpy (saved, codec, sizeof saved);
+      sent_ok = gst_adecswitch_set_label (pipeline, resource, "pcm", label->channels);
+      if (tries++ == 0 && !reported) {
+        text = g_strdup_printf ("pcm: described %s (was %s) to LG as %u-channel PCM: %s",
+            resource, codec, label->channels, sent_ok ? "accepted" : "refused");
+        gst_adecswitch_note (text);
+        g_free (text);
+      }
+      if (tries == MULTICH_TRIES)
+        gst_adecswitch_note ("pcm: LG keeps mixing eARC, the receiver gets stereo");
+      g_usleep (MULTICH_SETTLE_US);
+    }
+    g_free (reply);
+  }
+
+  /* The next track's label is LG's to write; only our own is taken back. */
+  reply = NULL;
+  if (saved[0] && gst_adecswitch_luna
+      ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply)
+      && gst_adecswitch_label_codec (reply, pipeline, codec) && !strcmp (codec, "pcm"))
+    gst_adecswitch_set_label (pipeline, resource, saved, 0);
+  g_free (reply);
+  gst_object_unref (self);
+  g_free (label);
+  return NULL;
+}
+
+/* Takes @sink's reference; NULL turns multichannel PCM off. */
+static void
+gst_adecswitch_multich_set (GstAdecSwitch * self, GstElement * sink, guint channels, guint fold)
+{
+  GstElement *old;
+  gint serial;
+
+  g_mutex_lock (&self->lock);
+  old = self->multich_sink;
+  self->multich_sink = sink;
+  self->multich_channels = channels;
+  serial = g_atomic_int_add (&self->multich_serial, 1) + 1;
+  g_mutex_unlock (&self->lock);
+  g_atomic_int_set (&self->multich_fold, fold);
+
+  if (old != NULL && old != sink)
+    g_object_set (old, "pcm-multi-ch", FALSE, NULL);
+  if (sink != NULL) {
+    MultichLabel *label = g_new (MultichLabel, 1);
+
+    g_object_set (sink, "pcm-multi-ch", TRUE, NULL);
+    label->self = gst_object_ref (self);
+    label->serial = serial;
+    label->channels = channels;
+    g_thread_unref (g_thread_new ("adecswitch-pcm", gst_adecswitch_multich_thread, label));
+  }
+  gst_clear_object (&old);
+}
+
+static gboolean
+gst_adecswitch_multich_receiver (void)
+{
+  gchar mode[64];
+
+  return g_file_test (MULTICH_MARKER, G_FILE_TEST_EXISTS)
+      && lgroute_sound_output (mode) && strcmp (mode, "pcm");
+}
+
+/* CAPS on our way to LG's sink, which builds its renderer from them, and the
+ * buffers of a 7.1 stream. */
+static GstPadProbeReturn
+gst_adecswitch_multich_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
+{
+  GstAdecSwitch *self = GST_ADECSWITCH (user_data);
+  GstElement *sink = NULL;
+  GstCaps *caps;
+  guint channels, fold, now;
+
+  if (GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_BUFFER) {
+    guint width = g_atomic_int_get (&self->multich_fold);
+    GstMapInfo map;
+
+    if (width != 0) {
+      GstBuffer *buffer = gst_buffer_make_writable (GST_PAD_PROBE_INFO_BUFFER (info));
+
+      GST_PAD_PROBE_INFO_DATA (info) = buffer;
+      if (gst_buffer_map (buffer, &map, GST_MAP_READWRITE)) {
+        gst_adecswitch_fold_sides (map.data, map.size, width);
+        gst_buffer_unmap (buffer, &map);
+      }
+    }
+    return GST_PAD_PROBE_OK;
+  }
+  if (GST_EVENT_TYPE (GST_PAD_PROBE_INFO_EVENT (info)) != GST_EVENT_CAPS)
+    return GST_PAD_PROBE_OK;
+
+  gst_event_parse_caps (GST_PAD_PROBE_INFO_EVENT (info), &caps);
+  channels = gst_adecswitch_multich_wanted (caps, &fold);
+  if (self->decoder == NULL || gst_adecswitch_is_decproxy (self->decoder)
+      || !gst_adecswitch_multich_receiver ())
+    channels = fold = 0;
+  g_mutex_lock (&self->lock);
+  now = self->multich_channels;
+  g_mutex_unlock (&self->lock);
+  if (channels == now) {
+    g_atomic_int_set (&self->multich_fold, fold);
+    return GST_PAD_PROBE_OK;
+  }
+
+  if (channels != 0) {
+    /* On a G5, LG's sink came 100-300 ms after a first frame (see lgroute_arm). */
+    gint64 deadline = g_get_monotonic_time () + MULTICH_SINK_WAIT_US;
+
+    while ((sink = gst_adecswitch_find_sink (self)) == NULL
+        && g_get_monotonic_time () < deadline && !GST_PAD_IS_FLUSHING (pad))
+      g_usleep (50 * G_TIME_SPAN_MILLISECOND);
+    if (sink != NULL && !g_object_class_find_property (G_OBJECT_GET_CLASS (sink), "pcm-multi-ch"))
+      gst_clear_object (&sink);
+    if (sink == NULL)
+      channels = fold = 0;
+  }
+  GST_INFO_OBJECT (self, "multichannel PCM: %u channels from %s", channels,
+      self->decoder_factory ? self->decoder_factory : "(none)");
+  gst_adecswitch_multich_set (self, sink, channels, fold);
+  return GST_PAD_PROBE_OK;
 }
 
 /* CAPS and ACCEPT_CAPS are answered from the static template, NEVER from the
@@ -745,6 +1032,7 @@ gst_adecswitch_change_state (GstElement * element, GstStateChange transition)
    * it (gstbin.c:2489-2501). */
   if (transition == GST_STATE_CHANGE_PAUSED_TO_READY) {
     g_atomic_int_inc (&self->label_serial);
+    gst_adecswitch_multich_set (self, NULL, 0, 0);
     gst_adecswitch_wait_hw_teardown (self, 0, 2 * G_TIME_SPAN_SECOND);
 
     if (self->parked_hw != NULL) {
@@ -830,6 +1118,7 @@ gst_adecswitch_dispose (GObject * object)
   self->decoder_factory = NULL;
   gst_caps_replace (&self->caps, NULL);
   gst_event_replace (&self->resource_event, NULL);
+  gst_adecswitch_multich_set (self, NULL, 0, 0);
 
   G_OBJECT_CLASS (gst_adecswitch_parent_class)->dispose (object);
 }
@@ -901,6 +1190,9 @@ gst_adecswitch_init (GstAdecSwitch * self)
   gst_object_unref (tmpl);
   gst_pad_add_probe (self->srcpad, GST_PAD_PROBE_TYPE_EVENT_UPSTREAM,
       gst_adecswitch_src_event_probe, self, NULL);
+  gst_pad_add_probe (self->srcpad,
+      GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_BUFFER,
+      gst_adecswitch_multich_probe, self, NULL);
   gst_element_add_pad (GST_ELEMENT_CAST (self), self->srcpad);
 }
 

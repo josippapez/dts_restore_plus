@@ -93,12 +93,17 @@ directly, that reframe is **unnecessary** to reach a multichannel sink. It would
 only matter if LG's HAL gated eARC multichannel output specifically to the
 proprietary `pcm_audiodec` path — which can be checked with an AVR (see below).
 
-**The remaining variable is the TV's output stage, not the pipeline:** whether the
-HAL renders the delivered 5.1 to eARC or folds it to the built-in speakers depends
-on the "Digital Sound Output" setting + eARC EDID. Confirm on an AVR's input
-display; if an AVR shows 2.0 while the pipeline delivers 6ch, the fold happens in
-the closed HAL (not fixable from our layer) and only then is the `pcm_audiodec`
-path worth attempting.
+**At a receiver LG still sends stereo:** it builds a 2-channel copy of non-Dolby PCM.
+Two changes together give multichannel PCM over eARC: LG's sink property
+`pcm-multi-ch`, and LG's audio label for the pipeline (`setAudioInputInfo`) reading
+codec `pcm` with the channel count. Seen at a soundbar on a G5 (GitHub #16), on a CS,
+and on a C2 with [webos-lghd](https://github.com/File48/webos-lghd) (discussion #44).
+`adecswitch` does both while the file `/var/lib/webosbrew/dts25/multich` exists and
+the sound output is ARC/eARC. It is a test option without an app switch. Its current
+form has not run with a receiver yet. It needs **Send DTS to a receiver** on, as the
+sound-output watcher runs only then, so DTS needs **TrueHD only, decode DTS on the
+TV** too. LG plays 8 channels as 5.1, so the side channels of 7.1 are folded into the
+rears.
 
 ## Likely impossible without proprietary reverse-engineering
 

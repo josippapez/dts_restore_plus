@@ -76,7 +76,7 @@ lgroute-control
   sha256      : e06579deb5f38eb9ebbd1f7a1d61995c0550ffd592c8fc30681a483e2ec1d3be
 
 switch-out/libgstadecswitch.so (built by build-switch.sh)
-  sha256      : 45d149ad16b5ab7d8bf5e10bf8db97c51ad9472d058ff53b935eafa8ae957170
+  sha256      : 6ca0cd3997625d5b91ac89dd71f8912957af146ac58f8df5947f35d5bce9a646
 
 Replaces libgstdtsdec.so md5 41742e9ec2ce0754724b4d260c9fc09e (NEEDED
 libdca.so.0, RUNPATH /var/lib/webosbrew/dts25/libs) + libdca.so.0 md5

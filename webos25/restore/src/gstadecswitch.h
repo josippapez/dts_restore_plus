@@ -58,6 +58,14 @@ struct _GstAdecSwitch
    * started for an earlier track gives up. Atomic. */
   gint label_serial;
 
+  /* Multichannel PCM to a receiver (opt-in): LG's audio sink while its
+   * pcm-multi-ch is on, and for how many channels (both under `lock`). The
+   * serial stops the label thread of an earlier track. */
+  GstElement *multich_sink;
+  guint multich_channels;
+  gint multich_serial;          /* atomic */
+  gint multich_fold;            /* atomic: bytes per sample of a 7.1 stream, or 0 */
+
   /* Properties */
   guint grace_ms;               /* hw-teardown-grace-ms */
   gboolean post_changing_decoder;
