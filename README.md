@@ -92,7 +92,7 @@ check) are in [`webos25/README.md`](webos25/README.md).
 | **Show DTS tracks in apps** (experimental) | Makes apps such as Stremio and Kodi offer DTS tracks. Off by default |
 | **Send DTS to a receiver** (experimental) | Sends the DTS core to a receiver. Holds the **Full DTS-HD / TrueHD** option and, for soundbars that take Dolby but not DTS, **TrueHD only, decode DTS on the TV** |
 | **5.1 PCM to a receiver** (experimental) | Sends decoded DTS and TrueHD over eARC as 5.1 PCM instead of stereo, for receivers that don't take DTS. 7.1 is mixed down to 5.1 |
-| **DTS-HD to an eARC receiver (webOS 6, in testing)** | C1 only. DTS-HD does not play on a C1 yet: for now it sends plain DTS while a new method is tested |
+| **DTS-HD to an eARC receiver (webOS 6, in testing)** | C1 only, firmware 03.53.45. Sends DTS-HD inside LG's Dolby Digital Plus passthrough: one C1 with a Denon played DTS-HD MA 5.1 and 7.1, shown as DTS-HD HI RES. Frames too big for it (most 96/24 tracks) go out as plain DTS |
 
 ---
 

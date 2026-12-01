@@ -6,7 +6,7 @@ var fs = require("node:fs");
 var path = require("node:path");
 var spawnSync = require("node:child_process").spawnSync;
 var os = require("node:os");
-var {service, ROOT, sh, write, exe} = require("./helpers");
+var {service, loadService, ROOT, sh, write, exe} = require("./helpers");
 
 var HD44_INIT = "/var/lib/webosbrew/dts25/4.4/init_4.4.sh";
 
@@ -22,6 +22,22 @@ test("4.4 DTS-HD steps refuse other kernels and a TV without the DTS restore", f
     assert.ok(on.includes(f), "stages " + f);
   });
   assert.ok(on.indexOf("/enabled\"") < on.indexOf('sh "' + HD44_INIT + '"'), "marker before the apply");
+});
+
+test("turning 4.4 DTS-HD on says whether this TV's LG audio build gets DTS-HD", function () {
+  function on(stdout) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: "webos6-armel-gst116", probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return new Promise(function (resolve) { m.handlers.setHd44Passthrough({payload: {enabled: true}, respond: resolve}); });
+  }
+  assert.ok(service.hd44Steps(true).includes('echo "DDP=$([ -f /run/dts25/ddp-ok ]'));
+  return Promise.all([
+    on("DDP=1\nOK\n").then(function (res) { assert.match(res.summary, /^DTS-HD on \(experimental\)/); }),
+    on("DDP=0\nLAST=x\nOK\n").then(function (res) { assert.match(res.summary, /plain DTS/); })
+  ]);
 });
 
 test("4.4 DTS-HD off stops the watcher and never unloads the 4.4 module", function () {
@@ -122,8 +138,9 @@ test("init_4.4.sh binds the rescanned registry over one the CX hook already boun
 });
 });
 
-// dtsddp drives LG's E-AC-3 decoder: only the analysed firmware and a tester's marker reach it.
-test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and its marker to be ranked", function () {
+// dtsddp drives LG's E-AC-3 decoder: only the analysed firmware reaches it. A C1 tester's DTS-HD
+// played with it, so it no longer waits for the test marker.
+test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and a tester can turn it off", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var run = path.join(r, "run/dts25"), gc = path.join(r, "tmp/gstcool.conf");
   var marker = path.join(r, "var/lib/webosbrew/dts25/4.4/ddp-test");
@@ -146,10 +163,29 @@ test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and its marker 
     write(gc, GSTCOOL);
     boot();
     assert.ok(ok("sink-ok") && ok("ddp-ok"));
-    assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL.replace("[rank]\n", "[rank]\ndtsdec=300\n"), "no marker: no dtsddp");
+    var ranked = GSTCOOL.replace("[rank]\n", "[rank]\ndtsddp=310\ndtsdec=300\n");
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), ranked, "in [rank], no marker needed");
+    assert.strictEqual(fs.readFileSync(marker, "utf8"), "2\n", "dtsddp reads its mode from it");
+    boot();
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), ranked, "once");
+    write(gc, GSTCOOL);
     write(marker, "1\n");
-    boot(); boot();
-    assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL.replace("[rank]\n", "[rank]\ndtsddp=310\ndtsdec=300\n"), "once, in [rank]");
+    boot();
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), ranked);
+    assert.strictEqual(fs.readFileSync(marker, "utf8"), "1\n", "a tester's own mode stays");
+    var plain = GSTCOOL.replace("[rank]\n", "[rank]\ndtsdec=300\n");
+    write(gc, GSTCOOL);
+    write(marker, "0\n");
+    boot();
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), plain, "turned off by a tester");
+    assert.strictEqual(fs.readFileSync(marker, "utf8"), "0\n");
+    fs.unlinkSync(marker);
+    write(gc, GSTCOOL);
+    write(lib("liblxa.so.2.0.0"), "other");
+    boot();
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), plain, "an untested LG build keeps dtsdec");
+    write(lib("liblxa.so.2.0.0"), libs["liblxa.so.2.0.0"]);
+    boot();
     Object.keys(libs).forEach(function (name) {
       write(lib(name), "other");
       boot();

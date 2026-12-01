@@ -109,7 +109,7 @@ if [ "${SHA%% *}" = "$SINK_SHA256" ]; then : > "$RUN/sink-ok"
 else hd44_log "HD refused: untested LG sink build (${SHA%% *})"; rm -f "$RUN/sink-ok"; fi
 SHA_ADEC=$(sha256sum "$ADEC" 2>/dev/null); SHA_LXA=$(sha256sum "$LXA" 2>/dev/null)
 if [ -f "$RUN/sink-ok" ] && [ "${SHA_ADEC%% *}" = "$ADEC_SHA256" ] && [ "${SHA_LXA%% *}" = "$LXA_SHA256" ]; then : > "$RUN/ddp-ok"
-else hd44_log "ddp-test refused: untested LG decoder or liblxa build (${SHA_ADEC%% *} ${SHA_LXA%% *})"; rm -f "$RUN/ddp-ok"; fi
+else hd44_log "DTS-HD refused, plain DTS instead: untested LG decoder or liblxa build (${SHA_ADEC%% *} ${SHA_LXA%% *})"; rm -f "$RUN/ddp-ok"; fi
 
 # LG ships no dtsdec on webOS 6. As on webOS 25, the registry is rescanned with our directory
 # added and bound over LG's, so the read-only /usr is never written.
@@ -143,12 +143,14 @@ if [ -f "$GC_TMP" ] && ! grep -q '^dtsdec=' "$GC_TMP"; then
   grep -q '^dtsdec=300$' "$GC_TMP" && hd44_log "dtsdec ranked 300, above avdec_dca" \
     || hd44_log "WARN could not rank dtsdec in $GC_TMP"
 fi
-# dtsddp is for testers: only with its marker does it go above dtsdec. Without the marker it
-# would be dtsdec in a bin, so every other TV keeps dtsdec itself.
-if [ -f "$HD44_DIR/ddp-test" ] && [ -f "$GC_TMP" ] && ! grep -q '^dtsddp=' "$GC_TMP"; then
+# dtsddp reads its mode here: 2 sends DTS-HD, 1 only measures, 0 is plain dtsdec. A C1 tester's
+# DTS-HD played in mode 2, so it is the default; a tester's own choice stays.
+[ -f "$HD44_DIR/ddp-test" ] || echo 2 > "$HD44_DIR/ddp-test"
+# Without the analysed LG builds it would be dtsdec in a bin, so dtsdec itself plays.
+if [ -f "$RUN/ddp-ok" ] && [ "$(head -c 1 "$HD44_DIR/ddp-test")" != 0 ] && [ -f "$GC_TMP" ] && ! grep -q '^dtsddp=' "$GC_TMP"; then
   sed 's/^\[rank\]$/[rank]\ndtsddp=310/' "$GC_TMP" > "$RUN/gstcool.conf" && cat "$RUN/gstcool.conf" > "$GC_TMP"
   rm -f "$RUN/gstcool.conf"
-  grep -q '^dtsddp=310$' "$GC_TMP" && hd44_log "dtsddp ranked 310, above dtsdec (ddp-test)" \
+  grep -q '^dtsddp=310$' "$GC_TMP" && hd44_log "dtsddp ranked 310, above dtsdec" \
     || hd44_log "WARN could not rank dtsddp in $GC_TMP"
 fi
 

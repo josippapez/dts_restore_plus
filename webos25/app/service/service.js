@@ -3971,7 +3971,7 @@ function hd44Steps(on) {
     'grep -q init_4.4.sh "' + CX_INIT_SCRIPT + '" 2>/dev/null || sed -i "s|^exit 0$|sh ' + HD44_INIT_SCRIPT + ' </dev/null; exit 0|" "' + CX_INIT_SCRIPT + '"',
     ': > "' + HD44_DIR + '/enabled"',
     'sh "' + HD44_INIT_SCRIPT + '" </dev/null',
-    'echo "KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',
+    'echo "DDP=$([ -f /run/dts25/ddp-ok ] && echo 1 || echo 0)"',
     'echo "LAST=$(tail -n1 /var/lib/webosbrew/dtsenabler/hd-4.4.log 2>/dev/null | cut -c1-200)"',
     'echo OK'
   ].join("\n");
@@ -4578,8 +4578,8 @@ service.register("setHd44Passthrough", function (message) {
       message.respond({
         returnValue: true, profile: d.profile, enabled: want,
         summary: want
-          ? (kv.KMOD === "1" ? "DTS-HD on (experimental): whole DTS tracks go to the eARC receiver from the next video."
-            : "DTS-HD could not start: " + (kv.LAST || "see the log"))
+          ? (kv.DDP === "1" ? "DTS-HD on (experimental): DTS-HD tracks go to the eARC receiver from the next video."
+            : "DTS-HD is not tested on this TV's LG audio build, so the receiver gets plain DTS.")
           : "DTS-HD off: DTS is decoded again. The kernel module stays loaded, idle, until the TV restarts."
       });
     });
