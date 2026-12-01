@@ -396,7 +396,8 @@ var W25_COMPAT_SH = [
   "#   62 DTS-HD/TrueHD over eARC allowed on the C3's LG sink build (43.21.71).",
   "#   63 ... and on the G5's (43.21.77, webOS 26), which the C5, C2 and G2 share.",
   "#   64 the HDMI EDID hook creates eim's env folder where the TV has none.",
-  "W25_GATE_VERSION=64",
+  "#   65 the sound-output watcher also runs for the 5.1 PCM opt-in (multich).",
+  "W25_GATE_VERSION=65",
   "FP=/var/lib/webosbrew/dts25/stock.fp",
   "# Where the installed copy of THIS script lives, and the boot hook that symlinks",
   "# to it. Named here, in the shared block, so the read-only probe can fingerprint",
@@ -532,6 +533,9 @@ var W25_COMPAT_SH = [
   "# DTS-HD passthrough is on: dtsdec's HD route needs its app_route lease. Here",
   "# because stand-down, self-heal, Disable and the app's probe stop it or report on it.",
   "PT_FLAG=/var/lib/webosbrew/dts25/passthrough",
+  "# 5.1 PCM: adecswitch reads the watcher's file too, with or without passthrough.",
+  "MC_FLAG=/var/lib/webosbrew/dts25/multich",
+  "w25_pt_wanted() { [ -f \"$PT_FLAG\" ] || [ -f \"$MC_FLAG\" ]; }",
   "HD_FLAG=/var/lib/webosbrew/dts25/passthrough-hd",
   "KMOD_DIR=/var/lib/webosbrew/dts25/hdmi",
   "KMOD_OUT=/run/dts25/hdmi-watch.out",
@@ -1140,14 +1144,14 @@ var W25_INIT_MAIN = [
   "  echo \"$WPID\" > \"$PT_PID\"",
   "  trap 'rm -f \"$PT_OUT\" \"$PT_PID\"' EXIT",
   "  trap 'exit 0' INT TERM HUP",
-  "  while [ -f \"$PT_FLAG\" ] && [ ! -e \"$PT_RUN/stopping\" ]; do",
+  "  while w25_pt_wanted && [ ! -e \"$PT_RUN/stopping\" ]; do",
   "    luna-send -i luna://com.webos.settingsservice/getSystemSettings \\",
   "      '{\"category\":\"sound\",\"keys\":[\"soundOutput\",\"soundOutputDigital\"],\"subscribe\":true}' \\",
   "      </dev/null 2>/dev/null | {",
   "      out=",
   "      digital=",
   "      while read -r line; do",
-  "        [ -f \"$PT_FLAG\" ] && [ ! -e \"$PT_RUN/stopping\" ] || break",
+  "        w25_pt_wanted && [ ! -e \"$PT_RUN/stopping\" ] || break",
   "        v=$(echo \"$line\" | sed -n 's/.*\"soundOutput\" *: *\"\\([^\"]*\\)\".*/\\1/p')",
   "        [ -n \"$v\" ] && out=$v",
   "        v=$(echo \"$line\" | sed -n 's/.*\"soundOutputDigital\" *: *\"\\([^\"]*\\)\".*/\\1/p')",
@@ -1191,7 +1195,7 @@ var W25_INIT_MAIN = [
   "    [ \"$(cat /etc/starfish-release)\" = 'Rockhopper release 10.3.1-3006 (ponytail-papikonda)' ]",
   "}",
   "w25_pt_start() {",
-  "  [ -f \"$PT_FLAG\" ] || return 0",
+  "  w25_pt_wanted || return 0",
   "  mkdir -p \"$PT_RUN\"",
   "  # dtsdec reads this marker instead of hashing LG's sink on every stream.",
   "  rm -f \"$PT_RUN/sink-ok\" \"$PT_RUN/native-es\"",
@@ -3904,6 +3908,7 @@ function w25StatusProbe() {
     'echo "PT_FLAG=$([ -f ' + W25_PT_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "HD_FLAG=$([ -f ' + W25_HD_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
     w25HdReadinessSteps(),
     // Only while the watcher is alive: dtsdec ignores the file otherwise too.
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
@@ -4175,6 +4180,8 @@ service.register("status", function (message) {
         base.passthroughToReceiver = base.passthroughRequested && w25PtReceiver(kv.PT_OUT);
         base.passthroughHdRequested = kv.HD_FLAG === "1";
         base.decodeDtsRequested = kv.DECODE_DTS === "1";
+        base.multichRequested = kv.MULTICH === "1";
+        base.multichToReceiver = base.multichRequested && w25MultichOutput(kv.PT_OUT);
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
         base.kmodKernel = p.KMOD_KERNEL || "";
@@ -4403,6 +4410,8 @@ var W25_PT_RUN = "/run/dts25";
 var W25_HD_FLAG = W25_DEST + "/passthrough-hd";
 /* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. */
 var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
+/* adecswitch sends decoded 5.1/7.1 to an ARC/eARC receiver as multichannel PCM while this exists. */
+var W25_MULTICH_FLAG = W25_DEST + "/multich";
 
 /* The newest route log lines, for testers without SSH to photograph. */
 function w25RouteLogSteps() {
@@ -4437,6 +4446,22 @@ function w25HdOutput(out) {
   return out === "external_arc passThrough";
 }
 
+/* The current boot script carries the W25_PT mode; an older installed one
+ * would ignore W25_PT and run a full apply instead. */
+function w25InitInstall() {
+  return ['base64 -d > "' + W25_INIT_SCRIPT + '" <<\'B64EOF\'',
+    Buffer.from(w25InitScriptBody(), "utf8").toString("base64"),
+    'B64EOF',
+    'chmod 0755 "' + W25_INIT_SCRIPT + '"'].join("\n");
+}
+
+/* setsid + no stdio: the watcher outlives this exec call, and the bridge must not
+ * wait on its pipes. No &: the module start returns once it loaded or failed. */
+var W25_PT_START = [
+  'setsid sh -c \'W25_PT=start sh "' + W25_INIT_SCRIPT + '"\' </dev/null >/dev/null 2>&1',
+  'i=0; while [ "$i" -lt 10 ]; do [ -s ' + W25_PT_RUN + '/sound-output ] && break; sleep 1; i=$((i + 1)); done'
+].join("\n");
+
 function w25PassthroughSteps(on, hd, tryUnverified) {
   var lines = ["set -u", 'FLAG=' + W25_PT_FLAG];
   if (hd === true) {
@@ -4452,12 +4477,7 @@ function w25PassthroughSteps(on, hd, tryUnverified) {
     lines.push(W25_COMPAT_SH.slice(fn, W25_COMPAT_SH.indexOf("}", fn) + 1).join("\n"));
   }
   if (hd === true) lines.push('R=$(w25_kmod_refusal); [ -z "$R" ] || { echo "KMOD_REFUSED=$R"; echo "KMOD_KERNEL=$(uname -r)"; exit 1; }');
-  // The current boot script carries the W25_PT mode; an older installed one
-  // would ignore W25_PT and run a full apply instead.
-  lines.push('base64 -d > "' + W25_INIT_SCRIPT + '" <<\'B64EOF\'');
-  lines.push(Buffer.from(w25InitScriptBody(), "utf8").toString("base64"));
-  lines.push('B64EOF');
-  lines.push('chmod 0755 "' + W25_INIT_SCRIPT + '"');
+  lines.push(w25InitInstall());
   lines.push('W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1');
   if (typeof hd === "boolean") {
     lines.push(hd ? ': > "' + W25_HD_FLAG + '"' : 'rm -f "' + W25_HD_FLAG + '" "' + W25_KMOD_DEST + '/try-unverified"');
@@ -4465,13 +4485,10 @@ function w25PassthroughSteps(on, hd, tryUnverified) {
   if (on) {
     lines.push('mkdir -p "$(dirname "$FLAG")" 2>/dev/null');
     lines.push(': > "$FLAG"');
-    // setsid + no stdio: the watcher outlives this exec call, and the bridge
-    // must not wait on its pipes.
-    // setsid: the watcher outlives this exec call. No &: the module start returns once it loaded or failed.
-    lines.push('setsid sh -c \'W25_PT=start sh "' + W25_INIT_SCRIPT + '"\' </dev/null >/dev/null 2>&1');
-    lines.push('i=0; while [ "$i" -lt 10 ]; do [ -s ' + W25_PT_RUN + '/sound-output ] && break; sleep 1; i=$((i + 1)); done');
+    lines.push(W25_PT_START);
   } else {
     lines.push('rm -f "$FLAG"');
+    lines.push('[ ! -f ' + W25_MULTICH_FLAG + ' ] || { ' + W25_PT_START.replace(/\n/g, "; ") + '; }');
   }
   lines.push(w25HdReadinessSteps());
   lines.push('echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"');
@@ -4490,6 +4507,22 @@ function w25DecodeDtsSteps(on) {
     'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     "exit 0"
   ].join("\n");
+}
+
+/* The watcher runs for this marker too. Off stops it only when passthrough does not need it. */
+function w25MultichSteps(on) {
+  return ["set -u", w25InitInstall(),
+    on ? ': > ' + W25_MULTICH_FLAG + '\n' + W25_PT_START
+      : 'rm -f ' + W25_MULTICH_FLAG + '\n[ -f ' + W25_PT_FLAG + ' ] || W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1',
+    'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
+    "exit 0"
+  ].join("\n");
+}
+
+/** Mirrors gst_adecswitch_multich_receiver(): ARC/eARC, and not forced to stereo PCM. */
+function w25MultichOutput(out) {
+  return /^external_arc (passThrough|auto)$/.test(out || "");
 }
 
 /** "external_arc auto" -> true: an output dtsdec passes the DTS core through to.
@@ -4637,6 +4670,32 @@ service.register("setDecodeDts", function (message) {
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: want ? "TrueHD goes to the receiver and the TV decodes DTS, from the next video."
           : "DTS goes to the receiver again, from the next video." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setMultich: {enabled:boolean}. webOS 25 only: adecswitch is in no other payload. */
+service.register("setMultich", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "5.1 PCM is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25MultichSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.MULTICH !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("multich", d.profile, want ? "on" : "off", "soundOutput=" + (kv.PT_OUT || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "5.1 PCM off: decoded sound reaches the receiver as before, from the next video."
+          : w25MultichOutput(kv.PT_OUT) ? "5.1 PCM on, from the next video."
+          : "5.1 PCM on. It starts once the TV sends sound to an eARC receiver with Digital Sound Output on Auto or Pass Through." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

@@ -131,7 +131,8 @@ EXPECT_GST=1.24
 #   62 DTS-HD/TrueHD over eARC allowed on the C3's LG sink build (43.21.71).
 #   63 ... and on the G5's (43.21.77, webOS 26), which the C5, C2 and G2 share.
 #   64 the HDMI EDID hook creates eim's env folder where the TV has none.
-W25_GATE_VERSION=64
+#   65 the sound-output watcher also runs for the 5.1 PCM opt-in (multich).
+W25_GATE_VERSION=65
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -267,6 +268,9 @@ w25_pt_stop_soft() {
 # DTS-HD passthrough is on: dtsdec's HD route needs its app_route lease. Here
 # because stand-down, self-heal, Disable and the app's probe stop it or report on it.
 PT_FLAG=/var/lib/webosbrew/dts25/passthrough
+# 5.1 PCM: adecswitch reads the watcher's file too, with or without passthrough.
+MC_FLAG=/var/lib/webosbrew/dts25/multich
+w25_pt_wanted() { [ -f "$PT_FLAG" ] || [ -f "$MC_FLAG" ]; }
 HD_FLAG=/var/lib/webosbrew/dts25/passthrough-hd
 KMOD_DIR=/var/lib/webosbrew/dts25/hdmi
 KMOD_OUT=/run/dts25/hdmi-watch.out
@@ -872,14 +876,14 @@ w25_pt_watch() {
   echo "$WPID" > "$PT_PID"
   trap 'rm -f "$PT_OUT" "$PT_PID"' EXIT
   trap 'exit 0' INT TERM HUP
-  while [ -f "$PT_FLAG" ] && [ ! -e "$PT_RUN/stopping" ]; do
+  while w25_pt_wanted && [ ! -e "$PT_RUN/stopping" ]; do
     luna-send -i luna://com.webos.settingsservice/getSystemSettings \
       '{"category":"sound","keys":["soundOutput","soundOutputDigital"],"subscribe":true}' \
       </dev/null 2>/dev/null | {
       out=
       digital=
       while read -r line; do
-        [ -f "$PT_FLAG" ] && [ ! -e "$PT_RUN/stopping" ] || break
+        w25_pt_wanted && [ ! -e "$PT_RUN/stopping" ] || break
         v=$(echo "$line" | sed -n 's/.*"soundOutput" *: *"\([^"]*\)".*/\1/p')
         [ -n "$v" ] && out=$v
         v=$(echo "$line" | sed -n 's/.*"soundOutputDigital" *: *"\([^"]*\)".*/\1/p')
@@ -923,7 +927,7 @@ w25_native_es() {
     [ "$(cat /etc/starfish-release)" = 'Rockhopper release 10.3.1-3006 (ponytail-papikonda)' ]
 }
 w25_pt_start() {
-  [ -f "$PT_FLAG" ] || return 0
+  w25_pt_wanted || return 0
   mkdir -p "$PT_RUN"
   # dtsdec reads this marker instead of hashing LG's sink on every stream.
   rm -f "$PT_RUN/sink-ok" "$PT_RUN/native-es"

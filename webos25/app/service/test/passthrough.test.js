@@ -254,6 +254,120 @@ test("setDecodeDts reports what the TV did, and only on webOS 25", function () {
   ]);
 });
 
+/* A G5 tester's Sonos takes no DTS bitstream; decoded DTS reaches it as 5.1 PCM.
+ * The sound-output watcher has to run for it without Send DTS to a receiver. */
+test("5.1 PCM writes its marker and keeps the watcher running with or without passthrough", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-multich-"));
+  try {
+    var bin = path.join(dir, "bin"), calls = path.join(dir, "calls");
+    fs.mkdirSync(bin);
+    write(path.join(bin, "setsid"), '#!/bin/sh\nshift 2\necho "start $1" >> ' + calls + '\necho "1 external_arc auto" > ' + dir + '/sound-output\n');
+    write(path.join(bin, "sh"), '#!/bin/sh\necho "$W25_PT" >> ' + calls + "\n");
+    write(path.join(bin, "base64"), "#!/bin/sh\ncat\n");
+    fs.readdirSync(bin).forEach(function (f) { fs.chmodSync(path.join(bin, f), 0o755); });
+    var run = function (script) {
+      return spawnSync("/bin/sh", ["-c", script.split("/var/lib/webosbrew/dts25").join(dir).split("/run/dts25").join(dir)],
+        {encoding: "utf8", env: Object.assign({}, process.env, {PATH: bin + ":" + process.env.PATH})});
+    };
+    var log = function () {
+      var l = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n").filter(Boolean) : [];
+      fs.rmSync(calls, {force: true});
+      return l;
+    };
+    var r = run(service.w25MultichSteps(true));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^MULTICH=1$/m);
+    assert.match(r.stdout, /^PT_OUT=external_arc auto$/m);
+    assert.ok(fs.existsSync(path.join(dir, "multich")));
+    var l = log();
+    assert.strictEqual(l.length, 1);
+    assert.match(l[0], /W25_PT=start/);
+    // Passthrough off must not take the watcher away from it.
+    write(path.join(dir, "passthrough"));
+    run(service.w25PassthroughSteps(false));
+    l = log();
+    assert.strictEqual(l[0], "stop");
+    assert.match(l[1] || "", /W25_PT=start/);
+    // Off: the watcher stays for passthrough, and stops without it.
+    write(path.join(dir, "passthrough"));
+    assert.match(run(service.w25MultichSteps(false)).stdout, /^MULTICH=0$/m);
+    assert.deepStrictEqual(log(), []);
+    fs.unlinkSync(path.join(dir, "passthrough"));
+    run(service.w25MultichSteps(false));
+    assert.deepStrictEqual(log(), ["stop"]);
+    run(service.w25PassthroughSteps(false));
+    assert.deepStrictEqual(log(), ["stop"], "neither wants it: not started again");
+    assert.ok(Buffer.byteLength(JSON.stringify({command: service.w25MultichSteps(true)})) < 110 * 1024,
+      "the toggle must fit within the luna message limit");
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test("the watcher is wanted for passthrough or 5.1 PCM", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-wanted-"));
+  try {
+    var body = service.w25InitScriptBody();
+    var line = body.split("\n").filter(function (l) { return l.indexOf("w25_pt_wanted() {") === 0; });
+    assert.strictEqual(line.length, 1);
+    var wanted = function () {
+      return sh(["PT_FLAG=" + dir + "/pt", "MC_FLAG=" + dir + "/mc", line[0], "w25_pt_wanted && echo yes || echo no"].join("\n")).stdout.trim();
+    };
+    assert.strictEqual(wanted(), "no");
+    write(path.join(dir, "mc"));
+    assert.strictEqual(wanted(), "yes");
+    fs.unlinkSync(path.join(dir, "mc"));
+    write(path.join(dir, "pt"));
+    assert.strictEqual(wanted(), "yes");
+    assert.match(initFn("w25_pt_start"), /w25_pt_wanted \|\| return 0/);
+    assert.strictEqual((initFn("w25_pt_watch").match(/w25_pt_wanted/g) || []).length, 2);
+    // Only passthrough loads the kernel module.
+    assert.match(body, /w25_module_wanted\(\) \{ \[ -f "\$PT_FLAG" \] && \[ -f "\$HD_FLAG" \]; \}/);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test("setMultich reports what the TV did, and only on webOS 25", function () {
+  function mocked(profile, stdout) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return function (method, payload) {
+      return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
+    };
+  }
+  var w25 = "webos25-armel-gst124";
+  return Promise.all([
+    mocked(w25, "MULTICH=1\nPT_OUT=external_arc auto\n")("setMultich", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.match(res.summary, /^5\.1 PCM on, from the next video\.$/);
+    }),
+    mocked(w25, "MULTICH=1\nPT_OUT=tv_speaker auto\n")("setMultich", {enabled: true}).then(function (res) {
+      assert.match(res.summary, /starts once/);
+    }),
+    mocked(w25, "MULTICH=0\n")("setMultich", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
+    }),
+    mocked("webos6-armel-gst116", "MULTICH=1\n")("setMultich", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false);
+    }),
+    mocked(w25, "MULTICH=1\nPT_OUT=external_arc passThrough\n")("status").then(function (s) {
+      assert.strictEqual(s.multichRequested, true);
+      assert.strictEqual(s.multichToReceiver, true);
+    }),
+    mocked(w25, "MULTICH=1\nPT_OUT=external_arc pcm\n")("status").then(function (s) {
+      assert.strictEqual(s.multichToReceiver, false);
+    }),
+    mocked(w25, "MULTICH=0\nPT_OUT=external_arc auto\n")("status").then(function (s) {
+      assert.strictEqual(s.multichRequested, false);
+      assert.strictEqual(s.multichToReceiver, false);
+    })
+  ]);
+});
+
 test("HD readiness distinguishes sink builds, helper and eARC failures", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd-ready-"));
   try {

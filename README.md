@@ -91,6 +91,7 @@ check) are in [`webos25/README.md`](webos25/README.md).
 | **Test the patch** | Self-test and short sample playback for DTS in MP4, TS, M2TS and TrueHD in MKV |
 | **Show DTS tracks in apps** (experimental) | Makes apps such as Stremio and Kodi offer DTS tracks. Off by default |
 | **Send DTS to a receiver** (experimental) | Sends the DTS core to a receiver. Holds the **Full DTS-HD / TrueHD** option and, for soundbars that take Dolby but not DTS, **TrueHD only, decode DTS on the TV** |
+| **5.1 PCM to a receiver** (experimental) | Sends decoded DTS and TrueHD over eARC as 5.1 PCM instead of stereo, for receivers that don't take DTS. 7.1 is mixed down to 5.1 |
 | **DTS-HD to an eARC receiver (webOS 6, in testing)** | C1 only. DTS-HD does not play on a C1 yet: for now it sends plain DTS while a new method is tested |
 
 ---
@@ -283,7 +284,8 @@ a DTS-HD track. Everything here needs a TV that the app has enabled.
 The speakers fold multichannel audio into the TV's built-in array. A receiver usually gets decoded
 DTS or TrueHD as stereo, because LG sends it a 2-channel copy (measured on a G2 with a Denon
 receiver). One tester reports multichannel PCM on a C3 with webOS 26. For surround, use a
-passthrough option.
+passthrough option, or **5.1 PCM to a receiver** on eARC: a G5 on webOS 26 with a Sonos Beam
+Gen 2 showed multichannel PCM 5.1 for a DTS-HD 7.1 track.
 
 ---
 

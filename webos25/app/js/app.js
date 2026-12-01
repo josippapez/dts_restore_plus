@@ -282,6 +282,13 @@
       || (!s.passthroughHdRequested && s.passthroughOutput !== "external_arc passThrough");
     $("decodeDts").checked = s.decodeDtsRequested === true;
     $("decodeDts").disabled = !canW25Test || !s.passthroughRequested || !s.passthroughHdRequested;
+    $("cardMultich").hidden = !canW25Test;
+    $("multich").checked = s.multichRequested === true;
+    $("multich").disabled = !canW25Test;
+    setVal("sMultich", !s.multichRequested ? "off"
+      : s.multichToReceiver ? "on"
+      : "on, waiting for an eARC receiver with Digital Sound Output on Auto or Pass Through",
+      s.multichRequested ? (s.multichToReceiver ? "ok" : "warn") : null);
     var optical = /^external_optical /.test(s.passthroughOutput || "");
     $("hdHowTo").hidden = !canW25Test || !s.passthroughRequested || optical
       || s.passthroughOutput === "external_arc passThrough";
@@ -561,6 +568,17 @@
   function doDecodeDts(on) {
     $("decodeDts").disabled = true;
     callService("setDecodeDts", { enabled: on }).then(function (res) {
+      toast(res.summary || res.errorText || "Done", res.returnValue ? "ok" : "err");
+      return refreshStatus();
+    }).catch(function (e) {
+      toast("Could not change it: " + errText(e), "err");
+      refreshStatus();
+    });
+  }
+
+  function doMultich(on) {
+    $("multich").disabled = true;
+    callService("setMultich", { enabled: on }).then(function (res) {
       toast(res.summary || res.errorText || "Done", res.returnValue ? "ok" : "err");
       return refreshStatus();
     }).catch(function (e) {
@@ -971,6 +989,7 @@
       doPassthrough(this.checked || !$("btnPtOff").disabled, this.checked);
     });
     $("decodeDts").addEventListener("change", function () { doDecodeDts(this.checked); });
+    $("multich").addEventListener("change", function () { doMultich(this.checked); });
     $("btnKmodTry").addEventListener("click", doKmodTry);
     $("btnSaveGain").addEventListener("click", doSaveGain);
     $("btnAb").addEventListener("click", doAbRender);

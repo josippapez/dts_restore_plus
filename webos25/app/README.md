@@ -594,6 +594,11 @@ them otherwise); the boot-script side is `restore/init_dts25.sh`.
   audio sink build on the tested list; otherwise the card shows why HD is not ready.
 - **TrueHD only, decode DTS on the TV**: a checkbox under it, available while it is on.
   Writes the `decode-dts` flag: TrueHD still goes to the receiver, DTS is decoded.
+- **5.1 PCM to a receiver (experimental)**: its own card with a checkbox, writes the
+  `multich` flag and starts the sound-output watcher, with or without **Send DTS to a
+  receiver**. While the output is ARC/eARC with Digital Sound Output on Pass Through or
+  Auto, `adecswitch` sends decoded 5.1 and 7.1 as multichannel PCM instead of LG's stereo
+  copy. 7.1 is mixed down to 5.1.
 - **Show receiver log**: prints the last 80 lines of `/run/dts25/lgroute.log`, for
   testers without SSH.
 - **Try anyway (experimental)**: not a card. It appears in the compatibility block only

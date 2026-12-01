@@ -241,7 +241,7 @@
         </p>
         <p id="ptWebos26" class="muted note-warn" hidden>
           On webOS 26, DTS has come out as loud noise (reported on a C5 and a G5). Turn the
-          receiver down before you try it.
+          receiver down before you try it, or use 5.1 PCM to a receiver instead.
         </p>
         <div class="row">
           <button id="btnPtOn"  class="btn focusable" data-nav disabled>Turn on</button>
@@ -281,6 +281,26 @@
         </div>
         <pre id="routeLog" class="log" hidden></pre>
         </div>
+      </section>
+
+      <section class="card" id="cardMultich" hidden>
+        <h2>5.1 PCM to a receiver (experimental)</h2>
+        <p class="muted">
+          Sends decoded DTS and TrueHD over eARC as 5.1 PCM instead of stereo. For soundbars
+          and receivers that don't take DTS. 7.1 is mixed down to 5.1. Atmos and DTS:X play
+          without their height sounds.
+        </p>
+        <p class="muted">
+          Needs eARC and Digital Sound Output on Auto or Pass Through. What Send DTS to a receiver
+          sends stays untouched. To keep TrueHD and decode DTS, also turn on TrueHD only there.
+        </p>
+        <label class="row">
+          <input id="multich" type="checkbox" class="focusable" data-nav disabled>
+          Send decoded sound as 5.1 PCM
+        </label>
+        <dl class="status">
+          <dt>5.1 PCM</dt><dd id="sMultich">&mdash;</dd>
+        </dl>
       </section>
 
       <section class="card" id="cardHd44" hidden>

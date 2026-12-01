@@ -51,3 +51,20 @@ test("the receiver card warns about DTS noise on webOS 26 only", async function 
     assert.strictEqual((await render(status(w))).ptWebos26.hidden, true, w);
   }
 });
+
+test("the 5.1 PCM card is for webOS 25 TVs and shows what it waits for", async function () {
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "..", "index.html"), "utf8"), /id="cardMultich" hidden>/);
+  var base = status("11.2.0");
+  var off = await render(base);
+  assert.strictEqual(off.cardMultich.hidden, false);
+  assert.strictEqual(off.multich.checked, false);
+  assert.strictEqual(off.multich.disabled, false);
+  assert.strictEqual(off.sMultich.textContent, "off");
+  var waiting = await render(Object.assign({}, base, { multichRequested: true }));
+  assert.strictEqual(waiting.multich.checked, true);
+  assert.match(waiting.sMultich.textContent, /waiting for an eARC receiver/);
+  var on = await render(Object.assign({}, base, { multichRequested: true, multichToReceiver: true }));
+  assert.strictEqual(on.sMultich.textContent, "on");
+  var c1 = await render(Object.assign({}, base, { profile: "webos6-armel-gst116" }));
+  assert.strictEqual(c1.cardMultich.hidden, true);
+});

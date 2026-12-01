@@ -611,6 +611,8 @@ gst_adecswitch_multich_set (GstAdecSwitch * self, GstElement * sink, guint chann
     MultichLabel *label = g_new (MultichLabel, 1);
 
     g_object_set (sink, "pcm-multi-ch", TRUE, NULL);
+    gst_adecswitch_note (channels == 8 ? "pcm: 8 channels to the receiver, sides mixed into the rears"
+        : "pcm: 6 channels to the receiver");
     label->self = gst_object_ref (self);
     label->serial = serial;
     label->channels = channels;

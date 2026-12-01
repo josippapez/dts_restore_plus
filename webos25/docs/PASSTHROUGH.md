@@ -98,11 +98,12 @@ Two changes together give multichannel PCM over eARC: LG's sink property
 `pcm-multi-ch`, and LG's audio label for the pipeline (`setAudioInputInfo`) reading
 codec `pcm` with the channel count. Seen at a soundbar on a G5 (GitHub #16), on a CS,
 and on a C2 with [webos-lghd](https://github.com/File48/webos-lghd) (discussion #44).
-`adecswitch` does both while the file `/var/lib/webosbrew/dts25/multich` exists and
-the sound output is ARC/eARC. It is a test option without an app switch. Its current
-form has not run with a receiver yet. It needs **Send DTS to a receiver** on, as the
-sound-output watcher runs only then, so DTS needs **TrueHD only, decode DTS on the
-TV** too. LG plays 8 channels as 5.1, so the side channels of 7.1 are folded into the
+`adecswitch` does both while the file `/var/lib/webosbrew/dts25/multich` exists (the
+app's **5.1 PCM to a receiver**) and the sound output is ARC/eARC. A G5 (43.21.77,
+webOS 26) with a Sonos Beam Gen 2 showed multichannel PCM 5.1 for DTS-HD 7.1; the
+channel mapping is not checked yet. What **Send DTS to a receiver** sends untouched is
+not changed: DTS is decoded only with it off, or with **TrueHD only, decode DTS on the
+TV**. LG plays 8 channels as 5.1, so the side channels of 7.1 are folded into the
 rears.
 
 ## Likely impossible without proprietary reverse-engineering
