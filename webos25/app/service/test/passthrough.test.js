@@ -195,62 +195,83 @@ test("HD readiness uses the read-only ALSA check, not a route daemon", function 
   assert.ok(!source.includes("passthroughHdRunning"));
 });
 
-test("TrueHD only writes its marker, needs DTS-HD on, and restarts nothing", function () {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-decode-"));
+/* A Sonos Beam Gen 2 lists plain DTS but no DTS-HD, and showed "unsupported" for
+ * every DTS track with Full DTS-HD on. The boot watcher reads the receiver's own
+ * list and turns on dtsdec's decode-dts marker; a DTS-HD receiver turns it off. */
+var BEAM_GEN2 = '{"arcActivation":"eARC","advancedEarcCapability":[{"audioCodingType":"PCM","maxChannelNumber":8,"hexSAD":"0f0707"},{"audioCodingType":"DTS","maxChannelNumber":6,"hexSAD":"3d04c0"},{"audioCodingType":"DD","maxChannelNumber":6,"hexSAD":"150750"},{"audioCodingType":"DD+","maxChannelNumber":8,"hexSAD":"570703"},{"audioCodingType":"MAT2PCM","maxChannelNumber":8,"hexSAD":"677e03"},{"audioCodingType":"TrueHD","maxChannelNumber":8,"hexSAD":"677e03"}],"earcATMOS":true,"earcCapability":["PCM","DD","DD+","MAT2PCM","TrueHD"],"returnValue":true}';
+var DTSHD_RX = '{"arcActivation":"eARC","advancedEarcCapability":[{"audioCodingType":"DTSX_P1","maxChannelNumber":8,"hexSAD":"5f7e03"},{"audioCodingType":"DTSHD_MA","maxChannelNumber":8,"hexSAD":"5f7e03"},{"audioCodingType":"DTS","maxChannelNumber":6,"hexSAD":"3d1ec0"},{"audioCodingType":"DD","maxChannelNumber":6,"hexSAD":"150750"},{"audioCodingType":"PCM","maxChannelNumber":8,"hexSAD":"0f7f07"}],"returnValue":true}';
+var NO_RX = '{"arcActivation":"not_ready","advancedEarcCapability":[],"earcCapability":[],"returnValue":true}';
+
+test("the eARC receiver's own format list decides whether DTS is decoded on the TV", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-rx-"));
   try {
-    var steps = function (on) { return service.w25DecodeDtsSteps(on).split("/var/lib/webosbrew/dts25").join(dir); };
     var flag = path.join(dir, "decode-dts");
-    var r = sh(steps(true));
-    assert.match(r.stdout, /^ERROR=Turn on Full DTS-HD \/ TrueHD first\.$/m);
-    write(path.join(dir, "passthrough"));
-    assert.match(sh(steps(true)).stdout, /^ERROR=/m, "core passthrough alone is not enough");
-    assert.ok(!fs.existsSync(flag));
-    write(path.join(dir, "passthrough-hd"));
-    assert.match(sh(steps(true)).stdout, /^DECODE_DTS=1$/m);
+    var fns = ['w25_log() { echo "LOG $*"; }', "RX_DECODE='" + flag + "'",
+      initFn("w25_rx_dtshd"), initFn("w25_rx_apply")].join("\n");
+    var verdict = function (reply) {
+      var r = sh(fns + '\nw25_rx_dtshd "$RX_REPLY"', {RX_REPLY: reply});
+      assert.strictEqual(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    assert.strictEqual(verdict(BEAM_GEN2), "no");
+    assert.strictEqual(verdict(DTSHD_RX), "yes");
+    // The raw descriptor decides too: format code 11 is DTS-HD whatever LG calls it.
+    assert.strictEqual(verdict('{"advancedEarcCapability":[{"audioCodingType":"X","hexSAD":"5f7e01"}]}'), "yes");
+    assert.strictEqual(verdict(NO_RX), "unknown");
+    assert.strictEqual(verdict('{"arcActivation":"eARC","returnValue":true}'), "unknown");
+    var apply = function (reply) {
+      var r = sh(fns + '\nw25_rx_apply "$(w25_rx_dtshd "$RX_REPLY")"', {RX_REPLY: reply});
+      assert.strictEqual(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    assert.match(apply(BEAM_GEN2), /LOG receiver lists no DTS-HD/);
     assert.ok(fs.existsSync(flag));
-    assert.match(sh(steps(false)).stdout, /^DECODE_DTS=0$/m);
+    assert.strictEqual(apply(BEAM_GEN2), "", "no change, no log line");
+    assert.strictEqual(apply(NO_RX), "");
+    assert.ok(fs.existsSync(flag), "an empty list (eARC not up yet) keeps the last decision");
+    assert.match(apply(DTSHD_RX), /LOG receiver lists DTS-HD/);
     assert.ok(!fs.existsSync(flag));
-    [true, false].forEach(function (on) {
-      assert.ok(!/W25_PT|earc_route|init_dts25/.test(service.w25DecodeDtsSteps(on)),
-        "the watcher and the kernel module keep running");
-    });
+    assert.strictEqual(apply(NO_RX), "");
+    assert.ok(!fs.existsSync(flag));
+    // The follower runs inside the sound-output watcher, so Disable stops it.
+    assert.match(initFn("w25_pt_watch"), /\n  w25_rx_follow &\n/);
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
 });
 
-test("setDecodeDts reports what the TV did, and only on webOS 25", function () {
-  function mocked(profile, stdout) {
+test("passthrough stop also kills the watcher's grandchildren (the receiver follower's luna-send)", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-pt-tree-"));
+  try {
+    var runtime = path.join(dir, "run"), proc = path.join(dir, "proc"), killed = path.join(dir, "killed");
+    write(path.join(runtime, "watcher.pid"), "100\n");
+    write(path.join(proc, "100/stat"), "100 (sh) S 1 1\n");
+    write(path.join(proc, "200/stat"), "200 (sh) S 100 1\n");
+    write(path.join(proc, "300/stat"), "300 (luna-send) S 200 1\n");
+    write(path.join(proc, "400/stat"), "400 (other) S 1 1\n");
+    var fn = initFn("w25_pt_stop").replace("/run/dts25", runtime).split("/proc/").join(proc + "/");
+    var stub = 'kill() { echo "$1" >> "' + killed + '"; [ "$1" = 100 ] && echo "100 (sh) Z 1 1" > "' + proc + '/100/stat"; return 0; }';
+    var result = sh([stub, fn, "w25_pt_stop"].join("\n"));
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.deepStrictEqual(fs.readFileSync(killed, "utf8").trim().split("\n").sort(), ["100", "200", "300"]);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test("status reports whether DTS is decoded on the TV", function () {
+  function mocked(stdout) {
     var m = loadService({
-      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      detectProfile: function () { return Promise.resolve({profile: "webos25-armel-gst124", probes: {}}); },
       rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
       logActionResult: function () {}
     });
-    return function (method, payload) {
-      return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
-    };
+    return new Promise(function (resolve) { m.handlers.status({payload: {}, respond: resolve}); });
   }
-  var w25 = "webos25-armel-gst124";
+  assert.ok(!("setDecodeDts" in loadService({}).handlers), "the manual TrueHD-only switch is gone");
   return Promise.all([
-    mocked(w25, "DECODE_DTS=1\n")("setDecodeDts", {enabled: true}).then(function (res) {
-      assert.strictEqual(res.returnValue, true);
-      assert.match(res.summary, /the TV decodes DTS/);
-    }),
-    mocked(w25, "DECODE_DTS=0\n")("setDecodeDts", {enabled: true}).then(function (res) {
-      assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
-    }),
-    mocked(w25, "ERROR=Turn on Full DTS-HD / TrueHD first.\n")("setDecodeDts", {enabled: true}).then(function (res) {
-      assert.match(res.errorText, /Full DTS-HD/);
-    }),
-    mocked("webos6-armel-gst116", "DECODE_DTS=1\n")("setDecodeDts", {enabled: true}).then(function (res) {
-      assert.strictEqual(res.returnValue, false);
-    }),
-    mocked(w25, "HD_FLAG=1\nDECODE_DTS=1\n")("status").then(function (s) {
-      assert.strictEqual(s.decodeDtsRequested, true);
-    }),
-    mocked(w25, "HD_FLAG=1\nDECODE_DTS=0\n")("status").then(function (s) {
-      assert.strictEqual(s.decodeDtsRequested, false);
-    })
+    mocked("HD_FLAG=1\nDECODE_DTS=1\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, true); }),
+    mocked("HD_FLAG=1\nDECODE_DTS=0\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, false); })
   ]);
 });
 

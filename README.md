@@ -90,7 +90,7 @@ check) are in [`webos25/README.md`](webos25/README.md).
 | **Volume and dynamic range** | DTS and TrueHD play quieter than Dolby. Per codec: gain, a compression preset (Off, Light, Medium, Night) and a dialogue boost. Applies from the next video. [Details](webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain) |
 | **Test the patch** | Self-test and short sample playback for DTS in MP4, TS, M2TS and TrueHD in MKV |
 | **Show DTS tracks in apps** (experimental) | Makes apps such as Stremio and Kodi offer DTS tracks. Off by default |
-| **Send DTS to a receiver** (experimental) | Sends the DTS core to a receiver. Holds the **Full DTS-HD / TrueHD** option and, for soundbars that take Dolby but not DTS, **TrueHD only, decode DTS on the TV** |
+| **Send DTS to a receiver** (experimental) | Sends the DTS core to a receiver. Holds the **Full DTS-HD / TrueHD** option. A receiver that doesn't take DTS-HD gets DTS decoded on the TV by itself |
 | **5.1 PCM to a receiver** (experimental) | Sends decoded DTS and TrueHD over eARC as 5.1 PCM instead of stereo, for receivers that don't take DTS. 7.1 is mixed down to 5.1 |
 | **DTS-HD to an eARC receiver (webOS 6, in testing)** | C1 only, firmware 03.53.45. Sends DTS-HD inside LG's Dolby Digital Plus passthrough: one C1 with a Denon played DTS-HD MA 5.1 and 7.1, shown as DTS-HD HI RES. Frames too big for it (most 96/24 tracks) go out as plain DTS |
 
@@ -171,7 +171,7 @@ The DTS decision, made when each track starts:
 flowchart TD
   start["DTS track starts"] --> q1{{"Passthrough on and<br/>a receiver connected?"}}
   q1 -->|no| dec["Decode to PCM, up to 7.1"]
-  q1 -->|yes| q2{{"TrueHD only<br/>ticked?"}}
+  q1 -->|yes| q2{{"Full DTS-HD on and the<br/>receiver lists no DTS-HD?"}}
   q2 -->|yes| dec
   q2 -->|no| q3{{"48 kHz DTS core?"}}
   q3 -->|no| dec
@@ -210,10 +210,10 @@ What the three modes mean:
   | An LG audio sink build on the tested list (five builds) | The routing uses private LG behaviour, so only builds seen working are allowed. Otherwise the app says "This TV's LG audio sink build is not on the tested list" and falls back to core or decode |
   | The `earc_route` kernel module, where the TV needs it | The app loads it while this option is on, and unloads it when you turn it off, Disable or Uninstall. A kernel module is code that runs inside the TV's operating system. See [`webos25/kmod/`](webos25/kmod/README.md) |
 
-- **TrueHD only, decode DTS on the TV.** A checkbox under Full DTS-HD / TrueHD, for a soundbar that
-  takes Dolby but not DTS. TrueHD still goes out as a bitstream, but every DTS track is decoded on
-  the TV, so it usually reaches the soundbar as stereo. It is read when a DTS track starts, so it
-  applies from the next video. It does nothing unless Full DTS-HD / TrueHD is on.
+- **Receivers without DTS-HD.** With Full DTS-HD / TrueHD on, the TV reads the receiver's list of
+  formats. If DTS-HD isn't on it (a Sonos Beam Gen 2 lists only plain DTS), every DTS track is
+  decoded on the TV and TrueHD still goes out as a bitstream. Decoded DTS reaches the receiver as
+  stereo, or as 5.1 with **5.1 PCM to a receiver** on. This replaces the old **TrueHD only** checkbox.
 
 Over optical only the DTS core is possible: S/PDIF has no room for DTS-HD, DTS:X or TrueHD.
 

@@ -397,7 +397,8 @@ var W25_COMPAT_SH = [
   "#   63 ... and on the G5's (43.21.77, webOS 26), which the C5, C2 and G2 share.",
   "#   64 the HDMI EDID hook creates eim's env folder where the TV has none.",
   "#   65 the sound-output watcher also runs for the 5.1 PCM opt-in (multich).",
-  "W25_GATE_VERSION=65",
+  "#   66 DTS is decoded on the TV by itself when the eARC receiver lists no DTS-HD.",
+  "W25_GATE_VERSION=66",
   "FP=/var/lib/webosbrew/dts25/stock.fp",
   "# Where the installed copy of THIS script lives, and the boot hook that symlinks",
   "# to it. Named here, in the shared block, so the read-only probe can fingerprint",
@@ -506,8 +507,13 @@ var W25_COMPAT_SH = [
   "  rm -f \"$PT_OUT\" || return 1",
   "  P=$(cat \"$PT_PID\" 2>/dev/null)",
   "  if [ -n \"$P\" ] && [ -d \"/proc/$P\" ]; then",
+  "    # Children and their children: the receiver follower's luna-send is one level down.",
   "    for child in /proc/[0-9]*; do",
-  "      [ \"$(cut -d' ' -f4 \"$child/stat\" 2>/dev/null)\" = \"$P\" ] && kill \"${child#/proc/}\" 2>/dev/null",
+  "      [ \"$(cut -d' ' -f4 \"$child/stat\" 2>/dev/null)\" = \"$P\" ] || continue",
+  "      for grand in /proc/[0-9]*; do",
+  "        [ \"$(cut -d' ' -f4 \"$grand/stat\" 2>/dev/null)\" = \"${child#/proc/}\" ] && kill \"${grand#/proc/}\" 2>/dev/null",
+  "      done",
+  "      kill \"${child#/proc/}\" 2>/dev/null",
   "    done",
   "    kill \"$P\" 2>/dev/null",
   "    attempts=0",
@@ -1139,11 +1145,55 @@ var W25_INIT_MAIN = [
   "PT_RUN=/run/dts25",
   "PT_OUT=$PT_RUN/sound-output",
   "PT_PID=$PT_RUN/watcher.pid",
+  "# --- Receivers without DTS-HD. With Full DTS-HD on, plain DTS goes out as DTS-HD",
+  "# too, so a receiver that lists only plain DTS (a Sonos Beam Gen 2) shows",
+  "# \"unsupported\" for every DTS track. arccontroller passes on the receiver's own",
+  "# short audio descriptors; format code 11 (first byte 0x58-0x5f) is DTS-HD or",
+  "# DTS:X. A list without it means dtsdec decodes DTS on the TV (its decode-dts",
+  "# marker, read when a DTS track starts) while TrueHD still goes out. An empty",
+  "# list (no receiver yet, eARC not up) leaves the last decision as it is.",
+  "RX_DECODE=/var/lib/webosbrew/dts25/decode-dts",
+  "# Prints yes, no or unknown for one getARCState reply.",
+  "w25_rx_dtshd() {",
+  "  sads=$(printf '%s\\n' \"$1\" | sed -n 's/.*\"advancedEarcCapability\" *: *\\[\\([^]]*\\)\\].*/\\1/p')",
+  "  case $sads in",
+  "    *'\"audioCodingType\"'*) ;;",
+  "    *) echo unknown; return 0 ;;",
+  "  esac",
+  "  if printf '%s\\n' \"$sads\" | grep -q -E '\"audioCodingType\" *: *\"DTS(HD|X)|\"hexSAD\" *: *\"[5dD][89a-fA-F]'; then",
+  "    echo yes",
+  "  else",
+  "    echo no",
+  "  fi",
+  "}",
+  "w25_rx_apply() {",
+  "  case $1 in",
+  "    no)",
+  "      [ -f \"$RX_DECODE\" ] && return 0",
+  "      : > \"$RX_DECODE\" && w25_log \"receiver lists no DTS-HD: with Full DTS-HD on, DTS is decoded on the TV\" ;;",
+  "    yes)",
+  "      [ -f \"$RX_DECODE\" ] || return 0",
+  "      rm -f \"$RX_DECODE\" && w25_log \"receiver lists DTS-HD: DTS goes to it\" ;;",
+  "  esac",
+  "  return 0",
+  "}",
+  "w25_rx_follow() {",
+  "  while w25_pt_wanted && [ ! -e \"$PT_RUN/stopping\" ]; do",
+  "    luna-send -i luna://com.webos.service.arccontroller/getARCState '{\"subscribe\":true}' \\",
+  "      </dev/null 2>/dev/null | while read -r line; do",
+  "        [ ! -e \"$PT_RUN/stopping\" ] || break",
+  "        w25_rx_apply \"$(w25_rx_dtshd \"$line\")\"",
+  "      done",
+  "    sleep 5",
+  "  done",
+  "}",
   "w25_pt_watch() {",
   "  read -r WPID _ < /proc/self/stat",
   "  echo \"$WPID\" > \"$PT_PID\"",
   "  trap 'rm -f \"$PT_OUT\" \"$PT_PID\"' EXIT",
   "  trap 'exit 0' INT TERM HUP",
+  "  # w25_pt_stop kills this follower and its luna-send with the watcher.",
+  "  w25_rx_follow &",
   "  while w25_pt_wanted && [ ! -e \"$PT_RUN/stopping\" ]; do",
   "    luna-send -i luna://com.webos.settingsservice/getSystemSettings \\",
   "      '{\"category\":\"sound\",\"keys\":[\"soundOutput\",\"soundOutputDigital\"],\"subscribe\":true}' \\",
@@ -4408,7 +4458,8 @@ function w25AppDtsSteps(on) {
 var W25_PT_FLAG = W25_DEST + "/passthrough";
 var W25_PT_RUN = "/run/dts25";
 var W25_HD_FLAG = W25_DEST + "/passthrough-hd";
-/* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. */
+/* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. The boot
+ * watcher writes it when the eARC receiver lists no DTS-HD (init_dts25.sh, w25_rx_follow). */
 var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
 /* adecswitch sends decoded 5.1/7.1 to an ARC/eARC receiver as multichannel PCM while this exists. */
 var W25_MULTICH_FLAG = W25_DEST + "/multich";
@@ -4495,18 +4546,6 @@ function w25PassthroughSteps(on, hd, tryUnverified) {
   lines.push('echo OK');
   lines.push("exit 0");
   return lines.join("\n");
-}
-
-/* Only a marker, read when a DTS track starts: the watcher and the kernel module keep running. */
-function w25DecodeDtsSteps(on) {
-  return [
-    "set -u",
-    on ? '[ -f ' + W25_PT_FLAG + ' ] && [ -f ' + W25_HD_FLAG + ' ] || { echo "ERROR=Turn on Full DTS-HD / TrueHD first."; exit 1; }'
-      + '\n: > ' + W25_DECODE_DTS_FLAG
-      : 'rm -f ' + W25_DECODE_DTS_FLAG,
-    'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
-    "exit 0"
-  ].join("\n");
 }
 
 /* The watcher runs for this marker too. Off stops it only when passthrough does not need it. */
@@ -4645,31 +4684,6 @@ service.register("setPassthrough", function (message) {
           : w25PtReceiver(out) ? "Passthrough on: DTS goes to your receiver from the next video."
           : "Passthrough on. It starts once the TV sends sound to an ARC/eARC or optical receiver.")
       });
-    });
-  }).catch(function (e) {
-    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
-  });
-});
-
-/* setDecodeDts: {enabled:boolean}. webOS 25 only: no other profile sends TrueHD. */
-service.register("setDecodeDts", function (message) {
-  var want = !!(message.payload && message.payload.enabled);
-  detectProfile().then(function (d) {
-    if (d.profile !== PROFILE_W25) {
-      message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "Sending only TrueHD is only available on the webOS 25 profile (found '" + d.profile + "')." });
-      return;
-    }
-    return rootExec(w25DecodeDtsSteps(want)).then(function (r) {
-      var kv = parseKv(r.stdout);
-      if (kv.ERROR || kv.DECODE_DTS !== (want ? "1" : "0")) {
-        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
-        return;
-      }
-      logActionResult("decode-dts", d.profile, want ? "on" : "off", "");
-      message.respond({ returnValue: true, profile: d.profile, enabled: want,
-        summary: want ? "TrueHD goes to the receiver and the TV decodes DTS, from the next video."
-          : "DTS goes to the receiver again, from the next video." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

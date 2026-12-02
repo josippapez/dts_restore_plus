@@ -271,7 +271,7 @@
     $("btnPtOff").disabled = !canPt || s.passthroughRequested !== true;
     var trueHdOnly = s.passthroughHdRequested === true && s.decodeDtsRequested === true;
     setVal("sPt", !s.passthroughRequested ? "off"
-      : s.passthroughToReceiver && trueHdOnly ? "on — only TrueHD goes to the receiver, the TV decodes DTS"
+      : s.passthroughToReceiver && trueHdOnly ? "on — your receiver doesn't take DTS-HD, so the TV decodes DTS and TrueHD goes to it"
       : s.passthroughToReceiver ? "on — DTS goes to the receiver"
       : canC1Pt ? "on — waiting for an ARC or optical receiver on Pass Through"
       : "on — waiting for an ARC/eARC or optical receiver",
@@ -280,8 +280,6 @@
     $("hdPassthrough").checked = s.passthroughHdRequested === true;
     $("hdPassthrough").disabled = !canW25Test
       || (!s.passthroughHdRequested && s.passthroughOutput !== "external_arc passThrough");
-    $("decodeDts").checked = s.decodeDtsRequested === true;
-    $("decodeDts").disabled = !canW25Test || !s.passthroughRequested || !s.passthroughHdRequested;
     $("cardMultich").hidden = !canW25Test;
     $("multich").checked = s.multichRequested === true;
     $("multich").disabled = !canW25Test;
@@ -558,17 +556,6 @@
     $("hdPassthrough").disabled = true;
     callService("setPassthrough", { enabled: on, hd: hd, tryUnverified: tryUnverified }).then(function (res) {
       toast(res.summary || res.errorText || (on ? "Turned on" : "Turned off"), res.returnValue ? "ok" : "err");
-      return refreshStatus();
-    }).catch(function (e) {
-      toast("Could not change it: " + errText(e), "err");
-      refreshStatus();
-    });
-  }
-
-  function doDecodeDts(on) {
-    $("decodeDts").disabled = true;
-    callService("setDecodeDts", { enabled: on }).then(function (res) {
-      toast(res.summary || res.errorText || "Done", res.returnValue ? "ok" : "err");
       return refreshStatus();
     }).catch(function (e) {
       toast("Could not change it: " + errText(e), "err");
@@ -988,7 +975,6 @@
     $("hdPassthrough").addEventListener("change", function () {
       doPassthrough(this.checked || !$("btnPtOff").disabled, this.checked);
     });
-    $("decodeDts").addEventListener("change", function () { doDecodeDts(this.checked); });
     $("multich").addEventListener("change", function () { doMultich(this.checked); });
     $("btnKmodTry").addEventListener("click", doKmodTry);
     $("btnSaveGain").addEventListener("click", doSaveGain);
