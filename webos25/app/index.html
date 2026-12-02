@@ -18,8 +18,9 @@
 
     <main class="grid">
 
+      <div class="toprow">
       <!-- ===== This TV ===== -->
-      <section class="card card--wide" aria-labelledby="h-status">
+      <section class="card" aria-labelledby="h-status">
         <h2 id="h-status">This TV</h2>
         <div id="permBlock" class="muted note-warn" hidden>
           <p>
@@ -48,6 +49,14 @@
           <dt>Extra containers</dt><dd id="stContainers">&mdash;</dd>
         </dl>
       </section>
+
+      <!-- ===== Support (static, deliberately not focusable) ===== -->
+      <section class="card support" aria-labelledby="h-support">
+        <img class="support__qr" src="img/kofi-qr.png" width="120" height="120" alt="QR code for ko-fi.com/josippapez">
+        <h2 id="h-support">Support the project</h2>
+        <p class="muted">If it helped, you can tip on Ko-fi: <strong>ko-fi.com/josippapez</strong></p>
+      </section>
+      </div>
 
       <!-- ===== Actions ===== -->
       <section class="card card--wide" aria-labelledby="h-actions">
@@ -317,15 +326,6 @@
           <dt>Kernel module</dt><dd id="sHd44Kmod">&mdash;</dd>
           <dt>Last</dt><dd id="sHd44Last">&mdash;</dd>
         </dl>
-      </section>
-
-      <!-- ===== Support (static, deliberately not focusable) ===== -->
-      <section class="card card--wide support" aria-labelledby="h-support">
-        <img class="support__qr" src="img/kofi-qr.png" width="148" height="148" alt="QR code for ko-fi.com/josippapez">
-        <div>
-          <h2 id="h-support">Support the project</h2>
-          <p class="muted">Free and open source. If it helped, you can tip on Ko-fi: scan the code or visit <strong>ko-fi.com/josippapez</strong></p>
-        </div>
       </section>
 
     </main>
