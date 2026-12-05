@@ -340,9 +340,12 @@ code {
 .status--big { grid-template-columns: 250px minmax(0, 1fr); gap: 6px 0; align-items: baseline; }
 .status--big dd { font-size: 32px; font-weight: 500; overflow-wrap: anywhere; }
 .log--report { font-size: 22px; max-height: none; margin: 0; }
-.report-row2 { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 28px; align-items: start; }
-.rep-qr { display: block; width: 296px; height: 296px; margin: 16px 0 8px; border-radius: 6px; image-rendering: pixelated; }
-.rep-url { margin: 0 0 16px; font-size: 20px; color: var(--muted); overflow-wrap: anywhere; }
+.report-row2 { display: grid; grid-template-columns: minmax(0, 1fr) 660px; gap: 28px; align-items: start; }
+/* QR beside the text: stacked, the link and button fell below a 1080 px screen. */
+.rep-share { display: flex; align-items: flex-start; }
+.rep-share__text { flex: 1; min-width: 0; }
+.rep-qr { display: block; flex: none; width: 296px; height: 296px; margin: 4px 24px 0 0; border-radius: 6px; image-rendering: pixelated; }
+.rep-url { margin: 12px 0 0; font-size: 20px; color: var(--muted); overflow-wrap: anywhere; }
 
 /* ---- Foot bar ---- */
 
