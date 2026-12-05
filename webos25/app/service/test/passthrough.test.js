@@ -503,6 +503,18 @@ test("the verified set covers the UT81 on firmware 33.22.86", function () {
   assert.strictEqual(r.stdout.trim(), "verified|LG UT81 75UT81006LA (webOS 10.2.2, GStreamer 1.24.0)", r.stderr);
 });
 
+test("the verified set covers the G5 OLED65G56LS on firmware 43.21.96", function () {
+  var script = [
+    initFn("w25_fp_differs"), initFn("w25_verdict"),
+    "w25_fp_get() { :; }", "w25_product_id() { echo OLED65G56LS.DEUQLJP; }",
+    "GST_MM_NOW=1.24 M_LIBAV=b6bd548d7ce362613fff6674a4556b85",
+    "M_ISOMP4=eb2eb413e1c7eb79e5b2410e8874c42b M_MPEGTS=a5faf1715dd48b1545bfdb2df8368925",
+    "w25_verdict", 'echo "$VERDICT|$LABEL"'
+  ].join("\n");
+  var r = sh(script);
+  assert.strictEqual(r.stdout.trim(), "verified|LG G5 OLED65G56LS (webOS 11.2.0, firmware 43.21.96, GStreamer 1.24.10)", r.stderr);
+});
+
 test("HD sink allowlist accepts exact tested hashes only", function () {
   var fn = initFn("w25_pt_sink_verified");
   var known = "90dba3ef32704ce4096bf1e6045d2879d0c2192d507bc04d1e8e98437f420a43";
