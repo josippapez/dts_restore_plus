@@ -24,7 +24,7 @@ LG's own firmware files are never edited in place, and everything can be undone 
 
 | TV | What you get | How |
 |---|---|---|
-| **webOS 25 platform**: the tested sets are C5, G5, G3, G2, C2, CS, UR7500 and UA73 (exact models and firmware in the [tested list](webos25/README.md#compatibility-gate-reversibility-and-self-heal)) | DTS and TrueHD decoded up to 7.1 channels, in MKV, MP4, TS and M2TS. Dolby Vision profile 7 plays as Dolby Vision. Optional: send the DTS core, or full DTS-HD and TrueHD, to a receiver | DTS Enabler app, or the CLI in [`webos25/`](webos25/README.md) |
+| **webOS 25 platform**: the tested sets are C5, G5, G3, G2, C2, CS, UR7500, UA73 and UT81 (exact models and firmware in the [tested list](webos25/README.md#compatibility-gate-reversibility-and-self-heal)) | DTS and TrueHD decoded up to 7.1 channels, in MKV, MP4, TS and M2TS. Dolby Vision profile 7 plays as Dolby Vision. Optional: send the DTS core, or full DTS-HD and TrueHD, to a receiver | DTS Enabler app, or the CLI in [`webos25/`](webos25/README.md) |
 | **OLED A1 / C1 / G1** (webOS 6) | DTS decoded to stereo, or the DTS core sent to an optical or ARC receiver | DTS Enabler app, or the root `install.sh` ([steps below](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
 | **OLED CX, BX, some NanoCell** (webOS 3 to 6) | DTS decoded to stereo, plus Matroska Dolby Vision | Root `install.sh` ([steps below](#older-tvs-webos-3-to-6)) |
 | **OLED C2 / G2 on webOS 22 firmware** | DTS in MKV and MP4 only. Experimental, not verified on hardware, needs a two-step opt-in, exact firmware only | DTS Enabler app ([details](webos25/app/README.md#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified)) |

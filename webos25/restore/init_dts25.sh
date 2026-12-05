@@ -133,7 +133,8 @@ EXPECT_GST=1.24
 #   64 the HDMI EDID hook creates eim's env folder where the TV has none.
 #   65 the sound-output watcher also runs for the 5.1 PCM opt-in (multich).
 #   66 DTS is decoded on the TV by itself when the eARC receiver lists no DTS-HD.
-W25_GATE_VERSION=66
+#   67 verified row for the UT81 (LCD, W24P) on webOS 10.2.2 (33.22.86).
+W25_GATE_VERSION=67
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -628,6 +629,10 @@ w25_verdict() {
 # builds, the TS demuxer matches the o22 set (owner report). A 55UA73006LA passed
 # the self-tests after opting in, and played a DTS-HD MA M2TS and a TrueHD MKV.
 1.24|3697edfd5fbb50309c54d28f76b6fc6b|d79a311c3783a7498576b7a88c0c8a97|772fb3b29e224423035eec9e93615b23|*UA73*|LG UA73 55UA73006LA (webOS 10.3.2, GStreamer 1.24.0)
+# UT81 (LCD, W24P) on webOS 10.2.2 (firmware 33.22.86): its own libav build, both
+# demuxers match the G2's 33.22.95 set (owner report). A 75UT81006LA passed all four
+# self-tests after opting in, and played DTS and TrueHD from USB and Jellyfin.
+1.24|5cf50dcb495ff34ced38a6ed3798d87e|09d6385016be02c4552e719f3a01ef52|b0380d3c66d382c15504b81b09ff94bd|*UT81*|LG UT81 75UT81006LA (webOS 10.2.2, GStreamer 1.24.0)
 W25_SETS
   [ "$VERDICT" = verified ] && return 0
   # A hash match on an untested model leaves VERDICT=unverified + CANFORCE=1 and must

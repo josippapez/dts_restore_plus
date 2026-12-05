@@ -491,6 +491,18 @@ test("the verified set covers the G3 on firmware 33.31.68", function () {
   assert.strictEqual(r.stdout.trim(), "verified|LG G3 OLED77G36LA (webOS 10.3.1, GStreamer 1.24.0)", r.stderr);
 });
 
+test("the verified set covers the UT81 on firmware 33.22.86", function () {
+  var script = [
+    initFn("w25_fp_differs"), initFn("w25_verdict"),
+    "w25_fp_get() { :; }", "w25_product_id() { echo 75UT81006LA.BPIFLJP; }",
+    "GST_MM_NOW=1.24 M_LIBAV=5cf50dcb495ff34ced38a6ed3798d87e",
+    "M_ISOMP4=09d6385016be02c4552e719f3a01ef52 M_MPEGTS=b0380d3c66d382c15504b81b09ff94bd",
+    "w25_verdict", 'echo "$VERDICT|$LABEL"'
+  ].join("\n");
+  var r = sh(script);
+  assert.strictEqual(r.stdout.trim(), "verified|LG UT81 75UT81006LA (webOS 10.2.2, GStreamer 1.24.0)", r.stderr);
+});
+
 test("HD sink allowlist accepts exact tested hashes only", function () {
   var fn = initFn("w25_pt_sink_verified");
   var known = "90dba3ef32704ce4096bf1e6045d2879d0c2192d507bc04d1e8e98437f420a43";
