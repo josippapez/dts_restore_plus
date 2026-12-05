@@ -4073,7 +4073,12 @@ function logDiagnostic(tag, res, kv) {
     // hash is unattributable: a missing sha256sum, an unreadable target, and a
     // stale bind over the target all look identical (issue #1 hit exactly this).
     "C2_HASH_TOOL=" + (kv.C2_HASH_TOOL || ""),
-    "gstcool_sha256=" + (kv.C2_GSTCOOL_SHA256 || ""),
+    "gstcool_sha256=" + (kv.C2_GSTCOOL_SHA256 || "")
+  ];
+  // The C2 installer's mount inspection reads any other profile's binds as foreign,
+  // which a webOS 25 owner took for the fault (#55). Log it where a C2 install applies.
+  if (res.profile !== PROFILE_C2 && kv.C2_OWNED !== "1") return logEvent(tag, fields, true);
+  fields.push(
     "C2_OWNED=" + (kv.C2_OWNED || ""),
     "C2_FOREIGN=" + (kv.C2_FOREIGN || ""),
     "C2_INSPECT_OK=" + (kv.C2_INSPECT_OK || ""),
@@ -4089,7 +4094,7 @@ function logDiagnostic(tag, res, kv) {
       " ts:" + (kv.C2_MOUNT_TS || "?") +
       " config:" + (kv.C2_MOUNT_CONFIG || "?") +
       " registry:" + (kv.C2_MOUNT_REGISTRY || "?")
-  ];
+  );
   return logEvent(tag, fields, true);
 }
 

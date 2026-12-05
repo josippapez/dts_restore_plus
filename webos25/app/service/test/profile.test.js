@@ -703,3 +703,44 @@ test("the C2 self-test handler maps every case its shell can emit", function () 
       "list it, so that result is silently discarded (this is the 2.7.14 bug)");
   });
 });
+
+/* Issue #55: a forced webOS 25 install logged the C2 installer's mount inspection,
+ * which reads our own webOS 25 binds as "foreign" (C2_FOREIGN=1, C2_INSPECT_OK=0),
+ * and the owner of that TV took it for the reason DTS did not play. Those fields
+ * describe a C2 install, so the app log carries them only where one applies. */
+test("the app log carries the C2 mount inspection only where a C2 install applies", function () {
+  var loadService = require("./helpers").loadService;
+  var c2Fields = /^(C2_OWNED|C2_FOREIGN|C2_INSPECT_OK|C2_RECOVERY_PRESENT|inspectReason|mountDebug|mounts)=/;
+  var probes = {C2_OWNED: "0", C2_FOREIGN: "1", C2_INSPECT_OK: "0", C2_RECOVERY_PRESENT: "0",
+    C2_INSPECT_REASON: "foreign, stacked, duplicate, or ambiguous mount at /usr/lib/gstreamer-1.0/libgstlibav.so",
+    C2_MOUNT_DEBUG: "LIBAV[foreign,n=1]", C2_MOUNT_LIBAV: "foreign",
+    C2_LIBAV_SHA256: "a".repeat(64), PRODUCT_ID: "75UT81006LA.BPIFLJP"};
+  function logged(profile, extra) {
+    var entries = [];
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: Object.assign({}, probes, extra || {})}); },
+      rootExec: function () { return Promise.resolve({stdout: "", stderr: ""}); },
+      logEvent: function (tag, fields) { entries.push({tag: tag, fields: fields}); return Promise.resolve(null); }
+    });
+    return new Promise(function (resolve) { m.handlers.detect({payload: {}, respond: resolve}); }).then(function () {
+      var entry = entries.filter(function (e) { return e.tag === "detect"; })[0];
+      assert.ok(entry, "detect wrote no log entry");
+      return entry.fields;
+    });
+  }
+  return Promise.all([
+    logged("webos25-armel-gst124").then(function (fields) {
+      var c2 = fields.filter(function (f) { return c2Fields.test(f); });
+      assert.equal(c2.length, 0, "a webOS 25 status must not carry the C2 installer's mount verdicts: " + c2.join(" "));
+      assert.ok(fields.indexOf("libgstlibav=" + "a".repeat(64)) >= 0, "the plugin hashes stay");
+      assert.ok(fields.indexOf("PRODUCT_ID=75UT81006LA.BPIFLJP") >= 0);
+    }),
+    logged("webos25-armel-gst124", {C2_OWNED: "1"}).then(function (fields) {
+      assert.ok(fields.indexOf("C2_FOREIGN=1") >= 0, "a leftover C2 install is still diagnosed");
+    }),
+    logged(C.C2).then(function (fields) {
+      assert.ok(fields.indexOf("C2_FOREIGN=1") >= 0, "the C2 profile keeps its inspection");
+      assert.ok(fields.some(function (f) { return /^mountDebug=LIBAV\[foreign/.test(f); }));
+    })
+  ]);
+});
