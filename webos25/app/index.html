@@ -8,17 +8,21 @@
 </head>
 <body>
   <div id="app">
-    <header class="topbar">
-      <h1>DTS&nbsp;Enabler</h1>
-      <div id="masterState" class="pill pill--unknown" aria-live="polite">detecting&hellip;</div>
-    </header>
+    <h1 class="sr-only">DTS Enabler</h1>
 
     <!-- Non-blocking toast / status line for command results -->
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-    <main class="grid">
+    <main class="grid" id="home">
 
-      <div class="toprow">
+      <div class="toprow" id="toprow">
+      <div class="toprow__left">
+      <!-- ===== Support (static, deliberately not focusable) ===== -->
+      <section class="card support" aria-labelledby="h-support">
+        <img class="support__qr" src="img/kofi-qr.png" width="96" height="96" alt="QR code for ko-fi.com/josippapez">
+        <h2 id="h-support">Support the project</h2>
+        <p class="muted">If it helped, you can tip on Ko-fi: <strong>ko-fi.com/josippapez</strong></p>
+      </section>
       <!-- ===== This TV ===== -->
       <section class="card" aria-labelledby="h-status">
         <h2 id="h-status">This TV</h2>
@@ -32,46 +36,18 @@
         <dl class="status">
           <dt>Model</dt><dd id="stModel">&mdash;</dd>
           <dt>Firmware</dt><dd id="stFirmware">&mdash;</dd>
-          <dt>Patch active</dt><dd id="stActive">&mdash;</dd>
-          <dt>Verified on hardware</dt><dd id="stVerified">&mdash;</dd>
+          <dt>DTS patch</dt><dd id="stActive" aria-live="polite">Checking&hellip;</dd>
         </dl>
-        <div class="row">
-          <button id="btnDetails" class="btn focusable" data-nav aria-expanded="false">Show details</button>
+        <div class="actions">
+          <button id="btnEnable"    class="btn btn--sm btn--primary      focusable" data-nav disabled>Enable</button>
+          <button id="btnDisable"   class="btn btn--sm btn--ghost-danger focusable" data-nav disabled>Disable</button>
+          <button id="btnUninstall" class="btn btn--sm btn--ghost-danger focusable" data-nav disabled>Uninstall</button>
+          <button id="btnRefresh"   class="btn btn--sm                   focusable" data-nav>Refresh</button>
         </div>
-        <dl class="status details" hidden>
-          <dt>Profile</dt><dd id="stProfile">&mdash;</dd>
-          <dt>Mechanism</dt><dd id="stMech">&mdash;</dd>
-          <dt>OTA / hardware ID</dt><dd id="stOta">&mdash;</dd>
-          <dt>webOS</dt><dd id="stWebos">&mdash;</dd>
-          <dt>GStreamer</dt><dd id="stGst">&mdash;</dd>
-          <dt>Float ABI</dt><dd id="stAbi">&mdash;</dd>
-          <dt>DTS disabled by</dt><dd id="stDisable">&mdash;</dd>
-          <dt>Extra containers</dt><dd id="stContainers">&mdash;</dd>
-        </dl>
-      </section>
-
-      <!-- ===== Support (static, deliberately not focusable) ===== -->
-      <section class="card support" aria-labelledby="h-support">
-        <img class="support__qr" src="img/kofi-qr.png" width="120" height="120" alt="QR code for ko-fi.com/josippapez">
-        <h2 id="h-support">Support the project</h2>
-        <p class="muted">If it helped, you can tip on Ko-fi: <strong>ko-fi.com/josippapez</strong></p>
-      </section>
-      </div>
-
-      <!-- ===== Actions ===== -->
-      <section class="card card--wide" aria-labelledby="h-actions">
-        <h2 id="h-actions">Actions</h2>
-        <p class="muted">
-          <strong>Enable</strong> turns DTS and TrueHD on, and it stays on after a restart.
-          <strong>Disable</strong> turns it off. <strong>Uninstall</strong> also removes
-          everything the app put on the TV.
+        <p class="muted actions-help">
+          Needs a rooted TV with the Homebrew Channel. Enable stays on after a restart.
+          Uninstall also removes everything the app put on the TV.
         </p>
-        <div class="row">
-          <button id="btnEnable"    class="btn btn--primary focusable" data-nav disabled>Enable</button>
-          <button id="btnDisable"   class="btn btn--danger  focusable" data-nav disabled>Disable</button>
-          <button id="btnUninstall" class="btn btn--danger  focusable" data-nav disabled>Uninstall</button>
-          <button id="btnRefresh"   class="btn             focusable" data-nav>Refresh</button>
-        </div>
         <p id="hookStaleNote" class="muted note-warn" hidden>
           The startup script on this TV is older than this app's. Press
           <strong>Enable</strong> to update it.
@@ -92,9 +68,84 @@
             yet. The C2/G2 profile only adds DTS in MP4. If playback breaks, press
             <strong>Disable</strong>. A restart won't undo it.
           </p>
-          <button id="btnForce" class="btn btn--danger focusable" data-nav hidden disabled>Try anyway (experimental)</button>
+          <button id="btnForce" class="btn btn--sm btn--danger focusable" data-nav hidden disabled>Try anyway (experimental)</button>
+        </div>
+        <div id="testedBlock" hidden>
+          <h3 class="subhead">Tested on this model</h3>
+          <ul id="testedList" class="tested"></ul>
+        </div>
+        <div class="row">
+          <button id="btnDetails" class="btn btn--sm focusable" data-nav aria-expanded="false">Show details</button>
+        </div>
+        <dl class="status details" hidden>
+          <dt>Verified on hardware</dt><dd id="stVerified">&mdash;</dd>
+          <dt>Profile</dt><dd id="stProfile">&mdash;</dd>
+          <dt>Mechanism</dt><dd id="stMech">&mdash;</dd>
+          <dt>OTA / hardware ID</dt><dd id="stOta">&mdash;</dd>
+          <dt>webOS</dt><dd id="stWebos">&mdash;</dd>
+          <dt>GStreamer</dt><dd id="stGst">&mdash;</dd>
+          <dt>Float ABI</dt><dd id="stAbi">&mdash;</dd>
+          <dt>DTS disabled by</dt><dd id="stDisable">&mdash;</dd>
+          <dt>Extra containers</dt><dd id="stContainers">&mdash;</dd>
+        </dl>
+      </section>
+
+      </div>
+
+      <!-- ===== Sound to your receiver: one choice for every TV that has a receiver path ===== -->
+      <section class="card" id="cardReceiver" aria-labelledby="h-receiver" hidden>
+        <h2 id="h-receiver">Sound to your receiver</h2>
+        <p id="rxIntro" class="muted">&mdash;</p>
+        <div class="tiles" role="radiogroup" aria-labelledby="h-receiver">
+          <button id="rxTile-off" class="tile focusable" data-nav data-choice="off" role="radio" aria-checked="false">
+            <span class="tile__head"><span class="tile__dot" aria-hidden="true"></span><span id="rxTitle-off" class="tile__title"></span></span>
+            <span id="rxDesc-off" class="tile__desc"></span>
+            <span id="rxNote-off" class="tile__note" hidden></span>
+          </button>
+          <button id="rxTile-dts" class="tile focusable" data-nav data-choice="dts" role="radio" aria-checked="false">
+            <span class="tile__head"><span class="tile__dot" aria-hidden="true"></span><span id="rxTitle-dts" class="tile__title"></span></span>
+            <span id="rxDesc-dts" class="tile__desc"></span>
+            <span id="rxNote-dts" class="tile__note" hidden></span>
+          </button>
+          <button id="rxTile-dtshd" class="tile focusable" data-nav data-choice="dtshd" role="radio" aria-checked="false">
+            <span class="tile__head"><span class="tile__dot" aria-hidden="true"></span><span id="rxTitle-dtshd" class="tile__title"></span></span>
+            <span id="rxDesc-dtshd" class="tile__desc"></span>
+            <span id="rxNote-dtshd" class="tile__note" hidden></span>
+          </button>
+        </div>
+        <p id="rxNow" class="rx-now">&mdash;</p>
+        <div id="rxChecks" class="checks" hidden>
+          <div class="checks__title">These TV settings decide it</div>
+          <div class="check"><span id="rxCheckIcon1" class="icon"></span><span id="rxCheckLabel1" class="check__label"></span><span id="rxCheckValue1"></span></div>
+          <div class="check"><span id="rxCheckIcon2" class="icon"></span><span id="rxCheckLabel2" class="check__label"></span><span id="rxCheckValue2"></span></div>
+        </div>
+        <p id="rxHowTo" class="muted note-warn" hidden></p>
+        <div id="rxMultichRow" class="toggle" hidden>
+          <label class="toggle__label">
+            <input id="multich" type="checkbox" class="focusable" data-nav>
+            Send decoded sound as 5.1 PCM
+          </label>
+          <span id="sMultich" class="muted"></span>
+          <p class="muted">
+            For receivers that don't take DTS, and for Off. Needs eARC and Digital Sound Output
+            on Auto or Pass Through. 7.1 is mixed down to 5.1.
+          </p>
+        </div>
+        <p id="rxNotes" class="muted" hidden></p>
+        <div class="row">
+          <button id="btnRxTest" class="btn btn--sm btn--primary focusable" data-nav>Test it with your receiver</button>
+          <button id="btnRxReport" class="btn btn--sm focusable" data-nav>Report a problem</button>
+          <button id="btnKmodTry" class="btn btn--sm btn--danger focusable" data-nav hidden>Try DTS-HD anyway</button>
+        </div>
+        <div class="details" hidden>
+          <dl id="rxDetails" class="status"></dl>
+          <div class="row">
+            <button id="btnRouteLog" class="btn btn--sm focusable" data-nav hidden>Show receiver log</button>
+          </div>
+          <pre id="routeLog" class="log" hidden></pre>
         </div>
       </section>
+      </div>
 
       <!-- ===== Per-codec make-up gain + DRC ===== -->
       <!-- Hidden outright off webOS 25: make-up gain/DRC only exists inside decoders
@@ -103,66 +154,45 @@
            controls could never do anything. See docs/MULTI-MODEL.md section 2.6. -->
       <section class="card card--wide" id="cardGain" aria-labelledby="h-gain">
         <h2 id="h-gain">Volume and dynamic range</h2>
-        <p class="muted">
-          DTS and TrueHD play quieter than Dolby. Set a volume boost, compression and
-          dialogue boost for each. Changes apply from the next video.
-        </p>
-        <div class="codec-group">
-          <span class="codec-group__title">DTS</span>
-          <div class="stepper" role="group" aria-labelledby="lblGainDts">
-            <span class="stepper__label" id="lblGainDts">Gain</span>
-            <button class="btn btn--step focusable" data-nav data-gain="dts" data-step="-0.5"
-                    aria-label="Decrease DTS gain">&minus;</button>
-            <output class="stepper__val" id="gainDts" for="lblGainDts" aria-live="polite">0.0 dB</output>
-            <button class="btn btn--step focusable" data-nav data-gain="dts" data-step="0.5"
-                    aria-label="Increase DTS gain">+</button>
+        <p class="muted">DTS and TrueHD play quieter than Dolby. Changes apply from the next video.</p>
+        <div class="mixer">
+          <span></span><span class="mixer__head">DTS</span><span class="mixer__head">TrueHD</span>
+          <span class="mixer__label">Volume boost</span>
+          <div class="stepper" role="group" aria-label="DTS volume boost">
+            <button class="btn btn--step focusable" data-nav data-gain="dts" data-step="-0.5" aria-label="Less DTS volume boost">&minus;</button>
+            <output class="stepper__val" id="gainDts" aria-live="polite">0.0 dB</output>
+            <button class="btn btn--step focusable" data-nav data-gain="dts" data-step="0.5" aria-label="More DTS volume boost">+</button>
           </div>
-          <div class="stepper" role="group" aria-labelledby="lblPresetDts">
-            <span class="stepper__label" id="lblPresetDts">Compression</span>
-            <button class="btn btn--step focusable" data-nav data-preset="dts" data-pdir="-1"
-                    aria-label="Previous DTS compression preset">&minus;</button>
-            <output class="stepper__val" id="presetDts" for="lblPresetDts" aria-live="polite">Off</output>
-            <button class="btn btn--step focusable" data-nav data-preset="dts" data-pdir="1"
-                    aria-label="Next DTS compression preset">+</button>
+          <div class="stepper" role="group" aria-label="TrueHD volume boost">
+            <button class="btn btn--step focusable" data-nav data-gain="truehd" data-step="-0.5" aria-label="Less TrueHD volume boost">&minus;</button>
+            <output class="stepper__val" id="gainTruehd" aria-live="polite">0.0 dB</output>
+            <button class="btn btn--step focusable" data-nav data-gain="truehd" data-step="0.5" aria-label="More TrueHD volume boost">+</button>
           </div>
-          <div class="stepper" role="group" aria-labelledby="lblCenterDts">
-            <span class="stepper__label" id="lblCenterDts">Dialogue boost</span>
-            <button class="btn btn--step focusable" data-nav data-center="dts" data-step="-0.5"
-                    aria-label="Decrease DTS dialogue boost">&minus;</button>
-            <output class="stepper__val" id="centerDts" for="lblCenterDts" aria-live="polite">0.0 dB</output>
-            <button class="btn btn--step focusable" data-nav data-center="dts" data-step="0.5"
-                    aria-label="Increase DTS dialogue boost">+</button>
+          <span class="mixer__label">Compression</span>
+          <div class="stepper" role="group" aria-label="DTS compression">
+            <button class="btn btn--step focusable" data-nav data-preset="dts" data-pdir="-1" aria-label="Less DTS compression">&minus;</button>
+            <output class="stepper__val" id="presetDts" aria-live="polite">Off</output>
+            <button class="btn btn--step focusable" data-nav data-preset="dts" data-pdir="1" aria-label="More DTS compression">+</button>
           </div>
-        </div>
-        <div class="codec-group">
-          <span class="codec-group__title">TrueHD</span>
-          <div class="stepper" role="group" aria-labelledby="lblGainThd">
-            <span class="stepper__label" id="lblGainThd">Gain</span>
-            <button class="btn btn--step focusable" data-nav data-gain="truehd" data-step="-0.5"
-                    aria-label="Decrease TrueHD gain">&minus;</button>
-            <output class="stepper__val" id="gainTruehd" for="lblGainThd" aria-live="polite">0.0 dB</output>
-            <button class="btn btn--step focusable" data-nav data-gain="truehd" data-step="0.5"
-                    aria-label="Increase TrueHD gain">+</button>
+          <div class="stepper" role="group" aria-label="TrueHD compression">
+            <button class="btn btn--step focusable" data-nav data-preset="truehd" data-pdir="-1" aria-label="Less TrueHD compression">&minus;</button>
+            <output class="stepper__val" id="presetTruehd" aria-live="polite">Off</output>
+            <button class="btn btn--step focusable" data-nav data-preset="truehd" data-pdir="1" aria-label="More TrueHD compression">+</button>
           </div>
-          <div class="stepper" role="group" aria-labelledby="lblPresetThd">
-            <span class="stepper__label" id="lblPresetThd">Compression</span>
-            <button class="btn btn--step focusable" data-nav data-preset="truehd" data-pdir="-1"
-                    aria-label="Previous TrueHD compression preset">&minus;</button>
-            <output class="stepper__val" id="presetTruehd" for="lblPresetThd" aria-live="polite">Off</output>
-            <button class="btn btn--step focusable" data-nav data-preset="truehd" data-pdir="1"
-                    aria-label="Next TrueHD compression preset">+</button>
+          <span class="mixer__label">Dialogue boost</span>
+          <div class="stepper" role="group" aria-label="DTS dialogue boost">
+            <button class="btn btn--step focusable" data-nav data-center="dts" data-step="-0.5" aria-label="Less DTS dialogue boost">&minus;</button>
+            <output class="stepper__val" id="centerDts" aria-live="polite">0.0 dB</output>
+            <button class="btn btn--step focusable" data-nav data-center="dts" data-step="0.5" aria-label="More DTS dialogue boost">+</button>
           </div>
-          <div class="stepper" role="group" aria-labelledby="lblCenterThd">
-            <span class="stepper__label" id="lblCenterThd">Dialogue boost</span>
-            <button class="btn btn--step focusable" data-nav data-center="truehd" data-step="-0.5"
-                    aria-label="Decrease TrueHD dialogue boost">&minus;</button>
-            <output class="stepper__val" id="centerTruehd" for="lblCenterThd" aria-live="polite">0.0 dB</output>
-            <button class="btn btn--step focusable" data-nav data-center="truehd" data-step="0.5"
-                    aria-label="Increase TrueHD dialogue boost">+</button>
+          <div class="stepper" role="group" aria-label="TrueHD dialogue boost">
+            <button class="btn btn--step focusable" data-nav data-center="truehd" data-step="-0.5" aria-label="Less TrueHD dialogue boost">&minus;</button>
+            <output class="stepper__val" id="centerTruehd" aria-live="polite">0.0 dB</output>
+            <button class="btn btn--step focusable" data-nav data-center="truehd" data-step="0.5" aria-label="More TrueHD dialogue boost">+</button>
           </div>
         </div>
         <div class="row">
-          <button id="btnSaveGain" class="btn btn--primary focusable" data-nav>Save audio settings</button>
+          <button id="btnSaveGain" class="btn btn--sm btn--primary focusable" data-nav>Save audio settings</button>
         </div>
 
         <!-- A/B compare: same clip, DRC off vs the saved settings -->
@@ -173,9 +203,9 @@
             your saved settings (<strong>B</strong>), so you can hear the difference.
           </p>
           <div class="row">
-            <button id="btnAb"  class="btn btn--primary focusable" data-nav disabled>Render A/B</button>
-            <button id="btnAbA" class="btn focusable" data-nav disabled>Play&nbsp;A (off)</button>
-            <button id="btnAbB" class="btn focusable" data-nav disabled>Play&nbsp;B (saved)</button>
+            <button id="btnAb"  class="btn btn--sm btn--primary focusable" data-nav disabled>Render A/B</button>
+            <button id="btnAbA" class="btn btn--sm focusable" data-nav disabled>Play&nbsp;A (off)</button>
+            <button id="btnAbB" class="btn btn--sm focusable" data-nav disabled>Play&nbsp;B (saved)</button>
           </div>
           <dl class="status">
             <dt>A &mdash; off, 0 dB</dt><dd id="abA">&mdash;</dd>
@@ -190,153 +220,181 @@
       <!-- ===== Test the patch ===== -->
       <!-- Hidden when this TV has no patch to test: a set with native DTS has
            nothing of ours in the pipeline, and a refused one never applied anything. -->
-      <section class="card card--wide" id="cardTest" aria-labelledby="h-test">
+      <section class="card" id="cardTest" aria-labelledby="h-test">
         <h2 id="h-test">Test the patch</h2>
         <p class="muted">
-          <strong>Run self-test</strong> checks that DTS and TrueHD decode on this TV, no
-          speakers needed. The play buttons play a short sample.
+          Run self-test checks that DTS and TrueHD decode on this TV. No speakers needed.
+          Play plays a short sample.
         </p>
         <div class="row">
-          <button id="btnTest" class="btn btn--primary focusable" data-nav disabled>Run self-test</button>
-          <button id="btnPlayMp4"  class="btn focusable" data-nav disabled>Play&nbsp;.mp4</button>
-          <button id="btnPlayTs"   class="btn focusable" data-nav disabled>Play&nbsp;.ts</button>
-          <button id="btnPlayM2ts" class="btn focusable" data-nav disabled>Play&nbsp;.m2ts</button>
-          <button id="btnPlayTrueHd" class="btn focusable" data-nav disabled>Play&nbsp;TrueHD</button>
+          <button id="btnTest" class="btn btn--sm btn--primary focusable" data-nav disabled>Run self-test</button>
         </div>
-        <dl class="status">
-          <dt>DTS in MP4</dt><dd id="tRmp4">&mdash;</dd>
-          <dt>DTS in TS</dt><dd id="tRts">&mdash;</dd>
-          <dt>DTS in M2TS</dt><dd id="tRm2ts">&mdash;</dd>
-          <dt>TrueHD in MKV</dt><dd id="tRtruehd">&mdash;</dd>
-        </dl>
+        <ul class="samples">
+          <li>
+            <span class="sample__name">DTS in MP4</span>
+            <span class="sample__result"><span id="tRmp4">Not run yet</span></span>
+            <button id="btnPlayMp4" class="btn btn--sm focusable" data-nav disabled aria-label="Play the DTS in MP4 sample">Play</button>
+          </li>
+          <li>
+            <span class="sample__name">DTS in TS</span>
+            <span class="sample__result"><span id="tRts">Not run yet</span></span>
+            <button id="btnPlayTs" class="btn btn--sm focusable" data-nav disabled aria-label="Play the DTS in TS sample">Play</button>
+          </li>
+          <li>
+            <span class="sample__name">DTS in M2TS</span>
+            <span class="sample__result"><span id="tRm2ts">Not run yet</span></span>
+            <button id="btnPlayM2ts" class="btn btn--sm focusable" data-nav disabled aria-label="Play the DTS in M2TS sample">Play</button>
+          </li>
+          <li>
+            <span class="sample__name">TrueHD in MKV</span>
+            <span class="sample__result"><span id="tRtruehd">Not run yet</span></span>
+            <button id="btnPlayTrueHd" class="btn btn--sm focusable" data-nav disabled aria-label="Play the TrueHD in MKV sample">Play</button>
+          </li>
+        </ul>
         <video id="testVideo" class="testvideo" controls playsinline hidden></video>
-        <p class="muted">
-          If a sample won't play here, try a file from USB in the Media Player.
-        </p>
+        <p class="muted">If a sample won't play here, try a file from USB in the Media Player.</p>
       </section>
 
-      <section class="card" id="cardAppDts" hidden>
-        <h2>Show DTS tracks in apps (experimental)</h2>
-        <p class="muted">
-          Makes Stremio and Kodi offer DTS tracks. Takes effect at once; reopen the
-          app if it was open.
-        </p>
-        <p class="muted">
-          Devices on the TV's HDMI ports aren't told about DTS, since the TV can't
-          play it from HDMI. One that was already plugged in picks this up after a
-          replug or a TV restart.
-        </p>
-        <div class="row">
-          <button id="btnAppDtsOn"  class="btn focusable" data-nav disabled>Turn on</button>
-          <button id="btnAppDtsOff" class="btn focusable" data-nav disabled>Turn off</button>
-        </div>
+      <section class="card" id="cardAppDts" aria-labelledby="h-appdts" hidden>
+        <h2 id="h-appdts">Show DTS tracks in apps</h2>
+        <p class="muted">Makes Stremio and Kodi offer DTS tracks. Experimental. Reopen the app if it was open.</p>
         <dl class="status">
-          <dt>Tracks shown in apps</dt><dd id="sAppDts">&mdash;</dd>
-          <dt>Last attempt</dt><dd id="sAppDtsLast">&mdash;</dd>
+          <dt>Right now</dt><dd id="sAppDts">&mdash;</dd>
         </dl>
+        <div class="row">
+          <button id="btnAppDtsOn"  class="btn btn--sm btn--primary focusable" data-nav disabled>Turn on</button>
+          <button id="btnAppDtsOff" class="btn btn--sm focusable" data-nav disabled>Turn off</button>
+        </div>
+        <p class="muted small">
+          Devices on the TV's HDMI ports aren't told about DTS, since the TV can't play it from
+          HDMI. One that was already plugged in picks this up after a replug or a TV restart.
+        </p>
         <dl class="status details" hidden>
+          <dt>Last attempt</dt><dd id="sAppDtsLast">&mdash;</dd>
           <dt>Reported as</dt><dd id="sEdidType">&mdash;</dd>
-        </dl>
-      </section>
-
-      <section class="card" id="cardPassthrough" hidden>
-        <h2>Send DTS to a receiver (experimental)</h2>
-        <p class="muted">
-          Sends DTS to a receiver or soundbar as 5.1 (the DTS core, not DTS-HD MA or
-          DTS:X). Needs HDMI ARC/eARC or optical with Digital Sound Out on Pass Through or Auto.
-        </p>
-        <p class="muted note-warn">
-          Videos only. An audio-only DTS file can come out as loud noise.
-        </p>
-        <p id="ptWebos26" class="muted note-warn" hidden>
-          On webOS 26, DTS has come out as loud noise (reported on a C5 and a G5). Turn the
-          receiver down before you try it, or use 5.1 PCM to a receiver instead.
-        </p>
-        <div class="row">
-          <button id="btnPtOn"  class="btn focusable" data-nav disabled>Turn on</button>
-          <button id="btnPtOff" class="btn focusable" data-nav disabled>Turn off</button>
-        </div>
-        <dl class="status">
-          <dt>Passthrough</dt><dd id="sPt">&mdash;</dd>
-          <dt>Sound output</dt><dd id="sPtOut">&mdash;</dd>
-        </dl>
-        <div id="ptHd">
-        <label class="row">
-          <input id="hdPassthrough" type="checkbox" class="focusable" data-nav disabled>
-          Full DTS-HD / TrueHD (experimental)
-        </label>
-        <p class="muted">
-          Needs eARC and Digital Sound Output on Pass Through. Not available over optical.
-        </p>
-        <p class="muted">
-          If your soundbar or receiver doesn't take DTS-HD, the TV decodes DTS by itself and
-          TrueHD still goes out. Decoded DTS reaches it as stereo unless 5.1 PCM is on.
-        </p>
-        <p id="hdHowTo" class="muted note-warn" hidden>
-          On the remote: Settings &gt; Sound &gt; Advanced Settings &gt; Digital Sound
-          Output &gt; Pass Through. It is only listed while the receiver is the sound output.
-        </p>
-        <dl class="status">
-          <dt>DTS-HD</dt><dd id="sHd">&mdash;</dd>
-          <dt>Kernel module</dt><dd id="sKmod">&mdash;</dd>
-        </dl>
-        <div class="row">
-          <button id="btnKmodTry" class="btn btn--danger focusable" data-nav hidden>Try anyway (experimental)</button>
-          <button id="btnRouteLog" class="btn focusable" data-nav>Show receiver log</button>
-        </div>
-        <pre id="routeLog" class="log" hidden></pre>
-        </div>
-      </section>
-
-      <section class="card" id="cardMultich" hidden>
-        <h2>5.1 PCM to a receiver (experimental)</h2>
-        <p class="muted">
-          Sends decoded DTS and TrueHD over eARC as 5.1 PCM instead of stereo. For soundbars
-          and receivers that don't take DTS. 7.1 is mixed down to 5.1. Atmos and DTS:X play
-          without their height sounds.
-        </p>
-        <p class="muted">
-          Needs eARC and Digital Sound Output on Auto or Pass Through. What Send DTS to a receiver
-          sends stays untouched: with Full DTS-HD / TrueHD on, a receiver that doesn't take DTS-HD
-          gets DTS this way and TrueHD as before.
-        </p>
-        <label class="row">
-          <input id="multich" type="checkbox" class="focusable" data-nav disabled>
-          Send decoded sound as 5.1 PCM
-        </label>
-        <dl class="status">
-          <dt>5.1 PCM</dt><dd id="sMultich">&mdash;</dd>
-        </dl>
-      </section>
-
-      <section class="card" id="cardHd44" hidden>
-        <h2>DTS-HD to an eARC receiver (webOS 6, in testing)</h2>
-        <p class="muted note-warn">
-          Sends DTS-HD inside LG's Dolby Digital Plus passthrough. One C1 with a Denon played
-          DTS-HD MA 5.1 and 7.1, shown as DTS-HD HI RES. Frames too big for it (most 96/24
-          tracks) go out as plain DTS. Loads a kernel module that stays until the TV restarts.
-          Needs an eARC receiver and Digital Sound Output on Pass Through.
-        </p>
-        <div class="row">
-          <button id="btnHd44On"  class="btn btn--danger focusable" data-nav disabled>Turn on</button>
-          <button id="btnHd44Off" class="btn focusable" data-nav disabled>Turn off</button>
-        </div>
-        <dl class="status">
-          <dt>DTS-HD</dt><dd id="sHd44">&mdash;</dd>
-          <dt>Kernel module</dt><dd id="sHd44Kmod">&mdash;</dd>
-          <dt>Last</dt><dd id="sHd44Last">&mdash;</dd>
         </dl>
       </section>
 
     </main>
 
-    <footer class="footbar muted">
-      <span>Needs a rooted TV with the Homebrew Channel.</span>
-    </footer>
+    <!-- ===== Guided test: play a DTS clip, ask what the receiver shows, then skip ===== -->
+    <section id="screenTest" class="screen" aria-labelledby="h-tscreen" hidden>
+      <header class="topbar">
+        <h1 id="h-tscreen">Test with your receiver</h1>
+        <div class="screen__actions">
+          <div id="tTesting" class="pill pill--accent">&mdash;</div>
+          <button id="btnTestBack" class="btn focusable" data-nav>Back</button>
+        </div>
+      </header>
+      <div class="screen__body screen__body--test">
+        <section class="card">
+          <h2>Steps</h2>
+          <ol class="steps">
+            <li id="tStepItem1"><span class="step__n">1</span><span>Play the test video</span></li>
+            <li id="tStepItem2"><span class="step__n">2</span><span>Check the receiver's display</span></li>
+            <li id="tStepItem3"><span class="step__n">3</span><span>Listen while it jumps back</span></li>
+            <li id="tStepItem4"><span class="step__n">4</span><span>Result</span></li>
+          </ol>
+          <dl class="answers">
+            <dt>Receiver showed</dt><dd id="tAnsDisplay">Not answered yet</dd>
+            <dt>After jumping back</dt><dd id="tAnsSkip">Not answered yet</dd>
+          </dl>
+        </section>
+        <section class="card">
+          <video id="tVideo" class="tvideo" playsinline loop hidden></video>
+          <div id="tStep1">
+            <h2>Play the test video</h2>
+            <p id="tPlayText" class="muted">
+              A 4-second DTS-HD 5.1 clip that repeats. Turn the receiver on first, and keep the
+              volume low.
+            </p>
+            <div class="row">
+              <button id="btnTPlay" class="btn btn--primary focusable" data-nav>Play DTS-HD</button>
+              <button id="btnTPlayThd" class="btn focusable" data-nav hidden>Play TrueHD</button>
+            </div>
+          </div>
+          <div id="tStep2" hidden>
+            <h2 class="question">What does your receiver's display show?</h2>
+            <p class="muted">Look at the receiver or soundbar, not the TV.</p>
+            <div class="answer-grid">
+              <button id="tDisp-dtshd" class="answer focusable" data-nav data-display="dtshd">DTS-HD<span class="answer__desc">MA, HI RES or Master Audio</span></button>
+              <button id="tDisp-dts" class="answer focusable" data-nav data-display="dts">DTS<span class="answer__desc">Just DTS</span></button>
+              <button id="tDisp-truehd" class="answer focusable" data-nav data-display="truehd" hidden>Dolby TrueHD<span class="answer__desc">TrueHD or Atmos</span></button>
+              <button id="tDisp-pcm" class="answer focusable" data-nav data-display="pcm">PCM or Multi Ch<span class="answer__desc">The TV decoded it</span></button>
+              <button id="tDisp-silent" class="answer focusable" data-nav data-display="silent">No sound</button>
+              <button id="tDisp-noise" class="answer focusable" data-nav data-display="noise">Noise or crackling</button>
+              <button id="tDisp-tv" class="answer focusable" data-nav data-display="tv">TV speakers<span class="answer__desc">I hear it from the TV</span></button>
+            </div>
+          </div>
+          <div id="tStep3" hidden>
+            <h2 class="question">Did the sound come back each time?</h2>
+            <p id="tJump" class="muted">&mdash;</p>
+            <div id="tSkipAnswers" class="answer-grid" hidden>
+              <button id="tSkip-yes" class="answer focusable" data-nav data-skip="yes">Yes, every time</button>
+              <button id="tSkip-silent" class="answer focusable" data-nav data-skip="silent">No, it stayed silent</button>
+              <button id="tSkip-late" class="answer focusable" data-nav data-skip="late">It came back late</button>
+            </div>
+          </div>
+          <div id="tStep4" hidden>
+            <h2 id="tResultTitle" class="question">&mdash;</h2>
+            <p id="tResultText">&mdash;</p>
+            <p class="muted">If the video didn't play here, try a file from USB in the Media Player.</p>
+            <div class="row">
+              <button id="btnTReport" class="btn btn--primary focusable" data-nav>Show the report</button>
+              <button id="btnTAgain" class="btn focusable" data-nav>Test again</button>
+              <button id="btnTHome" class="btn focusable" data-nav>Back to home</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ===== Report: one screen to photograph. Nothing leaves the TV. ===== -->
+    <section id="screenReport" class="screen" aria-labelledby="h-rscreen" hidden>
+      <header class="topbar topbar--top">
+        <div>
+          <h1 id="h-rscreen">Report a problem</h1>
+          <p class="lead">
+            Open the full report on your phone, or take a photo of this screen, and post it at
+            <strong>github.com/josippapez/dts_restore_plus/issues</strong>. Nothing goes from your TV to the internet.
+          </p>
+        </div>
+        <button id="btnReportBack" class="btn focusable" data-nav>Back</button>
+      </header>
+      <div class="screen__body">
+        <div class="report-grid">
+          <section class="card">
+            <h2>Your TV</h2>
+            <dl id="repTv" class="status status--big"></dl>
+          </section>
+          <section class="card">
+            <h2>What happened</h2>
+            <dl id="repWhat" class="status status--big"></dl>
+          </section>
+        </div>
+        <div class="report-row2">
+          <section class="card">
+            <h2>Last lines of the log</h2>
+            <pre id="repLog" class="log log--report">&mdash;</pre>
+          </section>
+          <section class="card">
+            <h2>Full report on your phone</h2>
+            <p id="repShareText" class="muted">Everything we need to help, gathered on this TV. Your phone has to be on the same Wi-Fi.</p>
+            <img id="repQr" class="rep-qr" alt="QR code of the full report's link" hidden>
+            <p id="repUrl" class="rep-url" hidden></p>
+            <div class="row">
+              <button id="btnRepShare" class="btn btn--primary focusable" data-nav>Make the full report</button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
   </div>
 
   <!-- webOSTV.js is normally injected by the platform; app.js also works with a
        PalmServiceBridge fallback, so no external <script src> is required. -->
+  <script src="js/vendor/qrcode.js"></script>
+  <script src="js/view.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

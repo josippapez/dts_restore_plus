@@ -1,0 +1,482 @@
+/* DTS Enabler - what the screens show for a status from the service.
+ *
+ * Pure functions, no DOM and no service calls: js/app.js renders what they return,
+ * and service/test/view.test.js checks them against a status from each kind of TV.
+ * ES5 only: the oldest TVs this app runs on have old browsers.
+ */
+(function (root) {
+  "use strict";
+
+  var W25 = "webos25-armel-gst124";
+  var C1 = "webos6-armel-gst116";
+  var C2 = "webos22-o22-gst118";
+  var CX = "cx-armv7-gst114";
+
+  var EARC_PT = "external_arc passThrough";
+
+  var HOW_TO = "On the remote: Settings > Sound > Advanced Settings > Digital Sound Output > " +
+    "Pass Through. It is only listed while the receiver is the sound output.";
+
+  /** Which set of screens a status gets: w25, c1, c2, cx, native or none. */
+  function kind(s) {
+    s = s || {};
+    // An app-owned C2 install reports through the C2 branch whatever the profile says.
+    if (s.profile === C2 || typeof s.c2Native === "boolean") return "c2";
+    if (s.profile === W25) return "w25";
+    if (s.profile === C1) return "c1";
+    if (s.profile === CX) return "cx";
+    if (s.verdict === "native") return "native";
+    return "none";
+  }
+
+  function isWebos26(s) { return /^11\./.test((s && s.webosVersion) || ""); }
+
+  /** What the receiver gets now: off, dts or dtshd. */
+  function choiceOf(s) {
+    s = s || {};
+    var k = kind(s);
+    if (k === "w25") {
+      if (s.passthroughRequested && s.passthroughHdRequested) return "dtshd";
+      return s.passthroughRequested ? "dts" : "off";
+    }
+    if (k === "c1") {
+      if (s.hd44Requested) return "dtshd";
+      return s.passthroughRequested ? "dts" : "off";
+    }
+    return "off";
+  }
+
+  /** "external_arc passThrough": where the sound goes, and the Digital Sound Output mode. */
+  function outputOf(s) {
+    s = s || {};
+    if (kind(s) === "c1" && s.hd44Requested) return s.hd44Output || "";
+    return s.passthroughOutput || "";
+  }
+
+  function splitOutput(out) {
+    var m = /^(\S+) (\S+)$/.exec(out || "");
+    if (!m) return { where: "", mode: "" };
+    var where = m[1] === "external_arc" ? "arc" : m[1] === "external_optical" ? "optical" : "other";
+    return { where: where, mode: m[2] };
+  }
+
+  function outputLabel(out) {
+    var o = splitOutput(out);
+    if (!o.where) return "Not known yet";
+    var where = o.where === "arc" ? "HDMI ARC or eARC" : o.where === "optical" ? "Optical" : "TV speakers or another output";
+    var mode = o.mode === "passThrough" ? "Pass Through" : o.mode === "auto" ? "Auto" : o.mode === "pcm" ? "PCM" : o.mode;
+    return where + ", " + mode;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Tested on this model                                                */
+  /* ------------------------------------------------------------------ */
+
+  function row(title, state, note) { return { title: title, state: state, note: note }; }
+
+  /** One line per feature: state is ok, warn or no. */
+  function testedRows(s) {
+    s = s || {};
+    var k = kind(s);
+    var w26 = isWebos26(s);
+    if (k === "w25") {
+      // On webOS 26 only TrueHD has been reported through it.
+      var hd = s.kmodRefusal && !s.kmodCanTry ? "no" : s.kmodCanTry || w26 ? "warn" : "ok";
+      return [
+        row("DTS and TrueHD on the TV", s.verified ? "ok" : "warn",
+          s.verified ? "Works on this firmware" : "Not tested on this firmware yet"),
+        row("DTS to a receiver", w26 ? "warn" : "ok",
+          w26 ? "Loud noise on a C5 and a G5 with webOS 26" : "Works on webOS 25"),
+        row("DTS-HD and TrueHD to a receiver", hd,
+          hd === "no" ? "Not possible on this TV"
+            : s.kmodCanTry ? "Not tested on this TV's kernel yet"
+            : w26 ? "TrueHD works on a C3 and a G5. DTS-HD not reported yet"
+            : "Works on a C2, G2 and G3"),
+        row("5.1 PCM to a receiver", "ok", "Works on a G5 with a Sonos")
+      ];
+    }
+    if (k === "c1") {
+      return [
+        row("DTS on the TV", "ok", "Works on a C1"),
+        row("DTS to a receiver", "ok", "Works on a C1"),
+        row("DTS-HD to a receiver", s.hd44Available ? "ok" : "warn",
+          s.hd44Available ? "Works on a C1 with a Denon receiver" : "Tested on firmware 03.53.45 only")
+      ];
+    }
+    if (k === "cx") {
+      return [
+        row("DTS on the TV", "warn", "Carried over from dts_restore, not tested by this project"),
+        row("DTS to a receiver", "no", "Not available on this TV yet")
+      ];
+    }
+    if (k === "c2") {
+      return [
+        row("DTS on the TV", "warn", "Experimental, not tested on a TV yet"),
+        row("DTS to a receiver", "no", "Not available on this TV yet")
+      ];
+    }
+    if (k === "native") return [row("DTS on the TV", "ok", "Built into this TV. Nothing to turn on")];
+    return [];
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Sound to your receiver                                              */
+  /* ------------------------------------------------------------------ */
+
+  function tile(id, title, desc) {
+    return { id: id, title: title, desc: desc, disabled: false, note: "", noteKind: "muted" };
+  }
+
+  function w25Tiles(s, out) {
+    var o = splitOutput(out);
+    var ch = choiceOf(s);
+    var off = tile("off", "Off", "The TV decodes DTS and TrueHD. A receiver gets PCM.");
+    var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over optical, ARC or eARC.");
+    if (isWebos26(s)) {
+      dts.note = "Loud noise reported on webOS 26. Turn the receiver down first.";
+      dts.noteKind = "warn";
+    }
+    var hd = tile("dtshd", "DTS-HD and TrueHD", "Whole DTS-HD and TrueHD tracks over eARC.");
+    if (ch === "dtshd") {
+      if (!s.passthroughHdReady && s.passthroughHdReason) {
+        hd.note = s.passthroughHdReason;
+        hd.noteKind = "warn";
+      }
+    } else if (s.kmodRefusal && !s.kmodCanTry) {
+      hd.disabled = true; hd.note = s.kmodRefusal; hd.noteKind = "warn";
+    } else if (s.kmodCanTry) {
+      hd.disabled = true; hd.note = "Not tested on this TV's kernel yet."; hd.noteKind = "warn";
+    } else if (o.where === "optical") {
+      hd.disabled = true; hd.note = "Needs eARC. Optical carries only the DTS core."; hd.noteKind = "warn";
+    } else if (o.where === "other") {
+      hd.disabled = true; hd.note = "Needs an eARC receiver as the sound output."; hd.noteKind = "warn";
+    } else if (o.where === "arc" && o.mode !== "passThrough") {
+      hd.disabled = true; hd.note = "Needs Digital Sound Output on Pass Through."; hd.noteKind = "warn";
+    }
+    return [off, dts, hd];
+  }
+
+  function c1Tiles(s) {
+    var off = tile("off", "Off", "The TV decodes DTS. A receiver gets stereo.");
+    var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over optical, ARC or eARC.");
+    var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC. The receiver shows DTS-HD HI RES.");
+    if (s.hd44Available) {
+      hd.note = "Most 96/24 tracks go out as DTS. Loads a kernel module that stays until the TV restarts.";
+    } else {
+      hd.disabled = true;
+      hd.note = "Not tested on firmware " + (s.firmwareVersion || "unknown") + " yet.";
+      hd.noteKind = "warn";
+    }
+    return [off, dts, hd];
+  }
+
+  function unavailableTiles() {
+    var dts = tile("dts", "DTS", "DTS 5.1 to the receiver.");
+    var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC.");
+    dts.disabled = hd.disabled = true;
+    dts.note = hd.note = "Not available on this TV yet.";
+    return [tile("off", "Off", "The TV decodes DTS. A receiver gets stereo."), dts, hd];
+  }
+
+  /** The two TV settings a choice needs. ok is true, false, or null when not known yet. */
+  function readiness(s, ch, out) {
+    var k = kind(s);
+    var o = splitOutput(out);
+    var needArc = ch === "dtshd";
+    // Only the webOS 25 dtsdec passes the DTS core through on Auto.
+    var autoOk = k === "w25" && ch === "dts";
+    var where = !o.where ? { value: "Not known yet. Turn the receiver on and play a video.", ok: null }
+      : o.where === "arc" ? { value: needArc ? "Receiver on HDMI eARC" : "Receiver on HDMI ARC or eARC", ok: true }
+      : o.where === "optical" ? (needArc ? { value: "Optical. This needs HDMI eARC", ok: false } : { value: "Receiver on optical", ok: true })
+      : { value: "TV speakers or another output. Pick your receiver", ok: false };
+    var mode = !o.mode ? { value: "Not known yet", ok: null }
+      : o.mode === "passThrough" ? { value: "Pass Through", ok: true }
+      : o.mode === "auto" ? (autoOk ? { value: "Auto", ok: true } : { value: "Auto. Set it to Pass Through", ok: false })
+      : { value: (o.mode === "pcm" ? "PCM" : o.mode) + ". Set it to Pass Through", ok: false };
+    return [
+      { label: "Sound output", value: where.value, ok: where.ok },
+      { label: "Digital Sound Output", value: mode.value, ok: mode.ok }
+    ];
+  }
+
+  /** One sentence on what reaches the receiver right now. cls is ok, warn or null. */
+  function nowLine(s, ch) {
+    var k = kind(s);
+    if (k === "w25") {
+      if (!s.passthroughRequested) return { text: "The TV decodes DTS and TrueHD.", cls: null };
+      if (s.passthroughToReceiver && s.passthroughHdRequested && s.decodeDtsRequested) {
+        return { text: "TrueHD goes to the receiver. The TV decodes DTS, because the receiver doesn't take DTS-HD.", cls: "ok" };
+      }
+      if (s.passthroughToReceiver) {
+        return { text: ch === "dtshd" && s.passthroughHdReady ? "DTS-HD and TrueHD go to the receiver." : "DTS goes to the receiver.", cls: "ok" };
+      }
+      return { text: "Waiting for an ARC, eARC or optical receiver.", cls: "warn" };
+    }
+    if (k === "c1") {
+      if (ch === "dtshd") {
+        return s.hd44Output === EARC_PT ? { text: "DTS-HD goes to the eARC receiver.", cls: "ok" }
+          : { text: "Waiting for an eARC receiver on Pass Through.", cls: "warn" };
+      }
+      if (ch === "dts") {
+        return s.passthroughToReceiver ? { text: "DTS goes to the receiver.", cls: "ok" }
+          : { text: "Waiting for an ARC or optical receiver on Pass Through.", cls: "warn" };
+      }
+      return { text: "The TV decodes DTS.", cls: null };
+    }
+    return { text: "The TV decodes DTS.", cls: null };
+  }
+
+  function multichView(s) {
+    return {
+      show: true,
+      checked: s.multichRequested === true,
+      text: !s.multichRequested ? "Off"
+        : s.multichToReceiver ? "On"
+        : "On, waiting for an eARC receiver with Digital Sound Output on Auto or Pass Through",
+      cls: s.multichRequested ? (s.multichToReceiver ? "ok" : "warn") : null
+    };
+  }
+
+  /** Details rows for Show details: [label, value, cls]. */
+  function detailRows(s) {
+    var k = kind(s);
+    var rows = [["Sound output", s.passthroughOutput || s.hd44Output || "—", null]];
+    if (k === "w25") {
+      rows.push(["DTS-HD", !s.passthroughHdRequested ? "off"
+        : s.passthroughHdReady ? "ready for eARC" : (s.passthroughHdReason || "not ready"),
+        s.passthroughHdRequested ? (s.passthroughHdReady ? "ok" : "warn") : null]);
+      rows.push(["Kernel module", s.kmodRefusal ? s.kmodRefusal
+        : s.kmodLoaded ? "loaded (" + s.kmodKernel + ")"
+        : s.passthroughHdRequested ? "not loaded" + (s.kmodLoader ? ": " + s.kmodLoader : "")
+        : "loads when DTS-HD is on (" + (s.kmodKernel || "unknown kernel") + ")",
+        s.kmodRefusal || (s.passthroughHdRequested && !s.kmodLoaded) ? "warn" : s.kmodLoaded ? "ok" : null]);
+    }
+    if (k === "c1") {
+      rows.push(["Kernel module", s.kmodLoaded ? "loaded until restart" : "not loaded",
+        s.hd44Requested && !s.kmodLoaded ? "warn" : s.kmodLoaded ? "ok" : null]);
+      rows.push(["Last DTS-HD change", s.hd44Last || "—", null]);
+    }
+    return rows;
+  }
+
+  /** Everything the Sound to your receiver card shows. show:false hides the card. */
+  function receiver(s) {
+    s = s || {};
+    var k = kind(s);
+    if (k !== "w25" && k !== "c1" && k !== "c2" && k !== "cx") return { show: false };
+    var ch = choiceOf(s);
+    var out = outputOf(s);
+    var available = k === "w25" || k === "c1";
+    var checks = ch === "off" ? [] : readiness(s, ch, out);
+    var o = splitOutput(out);
+    return {
+      show: true,
+      kind: k,
+      choice: ch,
+      intro: available ? "Pick one. When it works, your receiver shows the format on its display."
+        : "This TV decodes DTS itself. Sending DTS to a receiver isn't available on it yet.",
+      tiles: k === "w25" ? w25Tiles(s, out) : k === "c1" ? c1Tiles(s) : unavailableTiles(),
+      checks: checks,
+      howTo: checks.some(function (c) { return c.ok === false; }) ? HOW_TO : "",
+      now: nowLine(s, ch),
+      notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
+      multich: k === "w25" ? multichView(s) : { show: false },
+      kmodTry: k === "w25" && !!s.kmodCanTry && ch !== "dtshd" && out === EARC_PT,
+      routeLog: k === "w25",
+      details: detailRows(s),
+      test: true,
+      outputKnown: !!o.where
+    };
+  }
+
+  /** The service calls that move the receiver from its current choice to `to`, in order.
+   * arm is the label for a second press, for steps that load a kernel module. */
+  function planChoice(s, to) {
+    s = s || {};
+    var k = kind(s);
+    var ch = choiceOf(s);
+    if (to === ch) return { steps: [], arm: "" };
+    if (k === "w25") {
+      if (to === "off") return { steps: [{ method: "setPassthrough", params: { enabled: false, hd: false } }], arm: "" };
+      if (to === "dts") return { steps: [{ method: "setPassthrough", params: { enabled: true, hd: false } }], arm: "" };
+      if (to === "dtshd") {
+        var hdOn = { method: "setPassthrough", params: { enabled: true, hd: true } };
+        // The DTS-HD call reads the sound output, which only the passthrough watcher writes.
+        return { steps: s.passthroughRequested ? [hdOn] : [{ method: "setPassthrough", params: { enabled: true } }, hdOn], arm: "" };
+      }
+    }
+    if (k === "c1") {
+      var steps = [];
+      if (to === "dtshd") {
+        return { steps: [{ method: "setHd44Passthrough", params: { enabled: true } }],
+          arm: "Press again: the kernel module stays until restart" };
+      }
+      if (s.hd44Requested) steps.push({ method: "setHd44Passthrough", params: { enabled: false } });
+      if (to === "dts" && !s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: true } });
+      if (to === "off" && s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: false } });
+      return { steps: steps, arm: "" };
+    }
+    return { steps: [], arm: "" };
+  }
+
+  /** Try anyway for the DTS-HD kernel module on an untested kernel. */
+  function planKmodTry() {
+    return { steps: [{ method: "setPassthrough", params: { enabled: true, hd: true, tryUnverified: true } }],
+      arm: "Press again to load it on an untested kernel" };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Guided test                                                         */
+  /* ------------------------------------------------------------------ */
+
+  var DISPLAY = [
+    { id: "dtshd", title: "DTS-HD", desc: "MA, HI RES or Master Audio" },
+    { id: "dts", title: "DTS", desc: "Just DTS" },
+    { id: "truehd", title: "Dolby TrueHD", desc: "TrueHD or Atmos" },
+    { id: "pcm", title: "PCM or Multi Ch", desc: "The TV decoded it" },
+    { id: "silent", title: "No sound", desc: "" },
+    { id: "noise", title: "Noise or crackling", desc: "" },
+    { id: "tv", title: "TV speakers", desc: "I hear it from the TV" }
+  ];
+  var SKIP = [
+    { id: "yes", title: "Yes, every time", after: "came back every time" },
+    { id: "silent", title: "No, it stayed silent", after: "stayed silent after a jump" },
+    { id: "late", title: "It came back late", after: "came back late after a jump" }
+  ];
+  /** The test clips. TrueHD goes to a receiver only on webOS 25. */
+  var CODECS = [
+    { id: "dts", name: "DTS", clip: "DTS-HD 5.1" },
+    { id: "truehd", name: "TrueHD", clip: "Dolby TrueHD 5.1" }
+  ];
+  function codecsFor(s) { return kind(s) === "w25" ? CODECS : CODECS.slice(0, 1); }
+  function codecOf(id) { return id === "truehd" ? CODECS[1] : CODECS[0]; }
+
+  function choiceLabel(s, ch) {
+    var k = kind(s);
+    var base = ch === "dtshd" ? (k === "w25" ? "DTS-HD and TrueHD to the receiver" : "DTS-HD to the receiver")
+      : ch === "dts" ? "DTS to the receiver" : "Nothing. The TV decodes it";
+    return k === "w25" && s.multichRequested ? base + ", decoded sound as 5.1 PCM" : base;
+  }
+
+  /** What the receiver should show for the test clip (codec dts or truehd) with the current choice. */
+  function testExpected(s, codec) {
+    var ch = choiceOf(s);
+    if (codec === "truehd") return kind(s) === "w25" && ch === "dtshd" ? "truehd" : "pcm";
+    if (ch === "dtshd") return kind(s) === "w25" && s.decodeDtsRequested ? "pcm" : "dtshd";
+    return ch === "dts" ? "dts" : "pcm";
+  }
+
+  function titleOf(list, id) {
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].title;
+    return "";
+  }
+
+  /** The result screen for the two answers. ok:true means nothing to report. */
+  function testVerdict(s, display, skip, codec) {
+    var want = testExpected(s, codec);
+    var name = codecOf(codec).name;
+    var match = display === want || (want === "pcm" && display === "tv");
+    if (match && skip === "yes") {
+      return { ok: true, title: "It works",
+        text: (display === "tv" ? "The TV plays " + name : "Your receiver gets " + titleOf(DISPLAY, display)) +
+          ", and the sound comes back after skipping. Nothing else to do." };
+    }
+    if (match) {
+      return { ok: false, title: "It plays, but skipping breaks the sound",
+        text: skip === "late" ? "The sound came back late after skipping. A report helps us fix it."
+          : "The sound stopped after skipping and stayed off. A report helps us fix it." };
+    }
+    if (display === "noise") {
+      return { ok: false, title: "The receiver got sound it couldn't read",
+        text: "Turn the receiver down and pick Off. A report helps us fix it." };
+    }
+    if (display === "silent") {
+      return { ok: false, title: "No sound",
+        text: "Check that the receiver is on and is the TV's sound output, then test again. If it stays silent, a report helps us fix it." };
+    }
+    if (display === "tv") {
+      return { ok: false, title: "The sound came from the TV",
+        text: "Set the TV's sound output to your receiver, then test again." };
+    }
+    if (display === "pcm") {
+      return { ok: false, title: "The TV decoded it instead",
+        text: name + " didn't reach the receiver. Check the two settings on the home screen, then test again." };
+    }
+    if (want === "dtshd" && display === "dts") {
+      return { ok: false, title: "The receiver got plain DTS",
+        text: "Only the DTS core got through, not DTS-HD. A report helps us fix it." };
+    }
+    return { ok: false, title: "Not what we expected",
+      text: "The receiver should show " + titleOf(DISPLAY, want) + ". A report helps us fix it." };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Report                                                              */
+  /* ------------------------------------------------------------------ */
+
+  /** One test's answers in a report row: what the receiver showed and what skipping did. */
+  function testRow(s, c, t) {
+    if (!t || !t.display) return [c.name + " test", "Not tested", null];
+    var shown = titleOf(DISPLAY, t.display);
+    for (var i = 0; i < SKIP.length; i++) if (SKIP[i].id === t.skip) shown += ", " + SKIP[i].after;
+    return [c.name + " test", shown, t.ok ? "ok" : "warn"];
+  }
+
+  /** The rows of the Report screen. extra: {kernel, appVersion, log, tests: {dts, truehd}},
+   *  each test {display, skip, at, ok}. */
+  function reportRows(s, extra) {
+    s = s || {};
+    extra = extra || {};
+    var tests = extra.tests || {};
+    var rows = [
+      ["Sending", choiceLabel(s, choiceOf(s)), null],
+      ["Sound output", outputLabel(outputOf(s)), null]
+    ];
+    var at = "";
+    codecsFor(s).forEach(function (c) {
+      rows.push(testRow(s, c, tests[c.id]));
+      if (tests[c.id] && tests[c.id].at) at = tests[c.id].at;
+    });
+    rows.push(["Tested", at || "Not tested", null]);
+    return {
+      tv: [
+        ["Model", s.model || "unknown", null],
+        ["Firmware", s.firmwareVersion || "unknown", null],
+        ["webOS", s.webosVersion || "unknown", null],
+        ["Kernel", extra.kernel || "unknown", null],
+        ["App", extra.appVersion || "unknown", null],
+        ["DTS patch", s.active ? "On" : "Off", s.active ? "ok" : "off"]
+      ],
+      what: rows,
+      log: extra.log || "No log lines yet."
+    };
+  }
+
+  /** The Report screen as plain text, for the top of the full report. */
+  function reportText(rep) {
+    var out = [];
+    rep.tv.concat(rep.what).forEach(function (r) { out.push(r[0] + ": " + r[1]); });
+    out.push("", "Last log lines:", rep.log);
+    return out.join("\n");
+  }
+
+  var api = {
+    kind: kind,
+    choiceOf: choiceOf,
+    outputLabel: outputLabel,
+    testedRows: testedRows,
+    receiver: receiver,
+    planChoice: planChoice,
+    planKmodTry: planKmodTry,
+    choiceLabel: choiceLabel,
+    testExpected: testExpected,
+    testVerdict: testVerdict,
+    reportRows: reportRows,
+    reportText: reportText,
+    codecsFor: codecsFor,
+    DISPLAY: DISPLAY,
+    SKIP: SKIP
+  };
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.DtsView = api;
+})(this);

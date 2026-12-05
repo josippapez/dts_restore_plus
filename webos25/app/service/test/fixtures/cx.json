@@ -1,0 +1,8 @@
+{
+  "_source": "constructed: a CX with the dts_restore payload on",
+  "returnValue": true, "profile": "cx-armv7-gst114", "supported": true,
+  "model": "OLED65CX6LA", "firmwareVersion": "05.30.25", "webosVersion": "5.5.0",
+  "mechanism": "demuxer-override", "active": true, "verified": false,
+  "passthroughRequested": false, "passthroughOutput": "", "passthroughToReceiver": false,
+  "hd44Available": false, "hd44Requested": false, "hd44Output": "", "kmodLoaded": false, "hd44Last": ""
+}

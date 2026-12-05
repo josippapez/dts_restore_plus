@@ -6,7 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Run this on the TV as root** and paste the whole output in the first box.
+        **Paste the full report in the first box, or attach it.** In the DTS Enabler app open
+        **Report a problem**, press **Make the full report** and scan the QR code with your
+        phone on the same Wi-Fi. Without the app, run this on the TV as root instead.
         It only reads. It shows your firmware, what is installed and switched on,
         your sound output setting, and what the app did recently.
 
@@ -16,7 +18,7 @@ body:
   - type: textarea
     id: report
     attributes:
-      label: Output of report-tv.sh
+      label: Full report (or the output of report-tv.sh)
       render: text
     validations:
       required: true

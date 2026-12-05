@@ -1,0 +1,139 @@
+"use strict";
+/* The Report screen's service call: the kernel, the app version and the newest log lines. */
+var test = require("node:test");
+var assert = require("node:assert");
+var fs = require("node:fs");
+var os = require("node:os");
+var path = require("node:path");
+var h = require("./helpers.js");
+
+var SERVICE_DIR = path.join(h.ROOT, "webos25/app/service");
+var APP_LOG = "/var/lib/webosbrew/dtsenabler/dtsenabler.log";
+
+function run(script, dir) {
+  return h.sh(script.split("/run/dts25").join(dir + "/run")
+    .split("/var/lib/webosbrew").join(dir + "/var"));
+}
+
+test("the report reads the route log first on webOS 25, else the app log", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-"));
+  h.write(path.join(dir, "var/dtsenabler/dtsenabler.log"), "a1\na2\na3\na4\na5\n");
+  var w25 = h.service.reportSteps("webos25-armel-gst124");
+  var r = run(w25, dir);
+  assert.match(r.stdout, /^KERNEL=\S+\nLOG=a2\nLOG=a3\nLOG=a4\nLOG=a5\n$/);
+  h.write(path.join(dir, "run/lgroute.log"), "r1\n" + "x".repeat(300) + "\n");
+  r = run(w25, dir);
+  assert.match(r.stdout, new RegExp("\nLOG=r1\nLOG=" + "x".repeat(160) + "\n$"));
+  // Another profile never reads the route log.
+  assert.match(run(h.service.reportSteps("cx-armv7-gst114"), dir).stdout, /LOG=a5\n$/);
+});
+
+test("on a C1 the DTS-HD log is read only while DTS-HD is on", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-"));
+  h.write(path.join(dir, "var/dtsenabler/dtsenabler.log"), "app\n");
+  h.write(path.join(dir, "var/dtsenabler/hd-4.4.log"), "hd\n");
+  var c1 = h.service.reportSteps("webos6-armel-gst116");
+  assert.match(run(c1, dir).stdout, /LOG=app\n$/);
+  h.write(path.join(dir, "var/dts25/4.4/enabled"), "");
+  assert.match(run(c1, dir).stdout, /LOG=hd\n$/);
+});
+
+test("the report method answers with what the screen shows", async function () {
+  var ran = [];
+  var svc = h.loadService({
+    __dirname: SERVICE_DIR,
+    rootExec: function (cmd) { ran.push(cmd); return Promise.resolve({ stdout: "KERNEL=4.4.84-229.kcl4tv.6\nLOG=one\nLOG=a=b\n" }); }
+  });
+  var res = await new Promise(function (resolve) {
+    svc.handlers.report({ payload: { profile: "x; reboot" }, respond: resolve });
+  });
+  var version = JSON.parse(fs.readFileSync(path.join(SERVICE_DIR, "package.json"), "utf8")).version;
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(res)), { returnValue: true, kernel: "4.4.84-229.kcl4tv.6", appVersion: version, log: "one\na=b" });
+  assert.doesNotMatch(ran[0], /reboot/);
+  assert.ok(ran[0].indexOf(APP_LOG) !== -1);
+});
+
+/* The full report on a phone: the shell part runs here against temp paths and a fake `ip`,
+ * with the real report-server.js on a free port for a few seconds. */
+function freePort() {
+  return new Promise(function (resolve) {
+    var s = require("node:net").createServer().listen(0, "127.0.0.1", function () {
+      var p = s.address().port;
+      s.close(function () { resolve(p); });
+    });
+  });
+}
+function get(url) {
+  return new Promise(function (resolve, reject) {
+    require("node:http").get(url, function (res) {
+      var body = "";
+      res.setEncoding("utf8");
+      res.on("data", function (c) { body += c; });
+      res.on("end", function () { resolve({ status: res.statusCode, headers: res.headers, body: body }); });
+    }).on("error", reject);
+  });
+}
+
+test("the full report runs report-tv.sh under the app's summary and serves it behind its token", async function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-share-"));
+  var app = path.join(dir, "app");
+  h.write(path.join(app, "payload/report/report-tv.sh"), 'echo "PROFILE=webos25-armel-gst124"\necho "<b>&"\n');
+  h.exe(path.join(dir, "bin/ip"), 'echo "1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.44 uid 0"');
+  var port = await freePort();
+  var token = "0123456789abcdef0123456789abcdef";
+  var header = "Model: OLED77C51LA\nDTS test: DTS-HD, came back every time";
+  var script = h.service.shareReportSteps(token, Buffer.from(header).toString("base64"), process.execPath,
+    path.join(SERVICE_DIR, "report-server.js"))
+    .split("/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler").join(app)
+    .split("/tmp/dts25-share").join(path.join(dir, "share"))
+    .split(" 8799 ").join(" " + port + " ").split(":8799/").join(":" + port + "/")
+    .split(" 600000 ").join(" 5000 ");
+  var r = h.sh(script, { PATH: path.join(dir, "bin") + ":" + process.env.PATH });
+  assert.strictEqual(r.stdout, "URL=http://192.168.1.44:" + port + "/" + token + "\n", r.stderr);
+  try {
+    var base = "http://127.0.0.1:" + port + "/" + token;
+    var pg = await get(base);
+    assert.strictEqual(pg.status, 200);
+    assert.ok(pg.body.indexOf("Model: OLED77C51LA\nDTS test: DTS-HD, came back every time\n\n==== report-tv.sh ====\n" +
+      "PROFILE=webos25-armel-gst124\n&lt;b&gt;&amp;\n</pre>") !== -1, pg.body);
+    assert.strictEqual(pg.headers["referrer-policy"], "no-referrer");
+    var file = await get(base + "/report.txt");
+    assert.strictEqual(file.headers["content-disposition"], 'attachment; filename="dts-enabler-report.txt"');
+    assert.match(file.body, /^Model: OLED77C51LA\n[\s\S]*<b>&\n$/);
+    assert.strictEqual((await get("http://127.0.0.1:" + port + "/")).status, 404);
+    assert.strictEqual((await get("http://127.0.0.1:" + port + "/" + token.replace("0", "1"))).status, 404);
+  } finally {
+    try { process.kill(Number(fs.readFileSync(path.join(dir, "share/server.pid"), "utf8"))); } catch (e) {}
+  }
+});
+
+test("the full report says why when the TV has no network address", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-share-"));
+  h.exe(path.join(dir, "bin/ip"), "exit 1");
+  var script = h.service.shareReportSteps("0123456789abcdef0123456789abcdef", "", process.execPath, "/nonexistent")
+    .split("/tmp/dts25-share").join(path.join(dir, "share"));
+  var r = h.sh(script, { PATH: path.join(dir, "bin") + ":" + process.env.PATH });
+  assert.strictEqual(r.stdout, "ERR=This TV has no network address\n");
+});
+
+test("the shareReport method hands the page's text to the shell only as base64", async function () {
+  var ran = [];
+  var svc = h.loadService({
+    __dirname: SERVICE_DIR, process: { execPath: "/usr/bin/node" },
+    rootExec: function (cmd) { ran.push(cmd); return Promise.resolve({ stdout: "URL=http://192.168.1.44:8799/abc\n" }); }
+  });
+  var evil = '"; reboot; echo "$(id)`id`';
+  var res = await new Promise(function (resolve) {
+    svc.handlers.shareReport({ payload: { header: evil }, respond: resolve });
+  });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(res)), { returnValue: true, url: "http://192.168.1.44:8799/abc", minutes: 10 });
+  assert.doesNotMatch(ran[0], /reboot|\$\(id\)|`id`/);
+  assert.ok(ran[0].indexOf(Buffer.from(evil).toString("base64")) !== -1);
+  assert.match(ran[0], / [0-9a-f]{32} 8799 600000 /);
+});
+
+test("the report server refuses to start without a proper token", function () {
+  var r = require("node:child_process").spawnSync(process.execPath,
+    [path.join(SERVICE_DIR, "report-server.js"), os.tmpdir(), "short", "8799", "1000"], { encoding: "utf8" });
+  assert.strictEqual(r.status, 2);
+});

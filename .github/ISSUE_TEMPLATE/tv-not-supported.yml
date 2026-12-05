@@ -9,8 +9,10 @@ body:
         The compatibility gate is deliberately exact, so a refusal is almost always
         one specific measured value not matching. The report below says which one.
 
-        **Run this on the TV as root** and paste the whole output in the first box.
-        It only reads — it mounts, copies and writes nothing.
+        **Paste the full report in the first box, or attach it.** In the DTS Enabler app open
+        **Report a problem**, press **Make the full report** and scan the QR code with your
+        phone on the same Wi-Fi. Without the app, run this on the TV as root instead.
+        It only reads: it mounts, copies and writes nothing.
 
         ```sh
         curl -sL https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/webos25/restore/report-tv.sh | sh
@@ -24,7 +26,7 @@ body:
   - type: textarea
     id: report
     attributes:
-      label: Output of report-tv.sh
+      label: Full report (or the output of report-tv.sh)
       description: Paste it whole, including the PROFILE and C2_GATE_FAIL lines at the end.
       render: text
     validations:

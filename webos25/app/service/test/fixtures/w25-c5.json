@@ -1,0 +1,12 @@
+{
+  "_source": "constructed: a verified C5 on webOS 25 with the receiver off",
+  "returnValue": true, "profile": "webos25-armel-gst124", "supported": true,
+  "model": "OLED77C51LA", "firmwareVersion": "33.31.68", "webosVersion": "10.3.1",
+  "verdict": "verified", "verifiedLabel": "LG C5 OLED77C51LA (webOS 10.3.1, GStreamer 1.24.0)",
+  "active": true, "verified": true,
+  "passthroughRequested": false, "passthroughOutput": "", "passthroughToReceiver": false,
+  "passthroughHdRequested": false, "decodeDtsRequested": false, "passthroughHdReady": false, "passthroughHdReason": "",
+  "multichRequested": false, "multichToReceiver": false,
+  "kmodKernel": "5.4.268-tv", "kmodRefusal": "", "kmodCanTry": false, "kmodLoaded": false, "kmodLoader": "",
+  "appDtsRequested": false, "appDtsActive": false, "edidType": ""
+}

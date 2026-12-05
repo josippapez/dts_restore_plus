@@ -54,8 +54,9 @@ and [`docs/FIRMWARE-COMPATIBILITY.md`](docs/FIRMWARE-COMPATIBILITY.md#implemente
 
 ## Reporting a TV
 
-To report an unsupported or refused TV, run this on the TV as root and paste the whole
-output into a GitHub issue:
+To report an unsupported or refused TV, open **Report a problem** in the app, press
+**Make the full report** and scan the QR code with your phone. Without the app, run this
+on the TV as root and paste the whole output into a GitHub issue:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/webos25/restore/report-tv.sh | sh
@@ -263,8 +264,8 @@ script; the next restart clears what the old method left.
 ## Send DTS to a receiver (passthrough, opt-in)
 
 LG sends any non-Dolby PCM to an ARC/eARC or optical receiver as a 2-channel 16-bit
-copy, so decoded DTS 5.1 reaches a receiver as stereo. Turning on **Send DTS to a receiver** in
-the app makes `dtsdec` send the DTS core as IEC 61937 inside that 16-bit stereo stream
+copy, so decoded DTS 5.1 reaches a receiver as stereo. Picking **DTS** in the app's
+**Sound to your receiver** makes `dtsdec` send the DTS core as IEC 61937 inside that 16-bit stereo stream
 instead of decoding it, and the receiver decodes real DTS 5.1. Tested on a G2 with a
 Denon AVC-X3800H over eARC: the receiver showed DTS in Plex Direct Play and in the
 Media Player, through seeking, pausing and volume changes. Also tested over optical
@@ -278,7 +279,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   DTS core going; a full DTS-HD stream decodes for the rest of that video instead.
 - **Optical carries the core only.** S/PDIF has the bandwidth for the DTS 5.1 core and
   nothing more: DTS-HD MA, DTS:X and TrueHD need eARC.
-- **Core by default.** The experimental **Full DTS-HD / TrueHD** eARC opt-in uses
+- **Core by default.** The experimental **DTS-HD and TrueHD** eARC choice uses
   LG-managed routing on an exact allowlist of LG audio sink builds
   (`w25_pt_sink_verified` in `restore/init_dts25.sh`: five builds). Reported working:
   a C2 with a Samsung Q995GF (DTS-HD and TrueHD; the code does not say which listed build that is); a G2
@@ -297,10 +298,10 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
 - **Receivers without DTS-HD.** The boot script follows arccontroller's `getARCState` and
   writes the marker `/var/lib/webosbrew/dts25/decode-dts` when the receiver's audio
   descriptors have no DTS-HD (format code 11), and removes it when they do. An empty list
-  (no receiver, eARC not up yet) keeps the last decision. With **Full DTS-HD / TrueHD** on,
+  (no receiver, eARC not up yet) keeps the last decision. With **DTS-HD and TrueHD** picked,
   the marker makes `dtsdec` decode every DTS track while TrueHD still goes out as a
   bitstream. It is read when a DTS track starts, so it applies from the next video.
-  Without Full DTS-HD / TrueHD it does nothing and the DTS core passes through.
+  Without it, the marker does nothing and the DTS core passes through.
 - **Videos only.** LG applies −3 dB / +3 dB to audio-only files (music), which breaks
   the bitstream, so an audio-only DTS file can come out as loud noise.
 - **Loud noise on webOS 26.** Testers on a C5 and a G5 (43.21.77, Sonos Beam Gen 2) got
@@ -530,7 +531,7 @@ existing sample-index memory limit while preserving declared sync points.
   own output stage:** internal speakers fold 5.1 into the built-in array, while **HDMI eARC to an AVR**
   carries the multichannel PCM subject to the "Digital Sound Output" setting. Optical/S-PDIF is a
   two-channel PCM link, so it cannot carry 5.1 from a decode-to-PCM path at all — eARC is the only
-  multichannel PCM route out (over optical, **Send DTS to a receiver** sends the DTS 5.1 core as a
+  multichannel PCM route out (over optical, the app's **DTS** choice sends the DTS 5.1 core as a
   bitstream instead). Confirm 5.1 on an AVR's input display; this half is the TV's routing, not
   something this project measures.
 - **DTS-HD:** since webos25-2.43 `dtsdec` uses ffmpeg's `dca` decoder, which decodes DTS-HD MA

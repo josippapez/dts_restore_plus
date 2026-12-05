@@ -1,0 +1,7 @@
+{
+  "_source": "constructed: a C4 with LG's own DTS decoder",
+  "returnValue": true, "profile": "native-dts", "supported": false,
+  "model": "OLED65C44LA", "firmwareVersion": "23.20.75", "webosVersion": "9.2.0",
+  "verdict": "native", "verifiedLabel": "native DTS — no action needed",
+  "mechanism": "none", "active": false, "verified": false
+}

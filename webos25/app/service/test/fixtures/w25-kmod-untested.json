@@ -1,0 +1,13 @@
+{
+  "_source": "constructed: a webOS 25 TV whose kernel the DTS-HD module fits but nobody has tested, DTS on to an eARC receiver",
+  "returnValue": true, "profile": "webos25-armel-gst124", "supported": true,
+  "model": "OLED65C26LA", "firmwareVersion": "33.20.10", "webosVersion": "10.2.0",
+  "verdict": "unverified", "verifiedLabel": "",
+  "active": true, "verified": false,
+  "passthroughRequested": true, "passthroughOutput": "external_arc passThrough", "passthroughToReceiver": true,
+  "passthroughHdRequested": false, "decodeDtsRequested": false, "passthroughHdReady": false, "passthroughHdReason": "",
+  "multichRequested": false, "multichToReceiver": false,
+  "kmodKernel": "5.4.210-tv",
+  "kmodRefusal": "The DTS-HD kernel module fits this TV's kernel (5.4.210-tv) but has not been tested on it yet, so it is disabled. Use Try anyway to load it at your own risk.",
+  "kmodCanTry": true, "kmodLoaded": false, "kmodLoader": ""
+}

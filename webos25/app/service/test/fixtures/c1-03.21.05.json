@@ -1,0 +1,8 @@
+{
+  "_source": "constructed from a tester's screenshot (OLED65C16LA, 03.21.05, Send DTS to a receiver on, external_arc passThrough); fields the screenshot did not show are filled in",
+  "returnValue": true, "profile": "webos6-armel-gst116", "supported": true,
+  "model": "OLED65C16LA", "firmwareVersion": "03.21.05", "webosVersion": "6.3.0",
+  "mechanism": "demuxer-override", "active": true, "verified": false,
+  "passthroughRequested": true, "passthroughOutput": "external_arc passThrough", "passthroughToReceiver": true,
+  "hd44Available": false, "hd44Requested": false, "hd44Output": "", "kmodLoaded": false, "hd44Last": ""
+}

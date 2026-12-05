@@ -6,7 +6,8 @@ here relicenses anything. The full texts are alongside this file: [`LGPL-2.1.txt
 
 | Shipped artifact | License | Upstream / how it is built |
 |---|---|---|
-| App (`index.html`, `js/`, `css/`), JS service, `install.sh`, `init_dts25.sh`, `uninstall.sh` | LGPL-2.1-or-later | this project |
+| App (`index.html`, `js/`, `css/`), JS service, `install.sh`, `init_dts25.sh`, `uninstall.sh`, `report-tv.sh` | LGPL-2.1-or-later | this project |
+| `js/vendor/qrcode.js` | MIT | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4 by Kazuhiko Arase, unchanged; text in [`MIT-qrcode-generator.txt`](MIT-qrcode-generator.txt) |
 | `payload/webos25-demux/libgstisomp4.so` | LGPL-2.1-or-later | gst-plugins-good, `dts_support` default flipped to TRUE, with MP4 TrueHD and Dolby Vision profile 7 patches; built by `restore/build-demux.sh` |
 | `payload/webos25-demux/libgstmpegtsdemux.so` | LGPL-2.1-or-later | gst-plugins-bad, DTS and TrueHD/AC-3 patches; built by `restore/build-demux.sh` |
 | `payload/webos25-demux/libgstmatroska.so` | LGPL-2.1-or-later | gst-plugins-good, Dolby Vision profile 7 patch; links the system libbz2; built by `restore/build-demux.sh` |

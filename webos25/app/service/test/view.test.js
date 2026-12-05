@@ -1,0 +1,204 @@
+"use strict";
+/* What the home, test and report screens show for each kind of TV: js/view.js against
+ * the statuses in fixtures/ (each one says where it came from). */
+var test = require("node:test");
+var assert = require("node:assert");
+var fs = require("node:fs");
+var path = require("node:path");
+var V = require("../../js/view.js");
+
+function fx(name) {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name + ".json"), "utf8"));
+}
+function tile(r, id) { return r.tiles.filter(function (t) { return t.id === id; })[0]; }
+function with_(s, extra) { return Object.assign({}, s, extra); }
+
+test("every fixture lands on its own kind of screen", function () {
+  assert.deepStrictEqual(
+    ["c1-03.21.05", "c1-03.53.45-hd44", "w25-c5", "w25-g5-webos26", "w25-kmod-untested", "c2", "cx", "native"]
+      .map(function (n) { return V.kind(fx(n)); }),
+    ["c1", "c1", "w25", "w25", "w25", "c2", "cx", "native"]);
+  // An app-owned C2 install reports through the C2 branch even under the webOS 25 profile.
+  assert.strictEqual(V.kind(with_(fx("w25-c5"), { c2Native: false })), "c2");
+});
+
+test("a C1 on an untested firmware can send DTS but not DTS-HD, and says why", function () {
+  var s = fx("c1-03.21.05");
+  var rows = V.testedRows(s);
+  assert.deepStrictEqual(rows.map(function (r) { return r.state; }), ["ok", "ok", "warn"]);
+  assert.strictEqual(rows[2].note, "Tested on firmware 03.53.45 only");
+  var r = V.receiver(s);
+  assert.strictEqual(r.choice, "dts");
+  assert.strictEqual(tile(r, "dtshd").disabled, true);
+  assert.strictEqual(tile(r, "dtshd").note, "Not tested on firmware 03.21.05 yet.");
+  assert.deepStrictEqual(r.checks.map(function (c) { return c.ok; }), [true, true]);
+  assert.strictEqual(r.howTo, "");
+  assert.strictEqual(r.now.cls, "ok");
+  assert.strictEqual(r.multich.show, false);
+});
+
+test("a C1 on 03.53.45 offers DTS-HD and shows it on", function () {
+  var s = fx("c1-03.53.45-hd44");
+  assert.strictEqual(V.testedRows(s)[2].state, "ok");
+  var r = V.receiver(s);
+  assert.strictEqual(r.choice, "dtshd");
+  assert.strictEqual(tile(r, "dtshd").disabled, false);
+  assert.strictEqual(r.now.text, "DTS-HD goes to the eARC receiver.");
+});
+
+test("the C1 passes DTS through on Pass Through only, so Auto is flagged with the fix", function () {
+  var r = V.receiver(with_(fx("c1-03.21.05"), { passthroughOutput: "external_arc auto", passthroughToReceiver: false }));
+  assert.deepStrictEqual(r.checks.map(function (c) { return c.ok; }), [true, false]);
+  assert.match(r.howTo, /Digital Sound Output > Pass Through/);
+  // webOS 25 sends the DTS core on Auto too.
+  var w = V.receiver(with_(fx("w25-c5"), { passthroughRequested: true, passthroughOutput: "external_arc auto" }));
+  assert.deepStrictEqual(w.checks.map(function (c) { return c.ok; }), [true, true]);
+});
+
+test("webOS 25 with the receiver off: Off is picked and DTS-HD is still offered", function () {
+  var s = fx("w25-c5");
+  var r = V.receiver(s);
+  assert.strictEqual(r.choice, "off");
+  assert.deepStrictEqual(r.checks, []);
+  assert.strictEqual(tile(r, "dtshd").disabled, false);
+  assert.strictEqual(tile(r, "dts").note, "");
+  assert.deepStrictEqual(V.testedRows(s).map(function (x) { return x.state; }), ["ok", "ok", "ok", "ok"]);
+});
+
+test("webOS 26 warns about DTS noise on the DTS tile and the tested list", function () {
+  var s = fx("w25-g5-webos26");
+  assert.match(tile(V.receiver(s), "dts").note, /Loud noise reported on webOS 26/);
+  assert.strictEqual(V.testedRows(s)[1].state, "warn");
+  assert.strictEqual(V.testedRows(s)[2].state, "warn");
+  for (var v of ["10.3.1", "6.5.0", "unknown"]) {
+    assert.strictEqual(tile(V.receiver(with_(s, { webosVersion: v })), "dts").note, "", v);
+  }
+});
+
+test("a receiver without DTS-HD: DTS-HD stays picked and the card says DTS is decoded", function () {
+  var r = V.receiver(fx("w25-g5-webos26"));
+  assert.strictEqual(r.choice, "dtshd");
+  assert.match(r.now.text, /TrueHD goes to the receiver. The TV decodes DTS/);
+  assert.deepStrictEqual([r.multich.show, r.multich.checked, r.multich.text], [true, true, "On"]);
+});
+
+test("DTS-HD is greyed out with the reason when it cannot work", function () {
+  var base = with_(fx("w25-c5"), { passthroughRequested: true });
+  var cases = [
+    [{ passthroughOutput: "external_optical passThrough" }, "Needs eARC. Optical carries only the DTS core."],
+    [{ passthroughOutput: "external_arc auto" }, "Needs Digital Sound Output on Pass Through."],
+    [{ passthroughOutput: "tv_speaker passThrough" }, "Needs an eARC receiver as the sound output."],
+    [{ kmodRefusal: "This TV only loads kernel modules signed by LG." }, "This TV only loads kernel modules signed by LG."]
+  ];
+  cases.forEach(function (c) {
+    var t = tile(V.receiver(with_(base, c[0])), "dtshd");
+    assert.deepStrictEqual([t.disabled, t.note], [true, c[1]], JSON.stringify(c[0]));
+  });
+});
+
+test("an untested kernel offers Try anyway only on an eARC receiver in Pass Through", function () {
+  var s = fx("w25-kmod-untested");
+  var r = V.receiver(s);
+  assert.strictEqual(tile(r, "dtshd").disabled, true);
+  assert.strictEqual(r.kmodTry, true);
+  assert.strictEqual(V.testedRows(s)[2].state, "warn");
+  assert.strictEqual(V.receiver(with_(s, { passthroughOutput: "external_arc auto" })).kmodTry, false);
+  assert.strictEqual(V.planKmodTry().steps[0].params.tryUnverified, true);
+  assert.ok(V.planKmodTry().arm);
+});
+
+test("C2, CX and native TVs: no receiver options, and the tested list says so", function () {
+  ["c2", "cx"].forEach(function (n) {
+    var r = V.receiver(fx(n));
+    assert.strictEqual(r.show, true, n);
+    assert.deepStrictEqual(r.tiles.map(function (t) { return t.disabled; }), [false, true, true], n);
+    assert.strictEqual(r.choice, "off", n);
+    assert.strictEqual(V.testedRows(fx(n))[1].state, "no", n);
+    assert.deepStrictEqual(V.planChoice(fx(n), "dts").steps, [], n);
+  });
+  assert.strictEqual(V.receiver(fx("native")).show, false);
+  assert.deepStrictEqual(V.testedRows(fx("native")).map(function (r) { return r.state; }), ["ok"]);
+  assert.strictEqual(V.receiver({ profile: "webos23-w23h-diagnostic", verdict: "refused" }).show, false);
+  assert.deepStrictEqual(V.testedRows({ profile: "webos23-w23h-diagnostic", verdict: "refused" }), []);
+});
+
+test("webOS 25 choices map to setPassthrough calls, DTS-HD from Off in two", function () {
+  var off = fx("w25-c5");
+  var dts = with_(off, { passthroughRequested: true, passthroughOutput: "external_arc passThrough" });
+  var hd = with_(dts, { passthroughHdRequested: true });
+  function calls(s, to) { return V.planChoice(s, to).steps.map(function (c) { return c.method + " " + JSON.stringify(c.params); }); }
+  assert.deepStrictEqual(calls(off, "dtshd"), [
+    'setPassthrough {"enabled":true}', 'setPassthrough {"enabled":true,"hd":true}']);
+  assert.deepStrictEqual(calls(dts, "dtshd"), ['setPassthrough {"enabled":true,"hd":true}']);
+  assert.deepStrictEqual(calls(hd, "dts"), ['setPassthrough {"enabled":true,"hd":false}']);
+  assert.deepStrictEqual(calls(hd, "off"), ['setPassthrough {"enabled":false,"hd":false}']);
+  assert.deepStrictEqual(calls(off, "dts"), ['setPassthrough {"enabled":true,"hd":false}']);
+  assert.deepStrictEqual(calls(dts, "dts"), []);
+  assert.strictEqual(V.planChoice(off, "dtshd").arm, "");
+});
+
+test("C1 choices: DTS-HD asks for a second press, and leaving it turns it off first", function () {
+  var dts = fx("c1-03.21.05");
+  var hd = fx("c1-03.53.45-hd44");
+  function calls(s, to) { return V.planChoice(s, to).steps.map(function (c) { return c.method + " " + c.params.enabled; }); }
+  assert.deepStrictEqual(calls(dts, "dtshd"), ["setHd44Passthrough true"]);
+  assert.match(V.planChoice(dts, "dtshd").arm, /Press again/);
+  assert.deepStrictEqual(calls(hd, "dts"), ["setHd44Passthrough false"]);
+  assert.deepStrictEqual(calls(hd, "off"), ["setHd44Passthrough false", "setPassthrough false"]);
+  assert.deepStrictEqual(calls(dts, "off"), ["setPassthrough false"]);
+  assert.deepStrictEqual(calls(with_(dts, { passthroughRequested: false }), "dts"), ["setPassthrough true"]);
+});
+
+test("the test result: works only when the receiver shows what was picked and skipping is fine", function () {
+  var dts = fx("c1-03.21.05");
+  assert.strictEqual(V.testVerdict(dts, "dts", "yes").ok, true);
+  assert.strictEqual(V.testVerdict(dts, "pcm", "yes").title, "The TV decoded it instead");
+  assert.strictEqual(V.testVerdict(dts, "dts", "silent").title, "It plays, but skipping breaks the sound");
+  assert.strictEqual(V.testVerdict(dts, "noise", "yes").ok, false);
+  assert.strictEqual(V.testVerdict(fx("c1-03.53.45-hd44"), "dts", "yes").title, "The receiver got plain DTS");
+  // Off: PCM or the TV speakers both count.
+  var off = fx("w25-c5");
+  assert.strictEqual(V.testVerdict(off, "tv", "yes").ok, true);
+  assert.strictEqual(V.testVerdict(off, "pcm", "yes").ok, true);
+  // A receiver without DTS-HD gets decoded DTS on purpose.
+  assert.strictEqual(V.testExpected(fx("w25-g5-webos26"), "dts"), "pcm");
+});
+
+test("the TrueHD test: the receiver gets TrueHD only with DTS-HD and TrueHD picked on webOS 25", function () {
+  var hd = fx("w25-g5-webos26");
+  // TrueHD still goes out when the TV decodes DTS for a receiver without DTS-HD.
+  assert.strictEqual(V.testExpected(hd, "truehd"), "truehd");
+  assert.strictEqual(V.testExpected(fx("w25-kmod-untested"), "truehd"), "pcm");
+  assert.strictEqual(V.testExpected(fx("w25-c5"), "truehd"), "pcm");
+  assert.deepStrictEqual(V.testVerdict(hd, "truehd", "yes", "truehd"),
+    { ok: true, title: "It works", text: "Your receiver gets Dolby TrueHD, and the sound comes back after skipping. Nothing else to do." });
+  assert.strictEqual(V.testVerdict(hd, "pcm", "yes", "truehd").text,
+    "TrueHD didn't reach the receiver. Check the two settings on the home screen, then test again.");
+  assert.match(V.testVerdict(fx("w25-c5"), "tv", "yes", "truehd").text, /^The TV plays TrueHD/);
+  assert.deepStrictEqual(V.codecsFor(hd).map(function (c) { return c.id; }), ["dts", "truehd"]);
+  assert.deepStrictEqual(V.codecsFor(fx("c1-03.21.05")).map(function (c) { return c.id; }), ["dts"]);
+});
+
+test("the report shows the TV, what was sent and the answers", function () {
+  var rep = V.reportRows(fx("c1-03.21.05"), { kernel: "4.4.84-229.kcl4tv.5", appVersion: "2.91.0", log: "a\nb",
+    tests: { dts: { display: "dts", skip: "silent", at: "5 Dec 2026, 20:14", ok: false } } });
+  function val(rows, label) { return rows.filter(function (r) { return r[0] === label; })[0]; }
+  assert.deepStrictEqual(val(rep.tv, "Kernel"), ["Kernel", "4.4.84-229.kcl4tv.5", null]);
+  assert.deepStrictEqual(val(rep.tv, "DTS patch"), ["DTS patch", "On", "ok"]);
+  assert.strictEqual(val(rep.what, "Sending")[1], "DTS to the receiver");
+  assert.strictEqual(val(rep.what, "Sound output")[1], "HDMI ARC or eARC, Pass Through");
+  assert.deepStrictEqual(val(rep.what, "DTS test"), ["DTS test", "DTS, stayed silent after a jump", "warn"]);
+  assert.strictEqual(val(rep.what, "TrueHD test"), undefined);
+  assert.strictEqual(val(rep.what, "Tested")[1], "5 Dec 2026, 20:14");
+  assert.strictEqual(rep.log, "a\nb");
+  var none = V.reportRows(fx("w25-g5-webos26"), {});
+  assert.strictEqual(val(none.what, "DTS test")[1], "Not tested");
+  assert.strictEqual(val(none.what, "TrueHD test")[1], "Not tested");
+  assert.strictEqual(val(none.what, "Sending")[1], "DTS-HD and TrueHD to the receiver, decoded sound as 5.1 PCM");
+  var both = V.reportRows(fx("w25-g5-webos26"), { tests: {
+    dts: { display: "pcm", skip: "yes", at: "1", ok: true }, truehd: { display: "truehd", skip: "late", at: "2", ok: false } } });
+  assert.deepStrictEqual(val(both.what, "DTS test"), ["DTS test", "PCM or Multi Ch, came back every time", "ok"]);
+  assert.deepStrictEqual(val(both.what, "TrueHD test"), ["TrueHD test", "Dolby TrueHD, came back late after a jump", "warn"]);
+  assert.strictEqual(val(both.what, "Tested")[1], "2");
+  assert.match(V.reportText(both), /^Model: .*\n[\s\S]*TrueHD test: Dolby TrueHD, came back late after a jump\n[\s\S]*Last log lines:\nNo log lines yet\.$/);
+});

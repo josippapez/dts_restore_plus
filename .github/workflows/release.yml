@@ -171,6 +171,10 @@ jobs:
           for f in libgstdtsdec.so earc_route-4.4.ko earc-route-load.sh init_4.4.sh; do
             [ -s "payload/4.4/$f" ] || { echo "MISSING 4.4 payload: $f"; exit 1; }
           done
+          # The read-only tester report, which the Report screen serves to a phone.
+          mkdir -p payload/report
+          cp -f ../restore/report-tv.sh payload/report/
+          [ -s "payload/report/report-tv.sh" ] || { echo "MISSING payload/report/report-tv.sh"; exit 1; }
 
       - name: Build the .ipk
         run: |

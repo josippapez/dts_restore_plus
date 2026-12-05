@@ -242,6 +242,8 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so                          payload/c1
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
        ../kmod/earc-route-load.sh ../restore/init_4.4.sh                payload/4.4/
+mkdir -p payload/report
+cp -f  ../restore/report-tv.sh                                         payload/report/
 npm install -g @webosose/ares-cli
 ares-package . service -o dist        # -> dist/io.github.josippapez.dtsenabler_<ver>_all.ipk
 ```

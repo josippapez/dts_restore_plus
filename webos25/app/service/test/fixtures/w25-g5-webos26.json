@@ -1,0 +1,12 @@
+{
+  "_source": "constructed: a G5 on webOS 26 with a receiver that lists no DTS-HD (Sonos Beam Gen 2), DTS-HD and 5.1 PCM on",
+  "returnValue": true, "profile": "webos25-armel-gst124", "supported": true,
+  "model": "OLED65G56LS", "firmwareVersion": "43.10.20", "webosVersion": "11.2.0",
+  "verdict": "verified", "verifiedLabel": "LG G5 OLED65G56LS (webOS 11.2.0, GStreamer 1.24.10)",
+  "active": true, "verified": true,
+  "passthroughRequested": true, "passthroughOutput": "external_arc passThrough", "passthroughToReceiver": true,
+  "passthroughHdRequested": true, "decodeDtsRequested": true, "passthroughHdReady": true, "passthroughHdReason": "",
+  "multichRequested": true, "multichToReceiver": true,
+  "kmodKernel": "6.12.20-tv", "kmodRefusal": "", "kmodCanTry": false, "kmodLoaded": true, "kmodLoader": "",
+  "appDtsRequested": false, "appDtsActive": false, "edidType": ""
+}

@@ -36,6 +36,10 @@ decide binary compatibility and fix strategy:
 5. **Stock artifact identity** — the mechanism-specific hashes used to refuse
    firmware or plugin drift before any override is applied.
 
+The probe takes a few seconds, so the app first shows the last status it got on this TV
+(kept in the app's local storage) and replaces it when the probe answers. Until then a
+press only shows "Checking this TV, one moment".
+
 Those collapse to a **profile**, and the profile selects the mechanism:
 
 ```
@@ -295,7 +299,7 @@ Full mechanism, measurements and dead ends: `../README.md` § "Show DTS tracks i
 
 ### DTS-HD passthrough's kernel module
 
-Full DTS-HD needs the `earc_route` kernel module (see `../kmod/README.md`): it forces
+DTS-HD to a receiver needs the `earc_route` kernel module (see `../kmod/README.md`): it forces
 LG's eARC bypass for the app's renderer, which LG otherwise mixes. The boot hook and
 turning DTS-HD on load it; turning DTS-HD or passthrough off, Disable, Uninstall,
 stand-down and self-heal unload it.
@@ -511,6 +515,7 @@ cp ../restore/kmod-out/earc_route-*.ko ../kmod/earc-route-load.sh \
 # payload/testfiles/{DTS-in-mp4.mp4,DTS-HD-MA-5.1.ts,DTS-HD-MA-5.1.m2ts}
 cp -f ../../gst/*.so                                           payload/cx/  # shared CX + C2
 mkdir -p payload/c1 && cp -f ../restore/gst116-out/libgstdtsdec.so payload/c1/  # C1 only
+mkdir -p payload/report && cp -f ../restore/report-tv.sh payload/report/   # the full report
 
 # 2. Generate the icon
 rsvg-convert -w 80 -h 80 icon.svg > icon.png
@@ -562,7 +567,7 @@ Current app and service version: **2.6.0**.
 | `webos25-armel-gst124` | LG C5 / G5 (webOS 25, GStreamer 1.24, armel soft-float) | decoder-inject (patched dtsdec, FFmpeg dca) + TrueHD (avdec_truehd) | **Mechanism VERIFIED playing on a real C5** (via the `restore/` CLI install): both DTS and TrueHD decode and play, LG's sink receives `audio/x-raw, S32LE` (5.1 for DTS, and 8ch/7.1 for a TrueHD Atmos title — its full base bed), persistent across reboot. NOTE: the exec-bridge **role/permission manifest is now shipped** (service `*.role.json` with `outbound:["*"]` + api/perm files — see "Exec-bridge permissions"), so the app's detect/enable/test should reach the Homebrew Channel; **on-device confirmation (auto-discovery vs. the `/var/luna-service2-dev/` fallback) is pending**. The `restore/install.sh` CLI path remains the verified route. The app now also stages the **container demuxers** and includes a **self-test + play-by-ear** for mp4/ts/m2ts. |
 | `webos22-o22-gst118` | Exact global OLED C2/G2/CS `W22O`, firmware `04.40.93`/`04.40.93.01` (webOS `7.4.0`, GStreamer `1.18.2`) or `23.25.55`/`23.25.55.01` (webOS `9.2.2`, GStreamer `1.18.5`), soft-float | exact-gated legacy libav/Matroska/isomp4 override + `avdec_dca` rank | **EXPERIMENTAL; hardware verification NO.** Requires exact identity plus the three stock SHA-256 values and a two-step opt-in. Firmware inspection, QEMU plugin load/decode, and community reports support a tester path, but no rooted C2/G2 ran Enable, playback, reboot, Disable, or Uninstall. MP4 self-test only; MKV/MP4 capability, no TS/M2TS/TrueHD/gain/A-B. |
 | `cx-armv7-gst114` | OLED CX / BX / C1 / NanoCell (webOS 3–6, GStreamer 1.14) | demuxer-override (rebuilt LG libs + `avdec_dca` rank) | **Carried over, UNVERIFIED by this project** — no CX hardware. The payload itself is measured ELF32 ARM EABI5 soft-float; the stock CX loader/e_flags were not captured on-device. Confirm the target with `detect` before trusting field compatibility. |
-| `webos6-armel-gst116` | OLED C1 class (webOS 6, GStreamer 1.16, `ld-linux.so.3` soft-float) | same as `cx-armv7-gst114`, same payload, plus a GStreamer 1.16 `dtsdec` from `payload/c1/` ranked above `avdec_dca`; plus an opt-in DTS-HD to eARC (`payload/4.4`: a 1.16 `dtsdec` and `earc_route-4.4.ko`) on kernel `4.4.84-229.kcl4tv.6` | **UNVERIFIED by this project.** Upstream `dts_restore` 2.0, whose plugins are byte-identical to `payload/cx`, was reported working on a C1 with GStreamer 1.16.2. The `dtsdec` decodes to stereo, or with **Send DTS to a receiver** passes the DTS core to an optical/ARC receiver on Pass Through; a contributor verified passthrough on one C1. The DTS-HD opt-in is off by default. It sends DTS-HD inside LG's E-AC-3 passthrough, on the analysed 03.53.45 libraries only: a tester's C1 with a Denon played DTS-HD MA 5.1 and 7.1 (shown as DTS-HD HI RES). Its first route (8-channel PCM) was silent there and is withdrawn. |
+| `webos6-armel-gst116` | OLED C1 class (webOS 6, GStreamer 1.16, `ld-linux.so.3` soft-float) | same as `cx-armv7-gst114`, same payload, plus a GStreamer 1.16 `dtsdec` from `payload/c1/` ranked above `avdec_dca`; plus an opt-in DTS-HD to eARC (`payload/4.4`: a 1.16 `dtsdec` and `earc_route-4.4.ko`) on kernel `4.4.84-229.kcl4tv.6` | **UNVERIFIED by this project.** Upstream `dts_restore` 2.0, whose plugins are byte-identical to `payload/cx`, was reported working on a C1 with GStreamer 1.16.2. The `dtsdec` decodes to stereo, or with **DTS** picked in **Sound to your receiver** passes the DTS core to an optical/ARC receiver on Pass Through; a contributor verified passthrough on one C1. The DTS-HD opt-in is off by default. It sends DTS-HD inside LG's E-AC-3 passthrough, on the analysed 03.53.45 libraries only: a tester's C1 with a Denon played DTS-HD MA 5.1 and 7.1 (shown as DTS-HD HI RES). Its first route (8-channel PCM) was silent there and is withdrawn. |
 | C3/G3/M3 (`W23O`) | webOS 23, GStreamer 1.18.5 | **none needed** | **Native DTS — LG restored it in 2023.** `dts_audiodec` is registered and `gstcool.conf` raises it to rank 290. Only local **MKV** is gated (`enable-dts` defaults false). Owner-reported working via upstream `dts_restore`. The current `webos23-w23o-diagnostic` refusal is **wrong and pending removal** — see [`../docs/FIRMWARE-COMPATIBILITY.md`](../docs/FIRMWARE-COMPATIBILITY.md). |
 | C4/G4/M4/T4 (`W24G`, `W24O`) | webOS 24 | **none needed** | **Native DTS, local decode *and* passthrough.** Nothing for this app to add; must not be offered a mechanism, and must not report "unknown". Product/press evidence, not extracted firmware. |
 | B2/W22H, B3/W23H | webOS 22/23, GStreamer 1.18.2/1.18.5 | diagnostic only | **Explicit non-forceable refusal profiles.** B2 has no registered decoder and an unverified Realtek sink path; B3 has a distinct proprietary decoder/sink path. |
@@ -579,29 +584,44 @@ See `../docs/MULTI-MODEL.md` for the full gap list.
 
 ### Experimental toggles
 
-Labels as in `index.html`. The first four are on webOS 25 only (`app.js` hides or disables
-them otherwise); the boot-script side is `restore/init_dts25.sh`.
+Labels as in `index.html`. `js/view.js` decides what each TV shows, and
+`service/test/view.test.js` runs it against the statuses in `service/test/fixtures/`.
+The boot-script side is `restore/init_dts25.sh`.
 
 - **Show DTS tracks in apps (experimental)**: sets `tv.model.edidType` to a value with
   `dts`, so Stremio and Kodi offer DTS tracks. HDMI inputs keep their stock audio list.
   Off puts the factory value back.
-- **Send DTS to a receiver (experimental)**: writes the `passthrough` flag and starts
-  the sound-output watcher. While the TV's output is ARC/eARC or optical with Digital
-  Sound Out on Pass Through or Auto, `dtsdec` sends the DTS core as IEC 61937 instead of
-  decoding it. Videos only.
-- **Full DTS-HD / TrueHD (experimental)**: a checkbox in the same card, writes the
-  `passthrough-hd` flag. Needs eARC, Digital Sound Output on Pass Through, and an LG
-  audio sink build on the tested list; otherwise the card shows why HD is not ready.
+- **Sound to your receiver**: one choice of **Off**, **DTS** or **DTS-HD**, shown on webOS 25,
+  the C1, the C2 and the CX. A choice the TV can't do is greyed out with the reason.
+  - **DTS** writes the `passthrough` flag and starts the sound-output watcher. While the
+    TV's output is ARC/eARC or optical with Digital Sound Out on Pass Through (or Auto on
+    webOS 25), `dtsdec` sends the DTS core as IEC 61937 instead of decoding it. Videos only.
+  - **DTS-HD and TrueHD** (webOS 25) also writes the `passthrough-hd` flag. Needs eARC,
+    Digital Sound Output on Pass Through, and an LG audio sink build on the tested list.
+    From Off the app turns passthrough on first, then HD.
+  - **DTS-HD** (C1, firmware 03.53.45) calls `setHd44Passthrough`. It loads a kernel
+    module that stays until the TV restarts, so it takes a second press.
+  - **Test it with your receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
+    webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
+    times. The report keeps one row per clip. **Report a problem** shows one screen to
+    photograph; the service's read-only `report` method adds the kernel version and the
+    last log lines.
+  - **Make the full report** calls `shareReport`. As root it writes the Report screen's rows
+    and the output of `payload/report/report-tv.sh` to `/tmp/dts25-share/report.txt`, then
+    starts `service/report-server.js` detached on port 8799. That server answers only
+    `/<32 hex token>` (a page with Download, Copy and a link to new issues) and
+    `/<token>/report.txt`, and exits after 10 minutes. A new report stops the old server.
+    The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
 - No switch for receivers without DTS-HD: the boot watcher writes the `decode-dts` flag
   when the eARC receiver lists no DTS-HD, so TrueHD still goes to it and DTS is decoded.
-- **5.1 PCM to a receiver (experimental)**: its own card with a checkbox, writes the
-  `multich` flag and starts the sound-output watcher, with or without **Send DTS to a
-  receiver**. While the output is ARC/eARC with Digital Sound Output on Pass Through or
+- **Send decoded sound as 5.1 PCM (experimental)**: a switch in the receiver card on
+  webOS 25. It writes the `multich` flag and starts the sound-output watcher, whatever the
+  receiver choice. While the output is ARC/eARC with Digital Sound Output on Pass Through or
   Auto, `adecswitch` sends decoded 5.1 and 7.1 as multichannel PCM instead of LG's stereo
   copy. 7.1 is mixed down to 5.1.
 - **Show receiver log**: prints the last 80 lines of `/run/dts25/lgroute.log`, for
   testers without SSH.
-- **Try anyway (experimental)**: not a card. It appears in the compatibility block only
+- **Try anyway (experimental)**: not a card. It appears in the This TV card only
   for an untested TV the service says can be forced, and needs two presses. It calls
   `enable` with `force: true`, which replaces system media plugins on a TV nobody has
   tested. **Disable** undoes it.

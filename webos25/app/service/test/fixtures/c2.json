@@ -1,0 +1,8 @@
+{
+  "_source": "constructed: an app-owned C2 install on webOS 22 firmware",
+  "returnValue": true, "profile": "webos22-o22-gst118", "supported": true,
+  "model": "OLED65C24LA", "firmwareVersion": "04.40.93", "webosVersion": "7.4.0",
+  "verdict": "forced", "verifiedLabel": "EXPERIMENTAL C2/G2 — firmware matched, hardware verification NO",
+  "c2Native": false, "tsBound": false, "ownerMarker": true, "containersActive": true,
+  "active": true, "verified": false
+}

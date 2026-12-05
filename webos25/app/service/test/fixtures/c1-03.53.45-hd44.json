@@ -1,0 +1,9 @@
+{
+  "_source": "constructed: a C1 on 03.53.45 with DTS-HD on, as a tester with a Denon reported it",
+  "returnValue": true, "profile": "webos6-armel-gst116", "supported": true,
+  "model": "OLED55C17LB", "firmwareVersion": "03.53.45", "webosVersion": "6.5.0",
+  "mechanism": "demuxer-override", "active": true, "verified": false,
+  "passthroughRequested": true, "passthroughOutput": "external_arc passThrough", "passthroughToReceiver": true,
+  "hd44Available": true, "hd44Requested": true, "hd44Output": "external_arc passThrough", "kmodLoaded": true,
+  "hd44Last": "DTS-HD on: earc_route loaded"
+}

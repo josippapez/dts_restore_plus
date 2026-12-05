@@ -11,6 +11,8 @@ webos25/restore/licenses/
 /dts_restore_plus-restore-*.tar.gz
 
 /webos25/app/payload/webos25/lgroute-control
+# Copied from webos25/restore/report-tv.sh at package time.
+/webos25/app/payload/report/
 
 # Kernel captures fetched by webos25/kmod/test/captures/fetch.sh: LG firmware, never committed.
 webos25/kmod/test/captures/*

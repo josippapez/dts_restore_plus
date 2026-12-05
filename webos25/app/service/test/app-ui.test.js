@@ -1,70 +1,335 @@
 "use strict";
-/* What the app shows for a given status: js/app.js run against a stub DOM and a
- * service bridge that answers every call with that status. */
+/* What the app shows for a given status: js/view.js and js/app.js run against a stub DOM
+ * and a service bridge that answers status with that status and records every call. */
 var test = require("node:test");
 var assert = require("node:assert");
 var fs = require("node:fs");
 var path = require("node:path");
 var vm = require("node:vm");
 
-var APP = path.join(__dirname, "..", "..", "js", "app.js");
+var APPDIR = path.join(__dirname, "..", "..");
+var HTML = fs.readFileSync(path.join(APPDIR, "index.html"), "utf8");
+
+function fx(name) {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name + ".json"), "utf8"));
+}
+
+function classList() {
+  var set = {};
+  return { add: function (c) { set[c] = true; }, remove: function (c) { delete set[c]; },
+    toggle: function (c, on) { if (on === undefined ? !set[c] : on) set[c] = true; else delete set[c]; },
+    contains: function (c) { return !!set[c]; } };
+}
 
 function element(id) {
-  return new Proxy({ id: id, hidden: true, style: {}, dataset: {}, children: [],
-    classList: { add: function () {}, remove: function () {}, toggle: function () {}, contains: function () { return false; } }
+  var listeners = {}, attrs = {}, children = [];
+  return new Proxy({ id: id, hidden: true, style: {}, dataset: {}, children: children, listeners: listeners, attrs: attrs,
+    addEventListener: function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    setAttribute: function (k, v) { attrs[k] = String(v); },
+    getAttribute: function (k) { return k in attrs ? attrs[k] : null; },
+    appendChild: function (c) { children.push(c); return c; },
+    classList: classList()
   }, {
     get: function (t, k) { return k in t ? t[k] : function () { return null; }; },
-    set: function (t, k, v) { t[k] = v; return true; }
+    set: function (t, k, v) { if (k === "textContent" && v === "") children.length = 0; t[k] = v; return true; }
   });
 }
 
-async function render(status) {
+// homeNav: D-pad buttons on the home screen, which have no box while home is hidden.
+// opts.store: the app's local storage. opts.hold: the status and volume reads wait for it.
+// opts.gain: what the volume read answers. opts.answers: what other methods answer.
+async function render(status, homeNav, opts) {
+  opts = opts || {};
   var els = {};
+  var calls = [];
+  var navEls = [];
+  var docClick = [];
+  var docKey = [];
   var document = {
     readyState: "complete", activeElement: null, body: element("body"),
     getElementById: function (id) { return els[id] || (els[id] = element(id)); },
-    querySelectorAll: function () { return []; }, querySelector: function () { return null; },
-    createElement: element, addEventListener: function () {}
+    querySelectorAll: function (sel) {
+      if (sel === "[data-nav]") return navEls;
+      // The test screen's answer buttons, from the page itself.
+      var a = /^\[(data-display|data-skip)\]$/.exec(sel);
+      if (!a) return [];
+      var found = [], re = new RegExp('id="([^"]+)"[^>]*' + a[1] + '="([^"]*)"', "g"), m;
+      while ((m = re.exec(HTML))) {
+        var b = document.getElementById(m[1]);
+        b.setAttribute(a[1], m[2]);
+        found.push(b);
+      }
+      return found;
+    },
+    querySelector: function () { return null; },
+    createElement: element,
+    addEventListener: function (type, fn, capture) {
+      if (type === "click" && capture) docClick.push(fn);
+      if (type === "keydown") docKey.push(fn);
+    }
   };
-  var window = { addEventListener: function () {}, webOS: { service: { request: function (uri, o) {
-    Promise.resolve().then(function () { o.onSuccess(status); });
-  } } } };
-  vm.runInNewContext(fs.readFileSync(APP, "utf8"), { window: window, document: document, console: console,
-    setTimeout: setTimeout, clearTimeout: clearTimeout, setInterval: function () { return 0; }, clearInterval: function () {} });
-  await new Promise(function (r) { setTimeout(r, 50); });
-  return els;
-}
-
-function status(webos) {
-  return { returnValue: true, supported: true, profile: "webos25-armel-gst124", webosVersion: webos };
-}
-
-test("the receiver card warns about DTS noise on webOS 26 only", async function () {
-  // The stub DOM makes up any id; the real page has to have this one.
-  assert.match(fs.readFileSync(path.join(__dirname, "..", "..", "index.html"), "utf8"), /id="ptWebos26"[^>]* hidden>/);
-  for (var v of ["11.2.0", "11.0.1"]) {
-    var on = await render(status(v));
-    assert.strictEqual(on.cardPassthrough.hidden, false, "the receiver card is shown on " + v);
-    assert.strictEqual(on.ptWebos26.hidden, false, v);
+  var sandbox = { document: document, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
+    setInterval: function () { return 0; }, clearInterval: function () {}, addEventListener: function () {} };
+  sandbox.window = sandbox;
+  if (opts.store) {
+    sandbox.localStorage = {
+      getItem: function (k) { return k in opts.store ? opts.store[k] : null; },
+      setItem: function (k, v) { opts.store[k] = String(v); }
+    };
   }
-  for (var w of ["10.3.1", "6.5.0", "1.1.0", "unknown"]) {
-    assert.strictEqual((await render(status(w))).ptWebos26.hidden, true, w);
+  sandbox.webOS = { service: { request: function (_uri, o) {
+    calls.push(o.method + " " + JSON.stringify(o.parameters));
+    var read = o.method === "status" || o.method === "getMakeupGain";
+    var answer = o.method === "status" ? status
+      : o.method === "getMakeupGain" && opts.gain ? opts.gain
+      : opts.answers && opts.answers[o.method] || { returnValue: true, summary: "ok" };
+    (read && opts.hold || Promise.resolve()).then(function () { o.onSuccess(answer); });
+  } } };
+  (homeNav || []).forEach(function (id) {
+    var el = document.getElementById(id);
+    el.disabled = false;
+    el.getClientRects = function () { return document.getElementById("home").hidden ? [] : [{}]; };
+    navEls.push(el);
+  });
+  vm.createContext(sandbox);
+  ["vendor/qrcode.js", "view.js", "app.js"].forEach(function (f) {
+    vm.runInContext(fs.readFileSync(path.join(APPDIR, "js", f), "utf8"), sandbox);
+  });
+  await settle();
+  return { els: els, calls: calls, docClick: docClick, docKey: docKey };
+}
+function settle() { return new Promise(function (r) { setTimeout(r, 50); }); }
+async function click(page, id) {
+  page.els[id].listeners.click.forEach(function (fn) { fn.call(page.els[id]); });
+  await settle();
+}
+// A press as the page gets it: the document's capture listeners first, then the button's.
+async function press(page, id) {
+  var el = page.els[id];
+  el.closest = function () { return el; };
+  var e = { target: el, stopped: false, preventDefault: function () {}, stopPropagation: function () { this.stopped = true; } };
+  page.docClick.forEach(function (fn) { fn(e); });
+  if (!e.stopped) (el.listeners.click || []).forEach(function (fn) { fn.call(el, e); });
+  await settle();
+}
+function serviceCalls(page) { return page.calls.filter(function (c) { return !/^(status|getMakeupGain) /.test(c); }); }
+
+test("every id the app looks up is in the page", function () {
+  var src = fs.readFileSync(path.join(APPDIR, "js", "app.js"), "utf8");
+  var re = /\$\("([A-Za-z0-9_-]+)"\)/g, m, missing = [];
+  while ((m = re.exec(src))) if (HTML.indexOf('id="' + m[1] + '"') === -1) missing.push(m[1]);
+  ["off", "dts", "dtshd"].forEach(function (t) {
+    ["rxTile-", "rxTitle-", "rxDesc-", "rxNote-"].forEach(function (p) {
+      if (HTML.indexOf('id="' + p + t + '"') === -1) missing.push(p + t);
+    });
+  });
+  assert.deepStrictEqual(missing, []);
+  assert.match(HTML, /id="cardReceiver"[^>]* hidden>/);
+  assert.ok(HTML.indexOf('src="js/view.js"') < HTML.indexOf('src="js/app.js"'), "view.js loads first");
+});
+
+test("Enable, Disable and Uninstall sit in the This TV card, above the tested list", function () {
+  var at = function (id) { return HTML.indexOf('id="' + id + '"'); };
+  ["btnEnable", "btnDisable", "btnUninstall"].forEach(function (id) {
+    assert.ok(at("h-status") < at(id) && at(id) < at("testedBlock"), id);
+  });
+});
+
+test("opening the test screen leaves focus on its Play button", async function () {
+  var page = await render(fx("c1-03.21.05"), ["btnRxTest"]);
+  await click(page, "btnRxTest");
+  assert.strictEqual(page.els.screenTest.hidden, false);
+  assert.strictEqual(page.els.btnTPlay.classList.contains("is-focused"), true);
+  assert.strictEqual(page.els.btnRxTest.classList.contains("is-focused"), false);
+});
+
+test("the report screen shows the full report's link as a QR code, with the screen's rows on top", async function () {
+  var url = "http://192.168.1.44:8799/0123456789abcdef0123456789abcdef";
+  var page = await render(fx("w25-c5"), [], { answers: { shareReport: { returnValue: true, url: url, minutes: 10 } } });
+  await click(page, "btnRxReport");
+  assert.strictEqual(page.els.btnRepShare.classList.contains("is-focused"), true);
+  assert.strictEqual(page.els.repQr.hidden, true);
+  await click(page, "btnRepShare");
+  var call = serviceCalls(page).filter(function (c) { return c.indexOf("shareReport ") === 0; });
+  assert.strictEqual(call.length, 1);
+  assert.match(JSON.parse(call[0].slice(12)).header, new RegExp("^Model: " + fx("w25-c5").model + "\n[\\s\\S]*\nDTS test: Not tested\n"));
+  assert.strictEqual(page.els.repQr.hidden, false);
+  assert.match(page.els.repQr.src, /^data:image\/gif;base64,/);
+  assert.strictEqual(page.els.repUrl.textContent, url);
+  assert.match(page.els.repShareText.textContent, /works for 10 minutes/);
+});
+
+test("webOS 25 tests TrueHD too: its own clip, its own answers, its own report row", async function () {
+  var page = await render(fx("w25-g5-webos26"), ["btnRxTest"]);
+  await click(page, "btnRxTest");
+  assert.strictEqual(page.els.btnTPlayThd.hidden, false);
+  await click(page, "btnTPlayThd");
+  assert.strictEqual(page.els.tVideo.src, "payload/testfiles/TrueHD-5.1.mkv");
+  assert.deepStrictEqual(["dtshd", "dts", "truehd", "pcm"].map(function (d) { return page.els["tDisp-" + d].hidden; }),
+    [true, true, false, false]);
+  assert.strictEqual(page.els["tDisp-truehd"].classList.contains("is-focused"), true);
+  await click(page, "tDisp-truehd");
+  await click(page, "tSkip-yes");
+  assert.strictEqual(page.els.tResultTitle.textContent, "It works");
+  assert.match(page.els.tResultText.textContent, /^Your receiver gets Dolby TrueHD/);
+
+  // The DTS clip afterwards: its answers come back, and both land in the report.
+  await click(page, "btnTAgain");
+  await click(page, "btnTPlay");
+  assert.strictEqual(page.els.tVideo.src, "payload/testfiles/DTS-in-mp4.mp4");
+  assert.deepStrictEqual(["dtshd", "dts", "truehd"].map(function (d) { return page.els["tDisp-" + d].hidden; }),
+    [false, false, true]);
+  await click(page, "tDisp-noise");
+  await click(page, "btnTReport");
+  var rows = page.els.repWhat.children.map(function (c) { return c.textContent; });
+  assert.deepStrictEqual(rows.slice(4, 8), ["DTS test", "Noise or crackling", "TrueHD test", "Dolby TrueHD, came back every time"]);
+});
+
+test("other TVs test DTS only", async function () {
+  var page = await render(fx("c1-03.21.05"), ["btnRxTest"]);
+  await click(page, "btnRxTest");
+  assert.strictEqual(page.els.btnTPlayThd.hidden, true);
+});
+
+test("a TV that can Try anyway reads as untested, not unsupported", async function () {
+  var base = Object.assign({}, fx("w25-c5"), { supported: false, verified: false, active: false, verdict: "unverified" });
+  var untested = await render(Object.assign({}, base, { canForce: true }));
+  assert.strictEqual(untested.els.stActive.textContent, "Off, untested TV");
+  assert.strictEqual(untested.els.btnForce.hidden, false);
+  var refused = await render(Object.assign({}, base, { canForce: false }));
+  assert.strictEqual(refused.els.stActive.textContent, "Off, this TV isn't supported");
+});
+
+test("launch shows the last status at once, and presses wait for the live one", async function () {
+  var store = {};
+  await render(fx("w25-c5"), [], { store: store });
+  assert.ok(store["dtsenabler.lastStatus"], "the live status is kept for the next launch");
+
+  var release;
+  var page = await render(fx("w25-c5"), ["rxTile-dts"], { store: store, hold: new Promise(function (r) { release = r; }) });
+  assert.strictEqual(page.els.cardReceiver.hidden, false);
+  assert.strictEqual(page.els.stModel.textContent, fx("w25-c5").model);
+  await press(page, "rxTile-dts");
+  assert.deepStrictEqual(serviceCalls(page), []);
+  assert.match(page.els.toast.textContent, /Checking this TV/);
+  release();
+  await settle();
+  await press(page, "rxTile-dts");
+  assert.deepStrictEqual(serviceCalls(page), ['setPassthrough {"enabled":true,"hd":false}']);
+});
+
+// Lays out D-pad buttons: id -> [card, left, top, right, bottom], then presses keyCode from `from`.
+function navFrom(page, place, from, keyCode) {
+  Object.keys(place).forEach(function (id) {
+    var el = page.els[id], p = place[id];
+    el.closest = function () { return p[0]; };
+    el.getClientRects = function () { return [{}]; };
+    el.getBoundingClientRect = function () {
+      return { left: p[1], top: p[2], right: p[3], bottom: p[4], width: p[3] - p[1], height: p[4] - p[2] };
+    };
+  });
+  page.els[from].classList.add("is-focused");
+  page.docKey.forEach(function (fn) { fn({ keyCode: keyCode, preventDefault: function () {} }); });
+  return Object.keys(place).filter(function (id) { return page.els[id].classList.contains("is-focused"); })[0];
+}
+function card(page, ids) {
+  return { scrollIntoView: function () {}, contains: function (el) { return ids.some(function (id) { return page.els[id] === el; }); } };
+}
+
+test("launch shows the last volume settings at once, and keeps the live ones", async function () {
+  var store = {};
+  var gain = { dts: 5, truehd: -1.5, presetDts: "night", presetThd: "off", centerDts: 2, centerThd: 0 };
+  await render(fx("w25-c5"), [], { store: store, gain: gain });
+  var page = await render(fx("w25-c5"), [], { store: store, hold: new Promise(function () {}) });
+  assert.strictEqual(page.els.gainDts.textContent, "+5.0 dB");
+  assert.strictEqual(page.els.gainTruehd.textContent, "-1.5 dB");
+  assert.strictEqual(page.els.presetDts.textContent, "Night");
+  assert.strictEqual(page.els.centerDts.textContent, "+2.0 dB");
+});
+
+test("Down from a card's last row goes to that card's button before the next card", async function () {
+  var page = await render(fx("w25-c5"), ["stepper", "save", "nextCard"]);
+  var gain = card(page, ["stepper", "save"]), other = card(page, ["nextCard"]);
+  assert.strictEqual(navFrom(page, {
+    stepper: [gain, 960, 370, 1040, 410], save: [gain, 130, 440, 210, 480], nextCard: [other, 1010, 410, 1090, 450]
+  }, "stepper", 40), "save");
+});
+
+test("Up picks the button just above over a farther one that lines up", async function () {
+  var page = await render(fx("w25-c5"), ["stepper", "details", "uninstall"]);
+  var gain = card(page, ["stepper"]), tv = card(page, ["details", "uninstall"]);
+  assert.strictEqual(navFrom(page, {
+    stepper: [gain, 358, 966, 422, 1006], details: [tv, 68, 653, 218, 698], uninstall: [tv, 288, 350, 408, 397]
+  }, "stepper", 38), "details");
+});
+
+test("the DTS tile warns about noise on webOS 26 only", async function () {
+  for (var v of ["11.2.0", "11.0.1"]) {
+    var on = (await render(Object.assign(fx("w25-c5"), { webosVersion: v }))).els;
+    assert.strictEqual(on.cardReceiver.hidden, false, v);
+    assert.strictEqual(on["rxNote-dts"].hidden, false, v);
+    assert.match(on["rxNote-dts"].textContent, /Loud noise reported on webOS 26/);
+  }
+  for (var w of ["10.3.1", "6.5.0", "unknown"]) {
+    assert.strictEqual((await render(Object.assign(fx("w25-c5"), { webosVersion: w }))).els["rxNote-dts"].hidden, true, w);
   }
 });
 
-test("the 5.1 PCM card is for webOS 25 TVs and shows what it waits for", async function () {
-  assert.match(fs.readFileSync(path.join(__dirname, "..", "..", "index.html"), "utf8"), /id="cardMultich" hidden>/);
-  var base = status("11.2.0");
-  var off = await render(base);
-  assert.strictEqual(off.cardMultich.hidden, false);
+test("5.1 PCM is a switch in the receiver card on webOS 25 only", async function () {
+  var off = (await render(fx("w25-c5"))).els;
+  assert.strictEqual(off.rxMultichRow.hidden, false);
   assert.strictEqual(off.multich.checked, false);
-  assert.strictEqual(off.multich.disabled, false);
-  assert.strictEqual(off.sMultich.textContent, "off");
-  var waiting = await render(Object.assign({}, base, { multichRequested: true }));
-  assert.strictEqual(waiting.multich.checked, true);
-  assert.match(waiting.sMultich.textContent, /waiting for an eARC receiver/);
-  var on = await render(Object.assign({}, base, { multichRequested: true, multichToReceiver: true }));
-  assert.strictEqual(on.sMultich.textContent, "on");
-  var c1 = await render(Object.assign({}, base, { profile: "webos6-armel-gst116" }));
-  assert.strictEqual(c1.cardMultich.hidden, true);
+  assert.strictEqual(off.sMultich.textContent, "Off");
+  var on = (await render(fx("w25-g5-webos26"))).els;
+  assert.strictEqual(on.multich.checked, true);
+  assert.strictEqual(on.sMultich.textContent, "On");
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxMultichRow.hidden, true);
+});
+
+test("a C1 on an untested firmware shows DTS picked and DTS-HD greyed with the reason", async function () {
+  var els = (await render(fx("c1-03.21.05"))).els;
+  assert.strictEqual(els["rxTile-dts"].attrs["aria-checked"], "true");
+  assert.strictEqual(els["rxTile-off"].attrs["aria-checked"], "false");
+  assert.strictEqual(els["rxTile-dtshd"].disabled, true);
+  assert.strictEqual(els["rxNote-dtshd"].textContent, "Not tested on firmware 03.21.05 yet.");
+  assert.strictEqual(els.rxChecks.hidden, false);
+  assert.strictEqual(els.testedBlock.hidden, false);
+  assert.strictEqual(els.stActive.textContent, "On");
+});
+
+test("a TV with native DTS gets no receiver card and a full-width This TV card", async function () {
+  var els = (await render(fx("native"))).els;
+  assert.strictEqual(els.cardReceiver.hidden, true);
+  assert.strictEqual(els.toprow.className, "toprow toprow--solo");
+});
+
+test("C1 DTS-HD loads a kernel module, so it takes a second press", async function () {
+  var page = await render(fx("c1-03.53.45-hd44"));
+  // From DTS-HD back to DTS: one press, DTS-HD off and passthrough left on.
+  await click(page, "rxTile-dts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHd44Passthrough {"enabled":false}']);
+  // From DTS to DTS-HD on a kernel it fits: the first press only asks to press again.
+  page = await render(Object.assign(fx("c1-03.21.05"), { hd44Available: true }));
+  await click(page, "rxTile-dtshd");
+  assert.deepStrictEqual(serviceCalls(page), []);
+  assert.match(page.els["rxNote-dtshd"].textContent, /Press again/);
+  await click(page, "rxTile-dtshd");
+  assert.deepStrictEqual(serviceCalls(page), ['setHd44Passthrough {"enabled":true}']);
+});
+
+test("webOS 25 DTS-HD from Off turns passthrough on first", async function () {
+  var page = await render(fx("w25-c5"));
+  await click(page, "rxTile-dtshd");
+  assert.deepStrictEqual(serviceCalls(page), [
+    'setPassthrough {"enabled":true}', 'setPassthrough {"enabled":true,"hd":true}']);
+  // The change's own message stays on screen: the refresh after it is quiet.
+  assert.strictEqual(page.els.toast.textContent, "ok");
+});
+
+test("the report screen asks the service for this TV's profile and fills the rows", async function () {
+  var page = await render(fx("c1-03.21.05"));
+  await click(page, "btnRxReport");
+  assert.deepStrictEqual(serviceCalls(page), ['report {"profile":"webos6-armel-gst116"}']);
+  assert.strictEqual(page.els.screenReport.hidden, false);
+  assert.strictEqual(page.els.home.hidden, true);
 });
