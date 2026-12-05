@@ -64,11 +64,14 @@ it from `webos25/kmod/` into the CLI tarball's `kmod-out/` and the app's
 `payload/webos25-hdmi/`. The 6.12 module has never run on a TV: it loads only after the
 user presses Try anyway in the app.
 
-**Exception: the kernel 4.4 (webOS 6) DTS-HD binaries ship before any TV has run them.**
+**The kernel 4.4 (webOS 6) DTS-HD binaries are verified on a C1, not the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4.ko` go into `payload/4.4/` with
 `init_4.4.sh`; the app stages and loads them only after the user turns on DTS-HD in the
-webOS 6 card and confirms twice. They are tested in QEMU against extracted C1 firmware
-only. Remove this exception once an owner has confirmed playback.
+webOS 6 card and confirms twice. The committed pair has run on testers' C1s: the
+`dtsdec` played DTS-HD MA 5.1 and 7.1 to a Denon, and the module, with its HBR hooks
+armed by `es_*`, played TrueHD Atmos, DTS-HD MA and DTS:X from another app to an LG S95QR.
+We have no C1, so a rebuild of either is tested in QEMU against extracted C1 firmware,
+then run by a C1 tester before it is committed.
 
 Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a
 rebuild — but still cut a new release so the tarball/`.ipk` carry the change.

@@ -23,7 +23,7 @@ it does **not** rebuild from source. Two obligations follow:
    `webos25/restore/{out,truehd-out,demux-out,switch-out,edid-out,ts114-out,gst116-out,kmod-out,4.4-out}`.
    (`out/` holds `libgstdtsdec.so` and `lgroute-control`; `kmod-out/` holds
    `earc_route-{5.4,6.12,4.4}.ko`, copied from `webos25/kmod/out/`; `4.4-out/` holds the
-   webOS 6 `libgstdtsdec.so`. The 4.4 pair is the one exception to TV verification: see RELEASING.md.)
+   webOS 6 `libgstdtsdec.so`. The 4.4 pair is verified on a C1, not the C5: see RELEASING.md.)
    The app's `webos25/app/payload/**` `.so` are git-ignored and copied from
    `webos25/restore/**` at package time — never edit them there.
 

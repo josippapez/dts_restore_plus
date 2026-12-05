@@ -652,8 +652,21 @@ Read-only: `lease` (holder), `hits` (hook calls), `overrides`, `mix_clears`,
 
 Status: the author of the HBR hooks ran them, armed unconditionally, on a C1 (03.53.45)
 with an LG soundbar and a Sony STR-DN1080: DTS-HD MA, DTS:X and TrueHD Atmos lock, played
-by apps that write to LG's ES renderer. HBR has not run with the app's `dtsdec`, and this
-build, with its hooks armed only for HBR, only in QEMU.
+by apps that write to LG's ES renderer. This build, with its hooks armed only by `es_*`,
+then ran on a C1 (OLED65C1PTB, webOS 6.5.3, 4.4.84-229.kcl4tv.6) with an LG S95QR on eARC,
+set to the tested configuration above, with Native Jelly 0.12.0 sending TrueHD as MAT and
+DTS-HD as IEC 61937 inside LG's DD+ passthrough:
+
+| Track | Soundbar | During play |
+|---|---|---|
+| TrueHD Atmos 7.1 (48/24) | Dolby Atmos | `Pass-Through`, `Mix_option=0` |
+| DTS-HD MA 5.1 (48/24) and 7.1 (48/16) | clean (labelled E-ARC) | `Pass-Through`, `Mix_option=0` |
+| DTS-HD MA + DTS:X 7.1 (48/24) | clean (labelled E-ARC) | `Pass-Through`, `Mix_option=0` |
+| DTS-HD High Resolution 7.1, 96 kHz | clean (labelled E-ARC) | played to its end |
+
+`lease` went back to 0 after each stop, `mix_clears` stayed 1 and `src_fixes` 0, and no
+burst was dropped. A 96/24 Master Audio track was not tried. HBR has not run with the
+app's `dtsdec`.
 
 ## In the app
 
