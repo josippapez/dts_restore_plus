@@ -1028,6 +1028,29 @@ static const gchar *not_receiver_why (void)
       : "sound output is not ARC/eARC";
 }
 
+/* A replay re-arms on a pad that already holds the carrier caps and may not
+ * resend them. After the end, LG's sink sent its start event only for the
+ * second buffer, once the flag was back on, and set its bypass up for plain
+ * 8-channel PCM: a C5 on webOS 26 then played every replayed carrier three
+ * times too slowly, noise at the receiver. A renderer restart makes that event
+ * the carrier's again, as on the first play. */
+static void arm_on_carrier (LgRoute *route, GstPad *pad)
+{
+  route->first = TRUE;
+  route->feeding = route->waiting = FALSE;
+  set_pcm (route, TRUE);
+  if (!route->replay)
+    return;
+  GstEvent *start = gst_pad_get_sticky_event (pad, GST_EVENT_STREAM_START, 0);
+  const gchar *id = NULL;
+  if (start)
+    gst_event_parse_stream_start (start, &id);
+  g_strlcpy (route->stream_id, id ? id : "", sizeof route->stream_id);
+  if (start)
+    gst_event_unref (start);
+  restart_wanted (route, "replay after the end");
+}
+
 gboolean lgroute_arm (LgRoute *route)
 {
   char why[LGROUTE_WHY];
@@ -1121,12 +1144,9 @@ gboolean lgroute_arm (LgRoute *route)
   route->events = events;
   route->buffers = buffers;
   g_mutex_unlock (&route_lock);
-  /* A replay re-arms on a pad that already holds the carrier caps and may not resend them. */
-  if (pad_has_carrier (pad)) {
-    route->first = TRUE;
-    route->feeding = route->waiting = FALSE;
-    set_pcm (route, TRUE);
-  }
+  if (pad_has_carrier (pad))
+    arm_on_carrier (route, pad);
+  route->replay = FALSE;
   /* What LG's renderer is set up for when a track switch arms the route. */
   GstCaps *playing = gst_pad_get_current_caps (pad);
   gchar *was = playing && !route->first ? gst_caps_to_string (playing) : NULL;

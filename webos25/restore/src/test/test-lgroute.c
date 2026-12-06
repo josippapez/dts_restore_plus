@@ -698,6 +698,37 @@ static void restart_tests (void)
   g_free (log);
   unwire (&route, pad, source);
 
+  /* 12c. A replay after the end re-arms on a pad that still holds the carrier.
+   * LG's renderer restarts first, so its start event leaves as the carrier's
+   * (flag clear), not as plain 8-channel PCM. A re-arm that is no replay (HD to
+   * HD) leaves LG's own restart alone. */
+  for (int replay = 0; replay <= 1; replay++) {
+    reset (&route);
+    graph = after;
+    wire (&route, &pad, &source);
+    gst_element_set_state (route.sink, GST_STATE_PLAYING);
+    push_carrier (source);
+    push_carrier (source);
+    g_assert_true (route.configured);
+    GstElement *sink = gst_object_ref (route.sink);
+    lgroute_disarm (&route);                        /* the decoder's EOS */
+    route.replay = replay;
+    route.sink = sink; route.sinkpad = gst_object_ref (pad); route.lease = 2;
+    g_strlcpy (route.resource, "ADEC1", sizeof route.resource);
+    route.events = gst_pad_add_probe (pad, EVENT_PROBE_MASK, event_probe, &route, NULL);
+    route.buffers = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, buffer_probe, &route, NULL);
+    arm_on_carrier (&route, pad);
+    g_assert_cmpint (route.restart_pending, ==, replay);
+    push_carrier (source);
+    g_assert_false (route.failed); g_assert_false (route.restart_pending);
+    g_assert_true (route.configured);
+    g_assert_false (((TestSink *) route.sink)->pcm);  /* the start event leaves as ES */
+    id = pad_stream_id (pad);
+    g_assert_cmpstr (id, ==, replay ? "movie/lgroute-restart1" : "movie");
+    g_free (id);
+    unwire (&route, pad, source);
+  }
+
   /* 13. A rebuild mid-play restarts too, and only twice: the third gives up. */
   reset (&route);
   graph = after;

@@ -1073,16 +1073,22 @@ gst_dtsdec_sink_event (GstAudioDecoder * dec, GstEvent * event)
       gst_dtsdec_hd_stop (dts, TRUE);
       lgroute_init (&dts->hd_route, GST_ELEMENT (dts));
     }
+    if (g_strcmp0 (dts->stream_id, id))
+      dts->hd_route.replay = FALSE;
     g_free (dts->stream_id);
     dts->stream_id = g_strdup (id);
   }
   ret = GST_AUDIO_DECODER_CLASS (gst_dtsdec_parent_class)->sink_event (dec, event);
 
   /* A replay seeks this same pipeline; decide and arm again instead of sending an unrouted carrier. */
-  if (eos && dts->pt_hd)
-    gst_dtsdec_hd_stop (dts, TRUE);
-  else if (eos)
-    gst_dtsdec_hd_close (dts);
+  if (eos) {
+    gboolean routed = dts->hd_route.configured;
+    if (dts->pt_hd)
+      gst_dtsdec_hd_stop (dts, TRUE);
+    else
+      gst_dtsdec_hd_close (dts);
+    dts->hd_route.replay = routed;
+  }
   return ret;
 }
 

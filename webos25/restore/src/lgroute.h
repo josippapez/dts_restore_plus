@@ -15,6 +15,7 @@ typedef struct {
   gboolean native_es;
   gboolean in_mixer;   /* the kernel feeds eARC from LG's mixer, whatever the mixer word says */
   gboolean rerouted;   /* LG was asked once to route this stream again */
+  gboolean replay;     /* set by the decoder at EOS: the next arm replays this stream */
   guint restarts;
   gint64 next_check, mixed_since, configured_at;
   gint64 restart_after;   /* a track-switch restart waits until LG has settled */
