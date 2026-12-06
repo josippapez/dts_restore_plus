@@ -54,6 +54,10 @@ struct _GstAdecSwitch
    * Written and read on the event/streaming threads under `lock`. */
   GstEvent *resource_event;
 
+  /* Set once this bin has told decodebin3 it is ready ("configured-decoder").
+   * Atomic. */
+  gint configured;
+
   /* Bumped on every CAPS event and when playback stops, so a label check
    * started for an earlier track gives up. Atomic. */
   gint label_serial;

@@ -839,6 +839,24 @@ gst_adecswitch_src_event_probe (GstPad * pad, GstPadProbeInfo * info,
   return GST_PAD_PROBE_OK;
 }
 
+/* We are named decproxy-*, so LG's decodebin3 treats this output as not ready
+ * until we post "configured-decoder" ourselves (gstdecodebin3.c:3780-3803):
+ * before that it holds back its resource request (:1458-1471) and skips track
+ * switches (:5164-5176). decproxy posts it once its puppet is set up; a child's
+ * message does not count, because decodebin3 compares the message's source
+ * with its own decoder. Once is enough: decodebin3 resets that state only when
+ * it creates a decoder (:5313-5317). */
+static void
+gst_adecswitch_post_configured (GstAdecSwitch * self)
+{
+  if (!g_atomic_int_compare_and_exchange (&self->configured, FALSE, TRUE))
+    return;
+  GST_INFO_OBJECT (self, "posting configured-decoder");
+  gst_element_post_message (GST_ELEMENT_CAST (self),
+      gst_message_new_application (GST_OBJECT_CAST (self),
+          gst_structure_new_empty ("configured-decoder")));
+}
+
 static GstPadProbeReturn
 gst_adecswitch_plug (GstAdecSwitch * self, const gchar *factory_name, GstCaps *caps)
 {
@@ -926,6 +944,10 @@ have_decoder:
   if (!gst_element_sync_state_with_parent (decoder))
     GST_WARNING_OBJECT (self, "could not sync %s state with parent",
         factory_name);
+
+  /* Our software decoders have no puppet stage: ready once linked. */
+  if (!is_hw)
+    gst_adecswitch_post_configured (self);
 
   /* Replay the cached grant, otherwise this decproxy keeps its fakeadec puppet,
    * produces no buffers and stalls the whole pipeline. Observed on the C5:
@@ -1018,7 +1040,12 @@ gst_adecswitch_handle_message (GstBin *bin, GstMessage *message)
     gst_message_unref (message);
     return;
   }
+  gboolean configured = GST_MESSAGE_TYPE (message) == GST_MESSAGE_APPLICATION
+      && gst_message_has_name (message, "configured-decoder")
+      && self->decoder && GST_MESSAGE_SRC (message) == GST_OBJECT (self->decoder);
   GST_BIN_CLASS (gst_adecswitch_parent_class)->handle_message (bin, message);
+  if (configured)
+    gst_adecswitch_post_configured (self);
 }
 
 static GstStateChangeReturn
@@ -1125,6 +1152,30 @@ gst_adecswitch_dispose (GObject * object)
   G_OBJECT_CLASS (gst_adecswitch_parent_class)->dispose (object);
 }
 
+/* LG's decodebin3 hands the audio resource grant it keeps (uMS sends it once,
+ * at start) to a decoder it creates later only when that decoder's name
+ * starts with "decproxy" (gstdecodebin3.c:5413-5420). As "adecswitch0" we got
+ * none when an AC-3 track was picked while an AAC one played: our decproxy
+ * stayed a puppet, and the video went on with no sound. So take the default
+ * name decproxy-adecswitch<N>, and leave a name the caller chose alone. */
+static void
+gst_adecswitch_constructed (GObject * object)
+{
+  static gint serial;
+  gchar *name;
+
+  G_OBJECT_CLASS (gst_adecswitch_parent_class)->constructed (object);
+  name = gst_object_get_name (GST_OBJECT_CAST (object));
+  if (name && g_str_has_prefix (name, "adecswitch")
+      && strspn (name + 10, "0123456789") == strlen (name + 10)) {
+    gchar *ours = g_strdup_printf ("decproxy-adecswitch%d",
+        g_atomic_int_add (&serial, 1));
+    gst_object_set_name (GST_OBJECT_CAST (object), ours);
+    g_free (ours);
+  }
+  g_free (name);
+}
+
 static void
 gst_adecswitch_class_init (GstAdecSwitchClass * klass)
 {
@@ -1133,6 +1184,7 @@ gst_adecswitch_class_init (GstAdecSwitchClass * klass)
 
   gobject_class->set_property = gst_adecswitch_set_property;
   gobject_class->get_property = gst_adecswitch_get_property;
+  gobject_class->constructed = gst_adecswitch_constructed;
   gobject_class->dispose = gst_adecswitch_dispose;
   gobject_class->finalize = gst_adecswitch_finalize;
 

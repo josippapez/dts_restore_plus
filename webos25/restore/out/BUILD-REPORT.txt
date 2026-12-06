@@ -76,7 +76,7 @@ lgroute-control
   sha256      : e06579deb5f38eb9ebbd1f7a1d61995c0550ffd592c8fc30681a483e2ec1d3be
 
 switch-out/libgstadecswitch.so (built by build-switch.sh)
-  sha256      : d9691c4586b6394efa498e954e6ce8cf565432792a88c3684e3a535fcf4be10e
+  sha256      : b83b3e984b6f32aa2f21bc588c574f2a7235d5f2bad4a56c3d91641f568218df
 
 Replaces libgstdtsdec.so md5 41742e9ec2ce0754724b4d260c9fc09e (NEEDED
 libdca.so.0, RUNPATH /var/lib/webosbrew/dts25/libs) + libdca.so.0 md5
@@ -220,3 +220,12 @@ The 2026-12-06 build restarts LG's renderer when a stream plays again after its
 end, so LG sets up its bypass for the carrier, as on the first play. On the C5
 (33.31.68) the silent decoder test gives the same decoded md5 as the build it
 replaces, and Enable and Disable pass. Not run on a receiver.
+
+The 2026-12-06 adecswitch build names itself decproxy-adecswitch<N> and posts
+"configured-decoder" once its inner decoder is ready, so LG's decodebin3 hands
+it the audio resource when it is created mid-play. On the C5, switching from an
+AAC track to an AC3 track played video with no sound 2 of 2 times before and
+plays the AC3 track after. AC3 -> AAC, AC3 -> AC3, AAC -> AAC, DTS -> AC3,
+TrueHD -> AAC and DTS at startup still play. A switch from AAC to AC3 and back
+within a few milliseconds, then a seek, faults the audio DSP; stock LG with the
+patch off does the same (3 of 6). Not run on a C2, where it was reported.

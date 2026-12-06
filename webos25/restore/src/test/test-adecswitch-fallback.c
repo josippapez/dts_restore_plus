@@ -88,6 +88,60 @@ test_decoder_init (TestDecoder *self)
   gst_element_add_pad (GST_ELEMENT (self), self->src);
 }
 
+/* LG's decproxy, as far as adecswitch sees it: it posts configured-decoder
+ * once it has caps and takes the resource grant on its src pad. */
+static guint proxy_grants;
+typedef struct { GstElement parent; } TestProxy;
+typedef struct { GstElementClass parent; } TestProxyClass;
+G_DEFINE_TYPE (TestProxy, test_proxy, GST_TYPE_ELEMENT)
+
+static gboolean
+proxy_sink_event (GstPad *pad, GstObject *parent, GstEvent *event)
+{
+  (void) pad;
+  if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS)
+    gst_element_post_message (GST_ELEMENT (parent), gst_message_new_application (parent,
+        gst_structure_new_empty ("configured-decoder")));
+  gst_event_unref (event);
+  return TRUE;
+}
+
+static gboolean
+proxy_src_event (GstPad *pad, GstObject *parent, GstEvent *event)
+{
+  (void) pad; (void) parent;
+  if (GST_EVENT_TYPE (event) == GST_EVENT_CUSTOM_UPSTREAM
+      && gst_event_has_name (event, "acquired-resource"))
+    proxy_grants++;
+  gst_event_unref (event);
+  return TRUE;
+}
+
+static void
+test_proxy_class_init (TestProxyClass *klass)
+{
+  GstElementClass *element = GST_ELEMENT_CLASS (klass);
+  GstCaps *caps = gst_caps_new_any ();
+  gst_element_class_add_pad_template (element, gst_pad_template_new ("sink", GST_PAD_SINK, GST_PAD_ALWAYS, caps));
+  gst_caps_unref (caps);
+  caps = gst_caps_from_string ("audio/x-media");
+  gst_element_class_add_pad_template (element, gst_pad_template_new ("src", GST_PAD_SRC, GST_PAD_ALWAYS, caps));
+  gst_caps_unref (caps);
+  gst_element_class_set_static_metadata (element, "Test decproxy", "Codec/Decoder/Audio", "Grant test", "test");
+}
+
+static void
+test_proxy_init (TestProxy *self)
+{
+  GstElementClass *klass = GST_ELEMENT_GET_CLASS (self);
+  GstPad *sink = gst_pad_new_from_template (gst_element_class_get_pad_template (klass, "sink"), "sink");
+  GstPad *src = gst_pad_new_from_template (gst_element_class_get_pad_template (klass, "src"), "src");
+  gst_pad_set_event_function (sink, proxy_sink_event);
+  gst_pad_set_event_function (src, proxy_src_event);
+  gst_element_add_pad (GST_ELEMENT (self), sink);
+  gst_element_add_pad (GST_ELEMENT (self), src);
+}
+
 typedef struct { GstElement parent; gboolean multi; } TestSink;
 typedef struct { GstElementClass parent; } TestSinkClass;
 G_DEFINE_TYPE (TestSink, test_sink, GST_TYPE_ELEMENT)
@@ -296,6 +350,78 @@ multichannel (void)
   g_print ("Multichannel PCM: caps, 7.1 fold, LG's property and label, opt-in, speakers and stop pass\n");
 }
 
+static gboolean
+configured_from (GstBus *bus, GstElement *element)
+{
+  GstMessage *message;
+  gboolean found = FALSE;
+  while ((message = gst_bus_pop_filtered (bus, GST_MESSAGE_APPLICATION))) {
+    if (gst_message_has_name (message, "configured-decoder")
+        && GST_MESSAGE_SRC (message) == GST_OBJECT (element))
+      found = TRUE;
+    gst_message_unref (message);
+  }
+  return found;
+}
+
+/* An AC-3 track picked while an AAC one plays (redwaldo's report): LG's
+ * decodebin3 creates the decoder and hands it its stored resource grant only if
+ * the decoder's name starts with "decproxy" (gstdecodebin3.c:5413-5420), and it
+ * treats such a decoder as ready only once that decoder itself posts
+ * configured-decoder (:3780-3803). */
+static void
+lg_grant (void)
+{
+  g_assert_true (gst_element_register (NULL, "decproxy", GST_RANK_NONE, test_proxy_get_type ()));
+  g_assert_true (gst_element_register (NULL, "adecswitch", ADECSWITCH_RANK, GST_TYPE_ADECSWITCH));
+  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstBus *bus = gst_element_get_bus (pipeline);
+  g_assert_cmpint (gst_element_set_state (pipeline, GST_STATE_PLAYING), !=, GST_STATE_CHANGE_FAILURE);
+
+  GstElement *decoder = gst_element_factory_make ("adecswitch", NULL);
+  gchar *name = gst_element_get_name (decoder);
+  gst_bin_add (GST_BIN (pipeline), decoder);
+  GstPad *upstream = gst_pad_new ("ac3-source", GST_PAD_SRC);
+  g_assert_true (gst_pad_set_active (upstream, TRUE));
+  g_assert_cmpint (gst_pad_link (upstream, GST_ADECSWITCH (decoder)->sinkpad), ==, GST_PAD_LINK_OK);
+  g_assert_true (gst_element_sync_state_with_parent (decoder));
+  if (g_str_has_prefix (name, "decproxy"))
+    gst_element_send_event (decoder, gst_event_new_custom (GST_EVENT_CUSTOM_UPSTREAM,
+        gst_structure_new ("acquired-resource", "audio-port", G_TYPE_INT, 0,
+            "active", G_TYPE_BOOLEAN, TRUE, NULL)));
+  g_assert_true (gst_pad_push_event (upstream, gst_event_new_stream_start ("ac3")));
+  GstCaps *caps = gst_caps_from_string ("audio/x-ac3,rate=48000,channels=6");
+  g_assert_true (gst_pad_push_event (upstream, gst_event_new_caps (caps)));
+  g_assert_cmpstr (GST_ADECSWITCH (decoder)->decoder_factory, ==, "decproxy");
+  g_assert_cmpuint (proxy_grants, ==, 1);
+  g_assert_true (configured_from (bus, decoder));
+
+  /* A software decoder is ready as soon as it is plugged. */
+  GstElement *software = gst_element_factory_make ("adecswitch", NULL);
+  gst_bin_add (GST_BIN (pipeline), software);
+  g_assert_true (gst_element_sync_state_with_parent (software));
+  GstCaps *hd = gst_caps_from_string ("audio/x-true-hd,rate=44100");
+  g_assert_cmpint (gst_adecswitch_plug (GST_ADECSWITCH (software), "avdec_truehd", hd), ==, GST_PAD_PROBE_OK);
+  g_assert_true (configured_from (bus, software));
+
+  /* A name the caller picked stays. */
+  GstElement *named = gst_element_factory_make ("adecswitch", "mine");
+  g_assert_cmpstr (GST_OBJECT_NAME (named), ==, "mine");
+  gst_object_unref (named);
+
+  g_atomic_int_inc (&GST_ADECSWITCH (decoder)->label_serial);
+  gst_pad_unlink (upstream, GST_ADECSWITCH (decoder)->sinkpad);
+  gst_pad_set_active (upstream, FALSE);
+  gst_object_unref (upstream);
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  gst_object_unref (bus);
+  gst_object_unref (pipeline);
+  gst_caps_unref (caps);
+  gst_caps_unref (hd);
+  g_free (name);
+  g_print ("LG resource grant: a decoder plugged mid-play gets it and reports ready\n");
+}
+
 int
 main (int argc, char **argv)
 {
@@ -359,5 +485,6 @@ main (int argc, char **argv)
   gst_caps_unref (caps);
   g_print ("TrueHD fallback switches on the next input, without in-chain teardown\n");
   multichannel ();
+  lg_grant ();
   return 0;
 }
