@@ -134,13 +134,8 @@ for T in "$LGLIBAV" "$DMX_ISO" "$DMX_TSD" "$DMX_MKV" "$DMX_PSD" "$DMX_PARSE"; do
   grep -q " $T " /proc/mounts 2>/dev/null && BINDS_LEFT=1
 done
 # The media pipeline's own plugin folders: a G6 has a third one. Same lookup as
-# w25_gst_path() in init_dts25.sh.
-GST_PATH=
-for P in $(pgrep -f starfish-media-pipeline 2>/dev/null); do
-  GST_PATH=$(tr '\0' '\n' < "/proc/$P/environ" 2>/dev/null | sed -n 's/^GST_PLUGIN_PATH_1_0=//p')
-  [ -n "$GST_PATH" ] && break
-done
-[ -n "$GST_PATH" ] || GST_PATH=$(cat /etc/systemd/system.conf /etc/systemd/system.conf.d/*.conf 2>/dev/null |
+# w25_gst_path() in init_dts25.sh, from systemd's root-owned default environment.
+GST_PATH=$(cat /etc/systemd/system.conf /etc/systemd/system.conf.d/*.conf 2>/dev/null |
   sed -n 's/^DefaultEnvironment=GST_PLUGIN_PATH_1_0=\([^ "]*\).*/\1/p' | tail -n 1)
 : "${GST_PATH:=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0}"
 CLEAN_REG=/tmp/gst_clean_reg.bin

@@ -487,7 +487,7 @@ test("registry rebuilds scan the plugin folders of the media pipeline", function
     return text.replaceAll("/proc/", dir + "/proc/").replaceAll("/etc/systemd/", dir + "/etc/systemd/").replaceAll("/tmp/", dir + "/");
   };
   var uninstall = fs.readFileSync(path.join(ROOT, "webos25/restore/uninstall.sh"), "utf8");
-  var lookup = uninstall.slice(uninstall.indexOf("\nGST_PATH=\n"), uninstall.indexOf("\nCLEAN_REG="));
+  var lookup = uninstall.slice(uninstall.indexOf("\nGST_PATH="), uninstall.indexOf("\nCLEAN_REG="));
   assert.match(lookup, /GST_PATH:=/, "uninstall plugin path lookup not found");
   var script = [
     "set -u",
@@ -520,8 +520,10 @@ test("registry rebuilds scan the plugin folders of the media pipeline", function
   try {
     check("", "", "", two);
     check("", "DefaultEnvironment=GST_PLUGIN_PATH=/usr/lib/gstreamer-0.10\nDefaultEnvironment=GST_PLUGIN_PATH_1_0=" + three + "\n", "", three);
-    check("42", "DefaultEnvironment=GST_PLUGIN_PATH_1_0=" + two + "\n", "HOME=/\0GST_PLUGIN_PATH_1_0=" + three + "\0", three);
-    check("42", "DefaultEnvironment=GST_PLUGIN_PATH_1_0=" + three + "\n", "HOME=/\0", three);
+    // Any user can start a process with the name of the pipeline: its
+    // environment must never choose the folders root loads plugins from.
+    check("42", "DefaultEnvironment=GST_PLUGIN_PATH_1_0=" + two + "\n", "GST_PLUGIN_PATH_1_0=/media/developer/evil\0", two);
+    check("42", "", "GST_PLUGIN_PATH_1_0=/media/developer/evil\0", two);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
