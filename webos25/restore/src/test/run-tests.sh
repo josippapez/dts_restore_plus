@@ -314,6 +314,11 @@ $CC -std=c11 -O2 -Wall -Wextra -Werror -o "$WORK/test-edidaudio" "$HERE/test-edi
 "$WORK/test-edidaudio"
 
 echo
+echo "=== 14b. eARC DTS:X hook: set the DTS:X bit on a DTS-HD SAD ==="
+$CC -std=c11 -O2 -Wall -Wextra -Werror -o "$WORK/test-earcdtsx" "$HERE/test-earcdtsx.c"
+"$WORK/test-earcdtsx"
+
+echo
 echo "=== 15. dtsdec decides passthrough again on a track switch ==="
 $CC -std=c11 -O2 -Wall -Wextra -Werror -o "$WORK/test-dtsdec-track" "$HERE/test-dtsdec-track.c"
 "$WORK/test-dtsdec-track"
