@@ -6,7 +6,7 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var spawnSync = require("node:child_process").spawnSync;
-var {service, C, sh, write, run, ok, initFn, SERVICE} = require("./helpers");
+var {service, C, sh, write, run, ok, initFn, SERVICE, ROOT} = require("./helpers");
 
 /* A registered dts_audiodec must not displace an exact-matched C2 profile.
  *
@@ -472,6 +472,56 @@ test("registry proof loads every factory from the bound video parser and only re
     check({ BOUND_SCAN: "empty" }, "1:fresh registry scan produced no cache", ["scan 1"]);
     check({ MISSING: "av1parse", STOCK_SCAN: "timeout" }, "1:fresh registry scan failed", fallback("av1parse", parsers).slice(0, -core.length));
     check({ MISSING: "av1parse", STOCK_SCAN: "empty" }, "1:fresh registry scan produced no cache", fallback("av1parse", parsers).slice(0, -core.length));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Issue #60: a G6 loads plugins from a third folder (hlsdemux2, dashdemux2), so
+// a registry rebuilt from the two hardcoded ones dropped it.
+test("registry rebuilds scan the plugin folders of the media pipeline", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-gst-path-"));
+  var two = "/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0";
+  var three = two + ":/usr/palm/resources/com.webos.resource.media-framework.resource/lib/gstreamer-1.0";
+  var local = function (text) {
+    return text.replaceAll("/proc/", dir + "/proc/").replaceAll("/etc/systemd/", dir + "/etc/systemd/").replaceAll("/tmp/", dir + "/");
+  };
+  var uninstall = fs.readFileSync(path.join(ROOT, "webos25/restore/uninstall.sh"), "utf8");
+  var lookup = uninstall.slice(uninstall.indexOf("\nGST_PATH=\n"), uninstall.indexOf("\nCLEAN_REG="));
+  assert.match(lookup, /GST_PATH:=/, "uninstall plugin path lookup not found");
+  var script = [
+    "set -u",
+    'w25_plugin_binds_present() { return 1; }',
+    'w25_log() { :; }',
+    'pgrep() { [ "$2" = starfish-media-pipeline ] && [ -n "$PIDS" ] && echo $PIDS; }',
+    'timeout() { printf "%s\\n" "$GST_PLUGIN_PATH_1_0" >> "$OUT"; printf reg > "$GST_REGISTRY_1_0"; }',
+    local(initFn("w25_gst_path")),
+    local(initFn("w25_stock_registry")),
+    initFn("w25_scan_registry"),
+    "w25_stock_registry; w25_scan_registry",
+    local(lookup),
+    'echo "$GST_PATH" >> "$OUT"'
+  ].join("\n");
+
+  function check(pids, conf, environ, expected) {
+    fs.rmSync(path.join(dir, "etc"), {recursive: true, force: true});
+    fs.rmSync(path.join(dir, "proc"), {recursive: true, force: true});
+    if (conf) write(path.join(dir, "etc/systemd/system.conf.d/81-ums.conf"), conf);
+    if (environ) write(path.join(dir, "proc/42/environ"), environ);
+    var env = {OUT: path.join(dir, "out"), PIDS: pids, LOG: path.join(dir, "log"),
+      REG: path.join(dir, "reg"), REG_TMP: path.join(dir, "regtmp")};
+    write(env.OUT, "");
+    var res = sh(script, env);
+    assert.equal(res.status, 0, res.stderr);
+    assert.deepEqual(fs.readFileSync(env.OUT, "utf8").trim().split("\n"),
+      [expected, expected + ":/var/lib/webosbrew/dts25", expected], JSON.stringify({pids, conf, environ}));
+  }
+
+  try {
+    check("", "", "", two);
+    check("", "DefaultEnvironment=GST_PLUGIN_PATH=/usr/lib/gstreamer-0.10\nDefaultEnvironment=GST_PLUGIN_PATH_1_0=" + three + "\n", "", three);
+    check("42", "DefaultEnvironment=GST_PLUGIN_PATH_1_0=" + two + "\n", "HOME=/\0GST_PLUGIN_PATH_1_0=" + three + "\0", three);
+    check("42", "DefaultEnvironment=GST_PLUGIN_PATH_1_0=" + three + "\n", "HOME=/\0", three);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

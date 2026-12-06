@@ -135,7 +135,8 @@ EXPECT_GST=1.24
 #   66 DTS is decoded on the TV by itself when the eARC receiver lists no DTS-HD.
 #   67 verified row for the UT81 (LCD, W24P) on webOS 10.2.2 (33.22.86).
 #   68 verified set for the G5 OLED65G56LS on firmware 43.21.96 (issue #53).
-W25_GATE_VERSION=68
+#   69 registry rebuilds scan the media pipeline's own plugin folders (issue #60).
+W25_GATE_VERSION=69
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -802,6 +803,19 @@ w25_plugin_binds_present() {
   grep -q " $LGPARSE " /proc/mounts 2>/dev/null && return 0
   return 1
 }
+# The folders LG's media pipeline loads plugins from. A G6 has a third one
+# (hlsdemux2, dashdemux2), so a rebuilt registry takes them from a running
+# pipeline or from systemd's default environment it starts with, and only falls
+# back to the two every webOS 25 TV has.
+w25_gst_path() {
+  for p in $(pgrep -f starfish-media-pipeline 2>/dev/null); do
+    v=$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^GST_PLUGIN_PATH_1_0=//p')
+    [ -n "$v" ] && { echo "$v"; return 0; }
+  done
+  v=$(cat /etc/systemd/system.conf /etc/systemd/system.conf.d/*.conf 2>/dev/null |
+    sed -n 's/^DefaultEnvironment=GST_PLUGIN_PATH_1_0=\([^ "]*\).*/\1/p' | tail -n 1)
+  echo "${v:-/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0}"
+}
 w25_stock_registry() {
   if w25_plugin_binds_present; then
     w25_log "WARN refusing to rebuild the stock registry: a plugin bind of ours is still mounted, so the scan would not be reading stock plugins"
@@ -809,7 +823,7 @@ w25_stock_registry() {
   fi
   CLEAN_REG=/tmp/gst_clean_reg.bin
   rm -f "$CLEAN_REG" 2>/dev/null
-  if GST_REGISTRY_1_0="$CLEAN_REG" GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0 GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes timeout 60 /usr/bin/gst-inspect-1.0 >/dev/null 2>&1 && [ -s "$CLEAN_REG" ]; then
+  if GST_REGISTRY_1_0="$CLEAN_REG" GST_PLUGIN_PATH_1_0="$(w25_gst_path)" GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes timeout 60 /usr/bin/gst-inspect-1.0 >/dev/null 2>&1 && [ -s "$CLEAN_REG" ]; then
     if cp -f "$CLEAN_REG" "$REG" 2>/dev/null; then
       w25_log "regenerated clean stock registry over $REG"
       rm -f "$CLEAN_REG" 2>/dev/null
@@ -1408,7 +1422,7 @@ w25_scan_registry() {
   rm -f "$REG_TMP" 2>>"$LOG" || { REG_MISS='could not clear the temporary registry cache'; return 1; }
   LD_LIBRARY_PATH=/var/lib/webosbrew/truehd/libs \
   GST_REGISTRY_1_0="$REG_TMP" \
-  GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:/var/lib/webosbrew/dts25 \
+  GST_PLUGIN_PATH_1_0="$(w25_gst_path):/var/lib/webosbrew/dts25" \
   GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes timeout 30 /usr/bin/gst-inspect-1.0 >/dev/null 2>>"$LOG" ||
     { REG_MISS='fresh registry scan failed'; return 1; }
   # Without a valid cache, GStreamer can rescan despite GST_REGISTRY_UPDATE=no.

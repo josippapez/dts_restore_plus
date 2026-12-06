@@ -10,15 +10,15 @@
 #      extractor below almost certainly needs updating after a reformat), not
 #      as "the duplication went away" -- silently skipping it would let this
 #      guard stop guarding without ever failing.
-#   2. the GST_PLUGIN_PATH_1_0 used to regenerate a clean STOCK registry
-#      (distinct from the "OUR" regen, which additionally lists our own
-#      plugin dirs -- identifiable by NOT mentioning "webosbrew"). Unlike (1),
-#      install.sh genuinely does not duplicate this piece at all -- it just
-#      runs the canonical script, which does its own regen -- so an absent
-#      extraction there is a real, permanent skip, not a setup problem.
+#   2. the lookup of the media pipeline's GST_PLUGIN_PATH_1_0 used to
+#      regenerate a registry: the sed that reads systemd's DefaultEnvironment
+#      and the fallback plugin path. Unlike (1), install.sh genuinely does not
+#      duplicate this piece at all -- it just runs the canonical script, which
+#      does its own regen -- so an absent extraction there is a real,
+#      permanent skip, not a setup problem.
 #
 # Missing one bind target in uninstall.sh is exactly "not reversible"; a
-# divergent stock GST_PLUGIN_PATH_1_0 would regenerate a wrong registry. This
+# divergent plugin path lookup would regenerate a wrong registry. This
 # compares the EXTRACTED SETS/VALUES, not whole lines, so harmless formatting
 # differences (quoting, line-wrapping, variable name) never produce a false
 # failure -- only a real difference in the resolved paths does.
@@ -155,19 +155,22 @@ node -e '
     });
   }
 
-  // ---- invariant 2: the GST_PLUGIN_PATH_1_0 used for a STOCK registry regen,
-  // identified by NOT mentioning "webosbrew" (that marks the OTHER regen,
-  // which additionally registers our own plugin dirs and is not duplicated).
-  // install.sh genuinely has none of its own (it just runs the canonical
-  // script) -- that is a real skip, not a setup problem, so it is left as-is.
+  // ---- invariant 2: the lookup of the GST_PLUGIN_PATH_1_0 of the media pipeline
+  // for a registry regen: the sed over the systemd DefaultEnvironment and the
+  // fallback path. install.sh genuinely has none of its own (it just runs the
+  // canonical script) -- that is a real skip, not a setup problem.
   function extractStockPluginPaths(text) {
-    var re = /GST_PLUGIN_PATH_1_0=(\S+)/g;
-    var vals = [];
+    var re = /sed -n \x27s\/\^DefaultEnvironment=GST_PLUGIN_PATH_1_0=[^\x27]*\x27|\$\{\w+:[-=](\/usr\/lib\/gstreamer-1\.0[^}]*)\}/g;
+    var sed = [], fallback = [];
     var m;
     while ((m = re.exec(text)) !== null) {
-      if (m[1].indexOf("webosbrew") === -1) vals.push(m[1]);
+      if (m[1]) fallback.push(m[1]); else sed.push(m[0]);
     }
-    return uniqueSorted(vals);
+    sed = uniqueSorted(sed);
+    fallback = uniqueSorted(fallback);
+    if (sed.length === 0 && fallback.length === 0) return [];
+    if (sed.length > 1 || fallback.length > 1) return sed.concat(fallback);
+    return [(sed[0] || "(no systemd lookup)") + " || " + (fallback[0] || "(no fallback)")];
   }
 
   var stockVals = {};
@@ -177,7 +180,7 @@ node -e '
     if (vals.length > 1) {
       violations.push(
         "stock GST_PLUGIN_PATH_1_0 invariant: " + labels[label] +
-        " itself has " + vals.length + " differing stock-flavored values: " + JSON.stringify(vals)
+        " itself has " + vals.length + " differing plugin path lookups: " + JSON.stringify(vals)
       );
       return;
     }
@@ -208,7 +211,7 @@ node -e '
     process.exit(1);
   }
   console.log(
-    "check-revert-sync: OK -- bind-target set and stock GST_PLUGIN_PATH_1_0 match across " +
+    "check-revert-sync: OK -- bind-target set and plugin path lookup match across " +
     "init_dts25.sh, install.sh and uninstall.sh (where each duplicates them)."
   );
 ' "$CANONICAL" "$INSTALL_SH" "$UNINSTALL_SH"
