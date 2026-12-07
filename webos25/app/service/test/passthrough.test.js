@@ -240,6 +240,45 @@ test("the eARC receiver's own format list decides whether DTS is decoded on the 
   }
 });
 
+/* #59: a Klipsch Flexus Core 200 lists DD, DD+, MAT, TrueHD and PCM but no DTS, so
+ * with only "DTS" on the core went out and played as hiss. A list without DTS in
+ * any form sets rx-no-dts, which makes dtsdec decode DTS while TrueHD still goes out. */
+var KLIPSCH = '{"arcActivation":"eARC","advancedEarcCapability":[{"audioCodingType":"DD","maxChannelNumber":6,"hexSAD":"150750"},{"audioCodingType":"DD+","maxChannelNumber":8,"hexSAD":"570603"},{"audioCodingType":"MAT2PCM","maxChannelNumber":8,"hexSAD":"675407"},{"audioCodingType":"TrueHD","maxChannelNumber":8,"hexSAD":"675407"},{"audioCodingType":"PCM","maxChannelNumber":8,"hexSAD":"0f7f07"},{"audioCodingType":"PCM","maxChannelNumber":6,"hexSAD":"0d7f07"},{"audioCodingType":"PCM","maxChannelNumber":2,"hexSAD":"097f07"}],"returnValue":true}';
+
+test("a receiver that lists no DTS at all gets DTS decoded on the TV", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-rx-nodts-"));
+  try {
+    var flag = path.join(dir, "rx-no-dts");
+    var fns = ['w25_log() { echo "LOG $*"; }', "RX_NODTS='" + flag + "'",
+      initFn("w25_rx_anydts"), initFn("w25_rx_nodts")].join("\n");
+    var verdict = function (reply) {
+      var r = sh(fns + '\nw25_rx_anydts "$RX_REPLY"', {RX_REPLY: reply});
+      assert.strictEqual(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    assert.strictEqual(verdict(KLIPSCH), "no");
+    assert.strictEqual(verdict(BEAM_GEN2), "yes", "plain DTS is still DTS");
+    assert.strictEqual(verdict(DTSHD_RX), "yes");
+    // The raw descriptor decides too: format code 7 is DTS whatever LG calls it.
+    assert.strictEqual(verdict('{"advancedEarcCapability":[{"audioCodingType":"X","hexSAD":"3d04c0"}]}'), "yes");
+    assert.strictEqual(verdict(NO_RX), "unknown");
+    var apply = function (reply) {
+      var r = sh(fns + '\nw25_rx_nodts "$(w25_rx_anydts "$RX_REPLY")"', {RX_REPLY: reply});
+      assert.strictEqual(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    assert.match(apply(KLIPSCH), /LOG receiver lists no DTS: DTS is decoded/);
+    assert.ok(fs.existsSync(flag));
+    assert.strictEqual(apply(NO_RX), "");
+    assert.ok(fs.existsSync(flag), "an empty list (eARC not up yet) keeps the last decision");
+    assert.match(apply(BEAM_GEN2), /LOG receiver lists DTS: DTS goes to it/);
+    assert.ok(!fs.existsSync(flag));
+    assert.match(initFn("w25_rx_follow"), /w25_rx_nodts "\$\(w25_rx_anydts "\$line"\)"/);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
 test("passthrough stop also kills the watcher's grandchildren (the receiver follower's luna-send)", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-pt-tree-"));
   try {

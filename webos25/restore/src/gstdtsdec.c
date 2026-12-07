@@ -157,6 +157,7 @@ enum
  * missing file, a dead watcher or any other output means decode as usual. */
 #define DTS_PASSTHROUGH_MARKER "/var/lib/webosbrew/dts25/passthrough"
 #define DTS_DECODE_MARKER "/var/lib/webosbrew/dts25/decode-dts"
+#define DTS_RX_NODTS_MARKER "/var/lib/webosbrew/dts25/rx-no-dts"
 #define DTS_PASSTHROUGH_RECHECK_US (G_USEC_PER_SEC)
 
 /* Full DTS-HD/TrueHD uses FFmpeg packing and LG-managed eARC routing. */
@@ -1832,7 +1833,8 @@ gst_dtsdec_passthrough_decide (GstDtsDec * dts, const guint8 * d, gsize size)
   /* Here and not in gst_dtsdec_passthrough_allowed(): TrueHD's MAT bursts go
    * silent when that says no. */
   if (dts->passthrough == GST_DTSDEC_PASSTHROUGH_AUTO
-      && dtsdec_decode_dts (LGROUTE_HD, DTS_DECODE_MARKER)) {
+      && dtsdec_decode_dts_rx (LGROUTE_HD, DTS_DECODE_MARKER,
+          DTS_RX_NODTS_MARKER)) {
     dts->pt_decided = TRUE;
     lgroute_log ("dts: decoding, only TrueHD goes to the receiver");
     return FALSE;

@@ -57,9 +57,9 @@ libgstdtsdec.so
                 gst_plugin_dtsdec_get_desc, gst_truehd_mat_get_type and the
                 lgroute_* / lgroute_control_* helpers
   size        : 3472836 bytes
-  md5         : fb05082fbef767f1d8615ad34186de78
-  sha1        : c2a13f0555c5c3cb28b92d5523e6f630c4461af8
-  sha256      : 7a7684baf53ed9d245263f1ecf8942e87d2e493c2cce1e5538c82768170256aa
+  md5         : 1b9a1581fbb71c938bd80b80a10839c4
+  sha1        : 452e8c3765763d5142edeb736856b77bce8ca223
+  sha256      : 7fdb53a42738f0cf93788a7c70ca162fa65e03409de53247c6449301f3967e14
 
 lgroute-control
 ---------------
@@ -229,3 +229,12 @@ plays the AC3 track after. AC3 -> AAC, AC3 -> AC3, AAC -> AAC, DTS -> AC3,
 TrueHD -> AAC and DTS at startup still play. A switch from AAC to AC3 and back
 within a few milliseconds, then a seek, faults the audio DSP; stock LG with the
 patch off does the same (3 of 6). Not run on a C2, where it was reported.
+
+The 2026-12-07 build also decodes DTS when the boot watcher's rx-no-dts marker
+exists (the eARC receiver lists no DTS at all), with only "DTS" on; TrueHD still
+goes out. Rebuilding the previous source reproduced the previous binary byte for
+byte, and lgroute-control rebuilt byte-identically. On the C5, with a faked
+eARC receiver in Pass Through, DTS-in-mp4.mp4 negotiates S32LE 6 channels with
+the marker and the 2-channel IEC 61937 core without it (the previous build sends
+the core either way); the plain decode gives the same md5 as the previous build.
+Not run on a receiver.

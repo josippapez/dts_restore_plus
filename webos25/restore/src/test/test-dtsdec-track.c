@@ -35,6 +35,15 @@ main (void)
   remove (decode);
   assert (!dtsdec_decode_dts (hd, decode));
   remove (hd);
+
+  /* #59: a receiver listing no DTS gets DTS decoded without the HD opt-in. */
+  char nodts[64];
+  snprintf (nodts, sizeof nodts, "%s/rx-no-dts", dir);
+  assert (!dtsdec_decode_dts_rx (hd, decode, nodts));
+  fclose (fopen (nodts, "w"));
+  assert (dtsdec_decode_dts_rx (hd, decode, nodts));
+  remove (nodts);
+  assert (!dtsdec_decode_dts_rx (hd, decode, nodts));
   remove (dir);
   puts ("test-dtsdec-track: ok");
   return 0;

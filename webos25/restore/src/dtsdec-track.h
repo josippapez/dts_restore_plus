@@ -24,4 +24,14 @@ dtsdec_decode_dts (const char *hd_marker, const char *decode_marker)
 {
   return !access (hd_marker, F_OK) && !access (decode_marker, F_OK);
 }
+
+/* A receiver that lists no DTS at all (the boot watcher's rx-no-dts marker)
+ * gets DTS decoded with only "DTS" on too, while TrueHD still goes out. */
+static inline int
+dtsdec_decode_dts_rx (const char *hd_marker, const char *decode_marker,
+    const char *nodts_marker)
+{
+  return dtsdec_decode_dts (hd_marker, decode_marker)
+      || !access (nodts_marker, F_OK);
+}
 #endif

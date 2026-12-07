@@ -137,7 +137,8 @@ EXPECT_GST=1.24
 #   68 verified set for the G5 OLED65G56LS on firmware 43.21.96 (issue #53).
 #   69 registry rebuilds scan the media pipeline's own plugin folders (issue #60).
 #   70 ...from systemd's default environment only, never a running process.
-W25_GATE_VERSION=70
+#   71 ...and with only "DTS" on, when it lists no DTS at all, while TrueHD goes out.
+W25_GATE_VERSION=71
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -931,12 +932,41 @@ w25_rx_apply() {
   esac
   return 0
 }
+# Receivers without any DTS (a Klipsch Flexus Core 200 lists DD, DD+, MAT, TrueHD
+# and PCM): with only "DTS" on, the core went out and played as hiss. A list with
+# no format code 7 (0x38-0x3f) or 11 sets rx-no-dts, which makes dtsdec decode DTS
+# whatever the HD opt-in; TrueHD still goes out. Prints yes, no or unknown.
+RX_NODTS=/var/lib/webosbrew/dts25/rx-no-dts
+w25_rx_anydts() {
+  sads=$(printf '%s\n' "$1" | sed -n 's/.*"advancedEarcCapability" *: *\[\([^]]*\)\].*/\1/p')
+  case $sads in
+    *'"audioCodingType"'*) ;;
+    *) echo unknown; return 0 ;;
+  esac
+  if printf '%s\n' "$sads" | grep -q -E '"audioCodingType" *: *"DTS|"hexSAD" *: *"[35bBdD][89a-fA-F]'; then
+    echo yes
+  else
+    echo no
+  fi
+}
+w25_rx_nodts() {
+  case $1 in
+    no)
+      [ -f "$RX_NODTS" ] && return 0
+      : > "$RX_NODTS" && w25_log "receiver lists no DTS: DTS is decoded on the TV, TrueHD still goes to it" ;;
+    yes)
+      [ -f "$RX_NODTS" ] || return 0
+      rm -f "$RX_NODTS" && w25_log "receiver lists DTS: DTS goes to it" ;;
+  esac
+  return 0
+}
 w25_rx_follow() {
   while w25_pt_wanted && [ ! -e "$PT_RUN/stopping" ]; do
     luna-send -i luna://com.webos.service.arccontroller/getARCState '{"subscribe":true}' \
       </dev/null 2>/dev/null | while read -r line; do
         [ ! -e "$PT_RUN/stopping" ] || break
         w25_rx_apply "$(w25_rx_dtshd "$line")"
+        w25_rx_nodts "$(w25_rx_anydts "$line")"
       done
     sleep 5
   done
