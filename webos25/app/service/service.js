@@ -1211,7 +1211,7 @@ var W25_INIT_MAIN = [
   "    *'\"audioCodingType\"'*) ;;",
   "    *) echo unknown; return 0 ;;",
   "  esac",
-  "  if printf '%s\\n' \"$sads\" | grep -q -E '\"audioCodingType\" *: *\"DTS|\"hexSAD\" *: *\"[35dD][89a-fA-F]|\"hexSAD\" *: *\"[bB][89a-fA-F]'; then",
+  "  if printf '%s\\n' \"$sads\" | grep -q -E '\"audioCodingType\" *: *\"DTS|\"hexSAD\" *: *\"[35bBdD][89a-fA-F]'; then",
   "    echo yes",
   "  else",
   "    echo no",
