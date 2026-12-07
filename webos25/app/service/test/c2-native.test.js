@@ -83,6 +83,11 @@ test("the native CS9 set matches itself, rejects chimeras, and stays a two-step 
     return r.stdout.trim().split("\n").pop().trim();
   }
   assert.equal(profileFor("13.30.56", "8.3.0", "1.18.5"), C.C2);
+  // Issue #61: an OLED77CSPSA on 13.30.50 carries the same three plugin hashes.
+  assert.equal(profileFor("13.30.50", "8.3.0", "1.18.5"), C.C2);
+  // The boot hook checks the firmware again on its own.
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "service.js"), "utf8"),
+    /\[ "\$FW" = 13\.30\.56 \] \|\| \[ "\$FW" = 13\.30\.50 \]/);
   assert.equal(profileFor("13.30.56.01", "8.3.0", "1.18.5"), "webos22-o22-c2-diagnostic");
   assert.equal(profileFor("13.30.56", "8.3.1", "1.18.5"), "webos22-o22-c2-diagnostic");
   assert.equal(profileFor("13.30.56", "8.3.0", "1.18.2"), "webos22-o22-c2-diagnostic");
