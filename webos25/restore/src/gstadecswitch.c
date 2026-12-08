@@ -37,6 +37,7 @@
 #endif
 
 #include "gstadecswitch.h"
+#include "audio-label.h"
 #include "lgroute-control.h"
 #include <stdio.h>
 #include <string.h>
@@ -244,17 +245,27 @@ gst_adecswitch_label_object (const gchar * reply, const gchar * pipeline, gsize 
   return start;
 }
 
-/* TRUE when a getAudioInputProperty @reply has @pipeline as codec "ac3" with
- * immersive "atmos". */
+/* TRUE when @pipeline has both of the given audio input properties. */
 static gboolean
-gst_adecswitch_label_wrong (const gchar * reply, const gchar * pipeline)
+gst_adecswitch_label_matches (const gchar * reply, const gchar * pipeline,
+    AudioLabel label)
 {
   gsize length = 0;
   const gchar *object = gst_adecswitch_label_object (reply, pipeline, &length);
+  const gchar *codec = audio_codec_to_string (label.codec);
+  const gchar *immersive = atmos_state_to_string (label.atmos);
 
-  return object != NULL
-      && g_strstr_len (object, length, "\"codec\":\"ac3\"") != NULL
-      && g_strstr_len (object, length, "\"immersive\":\"atmos\"") != NULL;
+  if (object == NULL || codec == NULL || immersive == NULL)
+    return FALSE;
+
+  gchar *codec_key = g_strdup_printf ("\"codec\":\"%s\"", codec);
+  gchar *immersive_key = g_strdup_printf ("\"immersive\":\"%s\"", immersive);
+  gboolean matches = g_strstr_len (object, length, codec_key) != NULL
+      && g_strstr_len (object, length, immersive_key) != NULL;
+
+  g_free (codec_key);
+  g_free (immersive_key);
+  return matches;
 }
 
 /* @pipeline's codec in a getAudioInputProperty @reply. */
@@ -386,6 +397,8 @@ typedef struct
 {
   GstAdecSwitch *self;
   gint serial;
+  AudioLabel match;
+  AudioLabel replacement;
 } LabelCheck;
 
 /* Its own thread: LG lists a pipeline up to a few seconds after it starts,
@@ -406,17 +419,26 @@ gst_adecswitch_label_thread (gpointer data)
       break;
     wrong = gst_adecswitch_luna
         ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply)
-        && gst_adecswitch_label_wrong (reply, pipeline);
+        && gst_adecswitch_label_matches (reply, pipeline,
+            check->match);
     g_free (reply);
-    if (wrong && gst_adecswitch_resource (self, resource)) {
+    if (wrong && gst_adecswitch_resource (self, resource)
+        && g_atomic_int_get (&self->label_serial) == check->serial) {
       gchar *payload = g_strdup_printf ("{\"categoryType\":\"audioInputInfo\","
           "\"requestType\":\"setAudioInputInfo\",\"pipelineInfo\":{\"pipelineId\":\"%s\","
-          "\"resource\":\"%s\",\"sourceType\":\"MEDIA\"},\"categoryInfo\":{\"codec\":\"eac3\","
-          "\"immersive\":\"atmos\"}}", pipeline, resource);
+          "\"resource\":\"%s\",\"sourceType\":\"MEDIA\"},\"categoryInfo\":{\"codec\":\"%s\","
+          "\"immersive\":\"%s\"}}", pipeline, resource,
+          audio_codec_to_string (check->replacement.codec),
+          atmos_state_to_string (check->replacement.atmos));
       gboolean ok = gst_adecswitch_luna
           ("luna://com.webos.service.audio/tv/setQualityAttribute", payload, NULL);
-      gchar *text = g_strdup_printf ("dolby: LG had this Atmos track as plain ac3, "
-          "corrected to eac3 on %s: %s", resource, ok ? "accepted" : "refused");
+      gchar *text = g_strdup_printf ("audio label: LG reported codec=%s, immersive=%s, "
+          "requested codec=%s, immersive=%s on %s: %s",
+          audio_codec_to_string (check->match.codec),
+          atmos_state_to_string (check->match.atmos),
+          audio_codec_to_string (check->replacement.codec),
+          atmos_state_to_string (check->replacement.atmos),
+          resource, ok ? "accepted" : "refused");
 
       GST_INFO_OBJECT (self, "%s", text);
       gst_adecswitch_note (text);
@@ -430,12 +452,18 @@ gst_adecswitch_label_thread (gpointer data)
 }
 
 static void
-gst_adecswitch_check_label (GstAdecSwitch * self, gint serial)
+gst_adecswitch_check_label (GstAdecSwitch * self, gint serial,
+    AudioLabel match, AudioLabel replacement)
 {
+  g_return_if_fail (audio_label_is_valid (match));
+  g_return_if_fail (audio_label_is_valid (replacement));
+
   LabelCheck *check = g_new (LabelCheck, 1);
 
   check->self = gst_object_ref (self);
   check->serial = serial;
+  check->match = match;
+  check->replacement = replacement;
   g_thread_unref (g_thread_new ("adecswitch-label", gst_adecswitch_label_thread, check));
 }
 
@@ -1006,15 +1034,23 @@ gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer da
     return GST_PAD_PROBE_OK;
   }
   GstEvent *event = GST_PAD_PROBE_INFO_EVENT (info);
+  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START)
+    g_atomic_int_inc (&self->label_serial);
   if (GST_EVENT_TYPE (event) != GST_EVENT_CAPS)
     return GST_PAD_PROBE_OK;
   gst_event_parse_caps (event, &caps);
   factory = gst_adecswitch_factory_for_caps (caps);
-  {
+  /* Identical TrueHD CAPS do not reset the decoder's reported profile. */
+  if (!(self->decoder && !self->truehd_fallback
+          && !g_strcmp0 (factory, "truehdmat")
+          && !g_strcmp0 (self->decoder_factory, factory)
+          && self->caps && gst_caps_is_equal (self->caps, caps))) {
     gint serial = g_atomic_int_add (&self->label_serial, 1) + 1;
 
     if (!g_strcmp0 (factory, DECPROXY_FACTORY))
-      gst_adecswitch_check_label (self, serial);
+      gst_adecswitch_check_label (self, serial,
+          (AudioLabel) { AUDIO_CODEC_AC3, ATMOS_PRESENT },
+          (AudioLabel) { AUDIO_CODEC_EAC3, ATMOS_PRESENT });
   }
   if (self->caps && gst_caps_is_equal (self->caps, caps)
       && !g_strcmp0 (factory, "truehdmat")
@@ -1032,11 +1068,27 @@ gst_adecswitch_handle_message (GstBin *bin, GstMessage *message)
 {
   GstAdecSwitch *self = GST_ADECSWITCH (bin);
   if (GST_MESSAGE_TYPE (message) == GST_MESSAGE_ELEMENT
+      && gst_message_has_name (message, "truehdmat-profile")
+      && self->decoder && GST_MESSAGE_SRC (message) == GST_OBJECT (self->decoder)
+      && !g_strcmp0 (self->decoder_factory, "truehdmat") && !self->truehd_fallback) {
+    gboolean atmos;
+    if (gst_structure_get_boolean (gst_message_get_structure (message), "atmos", &atmos)) {
+      gint serial = g_atomic_int_add (&self->label_serial, 1) + 1;
+      gst_adecswitch_check_label (self, serial,
+          (AudioLabel) { AUDIO_CODEC_TRUEHD, atmos ? ATMOS_ABSENT : ATMOS_PRESENT },
+          (AudioLabel) { AUDIO_CODEC_TRUEHD, atmos ? ATMOS_PRESENT : ATMOS_ABSENT });
+    }
+    gst_message_unref (message);
+    return;
+  }
+  if (GST_MESSAGE_TYPE (message) == GST_MESSAGE_ELEMENT
       && gst_message_has_name (message, "truehdmat-fallback")
       && self->decoder && GST_MESSAGE_SRC (message) == GST_OBJECT (self->decoder)
       && self->caps) {
     /* Switch before dispatching the next input, after handle_frame returned. */
     self->truehd_fallback = TRUE;
+    /* Stop correcting the native ES label when falling back to decoding. */
+    g_atomic_int_inc (&self->label_serial);
     gst_message_unref (message);
     return;
   }
