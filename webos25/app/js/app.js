@@ -565,6 +565,12 @@
       $("multich").disabled = receiverBusy;
       setVal("sMultich", r.multich.text, r.multich.cls);
     }
+    $("rxHbrRow").hidden = !r.hbr.show;
+    if (r.hbr.show) {
+      $("hbr").checked = r.hbr.checked;
+      $("hbr").disabled = receiverBusy;
+      setVal("sHbr", r.hbr.text, r.hbr.cls);
+    }
     $("rxNotes").textContent = r.notes.join(" ");
     $("rxNotes").hidden = !r.notes.length;
     $("btnKmodTry").hidden = !r.kmodTry;
@@ -1216,6 +1222,10 @@
     $("multich").addEventListener("change", function () {
       runPlan([{ method: "setMultich", params: { enabled: this.checked } }],
         this.checked ? "Turning on 5.1 PCM…" : "Turning off 5.1 PCM…");
+    });
+    $("hbr").addEventListener("change", function () {
+      runPlan([{ method: "setHd44Hbr", params: { enabled: this.checked } }],
+        this.checked ? "Turning on full-rate DTS-HD…" : "Turning off full-rate DTS-HD…");
     });
     $("btnKmodTry").addEventListener("click", doKmodTry);
     $("btnKmodTry").addEventListener("blur", function () {

@@ -46,6 +46,17 @@ test("a C1 on 03.53.45 offers DTS-HD and shows it on", function () {
   assert.strictEqual(r.now.text, "DTS-HD goes to the eARC receiver.");
 });
 
+test("the C1's full-rate DTS-HD switch shows only while DTS-HD is picked", function () {
+  var s = fx("c1-03.53.45-hd44");
+  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, text: "Off", cls: null });
+  var on = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: true })).hbr;
+  assert.deepStrictEqual([on.checked, on.text, on.cls], [true, "On", "ok"]);
+  var waiting = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: false })).hbr;
+  assert.deepStrictEqual([waiting.text, waiting.cls], ["On, waiting for the kernel module. Restart the TV.", "warn"]);
+  assert.strictEqual(V.receiver(fx("c1-03.21.05")).hbr.show, false);
+  assert.strictEqual(V.receiver(fx("w25-g5-webos26")).hbr.show, false);
+});
+
 test("the C1 passes DTS through on Pass Through only, so Auto is flagged with the fix", function () {
   var r = V.receiver(with_(fx("c1-03.21.05"), { passthroughOutput: "external_arc auto", passthroughToReceiver: false }));
   assert.deepStrictEqual(r.checks.map(function (c) { return c.ok; }), [true, false]);

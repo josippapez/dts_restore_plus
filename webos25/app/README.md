@@ -601,6 +601,10 @@ The boot-script side is `restore/init_dts25.sh`.
     From Off the app turns passthrough on first, then HD.
   - **DTS-HD** (C1, firmware 03.53.45) calls `setHd44Passthrough`. It loads a kernel
     module that stays until the TV restarts, so it takes a second press.
+  - **Full-rate DTS-HD (experimental)**, a switch shown while the C1 sends DTS-HD, calls
+    `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
+    `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too
+    large for 192 kHz stay DTS-HD. Not run on a TV yet. Off removes the marker.
   - **Test it with your receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
     webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
     times. The report keeps one row per clip. **Report a problem** shows one screen to

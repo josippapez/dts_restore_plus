@@ -9,6 +9,7 @@
  * frame LG's decoder pushes, on its one src pad, PCM and a bitstream (ES) buffer carrying
  * buffer flag 1 << 17, which LG's sink hands whole to its ES renderer. The payload of that
  * buffer is swapped for the queued bursts: 24576 bytes, a 192 kHz stereo carrier, for both.
+ * With high bitrate (DDP_HBR_MARKER) the bursts are 32768 bytes and the buffer 98304.
  *
  * What cannot be paired goes out as zeros, and any surprise hands the stream back to
  * dtsdec, so a fault is silence or the DTS core, never noise.
@@ -16,6 +17,8 @@
  * gstdtsdec.c is included, not linked: the framing and packing below are its static
  * functions, and sharing them through a header would change webOS 25's verified binary.
  * SPDX-License-Identifier: LGPL-2.1-or-later */
+#include <fcntl.h>
+#include <unistd.h>
 #include <gst/gst.h>
 #include <gst/base/gstadapter.h>
 
@@ -35,13 +38,27 @@ static gboolean ddp_register (GstPlugin *plugin);
 /* Written by init_4.4.sh when LG's sink, decoder and liblxa are the analysed builds. */
 #define DDP_OK LGROUTE_RUN "/ddp-ok"
 
+/* High bitrate, opt-in: earc_route-4.4 set up as tested (es_ch 8, es_rate 192000, es_out 1)
+ * and its lease held, eARC runs at four times the rate, and so do the bursts. */
+#ifndef DDP_HBR_MARKER
+#define DDP_HBR_MARKER "/var/lib/webosbrew/dts25/4.4/hbr"
+#endif
+#ifndef DDP_LEASE
+#define DDP_LEASE "/dev/earc_route"
+#endif
+#ifndef DDP_PARAMS
+#define DDP_PARAMS "/sys/module/earc_route/parameters"
+#endif
+
 #define DDP_RATE 192000
+#define DDP_HBR_RATE 768000
 #define DDP_FRAMES 3
 #define DDP_CORE_PERIOD 2048    /* dts_iec61937_pack()'s period for 512 samples */
 #define DDP_BURST 8192
+#define DDP_HBR_BURST 32768
 #define DDP_CHUNK (DDP_FRAMES * DDP_BURST)
 /* Pa Pb Pc Pd, then the DTS-HD start code and length. */
-#define DDP_MAX_FRAME (DDP_BURST - 8 - 12)
+#define DDP_MAX_FRAME(burst) ((burst) - 8 - 12)
 #define DDP_GROUP (32 * GST_MSECOND)
 #define DDP_RESYNC (100 * GST_MSECOND)
 /* How far LG's ES PTS may trail its frame. liblxa gives each ES buffer the PTS it last found
@@ -62,7 +79,7 @@ static const long ddp_output[5] = { 2, 5, 0, 0, 0 };
 typedef struct
 {
   GstClockTime pts;
-  guint8 data[DDP_CHUNK];
+  guint8 data[];                /* DDP_FRAMES bursts */
 } DdpChunk;
 
 typedef struct
@@ -76,6 +93,8 @@ typedef struct
   gulong lgprobe;
   guint index;
   gint mode;
+  gsize burst;                  /* DDP_BURST, or DDP_HBR_BURST under the lease */
+  gint lease_fd;
   gboolean decided;
   gint waited;                  /* buffers without a DTS core before the decision */
 
@@ -106,6 +125,7 @@ typedef struct
   DdpChunk *chunk;              /* the group being filled; unfilled slots are zero */
   gint frames;
   gint bad;                     /* consecutive slots left silent */
+  gboolean core_stuck;          /* a frame did not fit: the track goes on as its core */
   GstClockTime next_pts;        /* the next group's, NONE to take the source's */
   gboolean discont;
 } GstDts2Eac3;
@@ -140,6 +160,12 @@ ddp_queue (GstDtsDdp * self, DdpChunk * chunk)
     self->overflow++;
   }
   g_mutex_unlock (&self->lock);
+}
+
+static DdpChunk *
+ddp_chunk_new (GstDtsDdp * self)
+{
+  return g_malloc0 (sizeof (DdpChunk) + DDP_FRAMES * self->burst);
 }
 
 static void
@@ -235,7 +261,7 @@ ddp_restore (GstDtsDdp * self)
 /* ---- dts2eac3 ---- */
 
 static AVFormatContext *
-ddp_muxer (void)
+ddp_muxer (gint rate)
 {
   AVFormatContext *mux = NULL;
   AVStream *st;
@@ -247,7 +273,7 @@ ddp_muxer (void)
     st->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
     st->codecpar->codec_id = AV_CODEC_ID_DTS;
     st->codecpar->sample_rate = 48000;
-    ok = av_opt_set_int (mux->priv_data, "dtshd_rate", DDP_RATE, 0) >= 0
+    ok = av_opt_set_int (mux->priv_data, "dtshd_rate", rate, 0) >= 0
         && av_opt_set_int (mux->priv_data, "dtshd_fallback_time", 0, 0) >= 0
         && av_opt_set (mux->priv_data, "spdif_flags", "be", 0) >= 0
         && avformat_write_header (mux, NULL) >= 0;
@@ -264,15 +290,22 @@ ddp_muxer (void)
 
 /* One burst into out. spdif_header_dts4() sends a frame too large for the period as its
  * core alone; the core is asked for here, so that a burst holds exactly what was asked or
- * is not used. FALSE leaves the slot silent. */
+ * is not used. From the first such frame on, the track goes as its core: a receiver that
+ * switched between DTS-HD and DTS per frame did not stay on either. FALSE leaves the slot
+ * silent. */
 static gboolean
 dts2eac3_burst (GstDts2Eac3 * self, const guint8 * d, gsize size, guint8 * out)
 {
-  gboolean core_only = size > DDP_MAX_FRAME, ok;
+  gsize burst = self->ddp->burst;
+  gboolean ok;
   guint8 *data = NULL;
   gint len;
 
-  if (core_only)
+  if (!self->core_stuck && size > DDP_MAX_FRAME (burst)) {
+    self->core_stuck = TRUE;
+    lgroute_log ("ddp: a DTS-HD frame does not fit its burst, the rest of this track goes as its core");
+  }
+  if (self->core_stuck)
     size = dts_core_size (d, (gint) size);
   if (avio_open_dyn_buf (&self->mux->pb) < 0)
     return FALSE;
@@ -283,14 +316,13 @@ dts2eac3_burst (GstDts2Eac3 * self, const guint8 * d, gsize size, guint8 * out)
   self->pkt->size = 0;
   len = avio_close_dyn_buf (self->mux->pb, &data);
   self->mux->pb = NULL;
-  ok = ok && len == DDP_BURST && GST_READ_UINT16_BE (data + DTS_HD_LEN_OFFSET) == size;
+  ok = ok && len == (gint) burst && GST_READ_UINT16_BE (data + DTS_HD_LEN_OFFSET) == size;
   if (ok)
-    memcpy (out, data, DDP_BURST);
+    memcpy (out, data, burst);
   av_free (data);
-  if (ok && core_only) {
+  if (ok && self->core_stuck) {
     g_mutex_lock (&self->ddp->lock);
-    if (!self->ddp->core_only++)
-      lgroute_log ("ddp: a DTS-HD frame does not fit its burst, sending its core");
+    self->ddp->core_only++;
     g_mutex_unlock (&self->ddp->lock);
   }
   return ok;
@@ -313,7 +345,7 @@ dts2eac3_push_group (GstDts2Eac3 * self)
   if (self->discont)
     GST_BUFFER_FLAG_SET (out, GST_BUFFER_FLAG_DISCONT);
   ddp_queue (self->ddp, self->chunk);
-  self->chunk = g_new0 (DdpChunk, 1);
+  self->chunk = ddp_chunk_new (self->ddp);
   self->frames = 0;
   self->discont = FALSE;
   self->next_pts += DDP_GROUP;
@@ -342,7 +374,7 @@ dts2eac3_frame (GstDts2Eac3 * self, const guint8 * d, gsize size, GstClockTime p
   }
 
   if (dts_iec61937_pack (d, size, NULL, 0) == DDP_CORE_PERIOD
-      && dts2eac3_burst (self, d, size, self->chunk->data + self->frames * DDP_BURST)) {
+      && dts2eac3_burst (self, d, size, self->chunk->data + self->frames * self->ddp->burst)) {
     self->bad = 0;
   } else {
     g_mutex_lock (&self->ddp->lock);
@@ -416,6 +448,9 @@ dts2eac3_event (GstPad * pad, GstObject * parent, GstEvent * event)
       gst_caps_unref (caps);
       return ret;
     }
+    case GST_EVENT_STREAM_START:
+      self->core_stuck = FALSE;
+      break;
     case GST_EVENT_SEGMENT:
     case GST_EVENT_EOS:
       dts2eac3_break (self);
@@ -423,7 +458,7 @@ dts2eac3_event (GstPad * pad, GstObject * parent, GstEvent * event)
     case GST_EVENT_FLUSH_STOP:
       ret = gst_pad_event_default (pad, parent, event);
       gst_adapter_clear (self->adapter);
-      memset (self->chunk, 0, sizeof *self->chunk);
+      memset (self->chunk, 0, sizeof (DdpChunk) + DDP_FRAMES * self->ddp->burst);
       self->frames = 0;
       self->bad = 0;
       self->next_pts = GST_CLOCK_TIME_NONE;
@@ -449,9 +484,7 @@ gst_dts2eac3_init (GstDts2Eac3 * self)
   self->srcpad = gst_pad_new_from_static_template (&dts2eac3_src, "src");
   gst_element_add_pad (GST_ELEMENT (self), self->srcpad);
   self->adapter = gst_adapter_new ();
-  self->mux = ddp_muxer ();
   self->pkt = av_packet_alloc ();
-  self->chunk = g_new0 (DdpChunk, 1);
   self->next_pts = GST_CLOCK_TIME_NONE;
 }
 
@@ -483,6 +516,47 @@ gst_dts2eac3_class_init (GstDts2Eac3Class * klass)
 /* ---- dtsddp ---- */
 
 static void
+ddp_release (GstDtsDdp * self)
+{
+  if (self->lease_fd >= 0)
+    close (self->lease_fd);
+  self->lease_fd = -1;
+}
+
+static glong
+ddp_param (const gchar * name)
+{
+  gchar *path = g_build_filename (DDP_PARAMS, name, NULL), *text = NULL;
+  glong value = g_file_get_contents (path, &text, NULL, NULL) ? strtol (text, NULL, 10) : -1;
+
+  g_free (path);
+  g_free (text);
+  return value;
+}
+
+/* NULL with the lease held and self->burst at four times the rate, else why not. The kernel
+ * drops the lease when the descriptor closes, a crash included. */
+static const gchar *
+ddp_hbr (GstDtsDdp * self)
+{
+  gchar value = '1' + self->index;
+
+  if (access (DDP_HBR_MARKER, F_OK))
+    return "no marker";
+  if (ddp_param ("es_ch") != 8 || ddp_param ("es_rate") != DDP_RATE || ddp_param ("es_out") != 1)
+    return "earc_route is not set to es_ch 8, es_rate 192000, es_out 1";
+  self->lease_fd = open (DDP_LEASE, O_WRONLY | O_CLOEXEC);
+  if (self->lease_fd < 0)
+    return "earc_route's lease did not open";
+  if (write (self->lease_fd, &value, 1) != 1) {
+    ddp_release (self);
+    return "earc_route refused the lease";
+  }
+  self->burst = DDP_HBR_BURST;
+  return NULL;
+}
+
+static void
 ddp_target (GstDtsDdp * self, GstElement * first, GstElement * last)
 {
   GstPad *pad = gst_element_get_static_pad (first, "sink");
@@ -501,7 +575,7 @@ ddp_decoded (GstPad * pad, GstPadProbeInfo * info, gpointer data)
   GstDtsDdp *self = data;
   GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER (info);
   gboolean es = GST_BUFFER_FLAG_IS_SET (buffer, DDP_FLAG_ES);
-  gsize size = gst_buffer_get_size (buffer);
+  gsize size = gst_buffer_get_size (buffer), chunk_size = DDP_FRAMES * self->burst;
   gboolean receiver = lgroute_control_receiver ();
   gboolean unmixed = ddp_control (self, NULL, FALSE);
   gint64 now = g_get_monotonic_time ();
@@ -521,10 +595,12 @@ ddp_decoded (GstPad * pad, GstPadProbeInfo * info, gpointer data)
   if (es) {
     if (self->es++ < 3) {
       guint8 head[8] = { 0 };
+      GstMemory *mem = gst_buffer_n_memory (buffer) ? gst_buffer_peek_memory (buffer, 0) : NULL;
       gst_buffer_extract (buffer, 0, head, sizeof head);
       lgroute_log ("ddp: ES buffer, %" G_GSIZE_FORMAT " bytes, %02x%02x%02x%02x%02x%02x%02x%02x, pts %"
-          GST_TIME_FORMAT, size, head[0], head[1], head[2], head[3], head[4], head[5], head[6],
-          head[7], GST_TIME_ARGS (GST_BUFFER_PTS (buffer)));
+          GST_TIME_FORMAT ", memory %s", size, head[0], head[1], head[2], head[3], head[4], head[5],
+          head[6], head[7], GST_TIME_ARGS (GST_BUFFER_PTS (buffer)),
+          mem && mem->allocator ? mem->allocator->mem_type : "unknown");
     }
     chunk = ddp_take (self, GST_BUFFER_PTS (buffer));
     if (self->mode == 2) {
@@ -544,6 +620,11 @@ ddp_decoded (GstPad * pad, GstPadProbeInfo * info, gpointer data)
 
   if (swap || zero) {
     GST_PAD_PROBE_INFO_DATA (info) = buffer = gst_buffer_make_writable (buffer);
+    /* LG's decoder sizes them for 192 kHz; under the lease eARC takes four times that. */
+    if (es && size != chunk_size) {
+      gst_buffer_replace_all_memory (buffer, gst_allocator_alloc (NULL, chunk_size, NULL));
+      size = chunk_size;
+    }
     if ((swap ? gst_buffer_fill (buffer, 0, chunk->data, size)
             : gst_buffer_memset (buffer, 0, 0, size)) != size)
       ret = GST_PAD_PROBE_DROP;
@@ -605,6 +686,7 @@ ddp_fall_back (GstDtsDdp * self)
   self->armed = FALSE;
   g_mutex_unlock (&self->lock);
   ddp_restore (self);
+  ddp_release (self);
   gst_element_set_locked_state (self->conv, TRUE);
   gst_element_set_locked_state (self->adec, TRUE);
   gst_element_set_locked_state (self->dtsdec, FALSE);
@@ -622,6 +704,7 @@ ddp_stop (GstDtsDdp * self)
   self->armed = FALSE;
   g_mutex_unlock (&self->lock);
   ddp_restore (self);
+  ddp_release (self);
   if (self->lgpad && self->lgprobe)
     gst_pad_remove_probe (self->lgpad, self->lgprobe);
   self->lgprobe = 0;
@@ -646,15 +729,24 @@ ddp_start (GstDtsDdp * self)
 {
   GstElement *conv = gst_element_factory_make ("dts2eac3", NULL);
   GstElement *adec = gst_element_factory_make ("ac3_audiodec", NULL);
+  const gchar *hbr;
   GstPad *pad;
 
+  self->burst = DDP_BURST;
+  hbr = ddp_hbr (self);
+  lgroute_log ("ddp: high bitrate %s%s", hbr ? "off: " : "on", hbr ? hbr : "");
+  if (conv) {
+    ((GstDts2Eac3 *) conv)->ddp = self;
+    ((GstDts2Eac3 *) conv)->mux = ddp_muxer (self->burst == DDP_HBR_BURST ? DDP_HBR_RATE : DDP_RATE);
+    ((GstDts2Eac3 *) conv)->chunk = ddp_chunk_new (self);
+  }
   if (!conv || !((GstDts2Eac3 *) conv)->mux || !adec
       || !g_object_class_find_property (G_OBJECT_GET_CLASS (adec), "index")) {
     g_clear_object (&conv);
     g_clear_object (&adec);
+    ddp_release (self);
     return FALSE;
   }
-  ((GstDts2Eac3 *) conv)->ddp = self;
   g_object_set (adec, "index", self->index, NULL);
   self->conv = conv;
   self->adec = adec;
@@ -831,6 +923,8 @@ gst_dtsddp_init (GstDtsDdp * self)
   g_mutex_init (&self->lock);
   g_queue_init (&self->chunks);
   self->es_pts = GST_CLOCK_TIME_NONE;
+  self->burst = DDP_BURST;
+  self->lease_fd = -1;
   self->sinkpad = gst_ghost_pad_new_no_target_from_template ("sink", tmpl);
   gst_object_unref (tmpl);
   gst_pad_add_probe (self->sinkpad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_BUFFER,
@@ -852,6 +946,7 @@ gst_dtsddp_finalize (GObject * object)
   GstDtsDdp *self = (GstDtsDdp *) object;
 
   ddp_restore (self);
+  ddp_release (self);
   ddp_clear (self);
   g_mutex_clear (&self->lock);
   G_OBJECT_CLASS (gst_dtsddp_parent_class)->finalize (object);

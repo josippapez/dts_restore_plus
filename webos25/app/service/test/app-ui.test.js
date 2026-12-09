@@ -286,6 +286,19 @@ test("5.1 PCM is a switch in the receiver card on webOS 25 only", async function
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxMultichRow.hidden, true);
 });
 
+test("full-rate DTS-HD is a switch in the receiver card while a C1 sends DTS-HD", async function () {
+  var page = await render(fx("c1-03.53.45-hd44"));
+  assert.strictEqual(page.els.rxHbrRow.hidden, false);
+  assert.strictEqual(page.els.hbr.checked, false);
+  assert.strictEqual(page.els.sHbr.textContent, "Off");
+  page.els.hbr.checked = true;
+  page.els.hbr.listeners.change.forEach(function (fn) { fn.call(page.els.hbr); });
+  await settle();
+  assert.deepStrictEqual(serviceCalls(page), ['setHd44Hbr {"enabled":true}']);
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxHbrRow.hidden, true);
+  assert.strictEqual((await render(fx("w25-c5"))).els.rxHbrRow.hidden, true);
+});
+
 test("a C1 on an untested firmware shows DTS picked and DTS-HD greyed with the reason", async function () {
   var els = (await render(fx("c1-03.21.05"))).els;
   assert.strictEqual(els["rxTile-dts"].attrs["aria-checked"], "true");

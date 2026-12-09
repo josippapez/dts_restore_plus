@@ -4032,7 +4032,23 @@ function cxStatusProbe() {
     'echo "HD44_ENABLED=$([ -f ' + HD44_DIR + '/enabled ] && echo 1 || echo 0)"',
     'echo "HD44_KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',
     'P=$(cat /run/dts25/watcher.pid 2>/dev/null); echo "HD44_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- /run/dts25/sound-output 2>/dev/null)"',
-    'echo "HD44_LAST=$(tail -n1 /var/lib/webosbrew/dtsenabler/hd-4.4.log 2>/dev/null | cut -c1-200)"'
+    'echo "HD44_LAST=$(tail -n1 /var/lib/webosbrew/dtsenabler/hd-4.4.log 2>/dev/null | cut -c1-200)"',
+    'echo "HD44_HBR=$([ -f ' + HD44_DIR + '/hbr ] && echo 1 || echo 0)"',
+    'echo "HD44_HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"'
+  ].join("\n");
+}
+
+/* Full-rate DTS-HD, experimental: init_4.4.sh sets earc_route up for it while the marker is
+ * there, and dtsddp then sends 768 kHz bursts. Off leaves earc_route's setting until restart:
+ * without the marker dtsddp never uses it. */
+function hd44HbrSteps(on) {
+  if (!on) return ['rm -f "' + HD44_DIR + '/hbr"', 'echo OK'].join("\n");
+  return [
+    '[ -f "' + HD44_DIR + '/enabled" ] || { echo "ERROR=Turn DTS-HD on first."; exit 1; }',
+    ': > "' + HD44_DIR + '/hbr" || exit 1',
+    'sh "' + HD44_INIT_SCRIPT + '" </dev/null',
+    'echo "HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"',
+    'echo OK'
   ].join("\n");
 }
 
@@ -4330,6 +4346,8 @@ service.register("status", function (message) {
         base.hd44Output = kv.HD44_OUT || "";
         base.kmodLoaded = kv.HD44_KMOD === "1";
         base.hd44Last = kv.HD44_LAST || "";
+        base.hd44HbrRequested = kv.HD44_HBR === "1";
+        base.hd44HbrReady = kv.HD44_HBR_SET === "1";
         message.respond(base);
       });
     }
@@ -4678,6 +4696,32 @@ service.register("setHd44Passthrough", function (message) {
             : "DTS-HD is not tested on this TV's LG audio build, so the receiver gets plain DTS.")
           : "DTS-HD off: DTS is decoded again. The kernel module stays loaded, idle, until the TV restarts."
       });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setHd44Hbr: {enabled:boolean}. C1 DTS-HD at eARC's full rate, experimental. */
+service.register("setHd44Hbr", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_C1) {
+      message.respond({ returnValue: false, profile: d.profile,
+        errorText: "Full-rate DTS-HD is only available on the C1 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(hd44HbrSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "Full-rate DTS-HD could not be changed." });
+        return;
+      }
+      logActionResult("hd-4.4-hbr", d.profile, want ? "on" : "off", want ? "es_out=" + (kv.HBR_SET || "") : "");
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "Full-rate DTS-HD off, from the next video."
+          : kv.HBR_SET === "1" ? "Full-rate DTS-HD on (experimental), from the next video."
+          : "Full-rate DTS-HD is on, but the kernel module didn't take it. Restart the TV." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

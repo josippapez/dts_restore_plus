@@ -237,6 +237,17 @@
     };
   }
 
+  /** The C1's full-rate DTS-HD switch, shown while DTS-HD is picked. */
+  function hbrView(s, ch) {
+    if (ch !== "dtshd") return { show: false };
+    return {
+      show: true,
+      checked: s.hd44HbrRequested === true,
+      text: !s.hd44HbrRequested ? "Off" : s.hd44HbrReady ? "On" : "On, waiting for the kernel module. Restart the TV.",
+      cls: s.hd44HbrRequested ? (s.hd44HbrReady ? "ok" : "warn") : null
+    };
+  }
+
   /** Details rows for Show details: [label, value, cls]. */
   function detailRows(s) {
     var k = kind(s);
@@ -281,6 +292,7 @@
       now: nowLine(s, ch),
       notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
       multich: k === "w25" ? multichView(s) : { show: false },
+      hbr: k === "c1" ? hbrView(s, ch) : { show: false },
       kmodTry: k === "w25" && !!s.kmodCanTry && ch !== "dtshd" && out === EARC_PT,
       routeLog: k === "w25",
       details: detailRows(s),

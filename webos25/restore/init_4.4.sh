@@ -161,4 +161,14 @@ if [ ! -d /sys/module/earc_route ]; then
   OUT=$(sh "$HD44_DIR/earc-route-load.sh" --dts-hd 2>&1 </dev/null)
   hd44_log "earc_route: $OUT"
 fi
+# High bitrate, opt-in: eARC as 8 channels at 192 kHz for dtsddp's lease, from LG's next
+# eARC connect. Left as is without the marker: Native Jelly sets the same parameters.
+if [ -f "$HD44_DIR/hbr" ] && [ -d /sys/module/earc_route ]; then
+  PARAMS=/sys/module/earc_route/parameters
+  if echo 8 > $PARAMS/es_ch && echo 192000 > $PARAMS/es_rate && echo 1 > $PARAMS/es_out; then
+    hd44_log "earc_route: high bitrate set (es_ch 8, es_rate 192000, es_out 1)"
+  else
+    hd44_log "earc_route: high bitrate refused: $(cat $PARAMS/es_ch $PARAMS/es_rate $PARAMS/es_out 2>&1 | tr '\n' ' ')"
+  fi
+fi
 exit 0

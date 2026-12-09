@@ -40,6 +40,29 @@ test("turning 4.4 DTS-HD on says whether this TV's LG audio build gets DTS-HD", 
   ]);
 });
 
+test("full-rate DTS-HD needs DTS-HD on, then sets earc_route up through init_4.4.sh", function () {
+  var on = service.hd44HbrSteps(true), off = service.hd44HbrSteps(false);
+  assert.strictEqual(spawnSync("sh", ["-n"], { input: on, encoding: "utf8" }).status, 0);
+  assert.ok(on.indexOf('[ -f "/var/lib/webosbrew/dts25/4.4/enabled" ] || { echo "ERROR=Turn DTS-HD on first."') === 0);
+  assert.ok(on.indexOf(': > "/var/lib/webosbrew/dts25/4.4/hbr"') < on.indexOf('sh "' + HD44_INIT + '"'), "marker before the apply");
+  assert.strictEqual(off, 'rm -f "/var/lib/webosbrew/dts25/4.4/hbr"\necho OK');
+  function set(want, stdout, profile) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile || "webos6-armel-gst116", probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return new Promise(function (resolve) { m.handlers.setHd44Hbr({payload: {enabled: want}, respond: resolve}); });
+  }
+  return Promise.all([
+    set(true, "HBR_SET=1\nOK\n").then(function (res) { assert.match(res.summary, /^Full-rate DTS-HD on \(experimental\)/); }),
+    set(true, "HBR_SET=\nOK\n").then(function (res) { assert.match(res.summary, /didn't take it. Restart the TV/); }),
+    set(true, "ERROR=Turn DTS-HD on first.\n").then(function (res) { assert.strictEqual(res.errorText, "Turn DTS-HD on first."); }),
+    set(false, "OK\n").then(function (res) { assert.match(res.summary, /^Full-rate DTS-HD off/); }),
+    set(true, "OK\n", "webos25-armel-gst124").then(function (res) { assert.strictEqual(res.returnValue, false); })
+  ]);
+});
+
 test("4.4 DTS-HD off stops the watcher and never unloads the 4.4 module", function () {
   var off = service.hd44Steps(false);
   assert.strictEqual(spawnSync("sh", ["-n"], { input: off, encoding: "utf8" }).status, 0);
@@ -116,7 +139,7 @@ function hd44Tv(flavour) {
   exe(path.join(bin, "gst-inspect-1.0"), '[ "${GST_REGISTRY_UPDATE:-}" = yes ] && echo with-dtsdec > "$GST_REGISTRY_1_0"; [ -f "$GST_REGISTRY_1_0" ]');
   var script = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")
     .replace(/\/usr\/bin\/gst-inspect-1\.0/g, "gst-inspect-1.0")
-    .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/proc\/mounts|\/tmp\/|\/usr\/lib\/|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return r + p; });
+    .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/proc\/mounts|\/sys\/module|\/tmp\/|\/usr\/lib\/|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return r + p; });
   fs.mkdirSync(path.join(r, "tmp"));
   write(path.join(r, "init_4.4.sh"), script, 0o755);
   return {r: r, bin: bin, live: live};
@@ -200,6 +223,34 @@ test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and a tester ca
     boot("HD44=stop");
     assert.ok(!ok("ddp-ok") && !ok("sink-ok"));
     assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
+// dtsddp's high bitrate needs earc_route set up as tested. Without the hbr marker the parameters
+// stay as they are: Native Jelly sets the same ones.
+test("init_4.4.sh sets earc_route's high bitrate only with the hbr marker", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var params = path.join(r, "sys/module/earc_route/parameters");
+  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var values = function () {
+    return ["es_ch", "es_rate", "es_out"].map(function (name) { return fs.readFileSync(path.join(params, name), "utf8"); });
+  };
+  var boot = function () {
+    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+  };
+  try {
+    ["es_ch", "es_rate", "es_out"].forEach(function (name) { write(path.join(params, name), "0\n"); });
+    boot();
+    assert.deepStrictEqual(values(), ["0\n", "0\n", "0\n"]);
+    write(path.join(r, "var/lib/webosbrew/dts25/4.4/hbr"), "");
+    fs.chmodSync(path.join(params, "es_out"), 0o444);
+    boot();
+    assert.match(fs.readFileSync(log, "utf8"), /earc_route: high bitrate refused: 8 192000 0 \n$/);
+    fs.chmodSync(path.join(params, "es_out"), 0o644);
+    boot();
+    assert.deepStrictEqual(values(), ["8\n", "192000\n", "1\n"]);
+    assert.match(fs.readFileSync(log, "utf8"), /earc_route: high bitrate set \(es_ch 8, es_rate 192000, es_out 1\)\n$/);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 

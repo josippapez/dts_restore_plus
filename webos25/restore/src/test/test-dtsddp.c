@@ -1,14 +1,18 @@
 /* Host test for the webOS 6 DTS-HD bin (gstdtsddp.c): a real pipeline with the real dtsdec,
  * a stand-in for LG's E-AC-3 decoder (PCM and flagged ES buffers on one pad) and one for
  * LG's sink. ddp-dts.in is three DTS-HD MA frames of testfiles/DTS-HD-MA-5.1.m2ts, and
- * ddp-dts.ref is
+ * ddp-dts.ref and ddp-dts-hbr.ref are
  *   ffmpeg -f dts -i ddp-dts.in -c copy -f spdif -spdif_flags be -dtshd_rate 192000 ddp-dts.ref
+ *   ffmpeg -f dts -i ddp-dts.in -c copy -f spdif -spdif_flags be -dtshd_rate 768000 ddp-dts-hbr.ref
  * Run it against Debian buster's GStreamer 1.14, which the plugin is built against.
  * SPDX-License-Identifier: LGPL-2.1-or-later */
 #define LGROUTE_RUN "/tmp/dtsddp-test-run"
 #define LGROUTE_CONTROL_OUTPUT
 #define LGROUTE_SINK_WAIT (200 * G_TIME_SPAN_MILLISECOND)
 #define DDP_MARKER LGROUTE_RUN "/ddp-test"
+#define DDP_HBR_MARKER LGROUTE_RUN "/hbr"
+#define DDP_LEASE LGROUTE_RUN "/lease"
+#define DDP_PARAMS LGROUTE_RUN "/params"
 /* dtsdec-track.h, with the decode opt-in settable. */
 #define DTSDEC_TRACK_H
 #include <unistd.h>
@@ -19,6 +23,7 @@ static inline int dtsdec_redecide_on_track (const char *a, const char *b, int c,
   return 0;
 }
 static inline int dtsdec_decode_dts (const char *a, const char *b) { (void) a; (void) b; return fake_decode; }
+static inline int dtsdec_decode_dts_rx (const char *a, const char *b, const char *c) { (void) c; return dtsdec_decode_dts (a, b); }
 #include "../gstdtsddp.c"
 #include <gst/base/gstbasesink.h>
 #include <glib/gstdio.h>
@@ -280,7 +285,7 @@ static void fake_dec_init (FakeDec *self)
 }
 
 /* ---- the player ---- */
-static guint8 *dts, *ref;
+static guint8 *dts, *ref, *hbr_ref;
 static gsize frame_at[4];          /* the three frames of dts */
 static GstElement *player, *sink;
 static GstDtsDdp *bin;
@@ -337,6 +342,7 @@ static void stop (void)
   g_assert_cmpint (gst_element_set_state (player, GST_STATE_NULL), ==, GST_STATE_CHANGE_SUCCESS);
   g_assert_null (bin->conv);
   g_assert_null (bin->adec);
+  g_assert_cmpint (bin->lease_fd, ==, -1);
   g_assert_cmpint (g_queue_get_length (&bin->chunks), ==, 0);
   while ((message = gst_bus_pop (bus))) {
     g_assert_cmpint (GST_MESSAGE_TYPE (message), !=, GST_MESSAGE_ERROR);
@@ -449,6 +455,32 @@ static gboolean is_marked (GstBuffer *es, int k)
       return FALSE;
   return gst_buffer_get_size (es) == DDP_CHUNK;
 }
+/* dts's first frame grown to 9000 bytes by its extension. */
+static void make_big (guint8 *big)
+{
+  guint ext = 9000 - 2012;
+  memcpy (big, dts, frame_at[1]);
+  guint64 v = 0;
+  for (int i = 4; i < 10; i++) v = v << 8 | big[2012 + i];
+  g_assert_false (v & (guint64) 1 << 37);
+  v = (v & ~((guint64) 0xffff << 13)) | (guint64) (ext - 1) << 13;
+  for (int i = 9; i >= 4; i--, v >>= 8) big[2012 + i] = v;
+  memset (big + frame_at[1], 0x55, 9000 - frame_at[1]);
+  g_assert_cmpint (dts_frame_size (big, 9000), ==, 9000);
+}
+/* The burst at offset at holds frame's core alone, headed as head's. */
+static void assert_core (GstBuffer *es, gsize at, const guint8 *frame, gsize size, const guint8 *head, gsize burst)
+{
+  static const guint8 core_length[2] = { 2012 >> 8, 2012 & 0xff };
+  guint8 *zeros = g_malloc0 (burst);
+  g_assert_nonnull (es);
+  g_assert_cmpint (dts_core_size (frame, (gint) size), ==, 2012);
+  g_assert_cmpint (gst_buffer_memcmp (es, at, head, 6), ==, 0);
+  g_assert_cmpint (gst_buffer_memcmp (es, at + DTS_HD_LEN_OFFSET, core_length, 2), ==, 0);
+  g_assert_cmpint (gst_buffer_memcmp (es, at + 20, frame, 2012), ==, 0);
+  g_assert_cmpint (gst_buffer_memcmp (es, at + 20 + 2012, zeros, burst - 20 - 2012), ==, 0);
+  g_free (zeros);
+}
 
 static void test_gates (void)
 {
@@ -552,36 +584,13 @@ static void test_swap (void)
   g_object_get (sink, "pcm-multi-ch", &pcm, NULL);
   g_assert_false (pcm);
 
-  /* A frame too large for its burst goes as its core alone, that frame only. */
-  guint ext = 9000 - 2012;
-  memcpy (big, dts, frame_at[1]);
-  guint64 v = 0;
-  for (int i = 4; i < 10; i++) v = v << 8 | big[2012 + i];
-  g_assert_false (v & (guint64) 1 << 37);
-  v = (v & ~((guint64) 0xffff << 13)) | (guint64) (ext - 1) << 13;
-  for (int i = 9; i >= 4; i--, v >>= 8) big[2012 + i] = v;
-  memset (big + frame_at[1], 0x55, 9000 - frame_at[1]);
-  g_assert_cmpint (dts_frame_size (big, 9000), ==, 9000);
-  push (0, 32 * GST_MSECOND);
-  push_data (big, 9000, 32 * GST_MSECOND + FRAME_TIME, FALSE);
-  push (2, 32 * GST_MSECOND + 2 * FRAME_TIME);
-  es = nth (1, TRUE);
-  g_assert_cmpint (gst_buffer_memcmp (es, 0, ref, DDP_BURST), ==, 0);
-  g_assert_cmpint (gst_buffer_memcmp (es, 2 * DDP_BURST, ref + 2 * DDP_BURST, DDP_BURST), ==, 0);
-  g_assert_cmpint (gst_buffer_memcmp (es, DDP_BURST, ref, 6), ==, 0);
-  static const guint8 core_length[2] = { 2012 >> 8, 2012 & 0xff };
-  g_assert_cmpint (gst_buffer_memcmp (es, DDP_BURST + DTS_HD_LEN_OFFSET, core_length, 2), ==, 0);
-  g_assert_cmpint (gst_buffer_memcmp (es, DDP_BURST + 20, big, 2012), ==, 0);
-  g_assert_cmpint (gst_buffer_memcmp (es, DDP_BURST + 20 + 2012, zeros, DDP_BURST - 20 - 2012), ==, 0);
-  g_assert_cmpint (bin->core_only, ==, 1);
-
   /* A frame that is not 512 samples at 48 kHz leaves its slot silent. */
   push (0, 64 * GST_MSECOND);
   memcpy (big, dts, frame_at[1]);
   big[5] = (big[5] & 3) | 31 << 2;
   push_data (big, frame_at[1], 64 * GST_MSECOND + FRAME_TIME, FALSE);
   push (2, 64 * GST_MSECOND + 2 * FRAME_TIME);
-  es = nth (2, TRUE);
+  es = nth (1, TRUE);
   g_assert_cmpint (gst_buffer_memcmp (es, 0, ref, DDP_BURST), ==, 0);
   g_assert_cmpint (gst_buffer_memcmp (es, DDP_BURST, zeros, DDP_BURST), ==, 0);
   g_assert_cmpint (gst_buffer_memcmp (es, 2 * DDP_BURST, ref + 2 * DDP_BURST, DDP_BURST), ==, 0);
@@ -596,18 +605,47 @@ static void test_swap (void)
   g_assert_cmpint (dts_core_size (big, 9000), ==, 3000);
   push_data (big, 3000, GST_CLOCK_TIME_NONE, FALSE);
   push (2, GST_CLOCK_TIME_NONE);
-  g_assert_cmpint (gst_buffer_memcmp (nth (3, TRUE), DDP_BURST, zeros, DDP_BURST), ==, 0);
+  g_assert_cmpint (gst_buffer_memcmp (nth (2, TRUE), DDP_BURST, zeros, DDP_BURST), ==, 0);
   g_assert_cmpint (bin->bad, ==, 2);
 
   /* EOS: the partial group is padded, its frame sent, then EOS. */
   push (0, 128 * GST_MSECOND);
-  g_assert_cmpint (fed->len, ==, 4);
+  g_assert_cmpint (fed->len, ==, 3);
   push_event (gst_event_new_eos ());
-  g_assert_cmpint (fed->len, ==, 5);
-  es = nth (4, TRUE);
+  g_assert_cmpint (fed->len, ==, 4);
+  es = nth (3, TRUE);
   g_assert_cmpint (gst_buffer_memcmp (es, 0, ref, DDP_BURST), ==, 0);
   g_assert_cmpint (gst_buffer_memcmp (es, DDP_BURST, zeros, 2 * DDP_BURST), ==, 0);
   g_assert_true (g_str_has_suffix (seen->str, "buffer eos "));
+  stop ();
+
+  /* A frame too large for its burst goes as its core, and so does the rest of the track,
+   * seeks included. A new stream is DTS-HD again. */
+  make_big (big);
+  start ("2");
+  push (0, 0);
+  push_data (big, 9000, FRAME_TIME, FALSE);
+  push (2, 2 * FRAME_TIME);
+  push_group (32 * GST_MSECOND);
+  push_event (gst_event_new_flush_start ());
+  push_event (gst_event_new_flush_stop (TRUE));
+  GstSegment segment;
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  push_event (gst_event_new_segment (&segment));
+  push_group (10 * GST_SECOND);
+  es = nth (0, TRUE);
+  g_assert_cmpint (gst_buffer_memcmp (es, 0, ref, DDP_BURST), ==, 0);
+  assert_core (es, DDP_BURST, big, 9000, ref, DDP_BURST);
+  assert_core (es, 2 * DDP_BURST, dts + frame_at[2], frame_at[3] - frame_at[2], ref, DDP_BURST);
+  for (int k = 1; k < 3; k++)
+    for (int i = 0; i < 3; i++)
+      assert_core (nth (k, TRUE), i * DDP_BURST, dts + frame_at[i], frame_at[i + 1] - frame_at[i], ref, DDP_BURST);
+  g_assert_cmpint (bin->core_only, ==, 8);
+  g_assert_cmpint (logged ("ddp: a DTS-HD frame does not fit its burst, the rest of this track goes as its core\n"), ==, 1);
+  begin ("b");
+  push_group (11 * GST_SECOND);
+  g_assert_true (holds (nth (3, TRUE), ref, DDP_CHUNK));
+  g_assert_cmpint (bin->core_only, ==, 8);
   stop ();
 
   /* Mode 1 runs the same chain and changes nothing. */
@@ -629,7 +667,7 @@ static void test_swap (void)
   stop ();
   es_size = DDP_CHUNK;
   g_free (big);
-  g_print ("ok   dtsddp: bursts as ffmpeg's, core-only, silent slot, EOS padding, mode 1 untouched\n");
+  g_print ("ok   dtsddp: bursts as ffmpeg's, silent slot, EOS padding, core for the rest of the track, mode 1 untouched\n");
 }
 
 static void test_timeline (void)
@@ -1091,6 +1129,98 @@ static void test_async (void)
   g_print ("ok   dtsddp: preroll, pause, stop and fall back with an asynchronous decoder\n");
 }
 
+static void param (const gchar *name, const gchar *value)
+{
+  gchar *path = g_build_filename (DDP_PARAMS, name, NULL);
+  if (value) g_assert_true (g_file_set_contents (path, value, -1, NULL));
+  else g_unlink (path);
+  g_free (path);
+}
+
+static void test_hbr (void)
+{
+  guint8 *big = g_malloc (9000), *zeros = g_malloc0 (3 * DDP_HBR_BURST);
+  gchar *lease = NULL;
+  GstBuffer *es;
+
+  set_output (2, 5, 0, 0, 0);
+  g_mkdir_with_parents (DDP_PARAMS, 0700);
+  param ("es_ch", "8\n"); param ("es_rate", "192000\n"); param ("es_out", "1\n");
+  g_assert_true (g_file_set_contents (DDP_LEASE, "0", -1, NULL));
+
+  /* Not asked for, earc_route not set up, no lease: 192 kHz bursts. */
+  start ("2"); push_group (0);
+  g_assert_cmpint (logged ("ddp: high bitrate off: no marker\n"), ==, 1);
+  g_assert_true (holds (nth (0, TRUE), ref, DDP_CHUNK));
+  stop ();
+  g_assert_true (g_file_set_contents (DDP_HBR_MARKER, "", 0, NULL));
+  param ("es_out", "0\n");
+  start ("2"); push_group (0);
+  g_assert_cmpint (logged ("ddp: high bitrate off: earc_route is not set to es_ch 8, es_rate 192000, es_out 1\n"), ==, 1);
+  g_assert_true (holds (nth (0, TRUE), ref, DDP_CHUNK));
+  stop ();
+  param ("es_out", "1\n");
+  g_unlink (DDP_LEASE);
+  start ("2"); push_group (0);
+  g_assert_cmpint (logged ("ddp: high bitrate off: earc_route's lease did not open\n"), ==, 1);
+  g_assert_true (holds (nth (0, TRUE), ref, DDP_CHUNK));
+  stop ();
+
+  /* Set up: renderer 1's lease is held while the stream plays, and LG's ES buffer makes way
+   * for ffmpeg's bursts at 768 kHz. A frame too large for 192 kHz goes whole. */
+  g_assert_true (g_file_set_contents (DDP_LEASE, "0", -1, NULL));
+  start ("2");
+  g_object_set (sink, "index", 1, NULL);
+  push_group (0);
+  g_assert_cmpint (logged ("ddp: high bitrate on\n"), ==, 1);
+  g_assert_cmpint (bin->lease_fd, >=, 0);
+  g_assert_true (g_file_get_contents (DDP_LEASE, &lease, NULL, NULL));
+  g_assert_cmpstr (lease, ==, "2");
+  g_assert_true (holds (nth (0, TRUE), hbr_ref, 3 * DDP_HBR_BURST));
+  g_assert_true (all (nth (0, FALSE), 0x11));
+  make_big (big);
+  push (0, 32 * GST_MSECOND);
+  push_data (big, 9000, 32 * GST_MSECOND + FRAME_TIME, FALSE);
+  push (2, 32 * GST_MSECOND + 2 * FRAME_TIME);
+  es = nth (1, TRUE);
+  static const guint8 big_length[2] = { 9000 >> 8, 9000 & 0xff };
+  g_assert_cmpint (gst_buffer_get_size (es), ==, 3 * DDP_HBR_BURST);
+  g_assert_cmpint (gst_buffer_memcmp (es, 0, hbr_ref, DDP_HBR_BURST), ==, 0);
+  g_assert_cmpint (gst_buffer_memcmp (es, DDP_HBR_BURST, hbr_ref, 6), ==, 0);
+  g_assert_cmpint (gst_buffer_memcmp (es, DDP_HBR_BURST + DTS_HD_LEN_OFFSET, big_length, 2), ==, 0);
+  g_assert_cmpint (gst_buffer_memcmp (es, DDP_HBR_BURST + 20, big, 9000), ==, 0);
+  g_assert_cmpint (gst_buffer_memcmp (es, 2 * DDP_HBR_BURST, hbr_ref + 2 * DDP_HBR_BURST, DDP_HBR_BURST), ==, 0);
+  g_assert_cmpint (bin->core_only, ==, 0);
+  /* An ES buffer without bursts goes out as as many zeros. */
+  es_hold = TRUE;
+  push_group (64 * GST_MSECOND);
+  release (10 * GST_SECOND);
+  es_hold = FALSE;
+  g_assert_true (holds (nth (2, TRUE), zeros, 3 * DDP_HBR_BURST));
+  stop ();
+  g_free (lease);
+
+  /* Back to dtsdec: the lease goes with the DDP chain. */
+  start ("2");
+  push_group (0);
+  g_assert_cmpint (bin->lease_fd, >=, 0);
+  es_size = 20160;
+  push_group (32 * GST_MSECOND);
+  push_group (64 * GST_MSECOND);
+  g_assert_cmpint (logged ("ddp: dtsdec takes over: LG's ES buffer is not 24576 bytes\n"), ==, 1);
+  g_assert_cmpint (bin->lease_fd, ==, -1);
+  es_size = DDP_CHUNK;
+  stop ();
+
+  g_unlink (DDP_HBR_MARKER);
+  g_unlink (DDP_LEASE);
+  param ("es_ch", NULL); param ("es_rate", NULL); param ("es_out", NULL);
+  g_rmdir (DDP_PARAMS);
+  g_free (big);
+  g_free (zeros);
+  g_print ("ok   dtsddp: high bitrate only when asked, set up and leased; 768 kHz bursts, lease released\n");
+}
+
 int main (int argc, char **argv)
 {
   gsize in_size, ref_size;
@@ -1105,6 +1235,10 @@ int main (int argc, char **argv)
   g_assert_true (g_file_get_contents (path, (gchar **) &ref, &ref_size, NULL));
   g_free (path);
   g_assert_cmpint (ref_size, ==, DDP_CHUNK);
+  path = g_build_filename (argv[1], "ddp-dts-hbr.ref", NULL);
+  g_assert_true (g_file_get_contents (path, (gchar **) &hbr_ref, &ref_size, NULL));
+  g_free (path);
+  g_assert_cmpint (ref_size, ==, 3 * DDP_HBR_BURST);
   for (int i = 0; i < 3; i++)
     frame_at[i + 1] = frame_at[i] + dts_frame_size (dts + frame_at[i], (gint) (in_size - frame_at[i]));
   g_assert_cmpint (frame_at[3], ==, in_size);
@@ -1133,6 +1267,7 @@ int main (int argc, char **argv)
   test_fall_back ();
   test_control ();
   test_async ();
+  test_hbr ();
 
   g_ptr_array_unref (sunk);
   g_string_free (seen, TRUE);
@@ -1141,6 +1276,7 @@ int main (int argc, char **argv)
   g_free (fed_caps);
   g_free (dts);
   g_free (ref);
+  g_free (hbr_ref);
   g_unlink (DDP_MARKER);
   g_unlink (DDP_OK);
   g_unlink (LGROUTE_SINK_OK);
