@@ -42,7 +42,8 @@ Never edit a generated `payload/**` binary.
   `lgroute.c`, `lgroute.h`, `lgroute-graph.h` (linked into `libgstdtsdec.so`);
   `lgroute-control.c`, `lgroute-control.h` (linked into `libgstdtsdec.so` and
   `libgstadecswitch.so`, and built alone as `out/lgroute-control`);
-  `gstadecswitch.c`, `gstadecswitch.h`; `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
+  `gstadecswitch.c`, `gstadecswitch.h`; `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
+  `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
   `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`

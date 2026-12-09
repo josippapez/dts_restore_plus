@@ -56,10 +56,10 @@ libgstdtsdec.so
                 gst_element_register_dtsdec, gst_plugin_dtsdec_register,
                 gst_plugin_dtsdec_get_desc, gst_truehd_mat_get_type and the
                 lgroute_* / lgroute_control_* helpers
-  size        : 3472836 bytes
-  md5         : 1b9a1581fbb71c938bd80b80a10839c4
-  sha1        : 452e8c3765763d5142edeb736856b77bce8ca223
-  sha256      : 7fdb53a42738f0cf93788a7c70ca162fa65e03409de53247c6449301f3967e14
+  size        : 3472992 bytes
+  md5         : 67c1c872455cc6edd79b3618ee91916a
+  sha1        : e9be2c0d080de21f3d5589fe038d6e98c054834f
+  sha256      : 7ad839fdc1e8c2cf6e3ead012b607d9400bc5b28ed0e4912eeb1587e250b9b90
 
 lgroute-control
 ---------------
@@ -76,7 +76,7 @@ lgroute-control
   sha256      : e06579deb5f38eb9ebbd1f7a1d61995c0550ffd592c8fc30681a483e2ec1d3be
 
 switch-out/libgstadecswitch.so (built by build-switch.sh)
-  sha256      : b83b3e984b6f32aa2f21bc588c574f2a7235d5f2bad4a56c3d91641f568218df
+  sha256      : 11c47478239dcec0f851ceff46023e1e304dc13bfe952ce98a3dafd4ce0feb81
 
 Replaces libgstdtsdec.so md5 41742e9ec2ce0754724b4d260c9fc09e (NEEDED
 libdca.so.0, RUNPATH /var/lib/webosbrew/dts25/libs) + libdca.so.0 md5
@@ -238,3 +238,10 @@ eARC receiver in Pass Through, DTS-in-mp4.mp4 negotiates S32LE 6 channels with
 the marker and the 2-channel IEC 61937 core without it (the previous build sends
 the core either way); the plain decode gives the same md5 as the previous build.
 Not run on a receiver.
+
+The 2026-12-09 build (PR #63) reads the TrueHD major sync for Atmos and, on the
+native ES route only, has adecswitch correct LG's input label from "true-hd none"
+to Atmos. Rebuilding the merged source reproduced both binaries byte for byte. On
+the C5 (33.31.68) DTS-in-mp4.mp4, DTS-HD-MA-5.1.ts and .m2ts decode to the same
+md5 as the previous build (S32LE, 6 channels). TrueHD passthrough needs LG's sink
+and a receiver, so the Atmos label is not verified here.
