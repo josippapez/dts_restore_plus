@@ -76,7 +76,7 @@ lgroute-control
   sha256      : e06579deb5f38eb9ebbd1f7a1d61995c0550ffd592c8fc30681a483e2ec1d3be
 
 switch-out/libgstadecswitch.so (built by build-switch.sh)
-  sha256      : 11c47478239dcec0f851ceff46023e1e304dc13bfe952ce98a3dafd4ce0feb81
+  sha256      : 1e0f3bb10ccba94247e7bfd8bd2883758844196ed63ebf45b92910758bffbff9
 
 Replaces libgstdtsdec.so md5 41742e9ec2ce0754724b4d260c9fc09e (NEEDED
 libdca.so.0, RUNPATH /var/lib/webosbrew/dts25/libs) + libdca.so.0 md5
@@ -245,3 +245,10 @@ to Atmos. Rebuilding the merged source reproduced both binaries byte for byte. O
 the C5 (33.31.68) DTS-in-mp4.mp4, DTS-HD-MA-5.1.ts and .m2ts decode to the same
 md5 as the previous build (S32LE, 6 channels). TrueHD passthrough needs LG's sink
 and a receiver, so the Atmos label is not verified here.
+
+The 2.91.8 adecswitch build drops a truehdmat-profile message from its own decoder
+when it cannot act on it (a TrueHD fallback is pending), instead of passing it
+up to LG's pipeline bus. On the C5 (33.31.68) DTS-in-mp4.mp4 and TrueHD-5.1.mkv
+decode through adecswitch to the same md5 as the 2.91.7 build, also with a faked
+eARC receiver. The C5 cannot reach the TrueHD passthrough branch without a real
+receiver; the host test covers it.

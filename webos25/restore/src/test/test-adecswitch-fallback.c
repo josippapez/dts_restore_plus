@@ -352,6 +352,68 @@ multichannel (void)
   g_print ("Multichannel PCM: caps, 7.1 fold, LG's property and label, opt-in, speakers and stop pass\n");
 }
 
+static void
+post_profile (GstElement *decoder, gboolean atmos)
+{
+  gst_element_post_message (decoder, gst_message_new_element (GST_OBJECT (decoder),
+      gst_structure_new ("truehdmat-profile", "atmos", G_TYPE_BOOLEAN, atmos, NULL)));
+}
+
+/* truehdmat's Atmos report: LG's "none" label is rewritten to "atmos", a new
+ * stream stops that, and a report during a fallback stays off LG's bus.
+ * Uses multichannel()'s luna-send and audiosink. */
+static void
+truehd_label (void)
+{
+  gchar *log = g_build_filename (LGROUTE_RUN, "luna.log", NULL);
+  gchar *reply = g_build_filename (LGROUTE_RUN, "label", NULL);
+  const gchar *none = "{\"returnValue\":true,\"p\":[{\"codec\":\"true-hd\","
+      "\"pipelineId\":\"_t\",\"immersive\":\"none\"}]}";
+  const gchar *fixed = "\"codec\":\"true-hd\",\"immersive\":\"atmos\"";
+  GstElement *pipeline = gst_pipeline_new (NULL), *sink = gst_element_factory_make ("audiosink", NULL);
+  GstBus *bus = gst_element_get_bus (pipeline);
+  GstAdecSwitch *self = g_object_new (GST_TYPE_ADECSWITCH, NULL);
+  GstCaps *caps = gst_caps_from_string ("audio/x-true-hd,rate=48000,channels=6");
+  GstPadProbeInfo probe = { 0 };
+  GstMessage *message;
+  gst_bin_add_many (GST_BIN (pipeline), GST_ELEMENT (self), sink, NULL);
+  gst_element_set_state (pipeline, GST_STATE_PAUSED);
+  g_assert_cmpint (gst_adecswitch_plug (self, "truehdmat", caps), ==, GST_PAD_PROBE_OK);
+  int before = luna_count (log, fixed);
+
+  g_assert_true (g_file_set_contents (reply, none, -1, NULL));
+  gint serial = g_atomic_int_get (&self->label_serial);
+  post_profile (self->decoder, TRUE);
+  g_assert_cmpint (g_atomic_int_get (&self->label_serial), ==, serial + 1);
+  g_assert_true (luna_waits (log, fixed, before + 1));
+
+  post_profile (self->decoder, TRUE);
+  probe.type = GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM;
+  probe.data = gst_event_new_stream_start ("next");
+  gst_adecswitch_sink_event_probe (self->sinkpad, &probe, self);
+  gst_event_unref (GST_PAD_PROBE_INFO_EVENT (&probe));
+  g_assert_true (g_file_set_contents (reply, none, -1, NULL));
+  g_usleep (3 * LABEL_POLL_US);
+  g_assert_cmpint (luna_count (log, fixed), ==, before + 1);
+
+  self->truehd_fallback = TRUE;
+  serial = g_atomic_int_get (&self->label_serial);
+  post_profile (self->decoder, TRUE);
+  g_assert_cmpint (g_atomic_int_get (&self->label_serial), ==, serial);
+  while ((message = gst_bus_pop_filtered (bus, GST_MESSAGE_ELEMENT))) {
+    g_assert_false (gst_message_has_name (message, "truehdmat-profile"));
+    gst_message_unref (message);
+  }
+
+  g_atomic_int_inc (&self->label_serial);
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  gst_object_unref (bus);
+  gst_object_unref (pipeline);
+  gst_caps_unref (caps);
+  g_free (log); g_free (reply);
+  g_print ("TrueHD label: Atmos report corrects LG, a new stream stops it, a fallback drops it\n");
+}
+
 static gboolean
 configured_from (GstBus *bus, GstElement *element)
 {
@@ -516,6 +578,7 @@ main (int argc, char **argv)
   gst_caps_unref (caps);
   g_print ("TrueHD fallback switches on the next input, without in-chain teardown\n");
   multichannel ();
+  truehd_label ();
   lg_grant ();
   return 0;
 }

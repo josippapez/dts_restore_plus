@@ -221,6 +221,13 @@ gst_adecswitch_is_decproxy (GstElement * element)
  * value), so each Dolby track start is watched for a few seconds and corrected
  * as often as LG writes that pair. The call is the one lgroute.c makes for its
  * carrier.
+ *
+ * TrueHD gets the same correction, on the native ES route only. LG can label a
+ * TrueHD Atmos track "true-hd" with immersive "none". truehdmat reads Atmos
+ * from the stream's major sync and posts
+ * "truehdmat-profile" once the route carries the bitstream; the label is then
+ * corrected toward that report (gst_adecswitch_handle_message). A new stream
+ * or a fallback to decoding ends the correction.
  * ------------------------------------------------------------------------- */
 #ifndef LUNA_SEND
 #define LUNA_SEND "/usr/bin/luna-send"
@@ -1069,10 +1076,11 @@ gst_adecswitch_handle_message (GstBin *bin, GstMessage *message)
   GstAdecSwitch *self = GST_ADECSWITCH (bin);
   if (GST_MESSAGE_TYPE (message) == GST_MESSAGE_ELEMENT
       && gst_message_has_name (message, "truehdmat-profile")
-      && self->decoder && GST_MESSAGE_SRC (message) == GST_OBJECT (self->decoder)
-      && !g_strcmp0 (self->decoder_factory, "truehdmat") && !self->truehd_fallback) {
+      && self->decoder && GST_MESSAGE_SRC (message) == GST_OBJECT (self->decoder)) {
     gboolean atmos;
-    if (gst_structure_get_boolean (gst_message_get_structure (message), "atmos", &atmos)) {
+    /* Ours alone: during a fallback it is dropped, never left for LG's bus. */
+    if (!g_strcmp0 (self->decoder_factory, "truehdmat") && !self->truehd_fallback
+        && gst_structure_get_boolean (gst_message_get_structure (message), "atmos", &atmos)) {
       gint serial = g_atomic_int_add (&self->label_serial, 1) + 1;
       gst_adecswitch_check_label (self, serial,
           (AudioLabel) { AUDIO_CODEC_TRUEHD, atmos ? ATMOS_ABSENT : ATMOS_PRESENT },
