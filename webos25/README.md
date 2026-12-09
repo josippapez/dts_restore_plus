@@ -572,6 +572,10 @@ and DTS in MKV are unaffected.
 - DV comes from the **base layer + RPU metadata**. On firmware with a supported native
   RPU library, the HEVC parser disables the FEL residual request for this playback path
   and keeps the profile 7 signalling.
+- **Only where that parser runs.** The boot script writes `/run/dts25/p7-dv` once the
+  parser is bound, and the three demuxers signal profile 7 as Dolby Vision only while that
+  file exists. Without it (an RPU library the parser was not tested with, such as a C3 on
+  43.21.71) profile 7 plays as HDR10, as on a stock TV, instead of washed out or with bars.
 - **MP4 too (since webos25-2.44):** `qtdemux.c` has the same gate, folded the same way in
   `libgstisomp4.so`. It reads the DOVI config only from the `dvcC`/`dvvC` box, so the MKV
   `hvcE` fix has no MP4 counterpart. Verified with P7 MEL/FEL MP4s (DV badge, sound), a P8.1
@@ -585,8 +589,8 @@ and DTS in MKV are unaffected.
   [demux build report](restore/demux-out/BUILD-REPORT.txt) for the tested artifact.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
-  This can still happen when the optional parser is skipped or falls back to the stock
-  plugin, or when normalization fails and the parser passes through the original RPU.
+  This can still happen when normalization fails and the parser passes through the
+  original RPU.
 
 ## Build
 

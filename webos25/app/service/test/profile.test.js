@@ -536,7 +536,8 @@ test("registry publication must succeed before the boot hook reports APPLIED", f
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-registry-commit-"));
   var env = {
     REG: path.join(dir, "live"), REG_TMP: path.join(dir, "candidate"),
-    LOG: path.join(dir, "log"), EVENTS: path.join(dir, "events"), VERDICT: "verified"
+    LOG: path.join(dir, "log"), EVENTS: path.join(dir, "events"), VERDICT: "verified",
+    LGPARSE: "/usr/lib/gstreamer-1.0/libgstvideoparsersbad.so", P7_DV: path.join(dir, "run/p7-dv")
   };
   var script = [
     "set -u",
@@ -544,6 +545,8 @@ test("registry publication must succeed before the boot hook reports APPLIED", f
     'w25_prove_registry() { REG_MISS=qtdemux; [ "$PROOF_OK" = 1 ]; }',
     'w25_log() { :; }',
     'toast() { :; }',
+    'w25_bound() { [ "$1" = "$LGPARSE" ] && echo "$PARSER_BOUND"; }',
+    'w25_refresh_media_workers() { :; }',
     'w25_pt_stop_soft() { event stop-passthrough; }',
     'w25_drop_binds() { event unmount; }',
     'w25_reg_is_ours() { grep -q /var/lib/webosbrew "$REG"; }',
@@ -554,15 +557,17 @@ test("registry publication must succeed before the boot hook reports APPLIED", f
     publish[0]
   ].join("\n");
 
-  function check(proof, copy, restore, stdout, events, registry) {
+  function check(proof, copy, restore, stdout, events, registry, parser, marker) {
     write(env.REG, "original");
     write(env.REG_TMP, "replacement");
     write(env.EVENTS, "");
-    var result = sh(script, Object.assign({}, env, { PROOF_OK: proof, COPY_OK: copy, RESTORE_OK: restore }));
+    fs.rmSync(path.join(dir, "run"), { recursive: true, force: true });
+    var result = sh(script, Object.assign({}, env, { PROOF_OK: proof, COPY_OK: copy, RESTORE_OK: restore, PARSER_BOUND: parser || "0" }));
     assert.strictEqual(result.status, 0, result.stderr);
     assert.strictEqual(result.stdout.trim(), stdout);
     assert.deepStrictEqual(fs.readFileSync(env.EVENTS, "utf8").trim().split("\n"), events);
     assert.strictEqual(fs.readFileSync(env.REG, "utf8"), registry);
+    assert.strictEqual(fs.existsSync(env.P7_DV), !!marker, "P7 Dolby Vision marker");
   }
 
   var stop = ["stop-passthrough", "unmount"];
@@ -570,12 +575,22 @@ test("registry publication must succeed before the boot hook reports APPLIED", f
   var copyError = refusal + "could not install the regenerated plugin registry";
   try {
     check("1", "1", "1", "APPLIED=verified", ["copy"], "replacement");
+    // Our demuxers tag profile 7 as Dolby Vision only while our parser is bound.
+    check("1", "1", "1", "APPLIED=verified", ["copy"], "replacement", "1", true);
+    check("0", "1", "1", refusal + "the regenerated plugin registry failed validation (qtdemux)", stop, "original", "1", false);
     check("0", "1", "1", refusal + "the regenerated plugin registry failed validation (qtdemux)", stop, "original");
     check("1", "0", "1", copyError, ["copy"].concat(stop, "restore"), "stock");
     check("1", "0", "0", copyError + " and stock registry restoration failed", ["copy"].concat(stop, "restore"), "");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the P7 Dolby Vision marker is cleared before the demuxers are bound", function () {
+  var boot = service.w25InitScriptBody();
+  var clear = boot.indexOf('\nrm -f "$P7_DV"\n');
+  assert.ok(clear > 0, "marker is never cleared");
+  assert.ok(clear < boot.indexOf('mount -n --bind -o ro "$MYMKV" "$LGMKV"'), "marker cleared after the demuxer binds");
 });
 
 /* The generated script must resolve $APPBASE, not carry it as a literal.

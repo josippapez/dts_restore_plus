@@ -140,11 +140,24 @@ echo "=== DTS-HD patch OK (both BD DTS substreams passed on) ==="
 # Expose the HDMV TrueHD PID's AC-3 compatibility audio in PMT order.
 python3 "$(dirname "$0")/patch-hdmv-truehd-ac3.py" "$TSDEMUX"
 
+# Dolby Vision profile 7 is signalled only while the boot script has our RPU
+# parser bound (it writes /run/dts25/p7-dv then). Without that parser a P7 FEL
+# title plays washed out or with bars, so the readers keep LG's HDR10 path.
+for f in "$MKVDEMUX" "$QTDEMUX" "$TSDEMUX"; do
+  perl - "$f" <<'DV7GATE_PL'
+use strict; use warnings;
+local $/; my $f = shift; open my $fh, '<', $f or die "$f: $!"; my $s = <$fh>; close $fh;
+my $n = ($s =~ s{(\n#define GST_CAT_DEFAULT [a-z_]+\n)}{$1\n/* dts_restore_plus: P7 as Dolby Vision only while our RPU parser is bound */\nstatic gboolean\ndts_restore_p7_dv (void)\n{\n  return g_file_test ("/run/dts25/p7-dv", G_FILE_TEST_EXISTS);\n}\n}g);
+die "DV7 GATE PATCH FAILED: expected 1 GST_CAT_DEFAULT anchor in $f, got $n\n" if $n != 1;
+open my $out, '>', $f or die "$f: $!"; print $out $s; close $out;
+DV7GATE_PL
+done
+
 # Include Dolby Vision profile 7 STDL in the existing TS/M2TS HEVC caps branch.
 perl - "$TSDEMUX" <<'DV7TS_PL'
 use strict; use warnings;
 local $/; my $f = shift; open my $fh, '<', $f or die "$f: $!"; my $s = <$fh>; close $fh;
-my $n = ($s =~ s{(      case 6:\n)(?=      case 8:\n        \*caps = gst_caps_new_simple \("video/x-h265",)}{$1      case 7:\n}g);
+my $n = ($s =~ s{(      case 6:\n)(      case 8:\n)(        \*caps = gst_caps_new_simple \("video/x-h265",)}{$1      case 7:\n$2        if (dv_profile == 7 && !dts_restore_p7_dv ()) {\n          GST_DEBUG ("Dolby Vision profile 7 without our RPU parser plays as HDR10");\n          res = FALSE;\n          break;\n        }\n$3}g);
 die "DV7 TS PATCH FAILED: expected 1 HEVC caps anchor in $f, got $n\n" if $n != 1;
 open my $out, '>', $f or die "$f: $!"; print $out $s; close $out;
 DV7TS_PL
@@ -172,7 +185,7 @@ perl - "$MKVDEMUX" <<'DV7_PL'
 use strict; use warnings;
 local $/; my $f = shift; open my $fh, '<', $f or die "$f: $!"; my $s = <$fh>; close $fh;
 my $n;
-$n = $s =~ s~if \(demux->dv_profile == 7\) \{\n\s*GST_DEBUG_OBJECT \(demux,\n\s*"Dolby Vision profile 7 is not supported, but can play as HDR10\."\);\n\s*return TRUE;\n\s*\} else if \(demux->dv_profile < 7\) \{~if (demux->dv_profile <= 7) {~g;
+$n = $s =~ s~if \(demux->dv_profile == 7\) \{(\n\s*GST_DEBUG_OBJECT \(demux,\n\s*)"Dolby Vision profile 7 is not supported, but can play as HDR10\."(\);\n\s*return TRUE;\n\s*\} else if \(demux->dv_profile )< 7\) \{~if (demux->dv_profile == 7 && !dts_restore_p7_dv ()) {$1"Dolby Vision profile 7 without our RPU parser plays as HDR10."$2<= 7) {~g;
 die "DV7 PATCH FAILED: P7 HDR10 gate matched ${\($n||0)} times in $f\n" unless $n && $n == 1;
 $n = $s =~ s~(      case GST_MATROSKA_ID_BLOCKADDITIONMAPPING:\{\n)~$1        guint64 map_type = 0;\n~g;
 die "DV7 PATCH FAILED: BlockAdditionMapping case matched ${\($n||0)} times in $f\n" unless $n && $n == 1;
@@ -210,7 +223,11 @@ my $n = ($s =~ s{
       \s*"Dolby\ Vision\ profile\ 7\ is\ not\ supported,\ but\ can\ play\ as\ HDR10\."\);\n
       \s*return\ TRUE;\n
       \s*\}\ else\ if\ \(qtdemux->dv_profile\ <\ 7\)\ \{
-}{if (qtdemux->dv_profile <= 7) \{}xs);
+}{if (qtdemux->dv_profile == 7 && !dts_restore_p7_dv ()) \{
+      GST_DEBUG_OBJECT (qtdemux,
+          "Dolby Vision profile 7 without our RPU parser plays as HDR10.");
+      return TRUE;
+    \} else if (qtdemux->dv_profile <= 7) \{}xs);
 die "DV7 MP4 PATCH FAILED: expected 1 P7 gate in $f, got $n\n" if $n != 1;
 open my $out, '>', $f or die "$f: $!"; print $out $s; close $out;
 DV7MP4_PL

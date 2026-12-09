@@ -348,3 +348,26 @@ The owner reported successful playback in the following cases:
 The earlier parser (SHA-256 5ab54958adb02382b8d79fddc885cc80849a1dcdbebf30288e5a7cfb1a349e57)
 was verified on an LG G3 with local test IPK 2.7.77. A full-frame P7 title
 cleared the active area from a preceding title with RPU letterbox offsets.
+
+Dolby Vision profile 7 only while the P7 parser is bound (webos25-2.92.2)
+------------------------------------------------------------------------
+matroska-demux.c, qtdemux.c and tsdemux.c signal profile 7 as Dolby Vision
+only while /run/dts25/p7-dv exists. The boot script writes it after the
+registry commit, and only when our parser is bound over LG's. Otherwise they
+keep LG's stock HDR10 path for profile 7. A C3 on 43.21.71, whose RPU library
+the parser is not gated on, showed bars on a DV 7.6 FEL MKV in Jellyfin.
+
+  libgstmatroska.so    sha256 38c2b3907e89a3bc16ef434b4060ab517de39e1ce40b6c4f0e99a5fc4f798974  404677 bytes
+  libgstisomp4.so      sha256 d0bfa0b2d559d009ec9b7b64b5f97803f4e53701589ef56129e8e539e212203b  631500 bytes
+  libgstmpegtsdemux.so sha256 913151552c31ca411dd22e13abe122d609b52ff9d262cb4c2983f50534e2f374  273204 bytes
+
+ABI: ARM EABI5 soft-float, e_flags 0x05000200; libgstmatroska.so NEEDs
+libbz2.so.1. The same build reproduced libgstmpegpsdemux.so and
+libgstvideoparsersbad.so byte for byte.
+
+On the C5 (33.31.68), with dolby-vision-support set as LG's player sets it:
+a P7.6 MKV and MP4 came out as dolby-vision-profile 7 with the marker and
+without Dolby Vision caps without it; P8.1 MKV and MP4 stayed profile 8 both
+ways. The stock readers gave profile 7 in both cases. DTS in TS, M2TS, MP4
+and MKV, TrueHD in MKV and TrueHD in MP4 decoded to the same md5 through the
+old and new builds. The installed boot script wrote the marker on this TV.
