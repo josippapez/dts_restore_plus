@@ -52,33 +52,25 @@ jobs:
           docker version
 
       - name: Build from source
-        working-directory: webos25/restore
+        working-directory: webos25
         run: |
           set -euo pipefail
           export OUT="$RUNNER_TEMP/rebuilt/webos25/restore/$COMPONENT"
           case "$COMPONENT" in
-            out) bash build.sh ;;
-            switch-out) bash build-switch.sh ;;
-            edid-out) bash build-edid.sh ;;
+            out) bash restore/build.sh ;;
+            switch-out) bash restore/build-switch.sh ;;
+            edid-out) bash restore/build-edid.sh ;;
             truehd-out)
               docker run --rm --platform linux/arm64 \
-                -v "$PWD/build-truehd.sh:/build-truehd.sh:ro" \
+                -v "$PWD/restore/build-truehd.sh:/build-truehd.sh:ro" \
                 -v "$OUT:/out" debian:11-slim \
                 bash -euc 'mkdir -p /build; bash /build-truehd.sh'
               ;;
-            demux-out) bash build-demux.sh "$GITHUB_WORKSPACE/.ci-gstreamer" "$OUT" ;;
-            ts114-out) bash build-ts114.sh "$RUNNER_TEMP/ts114-src" "$OUT" ;;
-            gst116-out) bash build-gst116.sh ;;
-            4.4-out) bash build-4.4.sh ;;
-            kmod-out)
-              docker run --rm --platform linux/arm64 \
-                -v "$GITHUB_WORKSPACE/webos25/kmod:/kmod:ro" \
-                -v "$OUT:/out" debian:12-slim \
-                sh -euc 'apt-get update -qq
-                  apt-get install -y -qq --no-install-recommends gcc binutils python3
-                  aarch64-linux-gnu-gcc --version
-                  python3 /kmod/build.py --output /out --generation 4.4 --generation 5.4 --generation 6.12'
-              ;;
+            demux-out) bash restore/build-demux.sh "$GITHUB_WORKSPACE/.ci-gstreamer" "$OUT" ;;
+            ts114-out) bash restore/build-ts114.sh "$RUNNER_TEMP/ts114-src" "$OUT" ;;
+            gst116-out) bash restore/build-gst116.sh ;;
+            4.4-out) bash restore/build-4.4.sh ;;
+            kmod-out) bash kmod/build.sh --generation 4.4 --generation 5.4 --generation 6.12 ;;
             *) exit 2 ;;
           esac
 
