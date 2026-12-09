@@ -554,6 +554,18 @@ test("the verified set covers the G5 OLED65G56LS on firmware 43.21.96", function
   assert.strictEqual(r.stdout.trim(), "verified|LG G5 OLED65G56LS (webOS 11.2.0, firmware 43.21.96, GStreamer 1.24.10)", r.stderr);
 });
 
+test("the verified set covers the C6 OLED77C62LA on firmware 43.21.79", function () {
+  var script = [
+    initFn("w25_fp_differs"), initFn("w25_verdict"),
+    "w25_fp_get() { :; }", "w25_product_id() { echo OLED77C62LA.CEUQLJP; }",
+    "GST_MM_NOW=1.24 M_LIBAV=6f65d9b227544502e89031d3f1fc7288",
+    "M_ISOMP4=24a41b3fb814b8df8d87b4748d57541d M_MPEGTS=4c0ba70033691ff1c665f8c8356fd46f",
+    "w25_verdict", 'echo "$VERDICT|$LABEL"'
+  ].join("\n");
+  var r = sh(script);
+  assert.strictEqual(r.stdout.trim(), "verified|LG C6 OLED77C62LA (firmware 43.21.79, GStreamer 1.24.10)", r.stderr);
+});
+
 test("HD sink allowlist accepts exact tested hashes only", function () {
   var fn = initFn("w25_pt_sink_verified");
   var known = "90dba3ef32704ce4096bf1e6045d2879d0c2192d507bc04d1e8e98437f420a43";
