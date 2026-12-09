@@ -8,7 +8,7 @@ export DEBIAN_FRONTEND=noninteractive
 echo "############ STEP 1: toolchain + armel dev libs ############"
 dpkg --add-architecture armel
 # bullseye armel main was dropped from deb.debian.org (oldstable); it lives on archive.debian.org.
-# arm64 (native, for host tools) stays on deb.debian.org.
+# arm64 (native, for host tools) also uses archive.debian.org.
 # NOTE: we do NOT `apt install` armel libs — the base image ships libc6:arm64 deb11u14 but
 # archive.debian.org only has libc6:armel deb11u11; Multi-Arch:same forces exact version
 # equality, so any :armel install is unsatisfiable. Instead we DOWNLOAD the armel dev-lib
@@ -16,8 +16,8 @@ dpkg --add-architecture armel
 # which never clashes with arm64 host libs in /usr/lib/aarch64-linux-gnu). The cross toolchain
 # brings its own target libc sysroot, so no armel libc6 is needed in dpkg.
 cat > /etc/apt/sources.list <<'EOF'
-deb [arch=arm64] http://deb.debian.org/debian bullseye main
-deb [arch=arm64] http://deb.debian.org/debian-security bullseye-security main
+deb [arch=arm64] http://archive.debian.org/debian bullseye main
+deb [arch=arm64] http://archive.debian.org/debian-security bullseye-security main
 deb [arch=armel] http://archive.debian.org/debian bullseye main
 EOF
 rm -f /etc/apt/sources.list.d/* 2>/dev/null || true
