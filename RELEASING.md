@@ -6,6 +6,43 @@ then packages the committed binaries and publishes the assets. **It does not
 rebuild the `.so` from source.** The cross-compiled binaries are the source of
 truth in the repo, so they must be current *before* you tag.
 
+## CI build and release migration (proposal)
+
+The build reproducibility workflow (`.github/workflows/build.yml`) provides
+independent verification of committed binaries, even if the release process
+never changes. Publishing CI-built binaries is an optional future direction,
+proposed in [issue #64](https://github.com/josippapez/dts_restore_plus/issues/64).
+The current release process and rules below remain in effect unless the
+maintainer decides to adopt a migration.
+
+- **Current phase:** rebuild the supported native components from source and
+  compare them with the committed binaries using SHA-256. The comparison
+  script (`.github/scripts/compare-build.py`) reports reproducibility results;
+  hash mismatches are diagnostic and do not fail CI at this stage. The initial successful CI run
+  ([run 48268165642](https://github.com/shark300/dts_restore_plus/actions/runs/48268165642))
+  reported byte-for-byte matches for all 22 checked binaries and matching
+  targets for all 10 symbolic links.
+- **Proposed target state:** if adopted, publish CI-built binaries instead of
+  locally built copies. Preserve the existing ABI and compatibility checks and
+  on-device testing; publish the same artifacts that were tested. Once such a
+  migration is complete, the committed reference binaries and comparison
+  script could be removed. The maintainer would retain control of versioning
+  and release timing; ordinary builds would not automatically publish releases.
+- **Proposed checksums and provenance:** retain SHA-256 in the form of a
+  `SHA256SUMS` manifest for the generated binaries, available with the build
+  and release artifacts, so users can verify them with
+  `sha256sum -c SHA256SUMS`. Publish release package checksums and GitHub
+  artifact attestations to support integrity and build provenance verification.
+  Checksums alone do not establish build provenance or source-code safety.
+
+The inherited CX/C2 binaries in root `gst/` are outside the rebuild scope and
+remain unchanged. Kernel modules built without private firmware captures
+retain configured ABI and import checks but do not undergo firmware export
+validation in CI. These limitations should remain explicit.
+
+This section records a proposal for discussion, not an agreed migration plan
+or an implementation of the release migration.
+
 ## The rule (read this before changing anything binary-affecting)
 
 The single source of truth for the shipped binaries is:

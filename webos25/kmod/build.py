@@ -1,6 +1,11 @@
 """Build earc_route-<generation>.ko and check it against private kernel captures.
 
 usage: build.py --output DIR CAPTURE_DIR...
+       build.py --output DIR --generation NAME [--generation NAME...]
+
+The explicit generation mode builds without private captures. It retains the
+compiled ABI and import checks, but does not prove exports against a kernel.
+
 
 Each capture directory holds kernel.bin (raw arm64 Image), kallsyms.txt (live
 /proc/kallsyms, so 0x10000 below the survey capture on 6.12) and
@@ -59,8 +64,12 @@ GENERATIONS = {
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--output', type=Path, required=True)
-parser.add_argument('captures', type=Path, nargs='+')
+parser.add_argument('captures', type=Path, nargs='*')
+parser.add_argument('--generation', choices=sorted(GENERATIONS), action='append',
+                    help='Compile-only, without private firmware capture validation')
 args = parser.parse_args()
+if bool(args.captures) == bool(args.generation):
+    parser.error('provide either capture directories or --generation, not both')
 here = Path(__file__).resolve().parent
 work = args.output / 'build'
 work.mkdir(parents=True, exist_ok=True)
@@ -155,6 +164,13 @@ for capture in args.captures:
     name, expected = generation_of(capture)
     by_generation.setdefault(name, (expected, []))[1].append(capture)
 
+for name in args.generation or []:
+    generation = GENERATIONS[name]
+    size, init, exit_ = generation['abi']
+    expected = {'size': size, 'vermagic': [generation['vermagic']],
+                'init_module': init, 'cleanup_module': generation.get('exit', exit_)}
+    by_generation[name] = (expected, [])
+
 for name, (expected_abi, captures) in sorted(by_generation.items()):
     generation = GENERATIONS[name]
     size, init, exit_ = generation['abi']
@@ -204,5 +220,8 @@ for name, (expected_abi, captures) in sorted(by_generation.items()):
                 'imports': sorted(imports), 'exportsByKernelSha256': kernels}
     (args.output / ('earc_route-' + name + '.json')).write_text(json.dumps(manifest, indent=2) + '\n')
     print('Built', module, manifest['moduleSha256'])
-    print(name + ': stock ABI matched in', len(captures), 'capture(s); imports exported by every kernel:',
-          ', '.join(sorted(imports)))
+    if captures:
+        print(name + ': stock ABI matched in', len(captures), 'capture(s); imports exported by every kernel:',
+              ', '.join(sorted(imports)))
+    else:
+        print(name + ': compile-only; configured ABI and imports checked; no kernel export proof')
