@@ -1,0 +1,114 @@
+name: Build reproducibility
+
+on:
+  push:
+    branches: [main, ci/build-reproducibility]
+    paths:
+      - '.github/workflows/build.yml'
+      - '.github/scripts/compare-build.py'
+      - 'webos25/restore/**'
+      - 'webos25/kmod/**'
+  pull_request:
+    paths:
+      - '.github/workflows/build.yml'
+      - '.github/scripts/compare-build.py'
+      - 'webos25/restore/**'
+      - 'webos25/kmod/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build / ${{ matrix.output }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        output: [out, switch-out, edid-out, truehd-out, demux-out, ts114-out, gst116-out, 4.4-out, kmod-out]
+    env:
+      COMPONENT: ${{ matrix.output }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out LG GStreamer sources
+        if: matrix.output == 'demux-out'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lgstreamer/gstreamer-webos-25
+          ref: 3937f0911dd0e2b0d14364828fba5013078e4565
+          path: .ci-gstreamer
+          persist-credentials: false
+
+      - name: Prepare clean build output
+        run: |
+          mkdir -p "$RUNNER_TEMP/rebuilt/webos25/restore/$COMPONENT" "$RUNNER_TEMP/report"
+          git rev-parse HEAD > "$RUNNER_TEMP/report/source-commit.txt"
+          uname -a
+          docker version
+
+      - name: Build from source
+        working-directory: webos25/restore
+        run: |
+          set -euo pipefail
+          export OUT="$RUNNER_TEMP/rebuilt/webos25/restore/$COMPONENT"
+          case "$COMPONENT" in
+            out) bash build.sh ;;
+            switch-out) bash build-switch.sh ;;
+            edid-out) bash build-edid.sh ;;
+            truehd-out)
+              docker run --rm --platform linux/arm64 \
+                -v "$PWD/build-truehd.sh:/build-truehd.sh:ro" \
+                -v "$OUT:/out" debian:11-slim \
+                bash -euc 'mkdir -p /build; bash /build-truehd.sh'
+              ;;
+            demux-out) bash build-demux.sh "$GITHUB_WORKSPACE/.ci-gstreamer" "$OUT" ;;
+            ts114-out) bash build-ts114.sh "$RUNNER_TEMP/ts114-src" "$OUT" ;;
+            gst116-out) bash build-gst116.sh ;;
+            4.4-out) bash build-4.4.sh ;;
+            kmod-out)
+              docker run --rm --platform linux/arm64 \
+                -v "$GITHUB_WORKSPACE/webos25/kmod:/kmod:ro" \
+                -v "$OUT:/out" debian:12-slim \
+                sh -euc 'apt-get update -qq
+                  apt-get install -y -qq --no-install-recommends gcc binutils python3
+                  aarch64-linux-gnu-gcc --version
+                  python3 /kmod/build.py --output /out --generation 4.4 --generation 5.4 --generation 6.12'
+              ;;
+            *) exit 2 ;;
+          esac
+
+      - name: Compare with committed binaries
+        if: always()
+        run: |
+          reference="webos25/restore/$COMPONENT"
+          # Verify the original checkout has not been modified by the build.
+          git diff --exit-code -- "$reference"
+          git diff --cached --exit-code "$(cat "$RUNNER_TEMP/report/source-commit.txt")" -- "$reference"
+          untracked=$(git ls-files --others -- "$reference")
+          if [ -n "$untracked" ]; then
+            echo "ERROR: unexpected files in committed reference directory:"
+            printf '%s\n' "$untracked"
+            exit 1
+          fi
+          python3 .github/scripts/compare-build.py \
+            "$GITHUB_WORKSPACE/$reference" "$RUNNER_TEMP/rebuilt/$reference" \
+            "$RUNNER_TEMP/report/comparison.md" "$COMPONENT"
+
+      - name: Archive rebuilt files and reports
+        if: always()
+        run: |
+          # Tar preserves FFmpeg SONAME symlinks and executable modes.
+          tar -C "$RUNNER_TEMP/rebuilt" --exclude="./webos25/restore/$COMPONENT/build" -czf "$RUNNER_TEMP/report/rebuilt.tar.gz" .
+
+      - name: Upload comparison and build output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reproducibility-${{ matrix.output }}
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: error
