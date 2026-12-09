@@ -7,6 +7,7 @@
 static gint mixed_state = -1;
 static gchar luna_path[128];
 static int fake_unmixed (void) { return g_atomic_int_get (&mixed_state); }
+static int fake_receiver (void) { return fake_unmixed () >= 0; }
 static gboolean
 fake_contents (const gchar *name, gchar **contents, gsize *length, GError **error)
 {
@@ -21,6 +22,7 @@ fake_contents (const gchar *name, gchar **contents, gsize *length, GError **erro
 #define LUNA_SEND luna_path
 #define MULTICH_SETTLE_US 0
 #define lgroute_control_unmixed fake_unmixed
+#define lgroute_control_receiver fake_receiver
 #define g_file_get_contents fake_contents
 #include "../gstadecswitch.c"
 #undef g_file_get_contents
@@ -429,31 +431,47 @@ main (int argc, char **argv)
   /* LG's label for a Blu-ray style DD+ track. A tester's TV had the 2016 Dolby
    * Atmos demo disc's E-AC-3 JOC track as ac3 + atmos (reply copied from its
    * report) and sent stereo PCM. */
-  g_assert_true (gst_adecswitch_label_wrong ("{\"returnValue\":true,\"audioInputProperty\":"
+  const AudioLabel ac3_atmos = { AUDIO_CODEC_AC3, ATMOS_PRESENT };
+  g_assert_true (gst_adecswitch_label_matches ("{\"returnValue\":true,\"audioInputProperty\":"
       "[{\"codec\":\"ac3\",\"pipelineId\":\"_f36Fb2UGWeQAS0\",\"immersive\":\"atmos\"}]}",
-      "_f36Fb2UGWeQAS0"));
+      "_f36Fb2UGWeQAS0", ac3_atmos));
   /* A real AC-3 track, a DD+ track LG has right, our own PCM label, TrueHD Atmos. */
-  g_assert_false (gst_adecswitch_label_wrong ("{\"audioInputProperty\":[{\"codec\":\"ac3\","
-      "\"pipelineId\":\"_a\",\"immersive\":\"none\"}]}", "_a"));
-  g_assert_false (gst_adecswitch_label_wrong ("{\"audioInputProperty\":[{\"codec\":\"ac3\","
-      "\"pipelineId\":\"_a\"}]}", "_a"));
-  g_assert_false (gst_adecswitch_label_wrong ("{\"audioInputProperty\":[{\"codec\":\"eac3\","
-      "\"pipelineId\":\"_a\",\"immersive\":\"atmos\"}]}", "_a"));
-  g_assert_false (gst_adecswitch_label_wrong ("{\"audioInputProperty\":[{\"codec\":\"pcm\","
-      "\"pipelineId\":\"_a\",\"immersive\":\"none\"}]}", "_a"));
-  g_assert_false (gst_adecswitch_label_wrong ("{\"audioInputProperty\":[{\"codec\":\"true-hd\","
-      "\"pipelineId\":\"_a\",\"immersive\":\"atmos\"}]}", "_a"));
+  g_assert_false (gst_adecswitch_label_matches ("{\"audioInputProperty\":[{\"codec\":\"ac3\","
+      "\"pipelineId\":\"_a\",\"immersive\":\"none\"}]}", "_a", ac3_atmos));
+  g_assert_false (gst_adecswitch_label_matches ("{\"audioInputProperty\":[{\"codec\":\"ac3\","
+      "\"pipelineId\":\"_a\"}]}", "_a", ac3_atmos));
+  g_assert_false (gst_adecswitch_label_matches ("{\"audioInputProperty\":[{\"codec\":\"eac3\","
+      "\"pipelineId\":\"_a\",\"immersive\":\"atmos\"}]}", "_a", ac3_atmos));
+  g_assert_false (gst_adecswitch_label_matches ("{\"audioInputProperty\":[{\"codec\":\"pcm\","
+      "\"pipelineId\":\"_a\",\"immersive\":\"none\"}]}", "_a", ac3_atmos));
+  g_assert_false (gst_adecswitch_label_matches ("{\"audioInputProperty\":[{\"codec\":\"true-hd\","
+      "\"pipelineId\":\"_a\",\"immersive\":\"atmos\"}]}", "_a", ac3_atmos));
   /* Another player's track, or nothing listed. */
-  g_assert_false (gst_adecswitch_label_wrong ("{\"audioInputProperty\":[{\"codec\":\"ac3\","
-      "\"pipelineId\":\"_b\",\"immersive\":\"atmos\"}]}", "_a"));
-  g_assert_false (gst_adecswitch_label_wrong ("{\"returnValue\":true,\"audioInputProperty\":[]}", "_a"));
+  g_assert_false (gst_adecswitch_label_matches ("{\"audioInputProperty\":[{\"codec\":\"ac3\","
+      "\"pipelineId\":\"_b\",\"immersive\":\"atmos\"}]}", "_a", ac3_atmos));
+  g_assert_false (gst_adecswitch_label_matches ("{\"returnValue\":true,\"audioInputProperty\":[]}", "_a", ac3_atmos));
   /* Two players: only ours counts, and fields are not borrowed from the other. */
-  g_assert_true (gst_adecswitch_label_wrong ("{\"audioInputProperty\":[{\"codec\":\"eac3\","
+  g_assert_true (gst_adecswitch_label_matches ("{\"audioInputProperty\":[{\"codec\":\"eac3\","
       "\"pipelineId\":\"_b\",\"immersive\":\"none\"},{\"codec\":\"ac3\",\"pipelineId\":\"_a\","
-      "\"immersive\":\"atmos\"}]}", "_a"));
-  g_assert_false (gst_adecswitch_label_wrong ("{\"audioInputProperty\":[{\"codec\":\"ac3\","
+      "\"immersive\":\"atmos\"}]}", "_a", ac3_atmos));
+  g_assert_false (gst_adecswitch_label_matches ("{\"audioInputProperty\":[{\"codec\":\"ac3\","
       "\"pipelineId\":\"_b\",\"immersive\":\"atmos\"},{\"codec\":\"ac3\",\"pipelineId\":\"_a\","
-      "\"immersive\":\"none\"}]}", "_a"));
+      "\"immersive\":\"none\"}]}", "_a", ac3_atmos));
+  const AudioLabel truehd_plain = { AUDIO_CODEC_TRUEHD, ATMOS_ABSENT };
+  const AudioLabel truehd_atmos = { AUDIO_CODEC_TRUEHD, ATMOS_PRESENT };
+  const gchar *plain_reply = "{\"audioInputProperty\":[{\"codec\":\"true-hd\","
+      "\"pipelineId\":\"_a\",\"immersive\":\"none\"}]}";
+  const gchar *atmos_reply = "{\"audioInputProperty\":[{\"codec\":\"true-hd\","
+      "\"pipelineId\":\"_a\",\"immersive\":\"atmos\"}]}";
+  g_assert_true (gst_adecswitch_label_matches (plain_reply, "_a", truehd_plain));
+  g_assert_false (gst_adecswitch_label_matches (plain_reply, "_a", truehd_atmos));
+  g_assert_true (gst_adecswitch_label_matches (atmos_reply, "_a", truehd_atmos));
+  g_assert_false (gst_adecswitch_label_matches (atmos_reply, "_a", truehd_plain));
+  g_assert_false (gst_adecswitch_label_matches (atmos_reply, "_b", truehd_atmos));
+  g_assert_false (gst_adecswitch_label_matches (plain_reply, "_a",
+      (AudioLabel) { AUDIO_CODEC_UNKNOWN, ATMOS_ABSENT }));
+  g_assert_false (gst_adecswitch_label_matches (plain_reply, "_a",
+      (AudioLabel) { AUDIO_CODEC_TRUEHD, ATMOS_UNKNOWN }));
   g_assert_true (gst_element_register (NULL, "truehdmat", GST_RANK_NONE, test_decoder_get_type ()));
   g_assert_true (gst_element_register (NULL, "avdec_truehd", GST_RANK_NONE, test_decoder_get_type ()));
   GstElement *pipeline = gst_pipeline_new (NULL);
@@ -467,12 +485,25 @@ main (int argc, char **argv)
   GstCaps *caps = gst_caps_from_string ("audio/x-true-hd,rate=48000,channels=6");
   g_assert_true (gst_pad_push_event (upstream, gst_event_new_caps (caps)));
   g_assert_cmpint (gst_adecswitch_plug (self, "truehdmat", caps), ==, GST_PAD_PROBE_OK);
+  /* Exercise the probe directly: GStreamer may suppress duplicate sticky CAPS. */
+  gint serial = g_atomic_int_get (&self->label_serial);
+  GstPadProbeInfo probe = { 0 };
+  probe.type = GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM;
+  probe.data = gst_event_new_caps (caps);
+  g_atomic_int_set (&mixed_state, 1);
+  g_assert_cmpint (gst_adecswitch_sink_event_probe (self->sinkpad, &probe, self),
+      ==, GST_PAD_PROBE_OK);
+  gst_event_unref (GST_PAD_PROBE_INFO_EVENT (&probe));
+  g_atomic_int_set (&mixed_state, -1);
+  g_assert_cmpint (g_atomic_int_get (&self->label_serial), ==, serial);
+
   GstSegment segment;
   gst_segment_init (&segment, GST_FORMAT_TIME);
   g_assert_true (gst_pad_push_event (upstream, gst_event_new_segment (&segment)));
   g_assert_cmpint (gst_pad_push (upstream, gst_buffer_new_allocate (NULL, 10, NULL)), ==, GST_FLOW_OK);
   g_assert_cmpuint (hd_frames, ==, 1);
   g_assert_true (self->truehd_fallback);
+  g_assert_cmpint (g_atomic_int_get (&self->label_serial), ==, serial + 1);
   g_assert_cmpint (gst_pad_push (upstream, gst_buffer_new_allocate (NULL, 10, NULL)), ==, GST_FLOW_OK);
   g_assert_cmpuint (pcm_frames, ==, 1);
   g_assert_false (self->truehd_fallback);

@@ -120,6 +120,7 @@
 
 #include "gstdtsdec.h"
 #include "dtsdec-track.h"
+#include "truehd-atmos.h"
 
 /* webOS: LG's audiosink accepts only integer PCM (no F32/F64). Every FFmpeg
  * output format is converted to float per DRC block, then to S32LE
@@ -2170,6 +2171,8 @@ typedef struct {
   GstDtsDec parent;
   gint pending;
   gboolean synced;
+  AtmosState atmos_state;
+  AtmosState reported_atmos_state;
 } GstTruehdMat;
 typedef struct { GstDtsDecClass parent; } GstTruehdMatClass;
 G_DEFINE_TYPE (GstTruehdMat, gst_truehd_mat, GST_TYPE_DTSDEC)
@@ -2181,6 +2184,8 @@ gst_truehd_mat_start (GstAudioDecoder * decoder)
   GstDtsDec *dts = GST_DTSDEC (decoder);
   self->pending = 0;
   self->synced = FALSE;
+  self->atmos_state = ATMOS_UNKNOWN;
+  self->reported_atmos_state = ATMOS_UNKNOWN;
   dts->pt_output_ok = TRUE;
   lgroute_init (&dts->hd_route, GST_ELEMENT (dts));
   return TRUE;
@@ -2197,12 +2202,26 @@ gst_truehd_mat_stop (GstAudioDecoder * decoder)
 static gboolean
 gst_truehd_mat_set_format (GstAudioDecoder * decoder, GstCaps * caps)
 {
+  GstTruehdMat *self = (GstTruehdMat *) decoder;
   gint rate = 0;
+  self->atmos_state = ATMOS_UNKNOWN;
+  self->reported_atmos_state = ATMOS_UNKNOWN;
   if (gst_structure_has_field (gst_caps_get_structure (caps, 0), "rate")
       && (!gst_structure_get_int (gst_caps_get_structure (caps, 0), "rate", &rate)
           || (rate != 48000 && rate != 96000 && rate != 192000)))
     return FALSE;
   return TRUE;
+}
+
+static gboolean
+gst_truehd_mat_sink_event (GstAudioDecoder * decoder, GstEvent * event)
+{
+  GstTruehdMat *self = (GstTruehdMat *) decoder;
+  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START) {
+    self->atmos_state = ATMOS_UNKNOWN;
+    self->reported_atmos_state = ATMOS_UNKNOWN;
+  }
+  return GST_AUDIO_DECODER_CLASS (gst_truehd_mat_parent_class)->sink_event (decoder, event);
 }
 
 static GstFlowReturn
@@ -2243,6 +2262,29 @@ gst_truehd_mat_fallback (GstAudioDecoder * decoder)
   return gst_audio_decoder_finish_frame (decoder, NULL, result);
 }
 
+/* Preserve the PCM carrier's routing label. Report only a known, changed
+ * profile when the native ES route is ready and not suppressing the carrier. */
+static void
+gst_truehd_mat_report_profile (GstTruehdMat * self)
+{
+  GstDtsDec *dts = GST_DTSDEC (self);
+  const LgRoute *route = &dts->hd_route;
+
+  if (self->atmos_state == ATMOS_UNKNOWN
+      || self->atmos_state == self->reported_atmos_state)
+    return;
+
+  if (!route->native_es || !route->unmixed || route->failed
+      || route->slow_windows)
+    return;
+
+  self->reported_atmos_state = self->atmos_state;
+  gst_element_post_message (GST_ELEMENT (dts),
+      gst_message_new_element (GST_OBJECT (dts),
+          gst_structure_new ("truehdmat-profile", "atmos", G_TYPE_BOOLEAN,
+              self->atmos_state == ATMOS_PRESENT, NULL)));
+}
+
 static GstFlowReturn
 gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
 {
@@ -2252,6 +2294,9 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
   AVPacket packet = { 0 };
   guint8 *data = NULL;
   gint size, result;
+  AtmosState state;
+  GstFlowReturn flow;
+  gboolean carrier;
   GstBuffer *output;
 
   if (!input) {
@@ -2285,6 +2330,9 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
       return gst_audio_decoder_finish_frame (decoder, NULL, 1);
     }
   }
+  state = truehd_atmos_profile (map.data, map.size);
+  if (state != ATMOS_UNKNOWN)
+    self->atmos_state = state;
   if (avio_open_dyn_buf (&dts->spdif->pb) < 0) {
     gst_buffer_unmap (input, &map);
     return GST_FLOW_ERROR;
@@ -2309,10 +2357,14 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
   dts->pt_output_ok = dts->pt_output_ok && gst_dtsdec_passthrough_allowed (dts);
   if (!dts->pt_output_ok)
     gst_buffer_memset (output, 0, 0, size);
+  carrier = dts->pt_output_ok && dts->hd_silence >= 96000;
   gst_dtsdec_hd_lead (dts, output);
   result = self->pending;
   self->pending = 0;
-  return gst_audio_decoder_finish_frame (decoder, output, result);
+  flow = gst_audio_decoder_finish_frame (decoder, output, result);
+  if (flow == GST_FLOW_OK && carrier)
+    gst_truehd_mat_report_profile (self);
+  return flow;
 }
 
 static void
@@ -2323,6 +2375,8 @@ gst_truehd_mat_flush (GstAudioDecoder * decoder, gboolean hard)
   (void) hard;
   self->pending = 0;
   self->synced = FALSE;
+  self->atmos_state = ATMOS_UNKNOWN;
+  self->reported_atmos_state = ATMOS_UNKNOWN;
   /* Seeking resets MAT accumulation, not the already configured renderer. */
   avformat_free_context (dts->spdif);
   dts->spdif = NULL;
@@ -2354,6 +2408,7 @@ gst_truehd_mat_class_init (GstTruehdMatClass * klass)
   decoder->stop = gst_truehd_mat_stop;
   decoder->set_format = gst_truehd_mat_set_format;
   decoder->parse = gst_truehd_mat_parse;
+  decoder->sink_event = gst_truehd_mat_sink_event;
   decoder->handle_frame = gst_truehd_mat_handle_frame;
   decoder->flush = gst_truehd_mat_flush;
   decoder->getcaps = gst_truehd_mat_getcaps;

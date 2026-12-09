@@ -51,7 +51,8 @@ docker run --rm -i \
       libgstreamer1.0-dev:armel \
       libglib2.0-dev:armel >/dev/null 2>&1
 
-    cp /work/gstadecswitch.c /work/gstadecswitch.h /work/lgroute-control.c /work/lgroute-control.h /tmp/
+    cp /work/gstadecswitch.c /work/gstadecswitch.h /work/lgroute-control.c /work/lgroute-control.h \
+      /work/audio-label.h /work/atmos-state.h /tmp/
     cd /tmp
 
     export PKG_CONFIG_LIBDIR=/usr/lib/arm-linux-gnueabi/pkgconfig:/usr/share/pkgconfig
