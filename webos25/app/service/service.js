@@ -5452,7 +5452,6 @@ var HBC_INSTALL = "luna://org.webosbrew.hbchannel.service/install";
 var UPDATE_HOSTS = /(^|\.)(github\.com|githubusercontent\.com)$/;
 var VERSION_RE = /^\d+(\.\d+){1,3}$/;
 
-var pendingUpdate = null;                  // what the last checkUpdate offered
 var updateState = { running: false };      // what installUpdate has seen from HBC so far
 
 /* a.b.c versus x.y.z, number by number: 1 if a is newer, -1 if older, 0 if equal. */
@@ -5495,24 +5494,29 @@ function httpsGetText(url, timeoutMs, hops) {
   });
 }
 
-service.register("checkUpdate", function (message) {
+/* Fetches the manifest and answers what checkUpdate answers. Every call re-fetches: webOS
+ * stops this service a few seconds after a reply, so nothing from an earlier call survives
+ * to the next one. */
+function fetchOffer() {
   var current = JSON.parse(require("fs").readFileSync(__dirname + "/package.json", "utf8")).version;
-  httpsGetText(UPDATE_MANIFEST_URL, 8000).then(function (text) {
+  return httpsGetText(UPDATE_MANIFEST_URL, 8000).then(function (text) {
     var m = JSON.parse(text);
     var sha = m && m.ipkHash && m.ipkHash.sha256;
     if (!m || m.id !== APP_ID || !VERSION_RE.test(String(m.version)) ||
         m.ipkUrl !== APP_ID + "_" + m.version + "_all.ipk" || !/^[0-9a-f]{64}$/.test(String(sha))) {
       throw new Error("unexpected manifest");
     }
-    var newer = compareVersions(m.version, current) > 0;
-    var res = { returnValue: true, latest: m.version, current: current, newer: newer };
-    if (newer) {
+    var res = { returnValue: true, latest: m.version, current: current, newer: compareVersions(m.version, current) > 0 };
+    if (res.newer) {
       res.ipkUrl = UPDATE_ASSET_BASE + m.version + "/" + m.ipkUrl;
       res.ipkHash = sha;
-      pendingUpdate = { ipkUrl: res.ipkUrl, ipkHash: res.ipkHash, latest: m.version };
-    } else {
-      pendingUpdate = null;
     }
+    return res;
+  });
+}
+
+service.register("checkUpdate", function (message) {
+  fetchOffer().then(function (res) {
     message.respond(res);
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: "update check failed: " + (e.message || String(e)) });
@@ -5526,34 +5530,38 @@ function hbcInstall(args, onMsg) {
   sub.on("cancel", function () { onMsg({ cancelled: true }); });
 }
 
-/* installUpdate: {ipkUrl, ipkHash} must be exactly what checkUpdate offered. It answers
- * at once; the install runs on, and updateStatus reports it for as long as this
- * service is alive (HBC kills it when the package is replaced). */
+/* installUpdate: {ipkUrl, ipkHash} must be exactly what a fresh manifest fetch offers now.
+ * It answers once the install has started; the install runs on, and updateStatus reports
+ * it for as long as this service is alive (HBC kills it when the package is replaced). */
 service.register("installUpdate", function (message) {
   var p = message.payload || {};
-  if (!pendingUpdate || p.ipkUrl !== pendingUpdate.ipkUrl || p.ipkHash !== pendingUpdate.ipkHash) {
-    message.respond({ returnValue: false, errorText: "refused: not the update this service offered" });
-    return;
-  }
   if (updateState.running) {
     message.respond({ returnValue: false, errorText: "an update is already running" });
     return;
   }
-  updateState = { running: true, statusText: "Starting…" };
-  try {
-    hbcInstall(pendingUpdate, function (r) {
-      if (r.returnValue === false || r.cancelled && !updateState.finished) {
-        updateState = { running: false, failed: true, errorText: r.errorText || "the Homebrew Channel stopped the update" };
-      } else if (r.finished) {
-        updateState = { running: false, finished: true, statusText: r.statusText || "Finished." };
-      } else {
-        updateState = { running: true, statusText: r.statusText || updateState.statusText, progress: r.progress };
-      }
-    });
-  } catch (e) {
-    updateState = { running: false, failed: true, errorText: e.message || String(e) };
-  }
-  message.respond({ returnValue: true, started: true });
+  fetchOffer().then(function (offer) {
+    if (!offer.newer || p.ipkUrl !== offer.ipkUrl || p.ipkHash !== offer.ipkHash) {
+      message.respond({ returnValue: false, errorText: "refused: not the update this service offered" });
+      return;
+    }
+    updateState = { running: true, statusText: "Starting…" };
+    try {
+      hbcInstall(offer, function (r) {
+        if (r.returnValue === false || r.cancelled && !updateState.finished) {
+          updateState = { running: false, failed: true, errorText: r.errorText || "the Homebrew Channel stopped the update" };
+        } else if (r.finished) {
+          updateState = { running: false, finished: true, statusText: r.statusText || "Finished." };
+        } else {
+          updateState = { running: true, statusText: r.statusText || updateState.statusText, progress: r.progress };
+        }
+      });
+    } catch (e) {
+      updateState = { running: false, failed: true, errorText: e.message || String(e) };
+    }
+    message.respond({ returnValue: true, started: true });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: "update check failed: " + (e.message || String(e)) });
+  });
 });
 
 service.register("updateStatus", function (message) {

@@ -62,12 +62,10 @@ test("offline or a bad manifest fails quietly with returnValue false", async fun
   assert.strictEqual((await call(load(manifest("99.0.1", { ipkHash: { sha256: "zz" } })), "checkUpdate")).returnValue, false);
 });
 
-test("installUpdate refuses everything before a check, and any URL or hash the check did not produce", async function () {
+test("installUpdate refuses any URL or hash the manifest does not offer", async function () {
   var installs = [];
   var svc = load(manifest("99.0.1"), installs);
   var offered = { ipkUrl: BASE + "99.0.1/" + APP_ID + "_99.0.1_all.ipk", ipkHash: SHA };
-  assert.strictEqual((await call(svc, "installUpdate", offered)).returnValue, false, "no check yet");
-  await call(svc, "checkUpdate");
   assert.strictEqual((await call(svc, "installUpdate", { ipkUrl: "https://evil.example/a.ipk", ipkHash: SHA })).returnValue, false);
   assert.strictEqual((await call(svc, "installUpdate", { ipkUrl: offered.ipkUrl, ipkHash: "0".repeat(64) })).returnValue, false);
   assert.strictEqual((await call(svc, "installUpdate", {})).returnValue, false);
@@ -75,6 +73,22 @@ test("installUpdate refuses everything before a check, and any URL or hash the c
   assert.strictEqual((await call(svc, "installUpdate", offered)).returnValue, true);
   assert.strictEqual(installs.length, 1);
   assert.deepStrictEqual([installs[0].args.ipkUrl, installs[0].args.ipkHash], [offered.ipkUrl, offered.ipkHash]);
+});
+
+test("installUpdate works in a fresh service that never ran checkUpdate (webOS stops the service between calls)", async function () {
+  var installs = [];
+  var offered = await call(load(manifest("99.0.1")), "checkUpdate");
+  var res = await call(load(manifest("99.0.1"), installs), "installUpdate", { ipkUrl: offered.ipkUrl, ipkHash: offered.ipkHash });
+  assert.strictEqual(res.returnValue, true);
+  assert.strictEqual(installs.length, 1);
+});
+
+test("installUpdate refuses when the manifest no longer offers a newer version", async function () {
+  var installs = [];
+  var offered = await call(load(manifest("99.0.1")), "checkUpdate");
+  var res = await call(load(manifest(CURRENT), installs), "installUpdate", { ipkUrl: offered.ipkUrl, ipkHash: offered.ipkHash });
+  assert.strictEqual(res.returnValue, false);
+  assert.strictEqual(installs.length, 0);
 });
 
 test("updateStatus follows what the Homebrew Channel reports, and a second install waits", async function () {
