@@ -728,9 +728,34 @@
   }
 
   // Receiver extras only has a card while one of its switches does.
+  /* No empty half on More settings: with no visible card in the left column (a C1 has no Volume or app
+   * card), the "This TV" card moves left when the right column has two or more, otherwise the grid is one column. */
+  function layoutSettings() {
+    var body = document.querySelector(".screen__body--settings");
+    var left = body && body.children[0];
+    var right = body && body.children[1];
+    var tv = $("cardThisTv");
+    if (!left || !right || !tv) return;
+    var visible = function (col) {
+      for (var i = 0; i < col.children.length; i++) {
+        if (!col.children[i].hidden) return true;
+      }
+      return false;
+    };
+    if (tv.parentNode === left) right.appendChild(tv);
+    var visibleInRight = 0;
+    for (var i = 0; i < right.children.length; i++) {
+      if (!right.children[i].hidden) visibleInRight++;
+    }
+    if (!visible(left) && visibleInRight > 1) left.appendChild(tv);
+    var one = !visible(left) || !visible(right);
+    body.className = body.className.replace(/ ?screen__body--one/, "") + (one ? " screen__body--one" : "");
+  }
+
   function renderExtras() {
     var any = ["rxMultichRow", "cardDtsx", "rxHbrRow", "rxTrueHdRow"].some(function (id) { return !$(id).hidden; });
     $("cardExtras").hidden = !any;
+    layoutSettings();
   }
 
   // Calls run in order; the first refusal stops the rest and its reason is shown.

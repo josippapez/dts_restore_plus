@@ -64,7 +64,20 @@ async function render(status, homeNav, opts) {
       }
       return found;
     },
-    querySelector: function () { return null; },
+    querySelector: function (sel) {
+      if (sel !== ".screen__body--settings" || !opts.settingsLayout) return null;
+      // The two columns of More settings, holding the real card elements.
+      var body = { className: "screen__body screen__body--settings", children: [] };
+      [["cardGain", "cardAppDts"], ["cardExtras", "cardThisTv"]].forEach(function (ids) {
+        var col = { children: [], appendChild: function (c) {
+          if (c.parentNode) c.parentNode.children.splice(c.parentNode.children.indexOf(c), 1);
+          c.parentNode = col; col.children.push(c); return c; } };
+        ids.forEach(function (id) { var el = document.getElementById(id); el.parentNode = null; col.appendChild(el); });
+        body.children.push(col);
+      });
+      opts.settingsLayout.body = body;
+      return body;
+    },
     createElement: element,
     addEventListener: function (type, fn, capture) {
       if (type === "click" && capture) docClick.push(fn);
@@ -622,4 +635,17 @@ test("a TV that cannot send to a receiver gets the self-test and the clips, not 
   assert.strictEqual(page.els.tNoReceiver.hidden, false);
   assert.strictEqual(page.els.clipsBody.hidden, false);
   assert.ok(page.calls.indexOf("test {}") !== -1);
+});
+
+test("More settings has no empty column: This TV moves left when only the right column has cards", async function () {
+  var layout = {};
+  var c1 = Object.assign({}, fx("w25-c5"), { profile: "c1", supported: true });
+  await render(c1, [], { settingsLayout: layout });
+  var body = layout.body;
+  var visible = function (col) { return col.children.some(function (c) { return !c.hidden; }); };
+  assert.ok(visible(body.children[0]) && visible(body.children[1]) || / screen__body--one/.test(body.className),
+    "either both columns have a card or the grid is one column");
+  var page = await render(fx("w25-c5"), [], { settingsLayout: layout });
+  assert.ok(!/screen__body--one/.test(layout.body.className), "a C5 keeps two columns");
+  assert.strictEqual(page.els.cardThisTv.parentNode, layout.body.children[1]);
 });

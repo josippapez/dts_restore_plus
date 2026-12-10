@@ -289,6 +289,7 @@ pre code { background: none; padding: 0; }
 
 /* ---- More settings ---- */
 .screen__body--settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; align-items: start; }
+.screen__body--one { grid-template-columns: minmax(0, 1fr); }
 .col { min-width: 0; }
 .col > .card > * + * { margin-top: 12px; }
 .mixer { display: grid; grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; align-items: center; margin-top: 16px; }
