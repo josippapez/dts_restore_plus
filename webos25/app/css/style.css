@@ -93,6 +93,9 @@ html, body {
   padding: 20px 26px;
 }
 .card--wide { grid-column: 1 / -1; }
+.update-banner { grid-column: 1 / -1; border-color: var(--accent); }
+.update-banner p { margin: 0 0 8px; font-size: 24px; }
+.update-banner .muted { font-size: 20px; }
 .card h2 {
   margin: 0 0 8px;
   font-size: 28px;

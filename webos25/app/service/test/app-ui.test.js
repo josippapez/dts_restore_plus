@@ -112,7 +112,7 @@ async function press(page, id) {
   if (!e.stopped) (el.listeners.click || []).forEach(function (fn) { fn.call(el, e); });
   await settle();
 }
-function serviceCalls(page) { return page.calls.filter(function (c) { return !/^(status|getMakeupGain) /.test(c); }); }
+function serviceCalls(page) { return page.calls.filter(function (c) { return !/^(status|getMakeupGain|checkUpdate) /.test(c); }); }
 
 test("every id the app looks up is in the page", function () {
   var src = fs.readFileSync(path.join(APPDIR, "js", "app.js"), "utf8");
@@ -387,4 +387,39 @@ test("Disable and Uninstall ask for a TV reboot", async function () {
   assert.match(page.els.toast.textContent, /^DTS disabled\. Reboot the TV/);
   await click(page, "btnUninstall");
   assert.match(page.els.toast.textContent, /^Uninstalled\. Reboot the TV/);
+});
+
+var OFFER = { returnValue: true, latest: "2.93.10", current: "2.92.0", newer: true,
+  ipkUrl: "https://github.com/josippapez/dts_restore_plus/releases/download/webos25-2.93.10/x_all.ipk", ipkHash: "ab".repeat(32) };
+
+test("no update banner when the check says none is newer, or the check fails", async function () {
+  var none = await render(fx("w25-c5"), ["btnUpdate"], { answers: { checkUpdate: { returnValue: true, latest: "2.92.0", current: "2.92.0", newer: false } } });
+  // The app never touches the banner here, so the stub has not even made it.
+  var hidden = function (p) { return !p.els.updateBanner || p.els.updateBanner.hidden; };
+  assert.strictEqual(hidden(none), true);
+  assert.ok(none.calls.indexOf("checkUpdate {}") !== -1, "the check ran");
+  var failed = await render(fx("w25-c5"), ["btnUpdate"], { answers: { checkUpdate: { returnValue: false, errorText: "offline" } } });
+  assert.strictEqual(hidden(failed), true);
+  assert.doesNotMatch(failed.els.toast.textContent || "", /offline/);
+});
+
+test("a newer version shows a banner that names both versions and warns the app will close", async function () {
+  var page = await render(fx("w25-c5"), ["btnUpdate"], { answers: { checkUpdate: OFFER } });
+  assert.strictEqual(page.els.updateBanner.hidden, false);
+  assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
+  assert.strictEqual(page.els.updateCurrent.textContent, "2.92.0");
+  assert.match(HTML, /The app closes while it updates\. Open it again afterwards and press <strong>Enable<\/strong>/);
+  assert.match(HTML, /id="btnUpdate"[^>]* data-nav/);
+});
+
+test("Update now sends back exactly what the check offered, and a refusal shows on the banner", async function () {
+  var page = await render(fx("w25-c5"), ["btnUpdate"], { answers: { checkUpdate: OFFER } });
+  await click(page, "btnUpdate");
+  var sent = serviceCalls(page).filter(function (c) { return c.indexOf("installUpdate ") === 0; });
+  assert.deepStrictEqual(sent.map(function (c) { return JSON.parse(c.slice(14)); }), [{ ipkUrl: OFFER.ipkUrl, ipkHash: OFFER.ipkHash }]);
+  assert.strictEqual(page.els.btnUpdate.disabled, true);
+  var refused = await render(fx("w25-c5"), ["btnUpdate"], { answers: { checkUpdate: OFFER, installUpdate: { returnValue: false, errorText: "refused" } } });
+  await click(refused, "btnUpdate");
+  assert.match(refused.els.updateProgress.textContent, /could not start: refused/);
+  assert.strictEqual(refused.els.btnUpdate.disabled, false);
 });

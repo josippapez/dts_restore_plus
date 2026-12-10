@@ -418,6 +418,54 @@
     });
   }
 
+  /* Update banner. checkUpdate runs once after the first status load and fails quietly
+   * (offline, no release yet): the banner just stays hidden. Update now sends back exactly
+   * what checkUpdate answered, which is all the service accepts. The app is killed when
+   * the package is replaced, so the progress line only lives until then. */
+  var offeredUpdate = null;
+  var updatePoll = null;
+
+  function checkUpdate() {
+    return callService("checkUpdate", {}).then(function (res) {
+      if (!res || !res.newer || !res.ipkUrl || !res.ipkHash) return;
+      offeredUpdate = res;
+      $("updateLatest").textContent = res.latest;
+      $("updateCurrent").textContent = res.current;
+      $("updateBanner").hidden = false;
+    }).catch(function () {});
+  }
+
+  function pollUpdate() {
+    callService("updateStatus", {}).then(function (st) {
+      if (st.failed) {
+        stopUpdatePoll();
+        $("updateProgress").textContent = "The update failed: " + (st.errorText || "unknown error");
+        $("btnUpdate").disabled = false;
+        return;
+      }
+      var pct = typeof st.progress === "number" ? " " + Math.round(st.progress) + "%" : "";
+      $("updateProgress").textContent = (st.statusText || "Updating…") + pct;
+      if (st.finished) stopUpdatePoll();
+    }).catch(function () {});
+  }
+
+  function stopUpdatePoll() {
+    if (updatePoll) { clearInterval(updatePoll); updatePoll = null; }
+  }
+
+  function doUpdate() {
+    if (!offeredUpdate) return;
+    $("btnUpdate").disabled = true;
+    $("updateProgress").hidden = false;
+    $("updateProgress").textContent = "Starting the update…";
+    callService("installUpdate", { ipkUrl: offeredUpdate.ipkUrl, ipkHash: offeredUpdate.ipkHash }).then(function () {
+      updatePoll = setInterval(pollUpdate, 2000);
+    }).catch(function (err) {
+      $("updateProgress").textContent = "The update could not start: " + errText(err);
+      $("btnUpdate").disabled = false;
+    });
+  }
+
   function doEnable() {
     if (!lastSupported) { toast("Enable refused: unsupported profile", "err"); return; }
     toast("Enabling DTS…", "busy");
@@ -1204,6 +1252,7 @@
     $("btnDisable").addEventListener("click", doDisable);
     $("btnUninstall").addEventListener("click", doUninstall);
     $("btnRefresh").addEventListener("click", function () { refreshStatus(); });
+    $("btnUpdate").addEventListener("click", doUpdate);
     $("btnDetails").addEventListener("click", function () {
       var show = this.getAttribute("aria-expanded") !== "true";
       Array.prototype.slice.call(document.querySelectorAll(".details"))
@@ -1332,6 +1381,7 @@
     setFocus(start);
     refreshStatus().then(function () {
       if (start.classList.contains("is-focused")) setFocus(startFocus());
+      return checkUpdate();
     });
     loadGain();
   }
