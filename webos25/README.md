@@ -347,6 +347,7 @@ GStreamer major.minor version:
 | LG UA73 55UA73006LA (webOS 10.3.2) | 1.24.0 | `3697edfd5fbb50309c54d28f76b6fc6b` | `d79a311c3783a7498576b7a88c0c8a97` | `772fb3b29e224423035eec9e93615b23` |
 | LG UT81 75UT81006LA (webOS 10.2.2) | 1.24.0 | `5cf50dcb495ff34ced38a6ed3798d87e` | `09d6385016be02c4552e719f3a01ef52` | `b0380d3c66d382c15504b81b09ff94bd` |
 | LG C6 OLED77C62LA (firmware 43.21.79) | 1.24.10 | `6f65d9b227544502e89031d3f1fc7288` | `24a41b3fb814b8df8d87b4748d57541d` | `4c0ba70033691ff1c665f8c8356fd46f` |
+| LG B5 OLED48B5PUA (firmware 43.22.72) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `61cd58e420b151d168d8a53ac0a71c0e` | `ab6f349937c03ba95d0ebcfcb0d625e1` |
 
 A TV whose stock hashes are **not** in the table is refused by default — Enable/the boot
 hook show the probed values so they can be reported for a future entry — with an explicit
