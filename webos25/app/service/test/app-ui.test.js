@@ -338,6 +338,18 @@ test("TrueHD decoding is an experimental switch on a C1, and hidden elsewhere", 
   assert.strictEqual((await render(fx("w25-c5"))).els.rxTrueHdRow.hidden, true);
 });
 
+test("Restart TV needs a second press, and moving away resets it", async function () {
+  var page = await render(fx("c1-03.53.45-hd44"));
+  await click(page, "btnRestart");
+  assert.deepStrictEqual(serviceCalls(page), []);
+  assert.strictEqual(page.els.btnRestart.textContent, "Press again to restart now");
+  page.els.btnRestart.listeners.blur.forEach(function (fn) { fn(); });
+  assert.strictEqual(page.els.btnRestart.textContent, "Restart TV");
+  await click(page, "btnRestart");
+  await click(page, "btnRestart");
+  assert.deepStrictEqual(serviceCalls(page), ["rebootTv {}"]);
+});
+
 test("full-rate DTS-HD is a switch in the receiver card while a C1 sends DTS-HD", async function () {
   var page = await render(fx("c1-03.53.45-hd44"));
   assert.strictEqual(page.els.rxHbrRow.hidden, false);

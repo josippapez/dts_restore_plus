@@ -145,7 +145,12 @@ if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
     # registry from the last restart). So take off the earlier binds first: our own, or any
     # whose file was replaced since. The CX hook's live bind below stays.
     while { [ "$REG_LIVE" -ef "$REG_TMP" ] || hd44_unlinked "$REG_LIVE"; } && umount "$REG_LIVE" 2>/dev/null; do :; done
-    mv -f "$REG_TMP.c1" "$REG_TMP" && chmod 644 "$REG_TMP" && chown :compositor "$REG_TMP" 2>/dev/null
+    # A C1 tester's swap failed without a word: the log said registered and the old file was bound.
+    if MVERR=$(mv -f "$REG_TMP.c1" "$REG_TMP" 2>&1); then
+      chmod 644 "$REG_TMP" && chown :compositor "$REG_TMP" 2>/dev/null
+    else
+      hd44_log "WARN the new registry could not replace the old one, which stays: $MVERR"
+    fi
     if mount -n --bind "$REG_TMP" "$REG_LIVE"; then
       hd44_log "registered dtsdec in $REG_LIVE"
     else

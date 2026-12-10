@@ -133,6 +133,7 @@ var PKG_ID = "io.github.josippapez.dtsenabler.service";
 var service = new Service(PKG_ID);
 
 var HBC_EXEC = "luna://org.webosbrew.hbchannel.service/exec";
+var HBC_REBOOT = "luna://org.webosbrew.hbchannel.service/reboot";
 
 /* ---- App install tree (payload ships under the APP, not the service) ---- */
 // On webOS the app and its JS service install into SEPARATE trees, so the
@@ -3964,10 +3965,21 @@ function cxInitScriptBody() {
   ].join("\n");
 }
 
+/** Write the CX boot script from this app version. The 4.4 DTS-HD opt-in chains its own
+ *  boot script; a rewrite keeps it. */
+function cxInitScriptWrite() {
+  return [
+    'base64 -d > "' + CX_INIT_SCRIPT + '" <<\'B64EOF\'',
+    Buffer.from(cxInitScriptBody(), "utf8").toString("base64"),
+    "B64EOF",
+    'chmod 0755 "' + CX_INIT_SCRIPT + '" && log "wrote ' + CX_INIT_SCRIPT + '"',
+    '[ -f "' + HD44_DIR + '/enabled" ] && sed -i "s|^exit 0$|sh ' + HD44_INIT_SCRIPT + ' </dev/null; exit 0|" "' + CX_INIT_SCRIPT + '"'
+  ];
+}
+
 /** enable (CX): stage payload, bake registry env, write init script, hook, apply.
  *  c1: also stage the GStreamer 1.16 dtsdec, which only the C1 profile may load. */
 function cxEnable(c1) {
-  var b64 = Buffer.from(cxInitScriptBody(), "utf8").toString("base64");
   return [
     "set -u",
     APPBASE_PRELUDE,
@@ -3993,14 +4005,9 @@ function cxEnable(c1) {
     'if [ -n "${GST_REGISTRY_1_0:-}" ] && [ -f "${GST_REGISTRY_1_0:-}" ]; then',
     '  printf "BAKED_GST_REGISTRY=\\"%s\\"\\n" "$GST_REGISTRY_1_0" > "' + CX_ENV_CONF + '" && log "baked registry $GST_REGISTRY_1_0"',
     'else log "WARN: GST_REGISTRY_1_0 not in exec env; boot will rely on init-time refresh only"; : > "' + CX_ENV_CONF + '"; fi',
-    // 3. Write the init script (base64 heredoc).
-    'base64 -d > "' + CX_INIT_SCRIPT + '" <<\'B64EOF\'',
-    b64,
-    "B64EOF",
-    'chmod 0755 "' + CX_INIT_SCRIPT + '" && log "wrote ' + CX_INIT_SCRIPT + '"',
+    // 3. Write the init script.
+  ]).concat(cxInitScriptWrite(), [
     hd44RefreshSteps(),
-    // The 4.4 DTS-HD opt-in chains its own boot script; a rewrite here keeps it.
-    '[ -f "' + HD44_DIR + '/enabled" ] && sed -i "s|^exit 0$|sh ' + HD44_INIT_SCRIPT + ' </dev/null; exit 0|" "' + CX_INIT_SCRIPT + '"',
     // 4. Boot stub (exec our init script) + apply now.
     'mkdir -p "$(dirname "' + CX_HOOK + '")"',
     'if [ -L "' + CX_HOOK + '" ] || [ -e "' + CX_HOOK + '" ]; then rm -f "' + CX_HOOK + '"; fi',
@@ -4761,7 +4768,9 @@ function c1TrueHdStage() {
 }
 
 /** C1 TrueHD decoding on/off, experimental. The boot script does the rest both ways: it
- *  rescans the registry and adds or removes truehddec's rank to match what is staged. */
+ *  rescans the registry and adds or removes truehddec's rank to match what is staged. It is
+ *  rewritten first: a tester updated the app without pressing Enable and kept one from
+ *  before the switch existed. */
 function c1TrueHdSteps(on) {
   return [
     APPBASE_PRELUDE,
@@ -4774,7 +4783,7 @@ function c1TrueHdSteps(on) {
   ] : [
     'rm -f "' + C1_THD_FLAG + '"',
     'rm -rf "' + C1_THD + '"'
-  ]).concat([
+  ]).concat(cxInitScriptWrite(), [
     'sh "' + CX_INIT_SCRIPT + '" </dev/null',
     c1TrueHdProbe(),
     'echo OK'
@@ -4866,6 +4875,19 @@ service.register("setHd44Hbr", function (message) {
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* rebootTv: a real restart, through the Homebrew Channel. With Quick Start+ on, the remote's
+ * power button only puts the TV in standby, which keeps what a switch left behind. */
+service.register("rebootTv", function (message) {
+  logActionResult("reboot", "", "ok", "").then(function () {
+    service.call(HBC_REBOOT, {}, function (msg) {
+      var p = (msg && msg.payload) || {};
+      message.respond(p.returnValue === false
+        ? { returnValue: false, errorText: p.errorText || "The Homebrew Channel could not restart the TV." }
+        : { returnValue: true });
+    });
   });
 });
 

@@ -592,6 +592,24 @@
     }).catch(function (e) { toast("Uninstall failed: " + errText(e), "err"); });
   }
 
+  // A real restart: with Quick Start+ on, the remote's power button is only standby.
+  // Press twice, as it stops whatever is playing; moving away resets it.
+  var restartPending = false;
+  function restartButtonReset() {
+    restartPending = false;
+    $("btnRestart").textContent = "Restart TV";
+  }
+  function doRestart() {
+    if (!restartPending) {
+      restartPending = true;
+      $("btnRestart").textContent = "Press again to restart now";
+      return;
+    }
+    restartButtonReset();
+    toast("Restarting the TV…", "busy");
+    callService("rebootTv", {}).catch(function (e) { toast("Could not restart: " + errText(e), "err"); });
+  }
+
   function doAppDts(on) {
     toast(on ? "Turning on…" : "Turning off…", "busy");
     callService("setAppDts", { enabled: on }).then(function (res) {
@@ -1443,6 +1461,8 @@
     $("btnEnable").addEventListener("click", doEnable);
     $("btnDisable").addEventListener("click", doDisable);
     $("btnUninstall").addEventListener("click", doUninstall);
+    $("btnRestart").addEventListener("click", doRestart);
+    $("btnRestart").addEventListener("blur", restartButtonReset);
     $("btnRefresh").addEventListener("click", function () { refreshStatus(); });
     $("btnUpdate").addEventListener("click", doUpdate);
     $("btnDetails").addEventListener("click", function () {

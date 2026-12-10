@@ -161,6 +161,18 @@ test("init_4.4.sh binds the rescanned registry over one the CX hook already boun
 });
 });
 
+test("init_4.4.sh logs why the new registry could not replace the old one", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  try {
+    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    exe(path.join(tv.bin, "mv"), 'case "$2" in *.c1) echo "mv: can\'t rename \'$2\': Device or resource busy" >&2; exit 1;; esac; exec /bin/mv "$@"');
+    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.match(fs.readFileSync(path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log"), "utf8"),
+      /WARN the new registry could not replace the old one, which stays: mv: can't rename '.*registry\.bin\.c1': Device or resource busy/);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // init_4.4.sh's scan names its directories, and the CX hook's gst116 is left out on purpose
 // (its dtsdec is the one being replaced). The C1's TrueHD decoder has to be named, or
 // turning DTS-HD on would take TrueHD away again.

@@ -52,7 +52,7 @@ test("the C1's full-rate DTS-HD switch shows only while DTS-HD is picked", funct
   var on = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: true })).hbr;
   assert.deepStrictEqual([on.checked, on.text, on.cls], [true, "On", "ok"]);
   var waiting = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: false })).hbr;
-  assert.deepStrictEqual([waiting.text, waiting.cls], ["On, waiting for the kernel module. Restart the TV.", "warn"]);
+  assert.deepStrictEqual([waiting.text, waiting.cls], ["On, waiting for the kernel module. Use Restart TV in More settings.", "warn"]);
   assert.strictEqual(V.receiver(fx("c1-03.21.05")).hbr.show, false);
   assert.strictEqual(V.receiver(fx("w25-g5-webos26")).hbr.show, false);
 });

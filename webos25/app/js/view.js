@@ -264,7 +264,7 @@
     return {
       show: true,
       checked: s.hd44HbrRequested === true,
-      text: !s.hd44HbrRequested ? "Off" : s.hd44HbrReady ? "On" : "On, waiting for the kernel module. Restart the TV.",
+      text: !s.hd44HbrRequested ? "Off" : s.hd44HbrReady ? "On" : "On, waiting for the kernel module. Use Restart TV in More settings.",
       cls: s.hd44HbrRequested ? (s.hd44HbrReady ? "ok" : "warn") : null
     };
   }
@@ -275,7 +275,7 @@
     return {
       show: true,
       checked: s.c1TrueHdRequested === true,
-      text: !s.c1TrueHdRequested ? "Off" : s.c1TrueHdReady ? "On" : "On, but the decoder is not registered. Press Enable, then restart the TV.",
+      text: !s.c1TrueHdRequested ? "Off" : s.c1TrueHdReady ? "On" : "On, but the decoder is not registered. Press Enable, then Restart TV in More settings.",
       cls: s.c1TrueHdRequested ? (s.c1TrueHdReady ? "ok" : "warn") : null
     };
   }

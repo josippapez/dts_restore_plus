@@ -548,6 +548,41 @@ test("the C1 TrueHD switch stages and ranks truehddec, survives Enable, and off 
   } finally { t.done(); }
 });
 
+test("the C1 TrueHD switch rewrites a boot script from before it existed", function () {
+  var t = trueHdTv();
+  try {
+    t.steps(service.cxEnable(true));
+    var script = path.join(t.root, "var/lib/webosbrew/dtsenabler/cx/init_dts.sh");
+    // An app update without Enable leaves the old script: this one knows nothing of truehddec.
+    write(script, fs.readFileSync(script, "utf8").replace(/^THD116=.*$/mg, 'THD116=""'), 0o755);
+    assert.match(t.steps(service.c1TrueHdSteps(true)), /^OK$/m);
+    assert.match(t.state().gstcool, /^truehddec=300$/m);
+    assert.match(t.read("var/lib/webosbrew/dtsenabler/cx/init_dts.sh"), /truehd116\/libgsttruehddec\.so/);
+  } finally { t.done(); }
+});
+
+test("rebootTv restarts through the Homebrew Channel and reports its refusal", function () {
+  function reboot(payload) {
+    var called = [];
+    var m = loadService({
+      logActionResult: function () { return Promise.resolve(null); },
+      service: { call: function (uri, params, cb) { called.push(uri); cb({payload: payload}); } }
+    });
+    return new Promise(function (resolve) { m.handlers.rebootTv({payload: {}, respond: resolve}); })
+      .then(function (res) { return {res: res, called: called}; });
+  }
+  return Promise.all([
+    reboot({returnValue: true}).then(function (r) {
+      assert.deepStrictEqual(r.called, ["luna://org.webosbrew.hbchannel.service/reboot"]);
+      assert.equal(r.res.returnValue, true);
+    }),
+    reboot({returnValue: false, errorText: "Denied"}).then(function (r) {
+      assert.equal(r.res.returnValue, false);
+      assert.equal(r.res.errorText, "Denied");
+    })
+  ]);
+});
+
 test("setC1TrueHd runs on the C1 profile only", function () {
   function set(profile, stdout) {
     var m = loadService({
