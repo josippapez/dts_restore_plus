@@ -4590,8 +4590,10 @@ function w25HdOutput(out) {
 /* The current boot script carries the W25_PT mode; an older installed one
  * would ignore W25_PT and run a full apply instead. */
 function w25InitInstall() {
-  return ['base64 -d > "' + W25_INIT_SCRIPT + '" <<\'B64EOF\'',
-    Buffer.from(w25InitScriptBody(), "utf8").toString("base64"),
+  // Gzipped like Enable's copy: as plain base64 the passthrough toggle crossed the
+  // 110 KiB test margin under the hub's 128 KiB limit once the B5 row went in.
+  return ['base64 -d <<\'B64EOF\' | gzip -dc > "' + W25_INIT_SCRIPT + '"',
+    require("zlib").gzipSync(Buffer.from(w25InitScriptBody(), "utf8")).toString("base64"),
     'B64EOF',
     'chmod 0755 "' + W25_INIT_SCRIPT + '"'].join("\n");
 }
