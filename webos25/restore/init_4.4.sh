@@ -30,6 +30,9 @@ REG_TMP=$RUN/registry.bin
 REG_LIVE=${BAKED_GST_REGISTRY:-${GST_REGISTRY_1_0:-}}
 
 hd44_log() { mkdir -p "$(dirname "$LOG")" && echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
+# Link count 0: the file a bind shows was replaced after it was bound.
+# shellcheck disable=SC2046 # split ls -ld into its fields
+hd44_unlinked() { set -- $(ls -ld "$1" 2>/dev/null); [ "${2:-}" = 0 ]; }
 
 # Same file and format as webOS 25 (lgroute-control.c reads it): "<pid> <soundOutput> <digital>".
 hd44_watch() {
@@ -133,10 +136,17 @@ if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
     GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:$HD44_DIR \
     $T60 /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>>"$LOG"
   if GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>&1; then
+    # The mv replaces the file an earlier run bound, and nothing can be bound over a bind of a
+    # replaced file (ENOENT: a C1 tester's Enable failed twice and LG's player kept the
+    # registry from the last restart). So take off the earlier binds first: our own, or any
+    # whose file was replaced since. The CX hook's live bind below stays.
+    while { [ "$REG_LIVE" -ef "$REG_TMP" ] || hd44_unlinked "$REG_LIVE"; } && umount "$REG_LIVE" 2>/dev/null; do :; done
     mv -f "$REG_TMP.c1" "$REG_TMP" && chmod 644 "$REG_TMP" && chown :compositor "$REG_TMP" 2>/dev/null
-    # mv gives $REG_TMP a new inode and an existing bind keeps showing the old one: bind again.
-    mount -n --bind "$REG_TMP" "$REG_LIVE"
-    hd44_log "registered dtsdec in $REG_LIVE"
+    if mount -n --bind "$REG_TMP" "$REG_LIVE"; then
+      hd44_log "registered dtsdec in $REG_LIVE"
+    else
+      hd44_log "WARN could not bind the registry over $REG_LIVE; LG's player keeps the one from the last restart"
+    fi
   else
     rm -f "$REG_TMP.c1"
     hd44_log "WARN dtsdec did not register; DTS stays on the CX decoder"

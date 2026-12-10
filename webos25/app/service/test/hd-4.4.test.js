@@ -161,6 +161,48 @@ test("init_4.4.sh binds the rescanned registry over one the CX hook already boun
 });
 });
 
+// A second run in the same boot (Enable, an app update) replaces the file its first run bound.
+// Nothing can be bound over a bind of a replaced file, so a C1 tester's Enable failed with ENOENT
+// and LG's player kept the boot registry. The earlier binds come off first; the CX one stays.
+test("init_4.4.sh takes its own and replaced registry binds off before binding again", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r, bin = tv.bin, live = tv.live;
+  var reg = path.join(r, "run/dts25/registry.bin"), state = path.join(r, "stale");
+  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var read = function (f) { return fs.existsSync(f) ? fs.readFileSync(f, "utf8") : ""; };
+  var boot = function () {
+    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+  };
+  try {
+    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + live + '"\n');
+    // A replaced file shows 0 links through its bind; each umount takes the top bind off.
+    exe(path.join(bin, "ls"), 'n=$(cat "' + state + '" 2>/dev/null || echo 0); if [ "$2" = "' + live + '" ] && [ "$n" -gt 0 ]; then echo "-rw-r--r-- 0 root root 5 Jan 1 00:00 $2"; else exec /bin/ls "$@"; fi');
+    exe(path.join(bin, "umount"), 'echo "umount $1" >> "' + r + '/binds"; n=$(cat "' + state + '" 2>/dev/null || echo 0)\n' +
+      'if [ "$n" -gt 0 ]; then echo $((n - 1)) > "' + state + '"; elif [ "$1" -ef "' + reg + '" ]; then rm -f "$1"; echo cx > "$1"; else exit 1; fi');
+
+    // The tester's TV: two binds whose files were replaced, the CX hook's live bind under them.
+    fs.mkdirSync(path.dirname(reg), {recursive: true});
+    write(state, "2");
+    boot();
+    assert.strictEqual(read(path.join(r, "binds")), "umount " + live + "\numount " + live + "\n" + reg + " " + live + "\n");
+    assert.match(read(log), /registered dtsdec in /);
+
+    // Our own live bind on top: off, then the new one on.
+    fs.rmSync(path.join(r, "binds"));
+    fs.rmSync(live);
+    fs.linkSync(reg, live);
+    boot();
+    assert.strictEqual(read(path.join(r, "binds")), "umount " + live + "\n" + reg + " " + live + "\n");
+
+    // Only the CX hook's bind: left alone. A failed bind is logged as one.
+    fs.rmSync(path.join(r, "binds"));
+    exe(path.join(bin, "mount"), "exit 1");
+    boot();
+    assert.strictEqual(read(path.join(r, "binds")), "");
+    assert.match(read(log), /WARN could not bind the registry over /);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // dtsddp drives LG's E-AC-3 decoder: only the analysed firmware reaches it. A C1 tester's DTS-HD
 // played with it, so it no longer waits for the test marker.
 test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and a tester can turn it off", function () {
