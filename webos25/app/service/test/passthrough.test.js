@@ -240,6 +240,115 @@ test("the eARC receiver's own format list decides whether DTS is decoded on the 
   }
 });
 
+/* #71: a Samsung HW-Q70T lists DTS, DD, DD+, TrueHD and PCM, so its list looks like a
+ * Sonos Beam Gen 2's, yet it plays DTS-HD and DTS:X. "My receiver plays DTS-HD anyway"
+ * (the rx-plays-dtshd marker) keeps the watcher from writing decode-dts. */
+var Q70T = '{"arcActivation":"eARC","advancedEarcCapability":[{"audioCodingType":"DTS","maxChannelNumber":8,"hexSAD":"3f1ec0"},{"audioCodingType":"DD","maxChannelNumber":8,"hexSAD":"170750"},{"audioCodingType":"DD+","maxChannelNumber":8,"hexSAD":"570703"},{"audioCodingType":"TrueHD","maxChannelNumber":8,"hexSAD":"677f00"},{"audioCodingType":"PCM","maxChannelNumber":8,"hexSAD":"0f7f07"},{"audioCodingType":"PCM","maxChannelNumber":2,"hexSAD":"097f07"}],"returnValue":true}';
+
+test("with the receiver-plays-DTS-HD marker on, the follower never writes decode-dts and removes it", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-rx-plays-"));
+  try {
+    var flag = path.join(dir, "decode-dts"), marker = path.join(dir, "rx-plays-dtshd");
+    var fns = ['w25_log() { echo "LOG $*"; }', "RX_DECODE='" + flag + "'", "RX_PLAYS_HD='" + marker + "'",
+      initFn("w25_rx_dtshd"), initFn("w25_rx_apply")].join("\n");
+    var apply = function (reply) {
+      var r = sh(fns + '\nw25_rx_apply "$(w25_rx_dtshd "$RX_REPLY")"', {RX_REPLY: reply});
+      assert.strictEqual(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    // Off (no marker): the Q70T's list is treated like the Beam's, as before.
+    assert.match(apply(Q70T), /LOG receiver lists no DTS-HD/);
+    assert.ok(fs.existsSync(flag));
+    // On: a marker left by an earlier reply is removed, and no reply writes it again.
+    write(marker);
+    assert.match(apply(Q70T), /LOG DTS-HD override on/);
+    assert.ok(!fs.existsSync(flag));
+    assert.strictEqual(apply(Q70T), "", "nothing to remove, nothing logged");
+    assert.strictEqual(apply(BEAM_GEN2), "");
+    assert.strictEqual(apply(DTSHD_RX), "");
+    assert.strictEqual(apply(NO_RX), "");
+    assert.ok(!fs.existsSync(flag), "no reply writes decode-dts while the override is on");
+    // Off again: the next reply decides as it always did.
+    fs.unlinkSync(marker);
+    assert.match(apply(BEAM_GEN2), /LOG receiver lists no DTS-HD/);
+    assert.ok(fs.existsSync(flag));
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test("setRxPlaysDtshd writes or removes the marker, survives a restart, and restarts the watcher on off", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-rx-plays-steps-"));
+  try {
+    var bin = path.join(dir, "bin"), calls = path.join(dir, "calls");
+    fs.mkdirSync(bin);
+    write(path.join(bin, "setsid"), '#!/bin/sh\nshift 2\necho "start" >> ' + calls + '\necho "1 external_arc passThrough" > ' + dir + '/sound-output\n');
+    write(path.join(bin, "sh"), '#!/bin/sh\necho "$W25_PT" >> ' + calls + "\n");
+    write(path.join(bin, "base64"), "#!/bin/sh\ncat\n");
+    fs.readdirSync(bin).forEach(function (f) { fs.chmodSync(path.join(bin, f), 0o755); });
+    var run = function (script) {
+      return spawnSync("/bin/sh", ["-c", script.split("/var/lib/webosbrew/dts25").join(dir).split("/run/dts25").join(dir)],
+        {encoding: "utf8", env: Object.assign({}, process.env, {PATH: bin + ":" + process.env.PATH})});
+    };
+    var log = function () {
+      var l = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n").filter(Boolean) : [];
+      fs.rmSync(calls, {force: true});
+      return l;
+    };
+    write(path.join(dir, "decode-dts"));
+    var r = run(service.w25RxPlaysDtshdSteps(true));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^RX_PLAYS_DTSHD=1$/m);
+    assert.match(r.stdout, /^DECODE_DTS=0$/m);
+    assert.ok(fs.existsSync(path.join(dir, "rx-plays-dtshd")));
+    assert.ok(!fs.existsSync(path.join(dir, "decode-dts")));
+    // The marker is a file under the persistent folder: a repeat changes nothing.
+    assert.match(run(service.w25RxPlaysDtshdSteps(true)).stdout, /^RX_PLAYS_DTSHD=1$/m);
+    log();
+    // Off with the watcher wanted: marker gone, watcher restarted so the follower decides again.
+    write(path.join(dir, "passthrough"));
+    assert.match(run(service.w25RxPlaysDtshdSteps(false)).stdout, /^RX_PLAYS_DTSHD=0$/m);
+    assert.ok(!fs.existsSync(path.join(dir, "rx-plays-dtshd")));
+    var l = log();
+    assert.deepStrictEqual(l, ["stop", "start"]);
+    // Off with nothing wanting the watcher: it is not started.
+    fs.unlinkSync(path.join(dir, "passthrough"));
+    run(service.w25RxPlaysDtshdSteps(false));
+    assert.deepStrictEqual(log(), []);
+    assert.ok(Buffer.byteLength(JSON.stringify({command: service.w25RxPlaysDtshdSteps(true)})) < 110 * 1024);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test("setRxPlaysDtshd answers only on webOS 25, and status reports the marker", function () {
+  function mocked(profile, stdout) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return function (method, payload) {
+      return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
+    };
+  }
+  var w25 = "webos25-armel-gst124";
+  return Promise.all([
+    mocked(w25, "RX_PLAYS_DTSHD=1\nDECODE_DTS=0\n")("setRxPlaysDtshd", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.strictEqual(res.enabled, true);
+    }),
+    mocked(w25, "RX_PLAYS_DTSHD=0\n")("setRxPlaysDtshd", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
+    }),
+    mocked("webos6-armel-gst116", "RX_PLAYS_DTSHD=1\n")("setRxPlaysDtshd", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false);
+    }),
+    mocked(w25, "HD_FLAG=1\nRX_PLAYS_DTSHD=1\n")("status").then(function (s) { assert.strictEqual(s.rxPlaysDtshd, true); }),
+    mocked(w25, "HD_FLAG=1\nRX_PLAYS_DTSHD=0\n")("status").then(function (s) { assert.strictEqual(s.rxPlaysDtshd, false); })
+  ]);
+});
+
 /* #59: a Klipsch Flexus Core 200 lists DD, DD+, MAT, TrueHD and PCM but no DTS, so
  * with only "DTS" on the core went out and played as hiss. A list without DTS in
  * any form sets rx-no-dts, which makes dtsdec decode DTS while TrueHD still goes out. */

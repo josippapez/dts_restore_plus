@@ -420,7 +420,8 @@ var W25_COMPAT_SH = [
   "#   75 the generated gstcool.conf has adecswitch=320 in [rank] and adecswitch=0 in",
   "#      [sw_decoder], so it is ranked in LG's playbin3 pipelines only. Enable writes",
   "#      that file, so this stamp asks for one Enable after the update.",
-  "W25_GATE_VERSION=75",
+  "#   76 rx-plays-dtshd: the watcher writes no decode-dts (issue #71).",
+  "W25_GATE_VERSION=76",
   "FP=/var/lib/webosbrew/dts25/stock.fp",
   "# Where the installed copy of THIS script lives, and the boot hook that symlinks",
   "# to it. Named here, in the shared block, so the read-only probe can fingerprint",
@@ -1205,7 +1206,10 @@ var W25_INIT_MAIN = [
   "# DTS:X. A list without it means dtsdec decodes DTS on the TV (its decode-dts",
   "# marker, read when a DTS track starts) while TrueHD still goes out. An empty",
   "# list (no receiver yet, eARC not up) leaves the last decision as it is.",
+  "# rx-plays-dtshd (the app's \"My receiver plays DTS-HD anyway\", issue #71): a Samsung",
+  "# HW-Q70T plays DTS-HD without listing it, so the watcher leaves decode-dts alone.",
   "RX_DECODE=/var/lib/webosbrew/dts25/decode-dts",
+  "RX_PLAYS_HD=/var/lib/webosbrew/dts25/rx-plays-dtshd",
   "# Prints yes, no or unknown for one getARCState reply.",
   "w25_rx_dtshd() {",
   "  sads=$(printf '%s\\n' \"$1\" | sed -n 's/.*\"advancedEarcCapability\" *: *\\[\\([^]]*\\)\\].*/\\1/p')",
@@ -1220,6 +1224,11 @@ var W25_INIT_MAIN = [
   "  fi",
   "}",
   "w25_rx_apply() {",
+  "  if [ -f \"$RX_PLAYS_HD\" ]; then",
+  "    [ -f \"$RX_DECODE\" ] || return 0",
+  "    rm -f \"$RX_DECODE\" && w25_log \"DTS-HD override on: DTS goes to the receiver\"",
+  "    return 0",
+  "  fi",
   "  case $1 in",
   "    no)",
   "      [ -f \"$RX_DECODE\" ] && return 0",
@@ -4082,6 +4091,7 @@ function w25StatusProbe() {
     'echo "HD_FLAG=$([ -f ' + W25_HD_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',
     w25HdReadinessSteps(),
     // Only while the watcher is alive: dtsdec ignores the file otherwise too.
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
@@ -4383,6 +4393,7 @@ service.register("status", function (message) {
         base.passthroughHdRequested = kv.HD_FLAG === "1";
         base.decodeDtsRequested = kv.DECODE_DTS === "1";
         base.multichRequested = kv.MULTICH === "1";
+        base.rxPlaysDtshd = kv.RX_PLAYS_DTSHD === "1";
         base.multichToReceiver = base.multichRequested && w25MultichOutput(kv.PT_OUT);
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
@@ -4618,6 +4629,9 @@ var W25_HD_FLAG = W25_DEST + "/passthrough-hd";
 /* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. The boot
  * watcher writes it when the eARC receiver lists no DTS-HD (init_dts25.sh, w25_rx_follow). */
 var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
+/* "My receiver plays DTS-HD anyway" (issue #71): while this exists the watcher never writes
+ * decode-dts and removes it (init_dts25.sh, w25_rx_apply). */
+var W25_RX_PLAYS_DTSHD_FLAG = W25_DEST + "/rx-plays-dtshd";
 /* adecswitch sends decoded 5.1/7.1 to an ARC/eARC receiver as multichannel PCM while this exists. */
 var W25_MULTICH_FLAG = W25_DEST + "/multich";
 
@@ -4714,6 +4728,18 @@ function w25MultichSteps(on) {
       : 'rm -f ' + W25_MULTICH_FLAG + '\n[ -f ' + W25_PT_FLAG + ' ] || W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1',
     'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
+    "exit 0"
+  ].join("\n");
+}
+
+/* On: the marker goes in and decode-dts goes out now. Off: the marker goes and a running
+ * watcher restarts, so its follower reads the receiver's list again and applies it. */
+function w25RxPlaysDtshdSteps(on) {
+  return ["set -u", w25InitInstall(),
+    on ? ': > ' + W25_RX_PLAYS_DTSHD_FLAG + '\nrm -f ' + W25_DECODE_DTS_FLAG
+      : 'rm -f ' + W25_RX_PLAYS_DTSHD_FLAG + '\nif [ -f ' + W25_PT_FLAG + ' ] || [ -f ' + W25_MULTICH_FLAG + ' ]; then\nW25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1\n' + W25_PT_START + '\nfi',
+    'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     "exit 0"
   ].join("\n");
 }
@@ -4958,6 +4984,31 @@ service.register("setMultich", function (message) {
   });
 });
 
+/* setRxPlaysDtshd: {enabled:boolean}. webOS 25 only: the watcher that follows the receiver is there. */
+service.register("setRxPlaysDtshd", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "This switch is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25RxPlaysDtshdSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.RX_PLAYS_DTSHD !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("rx-plays-dtshd", d.profile, want ? "on" : "off", "");
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: want ? "On: DTS-HD goes to the receiver whatever its list says, from the next video."
+          : "Off: DTS is decoded on the TV again when the receiver lists no DTS-HD." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
 /* setAppDts: {enabled:boolean}. webOS 25 only -- the C2/G2 payload has no
  * TrueHD decoder and its own gate is a different mechanism entirely. */
 service.register("setAppDts", function (message) {
@@ -5002,7 +5053,8 @@ function dtsxProbeLines() {
     'echo "DTSX_UNIT=$(systemctl show -p EnvironmentFiles arccontroller 2>/dev/null | grep -qF ' + ARC_ENV + ' && echo 1 || echo 0)"',
     'echo "DTSX_ENV=$(if [ ! -e ' + ARC_ENV + ' ]; then echo none; elif grep -q libearcdtsx ' + ARC_ENV + '; then echo ours; else echo other; fi)"',
     'echo "DTSX_HOOKED=$(grep -q libearcdtsx /proc/$(pidof arccontroller | cut -d" " -f1)/maps 2>/dev/null && echo 1 || echo 0)"',
-    'echo "DTSX_STATE=$(head -n1 ' + DTSX_STATE + ' 2>/dev/null)"'
+    'echo "DTSX_STATE=$(head -n1 ' + DTSX_STATE + ' 2>/dev/null)"',
+    'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"'
   ];
 }
 function addDtsxFields(res, kv) {
@@ -5011,6 +5063,7 @@ function addDtsxFields(res, kv) {
   res.dtsxForeign = kv.DTSX_ENV === "other";
   res.dtsxActive = kv.DTSX_HOOKED === "1";
   res.dtsxState = kv.DTSX_STATE || "";
+  res.rxPlaysDtshd = kv.RX_PLAYS_DTSHD === "1";
   return res;
 }
 
@@ -5055,7 +5108,11 @@ function dtsxSummary(want, kv) {
   if (!want) return kv.DTSX_HOOKED === "1" ? "Could not turn it off. Press Turn off again." : "Off: the receiver's own list is used again.";
   var state = kv.DTSX_STATE || "";
   if (state.indexOf("dtsx") === 0) return "On: the receiver lists DTS:X now, so DTS:X goes to it unmixed.";
-  if (state.indexOf("off:") === 0) return "On, but the receiver lists no DTS-HD, so there is nothing to change.";
+  if (state.indexOf("off:") === 0) {
+    return kv.RX_PLAYS_DTSHD === "1"
+      ? "On, but the receiver lists no DTS-HD, so there is no DTS:X bit to set. DTS-HD still goes to it because \"My receiver plays DTS-HD anyway\" is on."
+      : "On, but the receiver lists no DTS-HD, so this adds no DTS:X bit. If it plays DTS-HD anyway, turn on \"My receiver plays DTS-HD anyway\" under Sound to your receiver.";
+  }
   return "On. It applies once an eARC receiver sends its capabilities.";
 }
 

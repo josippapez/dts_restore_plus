@@ -232,7 +232,7 @@ for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
-for f in passthrough passthrough-hd multich appdts.enabled; do
+for f in passthrough passthrough-hd multich rx-plays-dtshd appdts.enabled; do
   [ -e "$D/$f" ] && echo "optin_$f=on" || echo "optin_$f=off"
 done
 sound_output() {

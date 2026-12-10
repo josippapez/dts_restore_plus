@@ -628,6 +628,12 @@
       $("multich").disabled = receiverBusy;
       setVal("sMultich", r.multich.text, r.multich.cls);
     }
+    $("rxPlaysDtshdRow").hidden = !r.rxPlaysDtshd.show;
+    if (r.rxPlaysDtshd.show) {
+      $("rxPlaysDtshd").checked = r.rxPlaysDtshd.checked;
+      $("rxPlaysDtshd").disabled = receiverBusy;
+      setVal("sRxPlaysDtshd", r.rxPlaysDtshd.text, r.rxPlaysDtshd.cls);
+    }
     $("rxHbrRow").hidden = !r.hbr.show;
     if (r.hbr.show) {
       $("hbr").checked = r.hbr.checked;
@@ -1294,6 +1300,10 @@
     $("multich").addEventListener("change", function () {
       runPlan([{ method: "setMultich", params: { enabled: this.checked } }],
         this.checked ? "Turning on 5.1 PCM…" : "Turning off 5.1 PCM…");
+    });
+    $("rxPlaysDtshd").addEventListener("change", function () {
+      runPlan([{ method: "setRxPlaysDtshd", params: { enabled: this.checked } }],
+        this.checked ? "Sending DTS-HD to the receiver…" : "Letting the TV decode DTS again…");
     });
     $("hbr").addEventListener("change", function () {
       runPlan([{ method: "setHd44Hbr", params: { enabled: this.checked } }],

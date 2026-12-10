@@ -144,7 +144,8 @@ EXPECT_GST=1.24
 #   75 the generated gstcool.conf has adecswitch=320 in [rank] and adecswitch=0 in
 #      [sw_decoder], so it is ranked in LG's playbin3 pipelines only. Enable writes
 #      that file, so this stamp asks for one Enable after the update.
-W25_GATE_VERSION=75
+#   76 rx-plays-dtshd: the watcher writes no decode-dts (issue #71).
+W25_GATE_VERSION=76
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -926,7 +927,10 @@ PT_PID=$PT_RUN/watcher.pid
 # DTS:X. A list without it means dtsdec decodes DTS on the TV (its decode-dts
 # marker, read when a DTS track starts) while TrueHD still goes out. An empty
 # list (no receiver yet, eARC not up) leaves the last decision as it is.
+# rx-plays-dtshd (the app's "My receiver plays DTS-HD anyway", issue #71): a Samsung
+# HW-Q70T plays DTS-HD without listing it, so the watcher leaves decode-dts alone.
 RX_DECODE=/var/lib/webosbrew/dts25/decode-dts
+RX_PLAYS_HD=/var/lib/webosbrew/dts25/rx-plays-dtshd
 # Prints yes, no or unknown for one getARCState reply.
 w25_rx_dtshd() {
   sads=$(printf '%s\n' "$1" | sed -n 's/.*"advancedEarcCapability" *: *\[\([^]]*\)\].*/\1/p')
@@ -941,6 +945,11 @@ w25_rx_dtshd() {
   fi
 }
 w25_rx_apply() {
+  if [ -f "$RX_PLAYS_HD" ]; then
+    [ -f "$RX_DECODE" ] || return 0
+    rm -f "$RX_DECODE" && w25_log "DTS-HD override on: DTS goes to the receiver"
+    return 0
+  fi
   case $1 in
     no)
       [ -f "$RX_DECODE" ] && return 0

@@ -237,6 +237,17 @@
     };
   }
 
+  /** Shown where the boot watcher can decode DTS on the TV for a receiver that lists no DTS-HD. */
+  function rxPlaysDtshdView(s) {
+    var on = s.rxPlaysDtshd === true;
+    return {
+      show: kind(s) === "w25" && !!s.passthroughRequested && !!s.passthroughHdRequested,
+      checked: on,
+      text: on ? "On. DTS-HD goes to the receiver" : "Off. The TV decodes DTS when the receiver lists no DTS-HD",
+      cls: on ? "ok" : null
+    };
+  }
+
   /** The C1's full-rate DTS-HD switch, shown while DTS-HD is picked. */
   function hbrView(s, ch) {
     if (ch !== "dtshd") return { show: false };
@@ -303,6 +314,7 @@
       now: nowLine(s, ch),
       notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
       multich: k === "w25" ? multichView(s) : { show: false },
+      rxPlaysDtshd: rxPlaysDtshdView(s),
       hbr: k === "c1" ? hbrView(s, ch) : { show: false },
       c1TrueHd: k === "c1" ? c1TrueHdView(s) : { show: false },
       kmodTry: k === "w25" && !!s.kmodCanTry && ch !== "dtshd" && out === EARC_PT,
@@ -380,7 +392,10 @@
     if (!s.dtsxRequested) return ["Off", null];
     var state = s.dtsxState || "";
     if (state.indexOf("dtsx") === 0) return ["On. The receiver lists DTS:X now", "ok"];
-    if (state.indexOf("off:") === 0) return ["On, but the receiver lists no DTS-HD", "warn"];
+    if (state.indexOf("off:") === 0) {
+      return s.rxPlaysDtshd ? ["On, but the receiver lists no DTS-HD, so there is no DTS:X bit to set. DTS-HD still goes to it", "warn"]
+        : ["On, but the receiver lists no DTS-HD, so this adds no DTS:X bit", "warn"];
+    }
     return ["On. Waiting for an eARC receiver", "ok"];
   }
 

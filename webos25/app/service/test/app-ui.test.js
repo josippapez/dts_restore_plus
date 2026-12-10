@@ -286,6 +286,26 @@ test("5.1 PCM is a switch in the receiver card on webOS 25 only", async function
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxMultichRow.hidden, true);
 });
 
+test("My receiver plays DTS-HD anyway: off by default, shown with DTS-HD on webOS 25, calls the service", async function () {
+  var s = fx("w25-c5");
+  s.passthroughRequested = true; s.passthroughHdRequested = true;
+  var page = await render(s);
+  assert.strictEqual(page.els.rxPlaysDtshdRow.hidden, false);
+  assert.strictEqual(page.els.rxPlaysDtshd.checked, false);
+  assert.match(page.els.sRxPlaysDtshd.textContent, /^Off/);
+  page.els.rxPlaysDtshd.checked = true;
+  page.els.rxPlaysDtshd.listeners.change.forEach(function (fn) { fn.call(page.els.rxPlaysDtshd); });
+  await settle();
+  assert.deepStrictEqual(serviceCalls(page), ['setRxPlaysDtshd {"enabled":true}']);
+  var on = (await render(Object.assign({}, s, { rxPlaysDtshd: true }))).els;
+  assert.strictEqual(on.rxPlaysDtshd.checked, true);
+  assert.match(on.sRxPlaysDtshd.textContent, /^On/);
+  // Only where the follower applies: DTS-HD passthrough on, webOS 25.
+  assert.strictEqual((await render(Object.assign({}, s, { passthroughHdRequested: false }))).els.rxPlaysDtshdRow.hidden, true);
+  assert.strictEqual((await render(Object.assign({}, s, { passthroughRequested: false }))).els.rxPlaysDtshdRow.hidden, true);
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxPlaysDtshdRow.hidden, true);
+});
+
 test("TrueHD decoding is an experimental switch on a C1, and hidden elsewhere", async function () {
   var s = fx("c1-03.53.45-hd44");
   s.c1TrueHdAvailable = true;

@@ -629,8 +629,13 @@ The boot-script side is `restore/init_dts25.sh`.
     `/<32 hex token>` (a page with Download, Copy and a link to new issues) and
     `/<token>/report.txt`, and exits after 10 minutes. A new report stops the old server.
     The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
-- No switch for receivers without DTS-HD: the boot watcher writes the `decode-dts` flag
-  when the eARC receiver lists no DTS-HD, so TrueHD still goes to it and DTS is decoded.
+- The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD, so
+  TrueHD still goes to it and DTS is decoded. Some receivers play DTS-HD without listing it
+  (a Samsung HW-Q70T, issue #71), so **My receiver plays DTS-HD anyway** in the receiver card
+  (webOS 25, shown with DTS-HD on, off by default) writes the `rx-plays-dtshd` flag: the watcher
+  then writes no `decode-dts` and removes it. Turning it off restarts the watcher, which reads
+  the receiver's list again. The DTS:X switch's summary says the same when the receiver lists
+  no DTS-HD: the DTS:X hook only sets a bit on an existing DTS-HD descriptor, so it adds nothing there.
 - **Send decoded sound as 5.1 PCM (experimental)**: a switch in the receiver card on
   webOS 25. It writes the `multich` flag and starts the sound-output watcher, whatever the
   receiver choice. While the output is ARC/eARC with Digital Sound Output on Pass Through or

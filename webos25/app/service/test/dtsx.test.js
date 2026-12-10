@@ -127,6 +127,14 @@ test("setDtsx says what the receiver's list now says", async function () {
   r = await answer(on + "DTSX_STATE=off: the receiver lists no DTS-HD\n");
   assert.equal(r.returnValue, true);
   assert.match(r.summary, /lists no DTS-HD/);
+  // The hook only sets a bit on an existing DTS-HD descriptor, so with none it changes
+  // nothing whatever the override says; the summary says which switch to use instead.
+  assert.match(r.summary, /adds no DTS:X bit/);
+  assert.match(r.summary, /My receiver plays DTS-HD anyway/);
+  assert.doesNotMatch(r.summary, /nothing to change/);
+  r = await answer(on + "DTSX_STATE=off: the receiver lists no DTS-HD\nRX_PLAYS_DTSHD=1\n");
+  assert.match(r.summary, /no DTS:X bit to set/);
+  assert.match(r.summary, /still goes to it/);
   r = await answer("ERROR=other\nDTSX_UNIT=1\nDTSX_ENV=other\nDTSX_HOOKED=0\n");
   assert.equal(r.returnValue, false);
   assert.match(r.summary, /isn't the app's/);
