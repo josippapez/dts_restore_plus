@@ -311,7 +311,8 @@
   }
 
   function renderHome(s) {
-    var model = s.model ? "LG " + s.model : "";
+    // The model comes with a region suffix (OLED77C51LA.DEUQLJP): only the part before the dot names it.
+    var model = s.model ? "LG " + String(s.model).split(".")[0] : "";
     var year = webosYear(s.webosVersion);
     $("hdrModel").textContent = [model, year ? "webOS " + year : ""].filter(Boolean).join(" \u00b7 ");
     var sound = V.soundSummary(s);

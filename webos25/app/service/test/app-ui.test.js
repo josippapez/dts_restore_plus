@@ -214,6 +214,8 @@ test("launch shows the last status at once, and presses wait for the live one", 
   assert.strictEqual(page.els.cardReceiver.hidden, false);
   assert.strictEqual(page.els.stModel.textContent, fx("w25-c5").model);
   assert.match(page.els.hdrModel.textContent, /^LG OLED77C51LA · webOS 25$/);
+  var region = (await render(Object.assign({}, fx("w25-c5"), { model: "OLED77C51LA.DEUQLJP" }))).els;
+  assert.strictEqual(region.hdrModel.textContent, "LG OLED77C51LA · webOS 25");
   await press(page, "rxTile-dts");
   assert.deepStrictEqual(serviceCalls(page), []);
   assert.match(page.els.toast.textContent, /Checking this TV/);
