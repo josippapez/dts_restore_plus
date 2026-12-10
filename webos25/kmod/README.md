@@ -669,7 +669,7 @@ burst was dropped. A 96/24 Master Audio track was not tried.
 
 With the app's **Full-rate DTS-HD** switch (app 2.92.2), HBR ran on an OLED77C1PUB (03.53.45)
 with a Denon: the receiver showed DTS-HD MSTR on over a dozen DTS-HD MA films, and the route
-log counted no bad, dropped or lost frames.
+log counted no bad, dropped or lost frames. 96/24 Master Audio tracks played fine too.
 
 ## In the app
 
