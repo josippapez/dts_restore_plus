@@ -271,7 +271,15 @@ export GST_PLUGIN_PATH=/out
 export GST_REGISTRY=/tmp/registry.bin GST_REGISTRY_FORK=no
 # Any GLib/GStreamer CRITICAL or WARNING is a test failure, not noise.
 export G_DEBUG=fatal-criticals
-GL() { qemu-arm /opt/sr/bin/gst-launch-1.0 -q "$@" 2>/tmp/gl.err || { tail -n 5 /tmp/gl.err; return 1; }
+# qemu-user sometimes aborts a short-buffer pipeline with "The futex facility
+# returned an unexpected error code", also with none of our plugins in it
+# (filesrc blocksize=1000 ! fakesink: 3 runs in 12). Only that abort is retried.
+GL() { local n
+       for n in 1 2 3 4 5 6; do
+         qemu-arm /opt/sr/bin/gst-launch-1.0 -q "$@" 2>/tmp/gl.err && break
+         grep -q "futex facility" /tmp/gl.err && [ $n -lt 6 ] && { echo "(qemu futex abort, run again)"; continue; }
+         tail -n 5 /tmp/gl.err; return 1
+       done
        ! grep -qE "CRITICAL|WARNING" /tmp/gl.err || { head -n 5 /tmp/gl.err; return 1; }; }
 INSP() { qemu-arm /opt/sr/bin/gst-inspect-1.0 "$@"; }
 fail() { echo "FAIL: $*"; exit 1; }

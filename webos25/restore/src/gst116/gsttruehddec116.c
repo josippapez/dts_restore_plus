@@ -275,6 +275,18 @@ gst_truehddec_set_format (GstAudioDecoder * bdec, GstCaps * caps)
   return TRUE;
 }
 
+/* The base class clears these each time it starts, so they are set here and
+ * not in init. */
+static gboolean
+gst_truehddec_start (GstAudioDecoder * bdec)
+{
+  /* An elementary stream arrives in a byte segment, which the base class only
+   * takes when it may estimate the bitrate. */
+  gst_audio_decoder_set_estimate_rate (bdec, TRUE);
+  gst_audio_decoder_set_min_latency (bdec, TRUEHDDEC_MIN_LATENCY);
+  return TRUE;
+}
+
 static gboolean
 gst_truehddec_stop (GstAudioDecoder * bdec)
 {
@@ -416,6 +428,7 @@ gst_truehddec_class_init (GstTrueHdDecClass * klass)
       "dts_restore_plus contributors");
 
   bdec_class->stop = GST_DEBUG_FUNCPTR (gst_truehddec_stop);
+  bdec_class->start = GST_DEBUG_FUNCPTR (gst_truehddec_start);
   bdec_class->set_format = GST_DEBUG_FUNCPTR (gst_truehddec_set_format);
   bdec_class->parse = GST_DEBUG_FUNCPTR (gst_truehddec_parse);
   bdec_class->handle_frame = GST_DEBUG_FUNCPTR (gst_truehddec_handle_frame);
@@ -429,7 +442,6 @@ gst_truehddec_init (GstTrueHdDec * thd)
   GstAudioDecoder *bdec = GST_AUDIO_DECODER (thd);
 
   gst_audio_decoder_set_use_default_pad_acceptcaps (bdec, TRUE);
-  gst_audio_decoder_set_min_latency (bdec, TRUEHDDEC_MIN_LATENCY);
 }
 
 static gboolean
