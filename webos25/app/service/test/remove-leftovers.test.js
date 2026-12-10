@@ -37,9 +37,9 @@ function appDtsOff(stock, edidAfter) {
   var block = lines.slice(from, lines.indexOf("fi", from) + 1).join("\n")
     .split("/var/lib/webosbrew/dts25/init_dts25.sh").join(init);
   assert.ok(from !== -1 && block.length, "the revert block is in Disable");
-  var stockFn = h.service.w25InitScriptBody().split("\n").filter(function (l) { return l.indexOf("w25_edid_stock() { ") === 0; });
-  assert.equal(stockFn.length, 1);
-  var r = h.sh(["set -u", "LLS=" + lls, stockFn[0], block].join("\n"));
+  // Only what Disable's own shell defines: LLS comes from the shared block it includes.
+  assert.ok(h.service.w25Disable().indexOf("LLS=/tmp/var/run/tvconfig/lls/factorydb.json") !== -1);
+  var r = h.sh(["set -u", "LLS=" + lls, block].join("\n"));
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
 }
@@ -90,4 +90,27 @@ test("turning DTS-HD off clears My receiver plays DTS-HD anyway; other calls kee
   assert.ok(h.service.w25PassthroughSteps(true, true).indexOf(rx) === -1, "DTS-HD on keeps it");
   assert.ok(h.service.w25PassthroughSteps(false).indexOf(rx) === -1, "passthrough alone keeps it");
   assert.ok(h.service.w25Disable().indexOf(rx) === -1, "Disable keeps it");
+});
+
+// The CLI said "factory edidType restored" whatever configd did.
+test("uninstall.sh logs a leftover edidType instead of claiming it was restored", function () {
+  var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/uninstall.sh"), "utf8");
+  var from = src.indexOf('if [ "${STOP_VERSION:-0}" -ge 47 ]');
+  var block = src.slice(from, src.indexOf("\nfi\n", from) + 3);
+  assert.ok(from !== -1 && /EDID_LEFT=\$EDID_NOW/.test(block));
+  assert.ok(src.indexOf('if [ -n "$EDID_LEFT" ]; then') > src.indexOf("uninstall done"), "the warning is printed at the end");
+  function run(stock, after) {
+    var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-uninst-edid-"));
+    try {
+      h.write(path.join(dir, "lls.json"), '{"tv.model":{"edidType":"' + stock + '"}}');
+      h.write(path.join(dir, "init.sh"), 'echo "EDIDTYPE=' + after + '"\n');
+      var r = h.sh(["set -u", 'log() { echo "LOG $*"; }', "EDID_LEFT=", "STOP_VERSION=77",
+        'STOP_SCRIPT="' + dir + '/init.sh"', 'LLS_LIVE="' + dir + '/lls.json"', block, 'echo "LEFT=$EDID_LEFT"'].join("\n"));
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+  }
+  assert.match(run("TrueHD", "TrueHD+dts"), /LOG WARN app-dts: edidType is still TrueHD\+dts[^\n]*\nLEFT=TrueHD\+dts\n$/);
+  assert.equal(run("TrueHD", "TrueHD"), "LOG app-dts: factory edidType restored\nLEFT=\n");
+  assert.equal(run("TrueHD+dts", "TrueHD+dts"), "LOG app-dts: factory edidType restored\nLEFT=\n");
 });

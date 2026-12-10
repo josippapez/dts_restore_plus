@@ -3204,7 +3204,9 @@ function w25DisableSteps() {
     // on to delete everything: say so instead of reporting a clean revert.
     'if grep -q "W25_APPDTS=on|off" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
     '  EDID_NOW=$(W25_APPDTS=off sh "' + W25_INIT_SCRIPT + '" 2>/dev/null | sed -n "s/^EDIDTYPE=//p")',
-    '  case $EDID_NOW in *dts*) [ "$EDID_NOW" = "$(w25_edid_stock)" ] || echo "WARN_EDID=$EDID_NOW" ;; esac',
+    // The factory value, read as the boot script's w25_edid_stock does: that function is not in this script.
+    "  EDID_STOCK=$(grep -o '\"edidType\":\"[^\"]*\"' \"$LLS\" 2>/dev/null | head -n1 | sed 's/.*:\"//; s/\"$//')",
+    '  case $EDID_NOW in *dts*) [ "$EDID_NOW" = "$EDID_STOCK" ] || echo "WARN_EDID=$EDID_NOW" ;; esac',
     'fi',
     'rm -f "' + W25_APPDTS_FLAG + '"',
     'log "=== disable (webos25) done ==="'
