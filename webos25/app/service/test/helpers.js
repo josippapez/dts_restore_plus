@@ -22,7 +22,7 @@ function loadService(mocks) {
     "DETECT_PROBE: DETECT_PROBE, w25AppDtsSteps: w25AppDtsSteps, w25InitScriptBody: w25InitScriptBody," +
     "w25PtReceiver: w25PtReceiver, w25HdOutput: w25HdOutput, w25PassthroughSteps: w25PassthroughSteps, w25MultichSteps: w25MultichSteps, w25Enable: w25Enable," +
     "w25HdReadinessSteps: w25HdReadinessSteps, w25HdReason: w25HdReason, w25RouteLogSteps: w25RouteLogSteps, reportSteps: reportSteps, shareReportSteps: shareReportSteps," +
-    "w25Disable: w25Disable, w25Uninstall: w25Uninstall," +
+    "w25Disable: w25Disable, w25Uninstall: w25Uninstall, dtsxSteps: dtsxSteps," +
     "w25KmodReason: w25KmodReason," +
     "cxInitScriptBody: cxInitScriptBody, cxEnable: cxEnable, c1PtReceiver: c1PtReceiver, c1PassthroughSteps: c1PassthroughSteps, c1WatcherStop: c1WatcherStop," +
     "hd44Steps: hd44Steps, hd44RefreshSteps: hd44RefreshSteps, hd44HbrSteps: hd44HbrSteps, cxDisable: cxDisable, cxUninstall: cxUninstall," +

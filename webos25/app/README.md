@@ -297,6 +297,16 @@ saved, so the boot hook sets it again after every restart while the marker is th
 Kept out of Enable because the same value feeds the TV's eARC EDID.
 Full mechanism, measurements and dead ends: `../README.md` § "Show DTS tracks in apps".
 
+### DTS:X to an eARC receiver (separate opt-in, any profile)
+
+For a receiver that plays DTS:X but lists DTS-HD without it, like an LG SN8Y. Turn on
+copies `payload/webos25/libearcdtsx.so` to `/var/lib/webosbrew/dts25/`, writes
+`/var/systemd/system/env/arccontroller.env` and restarts `arccontroller`, which then
+lists DTS:X for the receiver and stops mixing it. It refuses when that env file is
+someone else's, and takes it back out when arccontroller does not load the library.
+Turn off and Uninstall remove it again. The card shows wherever arccontroller reads that
+env file. Details: `../README.md` § "DTS:X to an eARC receiver".
+
 ### DTS-HD passthrough's kernel module
 
 DTS-HD to a receiver needs the `earc_route` kernel module (see `../kmod/README.md`): it forces

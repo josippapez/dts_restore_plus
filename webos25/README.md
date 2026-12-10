@@ -261,6 +261,28 @@ volume keys or Home and Mute buttons until the next restart (issue #5), and it n
 reboot to apply. After updating the app, press Turn on once so the TV gets the new boot
 script; the next restart clears what the old method left.
 
+## DTS:X to an eARC receiver (opt-in, issue #51)
+
+Some receivers play DTS:X but list DTS-HD without the DTS:X bit. An LG SN8Y lists
+`5f5401`, so LG mixes DTS:X on its way to eARC (Sndout EARC Outputtype `2,10,0,0,1`)
+and the soundbar gets no DTS:X. With the bit set (`5f5403`), LG picks DTS:X itself
+(`2,11,0,0,0`) for any source.
+
+The app's **DTS:X to an eARC receiver** card turns it on. It copies `libearcdtsx.so`
+(`src/earcdtsx.c`, built by `build-edid.sh`) to `/var/lib/webosbrew/dts25/`, writes
+`/var/systemd/system/env/arccontroller.env` with an `LD_PRELOAD` for it, and restarts
+`arccontroller`. The library sets the bit on the receiver's DTS-HD SAD in the one
+`VIDIOC_G_EXT_CTRLS` reply arccontroller reads it from, so no LG file changes and
+nothing depends on one firmware build. Its verdict goes to `/run/dts25/earcdtsx`:
+`dtsx 5f5401->5f5403`, `off: the receiver lists no DTS-HD`, or `waiting: no capability
+data from the receiver`. The env file persists, so arccontroller has the hook from boot.
+
+It is separate from Enable and shows on any TV whose arccontroller unit reads that env
+file, TVs with LG's own DTS decoder included. Turn off and Uninstall remove the env file
+only when it is the app's, then restart arccontroller. Verified on a C4 (OLED77C47LA,
+33.31.68 and 43.21.96) with an SN8Y. On a C5 the hook loads and reports `waiting` with
+no receiver attached.
+
 ## Send DTS to a receiver (passthrough, opt-in)
 
 LG sends any non-Dolby PCM to an ARC/eARC or optical receiver as a 2-channel 16-bit

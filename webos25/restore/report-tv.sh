@@ -262,6 +262,11 @@ echo "eim: $(bounded eim_age)"
 P=/var/luna-service2-dev/client-permissions.d/io.github.josippapez.dtsenabler.service.service.json
 echo "hb_permission=$(grep -c org.webosbrew.hbchannel.service.group "$P" 2>/dev/null || echo missing)"
 echo "edid_hook=$(cat /run/dts25/edidaudio 2>/dev/null)"
+# The DTS:X switch: arccontroller preloads libearcdtsx.so through this file.
+echo "arccontroller_env=$(cat /var/systemd/system/env/arccontroller.env 2>/dev/null)"
+arc_hooked() { grep -c libearcdtsx "/proc/$(pidof arccontroller | cut -d' ' -f1)/maps" 2>/dev/null; }
+echo "arc_hooked=$(bounded arc_hooked)"
+echo "dtsx_hook=$(cat /run/dts25/earcdtsx 2>/dev/null)"
 
 echo
 echo "--- computed profile (what the app will pick) ---"

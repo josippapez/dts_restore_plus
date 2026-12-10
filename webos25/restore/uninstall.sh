@@ -104,6 +104,11 @@ done
 if [ "${STOP_VERSION:-0}" -ge 47 ] 2>/dev/null; then
   W25_APPDTS=off sh "$STOP_SCRIPT" >/dev/null 2>&1 && log "app-dts: factory edidType restored"
 fi
+# The app's DTS:X switch: arccontroller preloads a library from $DTS_DEST, which step 3 removes.
+ARC_ENV=/var/systemd/system/env/arccontroller.env
+if grep -q libearcdtsx "$ARC_ENV" 2>/dev/null; then
+  rm -f "$ARC_ENV" && systemctl restart arccontroller && log "dts:x: arccontroller back to stock"
+fi
 rm -f "$REG_TMP" 2>/dev/null
 
 # --- 2b. Regenerate a clean STOCK GStreamer registry -----------------------

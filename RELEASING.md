@@ -18,7 +18,7 @@ webos25/restore/truehd-out/  libgstlibav.so + libav*/libsw*      (TrueHD/MLP)
 webos25/restore/switch-out/  libgstadecswitch.so                 (track A stream-switch bin)
 webos25/restore/edid-out/    libedidaudio.so                     (eim hook: no DTS in HDMI EDIDs)
                               libearcdtsx.so                      (arccontroller hook: DTS:X for a
-                              receiver that lists DTS-HD without it, opt-in test build)
+                              receiver that lists DTS-HD without it, the app's DTS:X switch)
 webos25/restore/demux-out/   libgstisomp4.so, libgstmpegtsdemux.so (MP4/TS/M2TS DTS and TrueHD,
                               MP4 Dolby Vision profile 7), libgstmatroska.so (MKV DV profile 7)
                               libgstvideoparsersbad.so (HEVC Dolby Vision profile 7 RPU normalization)
@@ -228,6 +228,7 @@ rm -f  payload/webos25/libdca.so.0     # left by pre-2.43 builds; would be packa
 cp -f  ../restore/out/libgstdtsdec.so                                    payload/webos25/
 cp -f  ../restore/switch-out/libgstadecswitch.so                        payload/webos25/
 cp -f  ../restore/edid-out/libedidaudio.so                              payload/webos25/
+cp -f  ../restore/edid-out/libearcdtsx.so                               payload/webos25/
 cp -f  ../restore/out/lgroute-control                                 payload/webos25/
 cp -Pf ../restore/truehd-out/libgstlibav.so ../restore/truehd-out/libav*.so* \
        ../restore/truehd-out/libsw*.so*                                 payload/webos25-truehd/

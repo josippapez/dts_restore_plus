@@ -257,6 +257,13 @@
     setVal("sAppDtsLast", last
       ? new Date(last.at * 1000).toLocaleString() + ": " + last.message
       : "—", last ? (last.result === "on" ? "ok" : "warn") : null);
+    // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
+    $("cardDtsx").hidden = !s.dtsxAvailable;
+    $("btnDtsxOn").disabled = $("btnDtsxOff").disabled = !s.dtsxAvailable;
+    $("btnDtsxOn").hidden = s.dtsxRequested === true;
+    $("btnDtsxOff").hidden = s.dtsxRequested !== true;
+    var dtsx = V.dtsxText(s);
+    setVal("sDtsx", dtsx[0], dtsx[1]);
     renderTested(s);
     renderReceiver(s);
     // A/B compare renders through the patched dtsdec, so it needs the same profile.
@@ -480,6 +487,14 @@
   function doAppDts(on) {
     toast(on ? "Turning on…" : "Turning off…", "busy");
     callService("setAppDts", { enabled: on }).then(function (res) {
+      toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
+      return refreshStatus();
+    }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+  }
+
+  function doDtsx(on) {
+    toast(on ? "Turning on…" : "Turning off…", "busy");
+    callService("setDtsx", { enabled: on }).then(function (res) {
       toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
       return refreshStatus();
     }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
@@ -1201,6 +1216,8 @@
     $("btnPlayTrueHd").addEventListener("click", function () { doPlay("truehd"); });
     $("btnAppDtsOn").addEventListener("click", function () { doAppDts(true); });
     $("btnAppDtsOff").addEventListener("click", function () { doAppDts(false); });
+    $("btnDtsxOn").addEventListener("click", function () { doDtsx(true); });
+    $("btnDtsxOff").addEventListener("click", function () { doDtsx(false); });
     $("btnRouteLog").addEventListener("click", function () {
       var box = $("routeLog");
       box.hidden = false;

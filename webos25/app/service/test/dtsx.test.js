@@ -1,0 +1,133 @@
+"use strict";
+/* DTS:X opt-in (issue #51): arccontroller preloads libearcdtsx.so through its env file.
+ * The switch's shell runs against a temp root, with systemctl and pidof stubbed: a
+ * restart "loads" the library when the env file names it and the file exists. */
+var test = require("node:test").test;
+var assert = require("node:assert/strict");
+var fs = require("node:fs");
+var os = require("node:os");
+var path = require("node:path");
+var h = require("./helpers");
+
+var ENV = "/var/systemd/system/env/arccontroller.env";
+var LIB = "/var/lib/webosbrew/dts25/libearcdtsx.so";
+var STATE = "/run/dts25/earcdtsx";
+var APP = "/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
+
+function tv() {
+  var root = fs.mkdtempSync(path.join(os.tmpdir(), "dts-dtsx-"));
+  var bin = path.join(root, "bin");
+  h.write(path.join(root, APP, "payload/webos25/libearcdtsx.so"), "hook");
+  h.write(path.join(root, "proc/1234/maps"), "00010000-00020000 r-xp /usr/sbin/arccontroller\n");
+  h.exe(path.join(bin, "pidof"), "echo 1234");
+  h.exe(path.join(bin, "systemctl"), [
+    'R="$DTSX_ROOT"',
+    'case "$1" in',
+    '  show) [ -n "${NO_ENVFILE:-}" ] && { echo EnvironmentFiles=; exit 0; }; echo "EnvironmentFiles=$R' + ENV + ' (ignore_errors=yes)" ;;',
+    '  restart) echo restart >> "$R/restarts"',
+    '    if [ -z "${NO_LOAD:-}" ] && grep -q "$R' + LIB + '" "$R' + ENV + '" 2>/dev/null && [ -f "$R' + LIB + '" ]; then',
+    '      echo "00030000-00040000 r-xp $R' + LIB + '" > "$R/proc/1234/maps"',
+    '      mkdir -p "$R/run/dts25"; echo "${VERDICT:-dtsx 5f5401->5f5403}" > "$R' + STATE + '"',
+    '    else echo "00010000-00020000 r-xp /usr/sbin/arccontroller" > "$R/proc/1234/maps"; fi ;;',
+    'esac'].join("\n"));
+  return {root: root, bin: bin,
+    file: function (p) { return path.join(root, p); },
+    read: function (p) { try { return fs.readFileSync(path.join(root, p), "utf8"); } catch (e) { return null; } },
+    restarts: function () { var t = this.read("restarts"); return t ? t.trim().split("\n").length : 0; },
+    run: function (script, env) {
+      script = script.replace(/\/var\/|\/run\/|\/proc\/|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return root + p; });
+      var r = h.sh(script, Object.assign({PATH: bin + ":" + process.env.PATH, DTSX_ROOT: root}, env || {}));
+      assert.equal(r.status, 0, r.stderr);
+      var kv = {};
+      r.stdout.split("\n").forEach(function (l) { var i = l.indexOf("="); if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1); });
+      return kv;
+    }};
+}
+
+test("Turn on stages the library, writes arccontroller's env file and restarts it", function () {
+  var t = tv();
+  var kv = t.run(h.service.dtsxSteps(true));
+  assert.equal(kv.ERROR, undefined);
+  assert.equal(t.read(ENV), "LD_PRELOAD=" + t.root + LIB + "\n");
+  assert.equal(t.read(LIB), "hook");
+  assert.equal(t.restarts(), 1);
+  assert.deepEqual([kv.DTSX_UNIT, kv.DTSX_ENV, kv.DTSX_HOOKED, kv.DTSX_STATE], ["1", "ours", "1", "dtsx 5f5401->5f5403"]);
+});
+
+test("Turn on does not restart an arccontroller that already has the hook", function () {
+  var t = tv();
+  t.run(h.service.dtsxSteps(true));
+  var kv = t.run(h.service.dtsxSteps(true));
+  assert.equal(t.restarts(), 1);
+  assert.equal(kv.DTSX_HOOKED, "1");
+});
+
+test("Turn on leaves an env file that isn't ours alone", function () {
+  var t = tv();
+  h.write(t.file(ENV), "LD_PRELOAD=/usr/lib/other.so\n");
+  var kv = t.run(h.service.dtsxSteps(true));
+  assert.equal(kv.ERROR, "other");
+  assert.equal(t.read(ENV), "LD_PRELOAD=/usr/lib/other.so\n");
+  assert.equal(t.restarts(), 0);
+  assert.equal(kv.DTSX_ENV, "other");
+});
+
+test("Turn on refuses where arccontroller reads no env file", function () {
+  var t = tv();
+  var kv = t.run(h.service.dtsxSteps(true), {NO_ENVFILE: "1"});
+  assert.equal(kv.ERROR, "unit");
+  assert.equal(t.read(ENV), null);
+  assert.equal(kv.DTSX_UNIT, "0");
+});
+
+test("Turn on takes the env file back out when arccontroller does not load the library", function () {
+  var t = tv();
+  var kv = t.run(h.service.dtsxSteps(true), {NO_LOAD: "1"});
+  assert.equal(kv.ERROR, "load");
+  assert.equal(t.read(ENV), null);
+  assert.equal(t.restarts(), 2);
+});
+
+test("Turn off removes our env file and library and restarts arccontroller", function () {
+  var t = tv();
+  t.run(h.service.dtsxSteps(true));
+  var kv = t.run(h.service.dtsxSteps(false));
+  assert.equal(t.read(ENV), null);
+  assert.equal(t.read(LIB), null);
+  assert.equal(fs.existsSync(t.file("/var/lib/webosbrew/dts25")), false);
+  assert.equal(t.restarts(), 2);
+  assert.deepEqual([kv.DTSX_ENV, kv.DTSX_HOOKED], ["none", "0"]);
+});
+
+test("Turn off leaves an env file that isn't ours alone", function () {
+  var t = tv();
+  h.write(t.file(ENV), "LD_PRELOAD=/usr/lib/other.so\n");
+  t.run(h.service.dtsxSteps(false));
+  assert.equal(t.read(ENV), "LD_PRELOAD=/usr/lib/other.so\n");
+  assert.equal(t.restarts(), 0);
+});
+
+test("Uninstall turns DTS:X off before it removes the library's folder", function () {
+  var u = h.service.w25Uninstall();
+  var off = u.indexOf("then rm -f " + ENV + "; fi");
+  assert.ok(off > 0);
+  assert.ok(off < u.indexOf('rm -rf "/var/lib/webosbrew/dts25"'));
+});
+
+function answer(stdout) {
+  var s = h.loadService({rootExec: function () { return Promise.resolve({stdout: stdout}); }});
+  return new Promise(function (resolve) { s.handlers.setDtsx({payload: {enabled: true}, respond: resolve}); });
+}
+
+test("setDtsx says what the receiver's list now says", async function () {
+  var on = "DTSX_UNIT=1\nDTSX_ENV=ours\nDTSX_HOOKED=1\n";
+  var r = await answer(on + "DTSX_STATE=dtsx 5f5401->5f5403\n");
+  assert.equal(r.returnValue, true);
+  assert.match(r.summary, /lists DTS:X now/);
+  r = await answer(on + "DTSX_STATE=off: the receiver lists no DTS-HD\n");
+  assert.equal(r.returnValue, true);
+  assert.match(r.summary, /lists no DTS-HD/);
+  r = await answer("ERROR=other\nDTSX_UNIT=1\nDTSX_ENV=other\nDTSX_HOOKED=0\n");
+  assert.equal(r.returnValue, false);
+  assert.match(r.summary, /isn't the app's/);
+});

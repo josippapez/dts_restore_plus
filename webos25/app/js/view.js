@@ -360,6 +360,18 @@
     { id: "dts", name: "DTS", clip: "DTS-HD 5.1" },
     { id: "truehd", name: "TrueHD", clip: "Dolby TrueHD 5.1" }
   ];
+  /** The DTS:X switch's "Right now" line and its colour: [text, cls]. */
+  function dtsxText(s) {
+    if (s.dtsxForeign) return ["Off. This TV's arccontroller.env isn't the app's, so it's left alone", "warn"];
+    if (s.dtsxRequested && !s.dtsxActive) return ["Not applied. Press Turn on again", "warn"];
+    if (!s.dtsxRequested && s.dtsxActive) return ["Still on. Press Turn off again", "warn"];
+    if (!s.dtsxRequested) return ["Off", null];
+    var state = s.dtsxState || "";
+    if (state.indexOf("dtsx") === 0) return ["On. The receiver lists DTS:X now", "ok"];
+    if (state.indexOf("off:") === 0) return ["On, but the receiver lists no DTS-HD", "warn"];
+    return ["On. Waiting for an eARC receiver", "ok"];
+  }
+
   function codecsFor(s) { return kind(s) === "w25" ? CODECS : CODECS.slice(0, 1); }
   function codecOf(id) { return id === "truehd" ? CODECS[1] : CODECS[0]; }
 
@@ -486,6 +498,7 @@
     reportRows: reportRows,
     reportText: reportText,
     codecsFor: codecsFor,
+    dtsxText: dtsxText,
     DISPLAY: DISPLAY,
     SKIP: SKIP
   };

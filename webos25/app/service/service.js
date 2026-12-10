@@ -193,6 +193,12 @@ var PROFILE_B3  = "webos23-w23h-diagnostic";
  * ===================================================================== */
 var W25_DEST        = "/var/lib/webosbrew/dts25";
 var W25_INIT_SCRIPT = W25_DEST + "/init_dts25.sh";
+/* DTS:X opt-in (issue #51): arccontroller preloads libearcdtsx.so through its own env
+ * file, which sets the DTS:X bit on a receiver's DTS-HD SAD. Any profile, not only
+ * webOS 25: it was verified on a C4 that keeps LG's own DTS decoder. */
+var DTSX_LIB   = W25_DEST + "/libearcdtsx.so";
+var ARC_ENV    = "/var/systemd/system/env/arccontroller.env";
+var DTSX_STATE = "/run/dts25/earcdtsx";
 /* State files the boot script owns. Spelled out here rather than reached for
  * through the shell variables W25_COMPAT_SH happens to define ($FP,
  * $CLI_MARKER): a builder that splices that block is doing so for its helper
@@ -2463,7 +2469,10 @@ var DETECT_PROBE = [
   "echo \"KMOD_KERNEL=$(uname -r)\"",
   "echo \"KMOD_REFUSAL=$(w25_kmod_refusal)\"",
   "echo \"KMOD_LOADED=$([ -d \"$KMOD_MODULE\" ] && echo 1 || echo 0)\"",
-  "echo \"KMOD_LOADER=$(grep -m1 '^earc-route: ' \"$KMOD_OUT\" 2>/dev/null | tail -c 300)\""
+  "echo \"KMOD_LOADER=$(grep -m1 '^earc-route: ' \"$KMOD_OUT\" 2>/dev/null | tail -c 300)\"",
+  "",
+  "# --- PROBE 10: DTS:X opt-in, arccontroller's env file (read-only) ---",
+  dtsxProbeLines().join("\n")
 ]).join("\n");
 
 /**
@@ -3162,7 +3171,8 @@ function w25Uninstall() {
     // An installed script older than gate 47 has no such mode and would apply.
     'if grep -q "W25_APPDTS=on|off" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
     '  W25_APPDTS=off sh "' + W25_INIT_SCRIPT + '" >/dev/null 2>&1',
-    'fi',
+    'fi'
+  ], dtsxOffLines(), [
     // DELETION IS GATED ON THE REGEN, exactly as uninstall.sh gates step 3 on
     // REG_OK. Deleting the plugins while the live registry still names them is the
     // failure that broke other apps' audio on a real C5 (2026-07-23) and that LG's
@@ -4277,6 +4287,7 @@ service.register("status", function (message) {
     addCompatFields(base, c);
     addHookFields(base, hookStaleness(profile, p, w25ExpectedInitMd5()));
     addPayloadFields(base, payloadStaleness(profile, p));
+    addDtsxFields(base, p);
     logDiagnostic("status", base, p);
 
     if (profile === PROFILE_W25 && p.C2_OWNED !== "1") {
@@ -4878,6 +4889,84 @@ service.register("setAppDts", function (message) {
                   : "Could not turn it off. Press Turn off again.")
       });
     });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* DTS:X opt-in state, for any profile: does arccontroller read the env file, is the
+ * file ours, is the hook loaded, and the hook's verdict. */
+function dtsxProbeLines() {
+  return [
+    'echo "DTSX_UNIT=$(systemctl show -p EnvironmentFiles arccontroller 2>/dev/null | grep -qF ' + ARC_ENV + ' && echo 1 || echo 0)"',
+    'echo "DTSX_ENV=$(if [ ! -e ' + ARC_ENV + ' ]; then echo none; elif grep -q libearcdtsx ' + ARC_ENV + '; then echo ours; else echo other; fi)"',
+    'echo "DTSX_HOOKED=$(grep -q libearcdtsx /proc/$(pidof arccontroller | cut -d" " -f1)/maps 2>/dev/null && echo 1 || echo 0)"',
+    'echo "DTSX_STATE=$(head -n1 ' + DTSX_STATE + ' 2>/dev/null)"'
+  ];
+}
+function addDtsxFields(res, kv) {
+  res.dtsxAvailable = kv.DTSX_UNIT === "1";
+  res.dtsxRequested = kv.DTSX_ENV === "ours";
+  res.dtsxForeign = kv.DTSX_ENV === "other";
+  res.dtsxActive = kv.DTSX_HOOKED === "1";
+  res.dtsxState = kv.DTSX_STATE || "";
+  return res;
+}
+
+/* The env file persists, so arccontroller has the hook from boot. A change needs an
+ * arccontroller restart. The library goes in through a rename because arccontroller
+ * may have the old one mapped. Off removes only our env file. */
+var DTSX_HOOKED_FN = 'dtsx_hooked() { grep -q libearcdtsx "/proc/$(pidof arccontroller | cut -d" " -f1)/maps" 2>/dev/null; }';
+function dtsxOffLines() {
+  return [DTSX_HOOKED_FN,
+    'if grep -q libearcdtsx ' + ARC_ENV + ' 2>/dev/null; then rm -f ' + ARC_ENV + '; fi',
+    'if dtsx_hooked; then systemctl restart arccontroller; fi',
+    // rmdir: a TV with LG's own DTS has nothing else of ours in there.
+    'dtsx_hooked || { rm -f ' + DTSX_LIB + ' ' + DTSX_STATE + '; rmdir ' + W25_DEST + ' 2>/dev/null; }'];
+}
+function dtsxSteps(on) {
+  var lines = ["set -u", APPBASE_PRELUDE];
+  if (on) {
+    lines.push(DTSX_HOOKED_FN,
+      'if ! systemctl show -p EnvironmentFiles arccontroller 2>/dev/null | grep -qF ' + ARC_ENV + '; then echo ERROR=unit',
+      'elif [ -f ' + ARC_ENV + ' ] && ! grep -q libearcdtsx ' + ARC_ENV + '; then echo ERROR=other',
+      'elif ! { mkdir -p ' + W25_DEST + ' ' + ARC_ENV.replace(/\/[^/]*$/, "") + ' && cp -f "' + PAYLOAD_W25 + '/libearcdtsx.so" ' + DTSX_LIB + '.new && mv -f ' + DTSX_LIB + '.new ' + DTSX_LIB +
+        ' && echo LD_PRELOAD=' + DTSX_LIB + ' > ' + ARC_ENV + '; }; then rm -f ' + DTSX_LIB + '.new; echo ERROR=write',
+      'else',
+      '  if ! dtsx_hooked; then rm -f ' + DTSX_STATE + '; systemctl restart arccontroller; fi',
+      // The verdict says "waiting" until the receiver's capability data comes in.
+      '  i=0; while [ "$i" -lt 10 ]; do case $(cat ' + DTSX_STATE + ' 2>/dev/null) in dtsx*|off:*) break ;; esac; i=$((i + 1)); sleep 1; done',
+      '  if ! dtsx_hooked; then rm -f ' + ARC_ENV + '; systemctl restart arccontroller; echo ERROR=load; fi',
+      'fi');
+  } else {
+    lines = lines.concat(dtsxOffLines());
+  }
+  return lines.concat(dtsxProbeLines(), ["exit 0"]).join("\n");
+}
+
+function dtsxSummary(want, kv) {
+  switch (kv.ERROR) {
+    case "unit": return "This TV's arccontroller reads no env file, so DTS:X can't be listed here.";
+    case "other": return ARC_ENV + " on this TV isn't the app's, so it was left alone. Remove it, then turn this on.";
+    case "write": return "Could not copy the library or write " + ARC_ENV + ".";
+    case "load": return "arccontroller did not load the library, so it was turned back off.";
+  }
+  if (!want) return kv.DTSX_HOOKED === "1" ? "Could not turn it off. Press Turn off again." : "Off: the receiver's own list is used again.";
+  var state = kv.DTSX_STATE || "";
+  if (state.indexOf("dtsx") === 0) return "On: the receiver lists DTS:X now, so DTS:X goes to it unmixed.";
+  if (state.indexOf("off:") === 0) return "On, but the receiver lists no DTS-HD, so there is nothing to change.";
+  return "On. It applies once an eARC receiver sends its capabilities.";
+}
+
+/* setDtsx: {enabled:boolean}. Any profile; the shell refuses where arccontroller
+ * reads no env file. */
+service.register("setDtsx", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  rootExec(dtsxSteps(want)).then(function (r) {
+    var kv = parseKv(r.stdout);
+    var ok = !kv.ERROR && (kv.DTSX_ENV === "ours") === want && (kv.DTSX_HOOKED === "1") === want;
+    logActionResult("dtsx", "", ok ? "ok" : "failed", r.stdout);
+    message.respond(addDtsxFields({ returnValue: ok, enabled: want, summary: dtsxSummary(want, kv) }, kv));
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });

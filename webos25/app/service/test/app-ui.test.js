@@ -346,3 +346,20 @@ test("the report screen asks the service for this TV's profile and fills the row
   assert.strictEqual(page.els.screenReport.hidden, false);
   assert.strictEqual(page.els.home.hidden, true);
 });
+
+test("the DTS:X switch shows on any TV whose arccontroller reads an env file, a C4 with LG's DTS included", async function () {
+  var off = await render(Object.assign({}, fx("native"), { dtsxAvailable: true, dtsxRequested: false, dtsxActive: false }));
+  assert.strictEqual(off.els.cardDtsx.hidden, false);
+  assert.strictEqual(off.els.sDtsx.textContent, "Off");
+  await click(off, "btnDtsxOn");
+  assert.deepStrictEqual(serviceCalls(off).filter(function (c) { return /^setDtsx /.test(c); }), ['setDtsx {"enabled":true}']);
+
+  var on = await render(Object.assign({}, fx("w25-c5"), { dtsxAvailable: true, dtsxRequested: true, dtsxActive: true,
+    dtsxState: "dtsx 5f5401->5f5403" }));
+  assert.strictEqual(on.els.btnDtsxOn.hidden, true);
+  assert.strictEqual(on.els.btnDtsxOff.hidden, false);
+  assert.strictEqual(on.els.sDtsx.textContent, "On. The receiver lists DTS:X now");
+
+  var none = await render(fx("w25-c5"));
+  assert.strictEqual(none.els.cardDtsx.hidden, true);
+});

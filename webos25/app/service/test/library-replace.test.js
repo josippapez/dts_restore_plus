@@ -18,7 +18,7 @@ var UNINSTALL = fs.readFileSync(path.join(ROOT, "webos25/restore/uninstall.sh"),
 function scripts() {
   return {
     "install.sh": INSTALL, "uninstall.sh": UNINSTALL,
-    "w25Enable": service.w25Enable(false), "w25AppDtsSteps(on)": service.w25AppDtsSteps(true),
+    "w25Enable": service.w25Enable(false), "w25AppDtsSteps(on)": service.w25AppDtsSteps(true), "dtsxSteps(on)": service.dtsxSteps(true),
     "c2Enable": service.c2Enable(true), "c2InitScriptBody": service.c2InitScriptBody()
   };
 }
@@ -49,6 +49,7 @@ test("no installer or app script copies a file straight onto a staged library pa
   // would pass vacuously).
   assert.ok(copies(s["w25AppDtsSteps(on)"]).some(function (c) { return /libedidaudio\.so\.new$/.test(c.dest); }));
   assert.ok(copies(s.c2Enable).length >= 2);
+  assert.ok(copies(s["dtsxSteps(on)"]).some(function (c) { return /libearcdtsx\.so\.new$/.test(c.dest); }));
 });
 
 function helperFrom(text) {

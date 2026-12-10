@@ -92,6 +92,7 @@ check) are in [`webos25/README.md`](webos25/README.md).
 | **Volume and dynamic range** | DTS and TrueHD play quieter than Dolby. Per codec: a volume boost, a compression preset (Off, Light, Medium, Night) and a dialogue boost. Applies from the next video. [Details](webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain) |
 | **Test the patch** | Self-test and short sample playback for DTS in MP4, TS, M2TS and TrueHD in MKV |
 | **Show DTS tracks in apps** (experimental) | Makes apps such as Stremio and Kodi offer DTS tracks. Off by default |
+| **DTS:X to an eARC receiver** (experimental) | For a receiver that plays DTS:X but doesn't list it, like an LG SN8Y: the TV then sends DTS:X instead of mixing it. Verified on a C4 with an SN8Y. Off by default, and shown on any TV where it can load, TVs with LG's own DTS included |
 | **DTS-HD to an eARC receiver (webOS 6, in testing)** | C1 only, firmware 03.53.45. Sends DTS-HD inside LG's Dolby Digital Plus passthrough: one C1 with a Denon played DTS-HD MA 5.1 and 7.1, shown as DTS-HD HI RES. Frames too big for it (most 96/24 tracks) go out as plain DTS. With the experimental **Full-rate DTS-HD** switch on, an OLED77C1PUB with a Denon showed DTS-HD MSTR on over a dozen DTS-HD MA films, 96/24 tracks included |
 
 ---
