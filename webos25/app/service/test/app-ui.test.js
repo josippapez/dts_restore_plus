@@ -363,3 +363,12 @@ test("the DTS:X switch shows on any TV whose arccontroller reads an env file, a 
   var none = await render(fx("w25-c5"));
   assert.strictEqual(none.els.cardDtsx.hidden, true);
 });
+
+// App jails keep their own copy of our binds until a reboot: a tester's HBO Max kept failing after Uninstall.
+test("Disable and Uninstall ask for a TV reboot", async function () {
+  var page = await render(fx("w25-c5"));
+  await click(page, "btnDisable");
+  assert.match(page.els.toast.textContent, /^DTS disabled\. Reboot the TV/);
+  await click(page, "btnUninstall");
+  assert.match(page.els.toast.textContent, /^Uninstalled\. Reboot the TV/);
+});

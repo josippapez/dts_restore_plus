@@ -468,9 +468,9 @@
     toast("Disabling DTS…", "busy");
     callService("disable", {}).then(function (r) {
       completionToast(r,
-        "DTS disabled (registry restored to stock; no reboot needed)",
+        "DTS disabled. Reboot the TV so every app drops the patch",
         "DTS disable incomplete");
-      return refreshStatus();
+      return refreshStatus(true);
     }).catch(function (e) { toast("Disable failed: " + errText(e), "err"); });
   }
 
@@ -478,9 +478,9 @@
     toast("Uninstalling…", "busy");
     callService("uninstall", {}).then(function (r) {
       completionToast(r,
-        "Uninstalled (registry restored to stock; no reboot needed)",
+        "Uninstalled. Reboot the TV so every app drops the patch",
         "Uninstall deferred — files kept on purpose; reboot and try again");
-      return refreshStatus();
+      return refreshStatus(true);
     }).catch(function (e) { toast("Uninstall failed: " + errText(e), "err"); });
   }
 
