@@ -196,7 +196,7 @@ test("the TrueHD test: the receiver gets TrueHD only with DTS-HD and TrueHD pick
   assert.deepStrictEqual(V.testVerdict(hd, "truehd", "yes", "truehd"),
     { ok: true, title: "It works", text: "Your receiver gets Dolby TrueHD, and the sound comes back after skipping. Nothing else to do." });
   assert.strictEqual(V.testVerdict(hd, "pcm", "yes", "truehd").text,
-    "TrueHD didn't reach the receiver. Check the two settings on the home screen, then test again.");
+    "TrueHD didn't reach the receiver. Check the two settings on the Sound screen, then test again.");
   assert.match(V.testVerdict(fx("w25-c5"), "tv", "yes", "truehd").text, /^The TV plays TrueHD/);
   assert.deepStrictEqual(V.codecsFor(hd).map(function (c) { return c.id; }), ["dts", "truehd"]);
   assert.deepStrictEqual(V.codecsFor(fx("c1-03.21.05")).map(function (c) { return c.id; }), ["dts"]);
@@ -224,4 +224,51 @@ test("the report shows the TV, what was sent and the answers", function () {
   assert.deepStrictEqual(val(both.what, "TrueHD test"), ["TrueHD test", "Dolby TrueHD, came back late after a jump", "warn"]);
   assert.strictEqual(val(both.what, "Tested")[1], "2");
   assert.match(V.reportText(both), /^Model: .*\n[\s\S]*TrueHD test: Dolby TrueHD, came back late after a jump\n[\s\S]*Last log lines:\nNo log lines yet\.$/);
+});
+
+test("the home card's state comes from the status", function () {
+  var s = fx("w25-c5");
+  assert.strictEqual(V.hero(s).state, "on");
+  assert.strictEqual(V.hero(with_(s, { active: false })).state, "off");
+  assert.strictEqual(V.hero(with_(s, { hookStale: true })).state, "refresh");
+  assert.strictEqual(V.hero(with_(s, { active: false, payloadStale: true })).state, "refresh");
+  assert.strictEqual(V.hero(with_(s, { supported: false, verdict: "unverified" })).state, "unsupported");
+  assert.match(V.hero(with_(s, { supported: false, verdict: "drift" })).title, /paused/);
+  assert.strictEqual(V.hero(fx("native")).state, "native");
+  // A stale note on a TV the app refuses is not something Apply can fix.
+  assert.strictEqual(V.hero(with_(s, { supported: false, verdict: "refused", hookStale: true })).state, "unsupported");
+});
+
+test("the receiver's own DTS-HD support shows only where the TV has seen it", function () {
+  var s = with_(fx("w25-g5-webos26"), { passthroughHdReady: true });
+  var r = V.receiver(s);
+  assert.deepStrictEqual(r.checks.map(function (c) { return c.label; }), ["Sound output", "Digital Sound Output", "Your receiver"]);
+  assert.deepStrictEqual(r.checks[2], { label: "Your receiver", value: "Doesn't list DTS-HD", ok: false });
+  assert.strictEqual(r.howTo, "", "a receiver without DTS-HD is not a Pass Through problem");
+  assert.strictEqual(tile(r, "dtshd").badge, "");
+  var told = V.receiver(with_(s, { rxPlaysDtshd: true, decodeDtsRequested: false })).checks[2];
+  assert.deepStrictEqual([told.value, told.ok], ["Told to expect DTS-HD", true]);
+  var takes = V.receiver(with_(s, { decodeDtsRequested: false }));
+  assert.deepStrictEqual([takes.checks[2].value, takes.checks[2].ok], ["Takes DTS-HD and TrueHD", true]);
+  assert.strictEqual(tile(takes, "dtshd").badge, "Best for your receiver");
+  // No receiver reading, or the other generations: no third check, no badge.
+  assert.strictEqual(V.receiver(fx("w25-c5")).checks.length, 0);
+  assert.strictEqual(V.receiver(fx("c1-03.53.45-hd44")).checks.length, 2);
+});
+
+test("where you listen follows the sound output, and guesses from the choice without one", function () {
+  var s = fx("w25-c5");
+  assert.strictEqual(V.listening(with_(s, { passthroughOutput: "external_arc passThrough" })), "rx");
+  assert.strictEqual(V.listening(with_(s, { passthroughRequested: true, passthroughOutput: "external_optical auto" })), "rx");
+  assert.strictEqual(V.listening(with_(s, { passthroughOutput: "tv_speaker pcm" })), "tv");
+  assert.strictEqual(V.listening(s), "tv");
+  assert.strictEqual(V.listening(with_(s, { passthroughRequested: true })), "rx");
+});
+
+test("the tile summaries say what is set now", function () {
+  assert.strictEqual(V.volumeSummary({ dts: 0, truehd: 0 }), "DTS and TrueHD play at their normal level.");
+  assert.strictEqual(V.volumeSummary({ dts: 3, truehd: 3 }), "DTS and TrueHD play +3 dB.");
+  assert.strictEqual(V.volumeSummary({ dts: 1.5, truehd: -2 }), "DTS +1.5 dB, TrueHD -2 dB.");
+  assert.strictEqual(V.soundSummary(fx("w25-c5")), "The TV decodes DTS and TrueHD.");
+  assert.strictEqual(V.soundSummary(fx("native")), "");
 });

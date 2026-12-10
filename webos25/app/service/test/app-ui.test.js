@@ -50,13 +50,16 @@ async function render(status, homeNav, opts) {
     getElementById: function (id) { return els[id] || (els[id] = element(id)); },
     querySelectorAll: function (sel) {
       if (sel === "[data-nav]") return navEls;
-      // The test screen's answer buttons, from the page itself.
-      var a = /^\[(data-display|data-skip)\]$/.exec(sel);
-      if (!a) return [];
-      var found = [], re = new RegExp('id="([^"]+)"[^>]*' + a[1] + '="([^"]*)"', "g"), m;
+      // Buttons picked by their attributes, from the page itself: the test answers, the steppers.
+      var names = (sel.match(/\[[a-z-]+\]/g) || []).map(function (n) { return n.slice(1, -1); });
+      if (!names.length || names.map(function (n) { return "[" + n + "]"; }).join("") !== sel) return [];
+      var found = [], re = /<button\b[^>]*>/g, m;
       while ((m = re.exec(HTML))) {
-        var b = document.getElementById(m[1]);
-        b.setAttribute(a[1], m[2]);
+        var id = /\sid="([^"]+)"/.exec(m[0]);
+        var vals = names.map(function (n) { var v = new RegExp("\\s" + n + '="([^"]*)"').exec(m[0]); return v && v[1]; });
+        if (!id || vals.some(function (v) { return v === null; })) continue;
+        var b = document.getElementById(id[1]);
+        names.forEach(function (n, i) { b.setAttribute(n, vals[i]); });
         found.push(b);
       }
       return found;
@@ -128,11 +131,12 @@ test("every id the app looks up is in the page", function () {
   assert.ok(HTML.indexOf('src="js/view.js"') < HTML.indexOf('src="js/app.js"'), "view.js loads first");
 });
 
-test("Enable, Disable and Uninstall sit in the This TV card, above the tested list", function () {
+test("Turn on and Turn off are on the home card, Remove from TV is under More settings", function () {
   var at = function (id) { return HTML.indexOf('id="' + id + '"'); };
-  ["btnEnable", "btnDisable", "btnUninstall"].forEach(function (id) {
-    assert.ok(at("h-status") < at(id) && at(id) < at("testedBlock"), id);
+  ["btnEnable", "btnDisable", "btnCheck", "btnForce"].forEach(function (id) {
+    assert.ok(at("hero") < at(id) && at(id) < at("homeTiles"), id);
   });
+  assert.ok(at("screenSettings") < at("btnUninstall") && at("btnUninstall") < at("screenReport"));
 });
 
 test("opening the test screen leaves focus on its Play button", async function () {
@@ -209,6 +213,7 @@ test("launch shows the last status at once, and presses wait for the live one", 
   var page = await render(fx("w25-c5"), ["rxTile-dts"], { store: store, hold: new Promise(function (r) { release = r; }) });
   assert.strictEqual(page.els.cardReceiver.hidden, false);
   assert.strictEqual(page.els.stModel.textContent, fx("w25-c5").model);
+  assert.match(page.els.hdrModel.textContent, /^LG OLED77C51LA · webOS 25$/);
   await press(page, "rxTile-dts");
   assert.deepStrictEqual(serviceCalls(page), []);
   assert.match(page.els.toast.textContent, /Checking this TV/);
@@ -278,10 +283,10 @@ test("the DTS tile warns about noise on webOS 26 only", async function () {
 test("5.1 PCM is a switch in the receiver card on webOS 25 only", async function () {
   var off = (await render(fx("w25-c5"))).els;
   assert.strictEqual(off.rxMultichRow.hidden, false);
-  assert.strictEqual(off.multich.checked, false);
+  assert.strictEqual(off.multich.attrs["aria-checked"], "false");
   assert.strictEqual(off.sMultich.textContent, "Off");
   var on = (await render(fx("w25-g5-webos26"))).els;
-  assert.strictEqual(on.multich.checked, true);
+  assert.strictEqual(on.multich.attrs["aria-checked"], "true");
   assert.strictEqual(on.sMultich.textContent, "On");
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxMultichRow.hidden, true);
 });
@@ -291,14 +296,12 @@ test("My receiver plays DTS-HD anyway: off by default, shown with DTS-HD on webO
   s.passthroughRequested = true; s.passthroughHdRequested = true;
   var page = await render(s);
   assert.strictEqual(page.els.rxPlaysDtshdRow.hidden, false);
-  assert.strictEqual(page.els.rxPlaysDtshd.checked, false);
+  assert.strictEqual(page.els.rxPlaysDtshd.attrs["aria-checked"], "false");
   assert.match(page.els.sRxPlaysDtshd.textContent, /^Off/);
-  page.els.rxPlaysDtshd.checked = true;
-  page.els.rxPlaysDtshd.listeners.change.forEach(function (fn) { fn.call(page.els.rxPlaysDtshd); });
-  await settle();
+  await click(page, "rxPlaysDtshd");
   assert.deepStrictEqual(serviceCalls(page), ['setRxPlaysDtshd {"enabled":true}']);
   var on = (await render(Object.assign({}, s, { rxPlaysDtshd: true }))).els;
-  assert.strictEqual(on.rxPlaysDtshd.checked, true);
+  assert.strictEqual(on.rxPlaysDtshd.attrs["aria-checked"], "true");
   assert.match(on.sRxPlaysDtshd.textContent, /^On/);
   // Only where the follower applies: DTS-HD passthrough on, webOS 25.
   assert.strictEqual((await render(Object.assign({}, s, { passthroughHdRequested: false }))).els.rxPlaysDtshdRow.hidden, true);
@@ -312,11 +315,9 @@ test("TrueHD decoding is an experimental switch on a C1, and hidden elsewhere", 
   s.hookInstalled = true;
   var page = await render(s);
   assert.strictEqual(page.els.rxTrueHdRow.hidden, false);
-  assert.strictEqual(page.els.c1TrueHd.checked, false);
+  assert.strictEqual(page.els.c1TrueHd.attrs["aria-checked"], "false");
   assert.strictEqual(page.els.sC1TrueHd.textContent, "Off");
-  page.els.c1TrueHd.checked = true;
-  page.els.c1TrueHd.listeners.change.forEach(function (fn) { fn.call(page.els.c1TrueHd); });
-  await settle();
+  await click(page, "c1TrueHd");
   assert.deepStrictEqual(serviceCalls(page), ['setC1TrueHd {"enabled":true}']);
   assert.strictEqual((await render(fx("cx"))).els.rxTrueHdRow.hidden, true);
   assert.strictEqual((await render(fx("w25-c5"))).els.rxTrueHdRow.hidden, true);
@@ -325,11 +326,9 @@ test("TrueHD decoding is an experimental switch on a C1, and hidden elsewhere", 
 test("full-rate DTS-HD is a switch in the receiver card while a C1 sends DTS-HD", async function () {
   var page = await render(fx("c1-03.53.45-hd44"));
   assert.strictEqual(page.els.rxHbrRow.hidden, false);
-  assert.strictEqual(page.els.hbr.checked, false);
+  assert.strictEqual(page.els.hbr.attrs["aria-checked"], "false");
   assert.strictEqual(page.els.sHbr.textContent, "Off");
-  page.els.hbr.checked = true;
-  page.els.hbr.listeners.change.forEach(function (fn) { fn.call(page.els.hbr); });
-  await settle();
+  await click(page, "hbr");
   assert.deepStrictEqual(serviceCalls(page), ['setHd44Hbr {"enabled":true}']);
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxHbrRow.hidden, true);
   assert.strictEqual((await render(fx("w25-c5"))).els.rxHbrRow.hidden, true);
@@ -346,10 +345,13 @@ test("a C1 on an untested firmware shows DTS picked and DTS-HD greyed with the r
   assert.strictEqual(els.stActive.textContent, "On");
 });
 
-test("a TV with native DTS gets no receiver card and a full-width This TV card", async function () {
+test("a TV with native DTS gets no Sound or Volume tile, and nothing to turn on", async function () {
   var els = (await render(fx("native"))).els;
   assert.strictEqual(els.cardReceiver.hidden, true);
-  assert.strictEqual(els.toprow.className, "toprow toprow--solo");
+  assert.strictEqual(els.tileSound.hidden, true);
+  assert.strictEqual(els.tileVolume.hidden, true);
+  assert.strictEqual(els.hero.attrs["data-state"], "native");
+  assert.deepStrictEqual(["btnEnable", "btnDisable", "btnCheck", "btnVerdict"].map(function (id) { return els[id].hidden; }), [true, true, true, true]);
 });
 
 test("C1 DTS-HD loads a kernel module, so it takes a second press", async function () {
@@ -387,13 +389,16 @@ test("the DTS:X switch shows on any TV whose arccontroller reads an env file, a 
   var off = await render(Object.assign({}, fx("native"), { dtsxAvailable: true, dtsxRequested: false, dtsxActive: false }));
   assert.strictEqual(off.els.cardDtsx.hidden, false);
   assert.strictEqual(off.els.sDtsx.textContent, "Off");
-  await click(off, "btnDtsxOn");
+  assert.strictEqual(off.els.dtsx.attrs["aria-checked"], "false");
+  await click(off, "dtsx");
   assert.deepStrictEqual(serviceCalls(off).filter(function (c) { return /^setDtsx /.test(c); }), ['setDtsx {"enabled":true}']);
 
   var on = await render(Object.assign({}, fx("w25-c5"), { dtsxAvailable: true, dtsxRequested: true, dtsxActive: true,
     dtsxState: "dtsx 5f5401->5f5403" }));
-  assert.strictEqual(on.els.btnDtsxOn.hidden, true);
-  assert.strictEqual(on.els.btnDtsxOff.hidden, false);
+  assert.strictEqual(on.els.dtsx.attrs["aria-checked"], "true");
+  assert.strictEqual(on.els.cardExtras.hidden, false);
+  await click(on, "dtsx");
+  assert.deepStrictEqual(serviceCalls(on).filter(function (c) { return /^setDtsx /.test(c); }), ['setDtsx {"enabled":false}']);
   assert.strictEqual(on.els.sDtsx.textContent, "On. The receiver lists DTS:X now");
 
   var none = await render(fx("w25-c5"));
@@ -428,7 +433,9 @@ test("a newer version shows a banner that names both versions and warns the app 
   assert.strictEqual(page.els.updateBanner.hidden, false);
   assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
   assert.strictEqual(page.els.updateCurrent.textContent, "2.92.0");
-  assert.match(HTML, /The app closes while it updates\. Open it again afterwards and press <strong>Enable<\/strong>/);
+  assert.match(HTML, /The app closes while it updates\. Open it again afterwards and press <strong>Apply<\/strong> or <strong>Turn on<\/strong>/);
+  assert.strictEqual(page.els.btnUpdate.hidden, false);
+  assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
   assert.match(HTML, /id="btnUpdate"[^>]* data-nav/);
 });
 
@@ -442,4 +449,166 @@ test("Update now sends back exactly what the check offered, and a refusal shows 
   await click(refused, "btnUpdate");
   assert.match(refused.els.updateProgress.textContent, /could not start: refused/);
   assert.strictEqual(refused.els.btnUpdate.disabled, false);
+});
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function heroOf(page) {
+  var e = page.els;
+  return { state: e.hero.attrs["data-state"], title: e.heroTitle.textContent,
+    buttons: ["btnCheck", "btnEnable", "btnDisable", "btnVerdict", "btnForce"].filter(function (id) { return e[id].hidden === false; }) };
+}
+
+test("the home card maps the status: on, off, refresh, unsupported", async function () {
+  var base = fx("w25-c5");
+  var on = heroOf(await render(base));
+  assert.deepStrictEqual(on, { state: "on", title: "DTS and TrueHD sound is on", buttons: ["btnCheck", "btnDisable"] });
+
+  var off = await render(Object.assign({}, base, { active: false }));
+  assert.deepStrictEqual(heroOf(off), { state: "off", title: "DTS and TrueHD sound is off", buttons: ["btnEnable"] });
+  assert.strictEqual(off.els.btnEnable.textContent, "Turn on");
+  await click(off, "btnEnable");
+  assert.ok(off.calls.indexOf("enable {}") !== -1, "Turn on is Enable");
+
+  var stale = await render(Object.assign({}, base, { hookStale: true }));
+  assert.deepStrictEqual(heroOf(stale), { state: "refresh", title: "One more step to finish the update", buttons: ["btnEnable", "btnDisable"] });
+  assert.strictEqual(stale.els.btnEnable.textContent, "Apply");
+  assert.strictEqual(stale.els.hookStaleNote.hidden, false);
+  var payload = await render(Object.assign({}, base, { active: false, payloadStale: true, payloadStaleReason: "The decoders are older." }));
+  assert.strictEqual(heroOf(payload).state, "refresh");
+  assert.strictEqual(payload.els.payloadStaleReason.textContent, "The decoders are older.");
+
+  var untested = await render(Object.assign({}, base, { supported: false, verified: false, active: false, verdict: "unverified", canForce: true }));
+  assert.deepStrictEqual(heroOf(untested), { state: "unsupported", title: "This TV hasn't been tested yet", buttons: ["btnVerdict", "btnForce"] });
+  assert.strictEqual(untested.els.forceWarning.hidden, false);
+  // Send a report shows the report text, and Try anyway still needs a second press.
+  assert.strictEqual(untested.els.verdictBlock.hidden, true);
+  await click(untested, "btnVerdict");
+  assert.strictEqual(untested.els.verdictBlock.hidden, false);
+  assert.match(untested.els.verdictReport.textContent, /^PRODUCT_ID=OLED77C51LA\n/);
+  await click(untested, "btnForce");
+  assert.deepStrictEqual(serviceCalls(untested), []);
+  await click(untested, "btnForce");
+  assert.deepStrictEqual(serviceCalls(untested), ['enable {"force":true}']);
+  var refused = await render(Object.assign({}, base, { supported: false, active: false, verdict: "refused", canForce: false }));
+  assert.deepStrictEqual(heroOf(refused).buttons, ["btnVerdict"]);
+});
+
+test("the home tiles open their screens, and Back puts the focus on the tile that opened it", async function () {
+  var page = await render(fx("w25-c5"));
+  var focused = function (id) { return page.els[id].classList.contains("is-focused"); };
+  await click(page, "tileSound");
+  assert.strictEqual(page.els.screenSound.hidden, false);
+  assert.strictEqual(page.els.home.hidden, true);
+  assert.strictEqual(focused("rxTile-off"), true, "Sound opens on the picked choice");
+  await click(page, "btnSoundBack");
+  assert.strictEqual(page.els.screenSound.hidden, true);
+  assert.strictEqual(page.els.home.hidden, false);
+  assert.strictEqual(focused("tileSound"), true);
+
+  // Volume and More settings share one screen; the remote's Back key goes back too.
+  await click(page, "tileVolume");
+  assert.strictEqual(page.els.screenSettings.hidden, false);
+  assert.strictEqual(focused("gDtsUp"), true);
+  page.docKey.forEach(function (fn) { fn({ keyCode: 461, preventDefault: function () {} }); });
+  assert.strictEqual(page.els.screenSettings.hidden, true);
+  assert.strictEqual(focused("tileVolume"), true);
+  await click(page, "tileMore");
+  assert.strictEqual(focused("btnDetails"), true);
+  await click(page, "btnSettingsBack");
+  assert.strictEqual(focused("tileMore"), true);
+
+  // Check it works from the card; from Sound, Back to Sound and Done to home.
+  await click(page, "btnCheck");
+  assert.strictEqual(page.els.screenTest.hidden, false);
+  await click(page, "btnTestBack");
+  assert.strictEqual(focused("btnCheck"), true);
+  await click(page, "tileSound");
+  await click(page, "btnRxTest");
+  await click(page, "btnTestBack");
+  assert.strictEqual(page.els.screenSound.hidden, false);
+  assert.strictEqual(focused("btnRxTest"), true);
+  await click(page, "btnRxReport");
+  await click(page, "btnReportBack");
+  assert.strictEqual(focused("btnRxReport"), true);
+  await click(page, "btnRxTest");
+  await click(page, "btnTHome");
+  assert.strictEqual(page.els.home.hidden, false);
+  assert.strictEqual(focused("tileSound"), true);
+});
+
+test("a tile is hidden when its feature is not on this TV", async function () {
+  var w25 = (await render(fx("w25-c5"))).els;
+  assert.deepStrictEqual([w25.tileSound.hidden, w25.tileVolume.hidden], [false, false]);
+  assert.strictEqual(w25.tileSoundSum.textContent, "The TV decodes DTS and TrueHD.");
+  assert.strictEqual(w25.tileVolumeSum.textContent, "DTS and TrueHD play at their normal level.");
+  // Volume only exists on webOS 25; the C1 still has Sound.
+  var c1 = (await render(fx("c1-03.21.05"))).els;
+  assert.deepStrictEqual([c1.tileSound.hidden, c1.tileVolume.hidden], [false, true]);
+  var native = (await render(fx("native"))).els;
+  assert.deepStrictEqual([native.tileSound.hidden, native.tileVolume.hidden], [true, true]);
+});
+
+test("Where do you listen only guides: it follows the sound output, and the tiles still drive the setting", async function () {
+  var arc = (await render(Object.assign({}, fx("w25-c5"), { passthroughRequested: true, passthroughOutput: "external_arc passThrough" }))).els;
+  assert.strictEqual(arc.listenRx.attrs["aria-checked"], "true");
+  assert.strictEqual(arc.listenTvText.hidden, true);
+  var speakers = await render(Object.assign({}, fx("w25-c5"), { passthroughOutput: "tv_speaker pcm" }));
+  assert.strictEqual(speakers.els.listenTv.attrs["aria-checked"], "true");
+  assert.strictEqual(speakers.els.listenTvText.hidden, false);
+  await click(speakers, "listenRx");
+  assert.strictEqual(speakers.els.listenRx.attrs["aria-checked"], "true");
+  assert.strictEqual(speakers.els.listenTvText.hidden, true);
+  assert.deepStrictEqual(serviceCalls(speakers), [], "picking where you listen calls nothing");
+  await click(speakers, "rxTile-dts");
+  assert.deepStrictEqual(serviceCalls(speakers), ['setPassthrough {"enabled":true,"hd":false}']);
+});
+
+test("volume saves on its own a moment after the last press, with no Save button", async function () {
+  assert.doesNotMatch(HTML, /btnSaveGain|Save audio settings/);
+  var page = await render(fx("w25-c5"));
+  await click(page, "gDtsUp");
+  await click(page, "gDtsUp");
+  await click(page, "pThdUp");
+  assert.strictEqual(page.els.gainDts.textContent, "+1.0 dB");
+  assert.strictEqual(page.els.tileVolumeSum.textContent, "DTS +1 dB, TrueHD 0 dB.");
+  assert.deepStrictEqual(serviceCalls(page), [], "not saved while still pressing");
+  await sleep(900);
+  assert.deepStrictEqual(serviceCalls(page), ['setMakeupGain {"dts":1,"truehd":0,"presetDts":"off","presetThd":"light","centerDts":0,"centerThd":0}']);
+  assert.match(page.els.gainSaved.textContent, /^Saved/);
+});
+
+test("the A/B render saves a pending volume change first", async function () {
+  var page = await render(fx("w25-c5"));
+  page.els.btnAb.disabled = false;
+  await click(page, "gThdDn");
+  await click(page, "btnAb");
+  var calls = serviceCalls(page);
+  assert.match(calls[0], /^setMakeupGain /);
+  assert.strictEqual(calls[1], "abPreview {}");
+});
+
+test("Check it works runs the self-test by itself and shows the answer on a line", async function () {
+  var page = await render(fx("w25-c5"), [], { answers: { test: { returnValue: true, pass: true, summary: "ok", results: {} } } });
+  await click(page, "btnCheck");
+  assert.deepStrictEqual(serviceCalls(page), ["test {}"]);
+  assert.strictEqual(page.els.tAuto.textContent, "Checked automatically: DTS and TrueHD play on this TV.");
+  // Test again does not run it a second time.
+  await click(page, "btnTHome");
+  var again = serviceCalls(page).length;
+  await click(page, "btnCheck");
+  await click(page, "btnTAgain");
+  assert.strictEqual(serviceCalls(page).length, again + 1);
+  // A TV with nothing of ours to test, or no way to send sound, has nothing to run.
+  var c1 = await render(fx("c1-03.21.05"));
+  await click(c1, "btnCheck");
+  assert.deepStrictEqual(serviceCalls(c1), []);
+});
+
+test("a TV that cannot send to a receiver gets the self-test and the clips, not the guided steps", async function () {
+  var page = await render(fx("c2"));
+  await click(page, "btnRxTest");
+  assert.strictEqual(page.els.tGuided.hidden, true);
+  assert.strictEqual(page.els.tNoReceiver.hidden, false);
+  assert.strictEqual(page.els.clipsBody.hidden, false);
+  assert.ok(page.calls.indexOf("test {}") !== -1);
 });

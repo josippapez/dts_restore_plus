@@ -103,7 +103,7 @@
   function forceButtonReset() {
     forcePending = false;
     var btn = $("btnForce");
-    if (btn) { btn.textContent = "Try anyway (experimental)"; }
+    if (btn) { btn.textContent = "Try anyway (risky)"; }
   }
 
   function mechLabel(profile, mech, c2Native) {
@@ -112,6 +112,9 @@
     if (profile === "webos22-o22-gst118") return c2Native ? "experimental demuxers for LG's own DTS decoder" : "experimental legacy payload (C2/G2)";
     return mech || "none";
   }
+
+  // LG's marketing year for a webOS version, as in "webOS 25".
+  function webosYear(v) { return { 7: 22, 8: 23, 9: 24, 10: 25, 11: 26 }[parseInt(v, 10)]; }
 
   function renderStatus(s) {
     s = s || {};
@@ -154,11 +157,11 @@
       // Labels read "LG <family> <model> (...)"; year names are LG's marketing names.
       var fam = /^LG (\S+)/.exec(s.verifiedLabel || "");
       var v = s.webosVersion;
-      var year = { 7: 22, 8: 23, 9: 24, 10: 25 }[parseInt(v, 10)];
+      var year = webosYear(v);
       var tag = [year && "webOS " + year, v && "v" + v, fam && fam[1]].filter(Boolean).join(" / ");
       setVal("stVerified", tag ? "yes (" + tag + ")" : "yes", "ok");
     } else {
-      setVal("stVerified", "NO - unverified on hardware", "warn");
+      setVal("stVerified", "No, unverified on hardware", "warn");
     }
 
     // Verdict: drives the DTS patch wording and the report/opt-in block.
@@ -210,6 +213,7 @@
     // C2/G2 has MP4 self-test/play only. W25 additionally has TS/M2TS and A/B.
     var canTest = profile === "webos25-armel-gst124" || profile === "webos22-o22-gst118";
     var canW25Test = profile === "webos25-armel-gst124";
+    renderHero(s, verdict, canTest);
 
     /* Hide whole cards a generation can never use, rather than showing them greyed.
      *
@@ -221,12 +225,11 @@
      *
      * Gain/DRC is webOS-25-only by design, not by omission: it lives inside
      * decoders this project builds, so it only exists where LG's own decoder is
-     * gone. On C3/C4-era sets LG's decoder handles loudness itself. Do not widen
-     * this to "any supported profile" -- see docs/MULTI-MODEL.md section 2.6.
-     * Actions stays visible throughout, because Refresh / re-detect is useful on
-     * every TV even when Enable is not. */
-    var gainCard = $("cardGain");
-    if (gainCard) gainCard.hidden = !canW25Test;
+     * gone. On C3/C4-era sets LG's decoder handles loudness itself.
+     * Do not widen this to "any supported profile": see docs/MULTI-MODEL.md section 2.6.
+     * The home tiles follow the same rule. */
+    $("cardGain").hidden = !canW25Test;
+    $("tileVolume").hidden = !canW25Test;
     var testCard = $("cardTest");
     if (testCard) testCard.hidden = !canTest;
     $("btnTest").disabled = !canTest;
@@ -241,36 +244,84 @@
 
     // Showing DTS tracks in apps: webOS 25 only, and shown only there so the card
     // does not advertise a switch the C2/G2 path cannot honour.
-    var appDtsCard = $("cardAppDts");
-    if (appDtsCard) appDtsCard.hidden = !canW25Test;
-    $("btnAppDtsOn").disabled = $("btnAppDtsOff").disabled = !canW25Test;
-    $("btnAppDtsOn").hidden = s.appDtsActive === true;
-    $("btnAppDtsOff").hidden = s.appDtsActive !== true;
-    setVal("sEdidType", s.edidType || "—");
+    $("cardAppDts").hidden = !canW25Test;
+    setSwitch("appDts", s.appDtsActive === true, !canW25Test);
+    setVal("sEdidType", s.edidType || "None");
     var appDtsText = s.appDtsActive
-      ? (s.appDtsRequested ? "On" : "Still on. Press Turn off again")
-      : (s.appDtsRequested ? "Not applied. Press Turn on again" : "Off");
+      ? (s.appDtsRequested ? "On" : "Still on. Press the switch to turn it off again")
+      : (s.appDtsRequested ? "Not applied. Press the switch to turn it on again" : "Off");
     setVal("sAppDts", appDtsText,
       s.appDtsActive && s.appDtsRequested ? "ok"
         : s.appDtsActive !== (s.appDtsRequested === true) ? "warn" : null);
     var last = s.appDtsLast;
     setVal("sAppDtsLast", last
       ? new Date(last.at * 1000).toLocaleString() + ": " + last.message
-      : "—", last ? (last.result === "on" ? "ok" : "warn") : null);
+      : "None", last ? (last.result === "on" ? "ok" : "warn") : null);
     // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
     $("cardDtsx").hidden = !s.dtsxAvailable;
-    $("btnDtsxOn").disabled = $("btnDtsxOff").disabled = !s.dtsxAvailable;
-    $("btnDtsxOn").hidden = s.dtsxRequested === true;
-    $("btnDtsxOff").hidden = s.dtsxRequested !== true;
+    setSwitch("dtsx", s.dtsxRequested === true, !s.dtsxAvailable);
     var dtsx = V.dtsxText(s);
     setVal("sDtsx", dtsx[0], dtsx[1]);
     renderTested(s);
     renderReceiver(s);
+    renderHome(s);
     // A/B compare renders through the patched dtsdec, so it needs the same profile.
     $("btnAb").disabled = !canW25Test;
     Array.prototype.slice.call(document.querySelectorAll("[data-gain], [data-preset], [data-center]"))
       .forEach(function (el) { el.disabled = !canW25Test; });
-    $("btnSaveGain").disabled = !canW25Test;
+  }
+
+  function show(id, on) { $(id).hidden = !on; }
+
+  // On a switch, aria-checked is the state: there is no checkbox behind it.
+  function setSwitch(id, on, disabled) {
+    var b = $(id);
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    b.disabled = !!disabled;
+  }
+
+  function wireSwitch(id, fn) {
+    $(id).addEventListener("click", function () {
+      if (!this.disabled) fn(this.getAttribute("aria-checked") !== "true");
+    });
+  }
+
+  /* The home screen: one card for the state, tiles for the rest.
+   * The state comes from V.hero; the buttons it offers are the ones the old This TV card had. */
+  var verdictOpen = false;   // the report text under "Send a report"
+
+  function renderHero(s, verdict, canTest) {
+    var h = V.hero(s);
+    var k = V.kind(s);
+    var unsupported = h.state === "unsupported";
+    $("hero").setAttribute("data-state", h.state);
+    $("heroTitle").textContent = h.title;
+    $("heroText").textContent = h.text;
+    // "On" and "Off" only repeat the title; the other readings (paused, untested, turning on at boot) add to it.
+    $("stActive").hidden = /^(On|Off)$/.test($("stActive").textContent);
+    // The check is the guided receiver test (webOS 25, C1) or the self-test (webOS 25, C2).
+    show("btnCheck", h.state === "on" && (canTest || k === "w25" || k === "c1"));
+    show("btnEnable", h.state === "off" || h.state === "refresh");
+    $("btnEnable").textContent = h.state === "refresh" ? "Apply" : "Turn on";
+    show("btnDisable", h.state === "on" || (h.state === "refresh" && !!s.active));
+    show("btnVerdict", unsupported);
+    show("verdictReason", unsupported);
+    $("verdictBlock").hidden = !(unsupported && verdictOpen);
+    $("btnVerdict").setAttribute("aria-expanded", unsupported && verdictOpen ? "true" : "false");
+  }
+
+  function renderHome(s) {
+    var model = s.model ? "LG " + s.model : "";
+    var year = webosYear(s.webosVersion);
+    $("hdrModel").textContent = [model, year ? "webOS " + year : ""].filter(Boolean).join(" \u00b7 ");
+    var sound = V.soundSummary(s);
+    show("tileSound", !!sound);
+    $("tileSoundSum").textContent = sound;
+    renderVolumeTile();
+  }
+
+  function renderVolumeTile() {
+    $("tileVolumeSum").textContent = V.volumeSummary({ dts: gainVal.dts, truehd: gainVal.truehd });
   }
 
   /* Installed-boot-script staleness.
@@ -285,7 +336,7 @@
   function renderHookStale(s) {
     var note = $("hookStaleNote");
     if (!note) return;
-    var stale = !!s.hookStale;
+    var stale = !!s.hookStale && !!s.supported;
     note.hidden = !stale;
     if (stale && s.hookGateVersion && s.appGateVersion) {
       note.setAttribute("data-versions", "installed " + s.hookGateVersion + ", app " + s.appGateVersion);
@@ -319,7 +370,7 @@
 
   /* Verdict report block + "Try anyway (experimental)" opt-in.
    *
-   * Shown whenever the verdict isn't verified/forced: the human reason, the
+   * Filled whenever the verdict isn't verified/forced (the home card shows it under "Send a report"): the human reason, the
    * six values a maintainer needs to add the set to the verified table
    * (PRODUCT_ID, WEBOS_RELEASE, GST_VERSION, and the three measured stock
    * plugin md5s), and the report-issue line. The force button only appears
@@ -328,16 +379,14 @@
    * get an opt-in.
    */
   function hashOrNote(v) {
-    return v ? v : "n/a (unmeasurable — our binds are already active)";
+    return v ? v : "n/a (unmeasurable, our binds are already active)";
   }
 
   function renderVerdict(s, verdict) {
     var showBlock = verdict !== "verified" && verdict !== "forced";
-    $("verdictBlock").hidden = !showBlock;
-
     if (showBlock) {
       setVal("verdictReason", s.verdictReason ||
-        "This TV does not match a supported profile, so Enable is refused.");
+        "This TV does not match a supported profile, so Turn on is refused.");
       var measured = s.measured || {};
       $("verdictReport").textContent =
         "PRODUCT_ID=" + (s.model || "unknown") + "\n" +
@@ -360,6 +409,7 @@
     $("forceWarning").hidden = !canForceNow;
     // Any re-detect (this function runs on every status render) drops the arm.
     forceButtonReset();
+    return showBlock;
   }
 
   /* Map a self-test verdict to a status cell. */
@@ -415,6 +465,7 @@
       statusLive = true;
       toast("Status failed: " + errText(err), "err");
       setVal("stActive", "Couldn't check", "warn");
+      $("heroTitle").textContent = "Couldn't check this TV";
     });
   }
 
@@ -430,8 +481,10 @@
       if (!res || !res.newer || !res.ipkUrl || !res.ipkHash) return;
       offeredUpdate = res;
       $("updateLatest").textContent = res.latest;
+      $("updateLatestText").textContent = res.latest;
       $("updateCurrent").textContent = res.current;
       $("updateBanner").hidden = false;
+      $("btnUpdate").hidden = false;
     }).catch(function () {});
   }
 
@@ -456,6 +509,7 @@
   function doUpdate() {
     if (!offeredUpdate) return;
     $("btnUpdate").disabled = true;
+    $("updateBanner").hidden = false;
     $("updateProgress").hidden = false;
     $("updateProgress").textContent = "Starting the update…";
     callService("installUpdate", { ipkUrl: offeredUpdate.ipkUrl, ipkHash: offeredUpdate.ipkHash }).then(function () {
@@ -487,10 +541,10 @@
       return;
     }
     forcePending = false;
-    $("btnForce").textContent = "Try anyway (experimental)";
+    $("btnForce").textContent = "Try anyway (risky)";
     toast("Force-enabling on an unverified TV…", "busy");
     callService("enable", { force: true }).then(function (r) {
-      toast("DTS force-enabled (unverified TV) — " + (r.profile || "?"), "ok");
+      toast("DTS force-enabled on an unverified TV: " + (r.profile || "?"), "ok");
       return refreshStatus();
     }).catch(function (e) { toast("Force-enable failed: " + errText(e), "err"); });
   }
@@ -506,7 +560,7 @@
    */
   function completionToast(r, okText, deferredText) {
     if (r && r.warning) {
-      toast((r.uninstallDeferred ? deferredText : okText) + " — " + r.warning, "err");
+      toast((r.uninstallDeferred ? deferredText : okText) + ". " + r.warning, "err");
     } else {
       toast(okText, "ok");
     }
@@ -527,7 +581,7 @@
     callService("uninstall", {}).then(function (r) {
       completionToast(r,
         "Uninstalled. Reboot the TV so every app drops the patch",
-        "Uninstall deferred — files kept on purpose; reboot and try again");
+        "Uninstall deferred. Files kept on purpose; reboot and try again");
       return refreshStatus(true);
     }).catch(function (e) { toast("Uninstall failed: " + errText(e), "err"); });
   }
@@ -592,13 +646,23 @@
   var kmodTryPending = false;
   var receiverBusy = false;
 
+  var listenPick = "";   // the user's own pick of where they listen; it only guides
+
   function renderReceiver(s) {
     var r = V.receiver(s);
     $("cardReceiver").hidden = !r.show;
-    $("toprow").className = r.show ? "toprow" : "toprow toprow--solo";
+    $("rxPanel").hidden = !r.show;
     armedChoice = "";
     kmodTryPending = false;
-    if (!r.show) return;
+    if (!r.show) {
+      ["rxMultichRow", "rxPlaysDtshdRow", "rxHbrRow", "rxTrueHdRow"].forEach(function (id) { $(id).hidden = true; });
+      renderExtras();
+      return;
+    }
+    var where = listenPick || r.listen;
+    $("listenTv").setAttribute("aria-checked", where === "tv" ? "true" : "false");
+    $("listenRx").setAttribute("aria-checked", where === "rx" ? "true" : "false");
+    $("listenTvText").hidden = where !== "tv";
     $("rxIntro").textContent = r.intro;
     r.tiles.forEach(function (t) {
       var b = $("rxTile-" + t.id);
@@ -606,6 +670,8 @@
       b.setAttribute("aria-checked", t.id === r.choice ? "true" : "false");
       $("rxTitle-" + t.id).textContent = t.title;
       $("rxDesc-" + t.id).textContent = t.desc;
+      var badge = $("rxBadge-" + t.id);
+      if (badge) badge.hidden = !t.badge;
       var note = $("rxNote-" + t.id);
       note.textContent = t.note;
       note.hidden = !t.note;
@@ -615,43 +681,49 @@
     now.textContent = "Right now: " + r.now.text;
     now.className = "rx-now" + (r.now.cls ? " val--" + r.now.cls : "");
     $("rxChecks").hidden = !r.checks.length;
-    r.checks.forEach(function (c, i) {
-      $("rxCheckIcon" + (i + 1)).className = "icon icon--" + (c.ok === true ? "ok" : c.ok === false ? "warn" : "unknown");
-      $("rxCheckLabel" + (i + 1)).textContent = c.label;
-      $("rxCheckValue" + (i + 1)).textContent = c.value;
-    });
+    for (var i = 1; i <= 3; i++) {
+      var c = r.checks[i - 1];
+      $("rxCheckRow" + i).hidden = !c;
+      if (!c) continue;
+      $("rxCheckIcon" + i).className = "icon icon--" + (c.ok === true ? "ok" : c.ok === false ? "warn" : "unknown");
+      $("rxCheckLabel" + i).textContent = c.label;
+      $("rxCheckValue" + i).textContent = c.value;
+    }
     $("rxHowTo").textContent = r.howTo;
     $("rxHowTo").hidden = !r.howTo;
     $("rxMultichRow").hidden = !r.multich.show;
     if (r.multich.show) {
-      $("multich").checked = r.multich.checked;
-      $("multich").disabled = receiverBusy;
+      setSwitch("multich", r.multich.checked, receiverBusy);
       setVal("sMultich", r.multich.text, r.multich.cls);
     }
     $("rxPlaysDtshdRow").hidden = !r.rxPlaysDtshd.show;
     if (r.rxPlaysDtshd.show) {
-      $("rxPlaysDtshd").checked = r.rxPlaysDtshd.checked;
-      $("rxPlaysDtshd").disabled = receiverBusy;
+      setSwitch("rxPlaysDtshd", r.rxPlaysDtshd.checked, receiverBusy);
       setVal("sRxPlaysDtshd", r.rxPlaysDtshd.text, r.rxPlaysDtshd.cls);
     }
     $("rxHbrRow").hidden = !r.hbr.show;
     if (r.hbr.show) {
-      $("hbr").checked = r.hbr.checked;
-      $("hbr").disabled = receiverBusy;
+      setSwitch("hbr", r.hbr.checked, receiverBusy);
       setVal("sHbr", r.hbr.text, r.hbr.cls);
     }
     $("rxTrueHdRow").hidden = !r.c1TrueHd.show;
     if (r.c1TrueHd.show) {
-      $("c1TrueHd").checked = r.c1TrueHd.checked;
-      $("c1TrueHd").disabled = receiverBusy;
+      setSwitch("c1TrueHd", r.c1TrueHd.checked, receiverBusy);
       setVal("sC1TrueHd", r.c1TrueHd.text, r.c1TrueHd.cls);
     }
+    renderExtras();
     $("rxNotes").textContent = r.notes.join(" ");
     $("rxNotes").hidden = !r.notes.length;
     $("btnKmodTry").hidden = !r.kmodTry;
     $("btnKmodTry").textContent = "Try DTS-HD anyway";
     $("btnRouteLog").hidden = !r.routeLog;
     renderRows("rxDetails", r.details);
+  }
+
+  // Receiver extras only has a card while one of its switches does.
+  function renderExtras() {
+    var any = ["rxMultichRow", "cardDtsx", "rxHbrRow", "rxTrueHdRow"].some(function (id) { return !$(id).hidden; });
+    $("cardExtras").hidden = !any;
   }
 
   // Calls run in order; the first refusal stops the rest and its reason is shown.
@@ -704,20 +776,49 @@
   /* Test and report screens                                                */
   /* ---------------------------------------------------------------------- */
 
-  var screen = "";            // "", "test" or "report"
-  var screenOpener = null;    // focus goes back here
+  var screen = "";            // "" (home), "sound", "test", "settings" or "report"
+  var trail = [];             // where Back goes: [{screen, opener}], opener gets the focus back
+  var currentFocus = null;
   var testRun = null;         // {step, codec, display, skip}
   var lastAnswers = {};       // the last finished test of each codec, for the report
   var jumpTimer = null;
+  var SCREENS = { sound: "screenSound", test: "screenTest", settings: "screenSettings", report: "screenReport" };
 
   function showScreen(name) {
-    if (name && !screen) screenOpener = document.querySelector("[data-nav].is-focused");
     screen = name;
     $("home").hidden = !!name;
-    $("screenTest").hidden = name !== "test";
-    $("screenReport").hidden = name !== "report";
+    Object.keys(SCREENS).forEach(function (n) { $(SCREENS[n]).hidden = n !== name; });
     if (name !== "test") stopTestVideo();
-    if (!name) setFocus(screenOpener || $("btnRefresh"));
+  }
+
+  // Opening a screen remembers the button that did it, so Back can put the focus there again.
+  function openScreen(name, opener) {
+    if (screen !== name) trail.push({ screen: screen, opener: opener || currentFocus });
+    showScreen(name);
+  }
+
+  function goBack() {
+    var t = trail.pop();
+    if (!t) return;
+    showScreen(t.screen);
+    setFocus(t.opener || homeStart());
+  }
+
+  function goHome() {
+    var first = trail[0];
+    trail = [];
+    showScreen("");
+    setFocus(first && first.opener || homeStart());
+  }
+
+  // The first button the home card offers: what most people open the app for.
+  function homeStart() {
+    var ids = ["btnCheck", "btnEnable", "btnVerdict", "btnForce", "tileSound", "tileVolume", "tileMore"];
+    for (var i = 0; i < ids.length; i++) {
+      var b = $(ids[i]);
+      if (!b.hidden && !b.disabled) return b;
+    }
+    return $("tileMore");
   }
 
   function titleIn(list, id) {
@@ -733,16 +834,35 @@
     v.load();
   }
 
-  function openTest() {
+  // The guided test needs a way to send sound to a receiver. Every TV with a patch gets the self-test.
+  function openTest(opener) {
     testRun = { step: 1, codec: "", display: "", skip: "" };
+    var k = V.kind(lastStatus);
+    var guided = k === "w25" || k === "c1";
+    var canTest = k === "w25" || k === "c2";
+    var entering = screen !== "test";
+    $("tTesting").hidden = !guided;
     $("tTesting").textContent = "Testing: " + V.choiceLabel(lastStatus, V.choiceOf(lastStatus));
     var both = V.codecsFor(lastStatus).length > 1;
     $("btnTPlayThd").hidden = !both;
     $("tPlayText").textContent = (both ? "A 4-second DTS-HD 5.1 or Dolby TrueHD 5.1 clip that repeats. Test one, then the other."
       : "A 4-second DTS-HD 5.1 clip that repeats.") + " Turn the receiver on first, and keep the volume low.";
-    showScreen("test");
+    $("tGuided").hidden = !guided;
+    $("tSteps").hidden = !guided;
+    $("tAnswers").hidden = !guided;
+    $("tNoReceiver").hidden = guided;
+    $("tAuto").hidden = !canTest;
+    openScreen("test", opener);
+    if (!canTest) { clipsOpen(true); }
     renderTest();
-    setFocus($("btnTPlay"));
+    setFocus(guided ? $("btnTPlay") : $("btnClips"));
+    // Checked automatically: the self-test runs when the screen opens, not again on Test again.
+    if (entering && canTest) runSelfTest(true);
+  }
+
+  function clipsOpen(on) {
+    $("clipsBody").hidden = !on;
+    $("btnClips").setAttribute("aria-expanded", on ? "true" : "false");
   }
 
   function renderTest() {
@@ -751,7 +871,7 @@
       $("tStep" + i).hidden = i !== step;
       $("tStepItem" + i).className = i < step ? "is-done" : i === step ? "is-current" : "";
     }
-    $("tVideo").hidden = step === 4;
+    $("tVideo").hidden = step === 4 || step === 1;
     $("tAnsDisplay").textContent = titleIn(V.DISPLAY, testRun.display) || "Not answered yet";
     $("tAnsSkip").textContent = titleIn(V.SKIP, testRun.skip) || (step === 4 ? "Not tested" : "Not answered yet");
     if (step === 4) {
@@ -759,9 +879,11 @@
       $("tResultTitle").textContent = r.title;
       $("tResultTitle").className = "question " + (r.ok ? "val--ok" : "val--warn");
       $("tResultText").textContent = r.text;
-      $("btnTReport").className = "btn focusable" + (r.ok ? "" : " btn--primary");
+      // Nothing to report when it works: just Done.
+      $("btnTReport").hidden = r.ok;
+      $("btnTAgain").className = "btn focusable" + (r.ok ? "" : " btn--primary");
       $("btnTHome").className = "btn focusable" + (r.ok ? " btn--primary" : "");
-      setFocus(r.ok ? $("btnTHome") : $("btnTReport"));
+      setFocus(r.ok ? $("btnTHome") : $("btnTAgain"));
     }
   }
 
@@ -831,8 +953,8 @@
     $("repLog").textContent = rep.log;
   }
 
-  function openReport() {
-    showScreen("report");
+  function openReport(opener) {
+    openScreen("report", opener);
     renderReport("", "", "Reading…");
     $("repQr").hidden = true;
     $("repUrl").hidden = true;
@@ -865,16 +987,26 @@
     });
   }
 
-  function doTest() {
-    toast("Running self-test (decoding samples)…", "busy");
+  // auto: the screen opened it, so the answer goes on the "Checked automatically" line, not in a toast.
+  var selfTestBusy = false;
+  function runSelfTest(auto) {
+    if (selfTestBusy) return;
+    selfTestBusy = true;
+    var what = V.kind(lastStatus) === "w25" ? "DTS and TrueHD play" : "DTS plays";
+    $("tAuto").textContent = "Checking that " + what + " on this TV. This takes a few seconds.";
+    if (!auto) toast("Running self-test (decoding samples)…", "busy");
     ["tRmp4", "tRts", "tRm2ts", "tRtruehd"].forEach(function (id) { setVal(id, "testing…"); });
     callService("test", {}).then(function (res) {
       renderTestResults(res);
-      toast(res.summary || "Self-test done", res.pass ? "ok" : "err");
+      $("tAuto").textContent = res.pass ? "Checked automatically: " + what + " on this TV."
+        : "The automatic check found a problem. " + (res.summary || "") + " Open More test clips for the details.";
+      if (!res.pass) clipsOpen(true);
+      if (!auto) toast(res.summary || "Self-test done", res.pass ? "ok" : "err");
     }).catch(function (e) {
       ["tRmp4", "tRts", "tRm2ts", "tRtruehd"].forEach(function (id) { setVal(id, "Not run yet"); });
+      $("tAuto").textContent = "The automatic check could not run: " + errText(e);
       toast("Self-test failed: " + errText(e), "err");
-    });
+    }).then(function () { selfTestBusy = false; });
   }
 
   // Play a bundled sample in-app (relative path resolves under the app root).
@@ -908,19 +1040,16 @@
   // Stepper state. The service clamps authoritatively; these bounds just keep
   // the on-screen value sane while stepping. Mirrors the config contract.
   var GAIN_MIN = -20, GAIN_MAX = 20, GAIN_STEP_DECIMALS = 1;
-  var gainVal   = { dts: 0, truehd: 0 };   // what's on screen
-  var gainSaved = { dts: 0, truehd: 0 };   // what's on disk (for the dirty marker)
+  var gainVal = { dts: 0, truehd: 0 };   // what's on screen
 
   var GAIN_EL = { dts: "gainDts", truehd: "gainTruehd" };
+
+  function dbText(v) { return (v > 0 ? "+" : "") + v.toFixed(GAIN_STEP_DECIMALS) + " dB"; }
 
   function renderGain(which) {
     var el = $(GAIN_EL[which]);
     if (!el) return;
-    var v = gainVal[which];
-    el.textContent = (v > 0 ? "+" : "") + v.toFixed(GAIN_STEP_DECIMALS) + " dB";
-    // Highlight while the on-screen value differs from what's saved on disk.
-    if (v === gainSaved[which]) el.classList.remove("is-dirty");
-    else el.classList.add("is-dirty");
+    el.textContent = dbText(gainVal[which]);
   }
 
   function stepGain(which, delta) {
@@ -930,6 +1059,7 @@
     // Avoid float drift accumulating over many 0.5 steps.
     gainVal[which] = Math.round(v * 10) / 10;
     renderGain(which);
+    queueSaveGain();
   }
 
   /* ---------------------------------------------------------------------- */
@@ -940,18 +1070,14 @@
   // drc/drc_boost/drc_cut mapping and clamping, this is display-only.
   var PRESET_ORDER = ["off", "light", "medium", "night"];
   var PRESET_LABEL = { off: "Off", light: "Light", medium: "Medium", night: "Night" };
-  var presetVal   = { dts: "off", truehd: "off" };  // what's on screen
-  var presetSaved = { dts: "off", truehd: "off" };  // what's on disk
+  var presetVal = { dts: "off", truehd: "off" };  // what's on screen
 
   var PRESET_EL = { dts: "presetDts", truehd: "presetTruehd" };
 
   function renderPreset(which) {
     var el = $(PRESET_EL[which]);
     if (!el) return;
-    var v = presetVal[which];
-    el.textContent = PRESET_LABEL[v] || "Off";
-    if (v === presetSaved[which]) el.classList.remove("is-dirty");
-    else el.classList.add("is-dirty");
+    el.textContent = PRESET_LABEL[presetVal[which]] || "Off";
   }
 
   function stepPreset(which, dir) {
@@ -960,6 +1086,7 @@
     idx = (idx + dir + PRESET_ORDER.length) % PRESET_ORDER.length;
     presetVal[which] = PRESET_ORDER[idx];
     renderPreset(which);
+    queueSaveGain();
   }
 
   /* ---------------------------------------------------------------------- */
@@ -967,8 +1094,7 @@
   /* ---------------------------------------------------------------------- */
 
   var CENTER_MIN = -10, CENTER_MAX = 10, CENTER_STEP_DECIMALS = 1;
-  var centerVal   = { dts: 0, truehd: 0 };   // what's on screen
-  var centerSaved = { dts: 0, truehd: 0 };   // what's on disk
+  var centerVal = { dts: 0, truehd: 0 };   // what's on screen
 
   var CENTER_EL = { dts: "centerDts", truehd: "centerTruehd" };
 
@@ -977,8 +1103,6 @@
     if (!el) return;
     var v = centerVal[which];
     el.textContent = (v > 0 ? "+" : "") + v.toFixed(CENTER_STEP_DECIMALS) + " dB";
-    if (v === centerSaved[which]) el.classList.remove("is-dirty");
-    else el.classList.add("is-dirty");
   }
 
   function stepCenter(which, delta) {
@@ -987,6 +1111,7 @@
     if (v > CENTER_MAX) v = CENTER_MAX;
     centerVal[which] = Math.round(v * 10) / 10;
     renderCenter(which);
+    queueSaveGain();
   }
 
   // Read the current on-device values back, if the service exposes them
@@ -996,12 +1121,12 @@
 
   function applyGain(res) {
     if (!res) return;
-    if (typeof res.dts === "number") gainVal.dts = gainSaved.dts = res.dts;
-    if (typeof res.truehd === "number") gainVal.truehd = gainSaved.truehd = res.truehd;
-    if (PRESET_LABEL.hasOwnProperty(res.presetDts)) presetVal.dts = presetSaved.dts = res.presetDts;
-    if (PRESET_LABEL.hasOwnProperty(res.presetThd)) presetVal.truehd = presetSaved.truehd = res.presetThd;
-    if (typeof res.centerDts === "number") centerVal.dts = centerSaved.dts = res.centerDts;
-    if (typeof res.centerThd === "number") centerVal.truehd = centerSaved.truehd = res.centerThd;
+    if (typeof res.dts === "number") gainVal.dts = res.dts;
+    if (typeof res.truehd === "number") gainVal.truehd = res.truehd;
+    if (PRESET_LABEL.hasOwnProperty(res.presetDts)) presetVal.dts = res.presetDts;
+    if (PRESET_LABEL.hasOwnProperty(res.presetThd)) presetVal.truehd = res.presetThd;
+    if (typeof res.centerDts === "number") centerVal.dts = res.centerDts;
+    if (typeof res.centerThd === "number") centerVal.truehd = res.centerThd;
   }
 
   function keepGain(res) {
@@ -1012,6 +1137,7 @@
     renderGain("dts"); renderGain("truehd");
     renderPreset("dts"); renderPreset("truehd");
     renderCenter("dts"); renderCenter("truehd");
+    renderVolumeTile();
   }
 
   function loadGain() {
@@ -1024,31 +1150,42 @@
       .then(renderAllGain);
   }
 
-  function doSaveGain() {
-    toast("Saving audio settings…", "busy");
-    callService("setMakeupGain", {
+  /* There is no Save button: a change is saved a moment after the last press, so a run of
+   * presses is one call. A/B flushes a pending save first, so B is what is on screen. */
+  var GAIN_SAVE_MS = 700;
+  var gainTimer = null;
+
+  function queueSaveGain() {
+    renderVolumeTile();
+    $("gainSaved").textContent = "Saving…";
+    if (gainTimer) clearTimeout(gainTimer);
+    gainTimer = setTimeout(saveGain, GAIN_SAVE_MS);
+  }
+
+  function flushGain() {
+    if (!gainTimer) return Promise.resolve();
+    clearTimeout(gainTimer);
+    return saveGain();
+  }
+
+  function saveGain() {
+    gainTimer = null;
+    return callService("setMakeupGain", {
       dts: gainVal.dts, truehd: gainVal.truehd,
       presetDts: presetVal.dts, presetThd: presetVal.truehd,
       centerDts: centerVal.dts, centerThd: centerVal.truehd
     }).then(function (r) {
+      // A press made while this was in flight has its own save queued: leave the screen alone.
+      if (gainTimer) return;
       // Reflect the server-clamped/validated values back into the controls.
-      if (typeof r.dts === "number") gainVal.dts = r.dts;
-      if (typeof r.truehd === "number") gainVal.truehd = r.truehd;
-      if (PRESET_LABEL.hasOwnProperty(r.presetDts)) presetVal.dts = r.presetDts;
-      if (PRESET_LABEL.hasOwnProperty(r.presetThd)) presetVal.truehd = r.presetThd;
-      if (typeof r.centerDts === "number") centerVal.dts = r.centerDts;
-      if (typeof r.centerThd === "number") centerVal.truehd = r.centerThd;
-
-      gainSaved.dts = gainVal.dts; gainSaved.truehd = gainVal.truehd;
-      presetSaved.dts = presetVal.dts; presetSaved.truehd = presetVal.truehd;
-      centerSaved.dts = centerVal.dts; centerSaved.truehd = centerVal.truehd;
+      applyGain(r);
       keepGain(r);
       renderAllGain();
-
-      toast("Saved: DTS " + gainVal.dts + " dB / " + PRESET_LABEL[presetVal.dts] + " / centre " +
-            centerVal.dts + " dB, TrueHD " + gainVal.truehd + " dB / " + PRESET_LABEL[presetVal.truehd] +
-            " / centre " + centerVal.truehd + " dB (applies next playback)", "ok");
-    }).catch(function (e) { toast("Save failed: " + errText(e), "err"); });
+      $("gainSaved").textContent = "Saved. Applies from the next video.";
+    }).catch(function (e) {
+      $("gainSaved").textContent = "Couldn't save. Press a button to try again.";
+      toast("Save failed: " + errText(e), "err");
+    });
   }
 
   /* ---------------------------------------------------------------------- */
@@ -1068,7 +1205,7 @@
   }
 
   function abVariantText(v) {
-    if (!v) return "—";
+    if (!v) return "Not run yet";
     if (!v.rendered) return "render failed";
     var s = Math.round(v.bytes / 1024) + " KB";
     if (typeof v.meanDb === "number") s += " · mean " + abDb(v.meanDb) + ", peak " + abDb(v.peakDb);
@@ -1085,10 +1222,10 @@
     abState.a = abState.b = null;
     abSetPlayEnabled();
     setVal("abA", "rendering…"); setVal("abB", "rendering…");
-    setVal("abDelta", "—"); setVal("abConf", "—");
+    setVal("abDelta", "Not run yet"); setVal("abConf", "Not run yet");
     toast("Rendering A/B on the TV (a few seconds)…", "busy");
 
-    callService("abPreview", {}).then(function (res) {
+    flushGain().then(function () { return callService("abPreview", {}); }).then(function (res) {
       abState.a = res.a || null;
       abState.b = res.b || null;
       setVal("abA", abVariantText(res.a), res.a && res.a.rendered ? "ok" : "warn");
@@ -1098,7 +1235,7 @@
         setVal("abDelta", abDb(res.deltaMeanDb) + " mean, " + abDb(res.deltaPeakDb) + " peak",
                res.deltaMeanDb === 0 ? "warn" : "ok");
       } else {
-        setVal("abDelta", "not measured — " + (res.measureNote || "no numbers available"), "warn");
+        setVal("abDelta", "not measured: " + (res.measureNote || "no numbers available"), "warn");
       }
 
       setVal("abConf", res.configUnchanged ? "unchanged (" + res.configProof + ")"
@@ -1107,13 +1244,13 @@
 
       abSetPlayEnabled();
       if (abState.a || abState.b) {
-        toast("A/B ready — play A, then B, and listen to the same clip twice.", "ok");
+        toast("A/B ready. Play A, then B, and listen to the same clip twice.", "ok");
       } else {
         toast("A/B render produced nothing playable; see the numbers above.", "err");
       }
     }).catch(function (e) {
-      setVal("abA", "—"); setVal("abB", "—");
-      setVal("abDelta", "—"); setVal("abConf", "—");
+      setVal("abA", "Not run yet"); setVal("abB", "Not run yet");
+      setVal("abDelta", "Not run yet"); setVal("abConf", "Not run yet");
       abSetPlayEnabled();
       toast("A/B failed: " + errText(e), "err");
     }).then(function () {
@@ -1160,6 +1297,7 @@
   function setFocus(el) {
     Array.prototype.slice.call(document.querySelectorAll("[data-nav]"))
       .forEach(function (n) { n.classList.remove("is-focused"); });
+    currentFocus = el || null;
     if (!el) return;
     el.classList.add("is-focused");
     if (typeof el.focus === "function") { try { el.focus(); } catch (e) {} }
@@ -1169,10 +1307,10 @@
     el.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  // Nothing focusable that way (e.g. the status card at the top has no
-  // buttons): scroll instead, so the D-pad alone reaches the whole page.
+  // Nothing focusable that way (e.g. a card of plain text above the buttons):
+  // scroll instead, so the D-pad alone reaches the whole page.
   function scrollPage(dir) {
-    var grid = document.querySelector(".grid");
+    var grid = document.querySelector(".screen:not([hidden]) .screen__body");
     if (grid) grid.scrollTop += (dir === KEY.UP ? -1 : 1) * Math.round(grid.clientHeight * 0.6);
   }
 
@@ -1230,8 +1368,8 @@
       case KEY.DOWN:  move(KEY.DOWN);  e.preventDefault(); break;
       case KEY.ENTER: activate(cur);   e.preventDefault(); break;
       case KEY.BACK:
-        // On the test or report screen BACK goes home; on home the platform closes the app.
-        if (screen) { showScreen(""); e.preventDefault(); }
+        // On any other screen BACK goes back; on home the platform closes the app.
+        if (screen) { goBack(); e.preventDefault(); }
         break;
       default: break;
     }
@@ -1253,6 +1391,21 @@
   /* Wire up                                                                 */
   /* ---------------------------------------------------------------------- */
 
+  // The Sound screen opens on the choice that is picked now.
+  function homeSoundStart() { return $("rxTile-" + V.choiceOf(lastStatus)); }
+
+  function loadVersion() {
+    if (typeof XMLHttpRequest === "undefined") return;
+    var x = new XMLHttpRequest();
+    x.open("GET", "appinfo.json");
+    x.onload = function () {
+      var v = "";
+      try { v = JSON.parse(x.responseText).version; } catch (e) { /* no version line */ }
+      if (v) $("hdrVersion").textContent = "Version " + v;
+    };
+    x.send();
+  }
+
   function init() {
     $("btnEnable").addEventListener("click", doEnable);
     $("btnDisable").addEventListener("click", doDisable);
@@ -1260,25 +1413,42 @@
     $("btnRefresh").addEventListener("click", function () { refreshStatus(); });
     $("btnUpdate").addEventListener("click", doUpdate);
     $("btnDetails").addEventListener("click", function () {
-      var show = this.getAttribute("aria-expanded") !== "true";
-      Array.prototype.slice.call(document.querySelectorAll(".details"))
-        .forEach(function (el) { el.hidden = !show; });
-      this.setAttribute("aria-expanded", show ? "true" : "false");
-      this.textContent = show ? "Hide details" : "Show details";
+      var open = this.getAttribute("aria-expanded") !== "true";
+      $("techDetails").hidden = !open;
+      this.setAttribute("aria-expanded", open ? "true" : "false");
     });
     $("btnForce").addEventListener("click", doForceEnable);
     // Navigation away from the armed button (without a re-detect) also
-    // disarms it -- a misclick elsewhere must never leave it primed.
+    // disarms it: a misclick elsewhere must never leave it primed.
     $("btnForce").addEventListener("blur", forceButtonReset);
-    $("btnTest").addEventListener("click", doTest);
+    $("btnVerdict").addEventListener("click", function () {
+      verdictOpen = !verdictOpen;
+      renderHero(lastStatus, lastStatus.verdict || (lastSupported ? "verified" : "unverified"), false);
+      if (verdictOpen) $("verdictBlock").scrollIntoView({ block: "nearest" });
+    });
+    $("btnCheck").addEventListener("click", function () { openTest(this); });
+    $("tileSound").addEventListener("click", function () { openScreen("sound", this); setFocus(homeSoundStart()); });
+    $("tileVolume").addEventListener("click", function () { openScreen("settings", this); setFocus($("gDtsUp")); });
+    $("tileMore").addEventListener("click", function () { openScreen("settings", this); setFocus($("btnDetails")); });
+    ["btnSoundBack", "btnSettingsBack", "btnTestBack", "btnReportBack"].forEach(function (id) {
+      $(id).addEventListener("click", goBack);
+    });
+    $("listenTv").addEventListener("click", function () { listenPick = "tv"; renderReceiver(lastStatus); });
+    $("listenRx").addEventListener("click", function () { listenPick = "rx"; renderReceiver(lastStatus); });
+    $("btnAdvanced").addEventListener("click", function () {
+      var open = this.getAttribute("aria-expanded") !== "true";
+      $("advancedBody").hidden = !open;
+      this.setAttribute("aria-expanded", open ? "true" : "false");
+      $("advancedLabel").textContent = open ? "Hide dialogue and compression" : "Dialogue and compression";
+    });
+    $("btnClips").addEventListener("click", function () { clipsOpen(this.getAttribute("aria-expanded") !== "true"); });
+    $("btnTest").addEventListener("click", function () { runSelfTest(false); });
     $("btnPlayMp4").addEventListener("click", function () { doPlay("mp4"); });
     $("btnPlayTs").addEventListener("click", function () { doPlay("ts"); });
     $("btnPlayM2ts").addEventListener("click", function () { doPlay("m2ts"); });
     $("btnPlayTrueHd").addEventListener("click", function () { doPlay("truehd"); });
-    $("btnAppDtsOn").addEventListener("click", function () { doAppDts(true); });
-    $("btnAppDtsOff").addEventListener("click", function () { doAppDts(false); });
-    $("btnDtsxOn").addEventListener("click", function () { doDtsx(true); });
-    $("btnDtsxOff").addEventListener("click", function () { doDtsx(false); });
+    wireSwitch("appDts", doAppDts);
+    wireSwitch("dtsx", doDtsx);
     $("btnRouteLog").addEventListener("click", function () {
       var box = $("routeLog");
       box.hidden = false;
@@ -1297,37 +1467,36 @@
       // Moving away disarms a pending second press.
       b.addEventListener("blur", function () { if (armedChoice === id) renderReceiver(lastStatus); });
     });
-    $("multich").addEventListener("change", function () {
-      runPlan([{ method: "setMultich", params: { enabled: this.checked } }],
-        this.checked ? "Turning on 5.1 PCM…" : "Turning off 5.1 PCM…");
+    wireSwitch("multich", function (on) {
+      runPlan([{ method: "setMultich", params: { enabled: on } }],
+        on ? "Turning on 5.1 PCM…" : "Turning off 5.1 PCM…");
     });
-    $("rxPlaysDtshd").addEventListener("change", function () {
-      runPlan([{ method: "setRxPlaysDtshd", params: { enabled: this.checked } }],
-        this.checked ? "Sending DTS-HD to the receiver…" : "Letting the TV decode DTS again…");
+    wireSwitch("rxPlaysDtshd", function (on) {
+      runPlan([{ method: "setRxPlaysDtshd", params: { enabled: on } }],
+        on ? "Sending DTS-HD to the receiver…" : "Letting the TV decode DTS again…");
     });
-    $("hbr").addEventListener("change", function () {
-      runPlan([{ method: "setHd44Hbr", params: { enabled: this.checked } }],
-        this.checked ? "Turning on full-rate DTS-HD…" : "Turning off full-rate DTS-HD…");
+    wireSwitch("hbr", function (on) {
+      runPlan([{ method: "setHd44Hbr", params: { enabled: on } }],
+        on ? "Turning on full-rate DTS-HD…" : "Turning off full-rate DTS-HD…");
     });
-    $("c1TrueHd").addEventListener("change", function () {
-      runPlan([{ method: "setC1TrueHd", params: { enabled: this.checked } }],
-        this.checked ? "Turning on TrueHD decoding…" : "Turning off TrueHD decoding…");
+    wireSwitch("c1TrueHd", function (on) {
+      runPlan([{ method: "setC1TrueHd", params: { enabled: on } }],
+        on ? "Turning on TrueHD decoding…" : "Turning off TrueHD decoding…");
     });
     $("btnKmodTry").addEventListener("click", doKmodTry);
     $("btnKmodTry").addEventListener("blur", function () {
       kmodTryPending = false;
       $("btnKmodTry").textContent = "Try DTS-HD anyway";
     });
-    $("btnRxTest").addEventListener("click", openTest);
-    $("btnRxReport").addEventListener("click", openReport);
-    $("btnTestBack").addEventListener("click", function () { showScreen(""); });
-    $("btnReportBack").addEventListener("click", function () { showScreen(""); });
+    $("btnRxTest").addEventListener("click", function () { openTest(this); });
+    $("btnRxReport").addEventListener("click", function () { openReport(this); });
+    $("btnCheckReport").addEventListener("click", function () { openReport(this); });
     $("btnRepShare").addEventListener("click", doShare);
     $("btnTPlay").addEventListener("click", function () { testPlay("dts"); });
     $("btnTPlayThd").addEventListener("click", function () { testPlay("truehd"); });
-    $("btnTAgain").addEventListener("click", openTest);
-    $("btnTHome").addEventListener("click", function () { showScreen(""); });
-    $("btnTReport").addEventListener("click", openReport);
+    $("btnTAgain").addEventListener("click", function () { openTest(this); });
+    $("btnTHome").addEventListener("click", goHome);
+    $("btnTReport").addEventListener("click", function () { openReport(this); });
     $("tVideo").addEventListener("error", function () {
       if (screen === "test" && testRun.step < 4) {
         toast("The in-app player couldn't play the sample. Try a file from USB in the Media Player.", "err");
@@ -1339,7 +1508,6 @@
     Array.prototype.slice.call(document.querySelectorAll("[data-skip]")).forEach(function (b) {
       b.addEventListener("click", function () { testAnswerSkip(b.getAttribute("data-skip")); });
     });
-    $("btnSaveGain").addEventListener("click", doSaveGain);
     $("btnAb").addEventListener("click", doAbRender);
     $("btnAbA").addEventListener("click", function () { doAbPlay("a"); });
     $("btnAbB").addEventListener("click", function () { doAbPlay("b"); });
@@ -1381,19 +1549,17 @@
     document.addEventListener("keydown", onKey);
     document.addEventListener("click", holdUntilLive, true);
 
-    // Start on the receiver choice: it is what most people open the app for.
-    function startFocus() {
-      return $("cardReceiver").hidden ? $("btnRefresh") : $("rxTile-" + V.choiceOf(lastStatus));
-    }
+    // Start on the card's main button: the live status may change which one that is.
     var cached = cachedStatus();
     if (cached) renderStatus(cached);
-    var start = startFocus();
+    var start = homeStart();
     setFocus(start);
     refreshStatus().then(function () {
-      if (start.classList.contains("is-focused")) setFocus(startFocus());
+      if (start.classList.contains("is-focused")) setFocus(homeStart());
       return checkUpdate();
     });
     loadGain();
+    loadVersion();
   }
 
   if (document.readyState === "loading") {

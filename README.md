@@ -51,18 +51,18 @@ store for rooted LG TVs.
 
 2. Install **DTS Enabler** from the list. The package is pulled from the GitHub release and its
    sha256 is verified. Updates arrive through the Homebrew Channel.
-3. Open the app and read the **This TV** card. It shows your model, firmware, whether the patch
-   is on, and what has been tested on your model.
-4. Press **Enable**, at the top of the same card. DTS and TrueHD stay on after a restart.
-5. In **Test the patch**, press **Run self-test**. It checks that DTS and TrueHD decode on this
-   TV. No speakers are needed. The play buttons play a short sample.
+3. Open the app. The big card on the home screen says whether DTS and TrueHD sound is on, and
+   the header shows your model and webOS.
+4. Press **Turn on** on that card. DTS and TrueHD stay on after a restart.
+5. Press **Check it works**. The self-test runs by itself and checks that DTS and TrueHD decode
+   on this TV. No speakers are needed. **More test clips** has short samples to play.
 6. Play a DTS or TrueHD file from USB in LG's Media Player.
 
-After an app update the app may say its startup script is older than the app. Press **Enable**
-again to refresh it.
+After an app update the home card may say one more step is needed. Press **Apply** to refresh
+the startup script.
 
-**To turn it off:** press **Disable** (removes the startup script and our overrides) or
-**Uninstall** (Disable, plus it deletes every file the app put on the TV). A full restart
+**To turn it off:** press **Turn off** (removes the startup script and our overrides) or, under
+**More settings**, **Remove from TV** (Turn off, plus it deletes every file the app put on the TV). A full restart
 afterwards guarantees a clean state.
 
 ### Prefer SSH? The command line
@@ -81,19 +81,14 @@ cd /tmp/dtsrestore && sh install.sh
 To remove it: `sh uninstall.sh` in the same folder. More options (`FORCE=1`, the read-only
 check) are in [`webos25/README.md`](webos25/README.md).
 
-### The app, card by card
+### The app, screen by screen
 
-| Card | What it does |
+| Screen | What it does |
 |---|---|
-| **This TV** | Model, firmware and whether the patch is on, with **Enable**, **Disable**, **Uninstall** and **Refresh** under them. Then what has been tested on this model. If the TV is not on the tested list, the reason and **Try anyway** appear here. "Show details" adds the profile and plugin versions |
-| **Sound to your receiver** | Pick **Off**, **DTS** or **DTS-HD** (on webOS 25, **DTS-HD and TrueHD**). A choice that can't work on this TV is greyed out with the reason. The card shows the two TV settings that decide it and what goes to the receiver right now. On webOS 25 it also has **Send decoded sound as 5.1 PCM**, for receivers that don't take DTS (7.1 is mixed down to 5.1). On a C1 with firmware 03.53.45, DTS-HD goes inside LG's Dolby Digital Plus passthrough: one C1 with a Denon showed DTS-HD HI RES, and most 96/24 tracks go out as plain DTS. With the experimental **Full-rate DTS-HD** switch on, a C1 with a Denon showed DTS-HD MSTR on over a dozen DTS-HD MA films, 96/24 tracks included. Shown on webOS 25, the C1, the C2 and the CX |
-| **Test it with your receiver** | Plays a DTS clip, or on webOS 25 a TrueHD clip too, asks what the receiver's display shows, then jumps back three times to check the sound comes back. Ends with a result |
-| **Report a problem** | One screen with your TV, what was sent, your test answers and the last log lines. **Make the full report** adds everything `report-tv.sh` collects and shows a QR code: scan it with a phone on the same Wi-Fi to download or copy the report for an issue. The TV serves it on your network for 10 minutes and sends nothing to the internet |
-| **Volume and dynamic range** | DTS and TrueHD play quieter than Dolby. Per codec: a volume boost, a compression preset (Off, Light, Medium, Night) and a dialogue boost. Applies from the next video. [Details](webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain) |
-| **Test the patch** | Self-test and short sample playback for DTS in MP4, TS, M2TS and TrueHD in MKV |
-| **Show DTS tracks in apps** (experimental) | Makes apps such as Stremio and Kodi offer DTS tracks. Off by default |
-| **DTS:X to an eARC receiver** (experimental) | For a receiver that plays DTS:X but doesn't list it, like an LG SN8Y: the TV then sends DTS:X instead of mixing it. Verified on a C4 with an SN8Y. Off by default, and shown on any TV where it can load, TVs with LG's own DTS included |
-| **DTS-HD to an eARC receiver (webOS 6, in testing)** | C1 only, firmware 03.53.45. Sends DTS-HD inside LG's Dolby Digital Plus passthrough: one C1 with a Denon played DTS-HD MA 5.1 and 7.1, shown as DTS-HD HI RES. Frames too big for it (most 96/24 tracks) go out as plain DTS. With the experimental **Full-rate DTS-HD** switch on, an OLED77C1PUB with a Denon showed DTS-HD MSTR on over a dozen DTS-HD MA films, 96/24 tracks included |
+| **Home** | The header shows your model, webOS and the app version, with **Update to X** when a newer version is out. One card shows the state: on (**Check it works**, **Turn off**), off (**Turn on**), one more step after an update (**Apply**), or a TV that isn't on the tested list (**Send a report** shows the report text, **Try anyway (risky)** where it can run). Tiles below open **Sound**, **Volume** and **More settings**, each with a live summary. A tile is hidden where its feature doesn't exist on your TV |
+| **Sound** | Where you listen (TV speakers or receiver: it follows the TV's sound output and only guides) and what the TV sends: **DTS-HD and TrueHD** (on webOS 25; **DTS-HD** on a C1), **DTS**, or **Let the TV decode it**. A choice that can't work on this TV is greyed out with the reason. **Your setup** shows the TV settings that decide it, the receiver's DTS-HD support where the TV has seen it, what goes to the receiver right now, and **My receiver plays DTS-HD anyway** for receivers that play DTS-HD without listing it. On a C1 with firmware 03.53.45, DTS-HD goes inside LG's Dolby Digital Plus passthrough: one C1 with a Denon showed DTS-HD HI RES, and most 96/24 tracks go out as plain DTS |
+| **Check it works** | Runs the self-test by itself and says so on the "Checked automatically" line. With a receiver path it also plays a DTS clip (on webOS 25 a TrueHD clip too), asks what the receiver's display shows, then jumps back three times to check the sound comes back, and ends with a result. **More test clips** has the sample clips for DTS in MP4, TS, M2TS and TrueHD in MKV. **Report a problem** opens one screen with your TV, what was sent, your test answers and the last log lines. **Make the full report** adds everything `report-tv.sh` collects and shows a QR code: scan it with a phone on the same Wi-Fi. The TV serves it on your network for 10 minutes and sends nothing to the internet |
+| **More settings** | **Volume**: per codec a **Louder by** boost, and under **Dialogue and compression** a compression preset (Off, Light, Medium, Night), a dialogue boost and an A/B compare. Changes save on their own and apply from the next video. [Details](webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain). **Show DTS tracks in apps** (experimental) makes apps such as Stremio and Kodi offer DTS tracks. **Receiver extras**: **5.1 when the TV decodes** (7.1 is mixed down to 5.1), **DTS:X to the receiver** (experimental, for a receiver that plays DTS:X but doesn't list it, like an LG SN8Y; verified on a C4 with an SN8Y), and on a C1 the experimental **Full-rate DTS-HD** and **Decode TrueHD** switches. With Full-rate DTS-HD on, an OLED77C1PUB with a Denon showed DTS-HD MSTR on over a dozen DTS-HD MA films, 96/24 tracks included. **This TV** shows the model, firmware and what has been tested on it, with **Technical details** (profile, plugin versions, receiver details and log, Refresh) and **Remove from TV** |
 
 ---
 

@@ -124,13 +124,13 @@
   /* ------------------------------------------------------------------ */
 
   function tile(id, title, desc) {
-    return { id: id, title: title, desc: desc, disabled: false, note: "", noteKind: "muted" };
+    return { id: id, title: title, desc: desc, disabled: false, note: "", noteKind: "muted", badge: "" };
   }
 
   function w25Tiles(s, out) {
     var o = splitOutput(out);
     var ch = choiceOf(s);
-    var off = tile("off", "Off", "The TV decodes DTS and TrueHD. A receiver gets PCM.");
+    var off = tile("off", "Let the TV decode it", "The TV decodes DTS and TrueHD. A receiver gets PCM.");
     var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over optical, ARC or eARC.");
     if (isWebos26(s)) {
       dts.note = "Loud noise reported on webOS 26. Turn the receiver down first.";
@@ -138,6 +138,8 @@
     }
     var hd = tile("dtshd", "DTS-HD and TrueHD", "Whole DTS-HD and TrueHD tracks over eARC.");
     if (ch === "dtshd") {
+      // Only a receiver that lists DTS-HD gets it whole, and the TV only knows that once it is sending.
+      if (s.passthroughHdReady && s.passthroughToReceiver && !s.decodeDtsRequested) hd.badge = "Best for your receiver";
       if (!s.passthroughHdReady && s.passthroughHdReason) {
         hd.note = s.passthroughHdReason;
         hd.noteKind = "warn";
@@ -157,7 +159,7 @@
   }
 
   function c1Tiles(s) {
-    var off = tile("off", "Off", "The TV decodes DTS. A receiver gets stereo.");
+    var off = tile("off", "Let the TV decode it", "The TV decodes DTS. A receiver gets stereo.");
     var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over optical, ARC or eARC.");
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC. The receiver shows DTS-HD HI RES.");
     if (s.hd44Available) {
@@ -175,7 +177,7 @@
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC.");
     dts.disabled = hd.disabled = true;
     dts.note = hd.note = "Not available on this TV yet.";
-    return [tile("off", "Off", "The TV decodes DTS. A receiver gets stereo."), dts, hd];
+    return [tile("off", "Let the TV decode it", "The TV decodes DTS. A receiver gets stereo."), dts, hd];
   }
 
   /** The two TV settings a choice needs. ok is true, false, or null when not known yet. */
@@ -197,6 +199,14 @@
       { label: "Sound output", value: where.value, ok: where.ok },
       { label: "Digital Sound Output", value: mode.value, ok: mode.ok }
     ];
+  }
+
+  /** The receiver's own DTS-HD support, only where the watcher has seen it: webOS 25, DTS-HD going out. */
+  function receiverCheck(s, ch) {
+    if (kind(s) !== "w25" || ch !== "dtshd" || !s.passthroughToReceiver) return null;
+    if (s.rxPlaysDtshd) return { label: "Your receiver", value: "Told to expect DTS-HD", ok: true };
+    if (s.decodeDtsRequested) return { label: "Your receiver", value: "Doesn't list DTS-HD", ok: false };
+    return { label: "Your receiver", value: "Takes DTS-HD and TrueHD", ok: true };
   }
 
   /** One sentence on what reaches the receiver right now. cls is ok, warn or null. */
@@ -273,7 +283,7 @@
   /** Details rows for Show details: [label, value, cls]. */
   function detailRows(s) {
     var k = kind(s);
-    var rows = [["Sound output", s.passthroughOutput || s.hd44Output || "—", null]];
+    var rows = [["Sound output", s.passthroughOutput || s.hd44Output || "Not known", null]];
     if (k === "w25") {
       rows.push(["DTS-HD", !s.passthroughHdRequested ? "off"
         : s.passthroughHdReady ? "ready for eARC" : (s.passthroughHdReason || "not ready"),
@@ -287,12 +297,65 @@
     if (k === "c1") {
       rows.push(["Kernel module", s.kmodLoaded ? "loaded until restart" : "not loaded",
         s.hd44Requested && !s.kmodLoaded ? "warn" : s.kmodLoaded ? "ok" : null]);
-      rows.push(["Last DTS-HD change", s.hd44Last || "—", null]);
+      rows.push(["Last DTS-HD change", s.hd44Last || "None", null]);
     }
     return rows;
   }
 
-  /** Everything the Sound to your receiver card shows. show:false hides the card. */
+  /** Where the sound goes: rx (a receiver) or tv (the TV's speakers). It only guides, the app cannot move it.
+   * The TV's own sound output says where it is known; with no reading, a send to a receiver implies one. */
+  function listening(s) {
+    var where = splitOutput(outputOf(s)).where;
+    if (where === "arc" || where === "optical") return "rx";
+    if (where === "other") return "tv";
+    return choiceOf(s) === "off" ? "tv" : "rx";
+  }
+
+  /** The one-line summary on the Sound tile of the home screen. */
+  function soundSummary(s) {
+    var r = receiver(s);
+    return r.show ? r.now.text : "";
+  }
+
+  /** The one-line summary on the Volume tile. g: {dts, truehd} gain in dB. */
+  function volumeSummary(g) {
+    g = g || {};
+    function db(v) { return (v > 0 ? "+" : "") + (Math.round(v * 10) / 10) + " dB"; }
+    var d = g.dts || 0, t = g.truehd || 0;
+    if (!d && !t) return "DTS and TrueHD play at their normal level.";
+    if (d === t) return "DTS and TrueHD play " + db(d) + ".";
+    return "DTS " + db(d) + ", TrueHD " + db(t) + ".";
+  }
+
+  /** The big card on the home screen. state: on, off, refresh, unsupported or native.
+   * canForce and the stale notes are shown by the card itself. */
+  function hero(s) {
+    s = s || {};
+    var supported = !!s.supported;
+    var verdict = s.verdict || (supported ? "verified" : "unverified");
+    if (verdict === "native") {
+      return { state: "native", title: "This TV plays DTS by itself", text: "There is nothing to turn on." };
+    }
+    if (!supported) {
+      var title = verdict === "unverified" ? "This TV hasn't been tested yet"
+        : verdict === "drift" ? "DTS is paused" : verdict === "gated" ? "DTS isn't available on this TV"
+        : "This TV isn't supported";
+      return { state: "unsupported", title: title,
+        text: "To keep the TV safe, DTS stays off. Send a report and your model can be added." };
+    }
+    if (s.hookStale || s.payloadStale) {
+      return { state: "refresh", title: "One more step to finish the update",
+        text: "The app was updated. Press Apply so the TV uses the new version too." };
+    }
+    if (s.active) {
+      return { state: "on", title: "DTS and TrueHD sound is on",
+        text: "Videos with DTS or Dolby TrueHD sound now play with sound. It stays on after a restart." };
+    }
+    return { state: "off", title: "DTS and TrueHD sound is off",
+      text: "Turn it on to hear videos with DTS or Dolby TrueHD sound. It stays on after a restart." };
+  }
+
+  /** Everything the Sound screen shows. show:false hides the card. */
   function receiver(s) {
     s = s || {};
     var k = kind(s);
@@ -301,6 +364,9 @@
     var out = outputOf(s);
     var available = k === "w25" || k === "c1";
     var checks = ch === "off" ? [] : readiness(s, ch, out);
+    var howTo = checks.some(function (c) { return c.ok === false; }) ? HOW_TO : "";
+    var rc = receiverCheck(s, ch);
+    if (rc) checks.push(rc);
     var o = splitOutput(out);
     return {
       show: true,
@@ -310,7 +376,8 @@
         : "This TV decodes DTS itself. Sending DTS to a receiver isn't available on it yet.",
       tiles: k === "w25" ? w25Tiles(s, out) : k === "c1" ? c1Tiles(s) : unavailableTiles(),
       checks: checks,
-      howTo: checks.some(function (c) { return c.ok === false; }) ? HOW_TO : "",
+      howTo: howTo,
+      listen: listening(s),
       now: nowLine(s, ch),
       notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
       multich: k === "w25" ? multichView(s) : { show: false },
@@ -451,7 +518,7 @@
     }
     if (display === "pcm") {
       return { ok: false, title: "The TV decoded it instead",
-        text: name + " didn't reach the receiver. Check the two settings on the home screen, then test again." };
+        text: name + " didn't reach the receiver. Check the two settings on the Sound screen, then test again." };
     }
     if (want === "dtshd" && display === "dts") {
       return { ok: false, title: "The receiver got plain DTS",
@@ -517,6 +584,10 @@
     outputLabel: outputLabel,
     testedRows: testedRows,
     receiver: receiver,
+    hero: hero,
+    listening: listening,
+    soundSummary: soundSummary,
+    volumeSummary: volumeSummary,
     planChoice: planChoice,
     planKmodTry: planKmodTry,
     choiceLabel: choiceLabel,
