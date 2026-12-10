@@ -141,7 +141,10 @@ EXPECT_GST=1.24
 #   72 verified set for the C6 OLED77C62LA on firmware 43.21.79.
 #   73 /run/dts25/p7-dv marks the P7 parser bound; without it P7 plays as HDR10.
 #   74 verified set for the B5 OLED48B5PUA on firmware 43.22.72.
-W25_GATE_VERSION=74
+#   75 the generated gstcool.conf has adecswitch=320 in [rank] and adecswitch=0 in
+#      [sw_decoder], so it is ranked in LG's playbin3 pipelines only. Enable writes
+#      that file, so this stamp asks for one Enable after the update.
+W25_GATE_VERSION=75
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint

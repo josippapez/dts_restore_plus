@@ -109,7 +109,9 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   `libgstmatroska.so` with Dolby Vision
   profile 7 enabled → `/var/lib/webosbrew/demux25/`).
   Generate the two `/etc` overrides
-  (codec-capability TRUEHD/MLP; gstcool `avdec_truehd/mlp=310`, `adecswitch=320`).
+  (codec-capability TRUEHD/MLP; gstcool `avdec_truehd/mlp=310`, and
+  `adecswitch=320` in `[rank]` with
+  `adecswitch=0` in `[sw_decoder]`, which ranks it in LG's `playbin3` pipelines only).
   Write the canonical `init_dts25.sh`, which bind-mounts our libav, the demuxers, and
   the overrides, then regenerates the media GStreamer registry and — only if `dtsdec`,
   `avdec_truehd`, `adecswitch`, `qtdemux`, `tsdemux`, **and** `matroskademux` all

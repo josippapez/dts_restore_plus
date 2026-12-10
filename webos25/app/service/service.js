@@ -29,6 +29,8 @@
  *             (edit the TV's live /etc file with awk -- ship no LG config);
  *         (3) add avdec_truehd/mlp=310 to gstcool.conf [sw_decoder] (the SW-rank
  *             lever that makes LG autoplug the SW decoder, not its HW path);
+ *             and adecswitch=320 to [rank] with adecswitch=0 in [sw_decoder],
+ *             which keeps adecswitch out of LG's static players (web apps);
  *         (4) regenerate the media GStreamer registry (dtsdec + avdec_truehd,
  *             LD_LIBRARY_PATH=truehd/libs) and write it to
  *             /mnt/flash/data/gst_1_0_registry.arm.bin.
@@ -245,9 +247,12 @@ var W25_CAP_AWK = [
   '  indts=0',
   '}'
 ].join("\n");
+/* adecswitch is 320 in LG's playbin3 pipelines only: LG applies [rank], then
+ * [sw_decoder], and only its playbin3 player applies [rank] again. See install.sh 3b. */
 var W25_GC_AWK = [
   '{ print }',
-  '/^\\[sw_decoder\\]/ { print "avdec_truehd=310"; print "avdec_mlp=310" }'
+  '/^\\[rank\\]/ { print "adecswitch=320" }',
+  '/^\\[sw_decoder\\]/ { print "avdec_truehd=310"; print "avdec_mlp=310"; print "adecswitch=0" }'
 ].join("\n");
 
 /* =======================================================================
@@ -412,7 +417,10 @@ var W25_COMPAT_SH = [
   "#   72 verified set for the C6 OLED77C62LA on firmware 43.21.79.",
   "#   73 /run/dts25/p7-dv marks the P7 parser bound; without it P7 plays as HDR10.",
   "#   74 verified set for the B5 OLED48B5PUA on firmware 43.22.72.",
-  "W25_GATE_VERSION=74",
+  "#   75 the generated gstcool.conf has adecswitch=320 in [rank] and adecswitch=0 in",
+  "#      [sw_decoder], so it is ranked in LG's playbin3 pipelines only. Enable writes",
+  "#      that file, so this stamp asks for one Enable after the update.",
+  "W25_GATE_VERSION=75",
   "FP=/var/lib/webosbrew/dts25/stock.fp",
   "# Where the installed copy of THIS script lives, and the boot hook that symlinks",
   "# to it. Named here, in the shared block, so the read-only probe can fingerprint",
@@ -3030,7 +3038,7 @@ function w25Enable(force) {
     "B64GC",
     'if [ -f "' + W25_GC_LIVE + '" ]; then',
     '  if grep -q \'^avdec_truehd=\' "' + W25_GC_LIVE + '"; then cp -f "' + W25_GC_LIVE + '" "' + W25_GC_OVR + '"; log "gstcool already has avdec_truehd; copied as-is";',
-    '  else awk -f /tmp/dts25_gc.awk "' + W25_GC_LIVE + '" > "' + W25_GC_OVR + '" && log "generated gstcool override (avdec_truehd/mlp=310)" || log "WARN: gstcool override failed"; fi',
+    '  else awk -f /tmp/dts25_gc.awk "' + W25_GC_LIVE + '" > "' + W25_GC_OVR + '" && log "generated gstcool override (avdec_truehd/mlp=310, adecswitch=320 for playbin3 only)" || log "WARN: gstcool override failed"; fi',
     'else log "WARN: ' + W25_GC_LIVE + ' not present"; fi',
     'rm -f /tmp/dts25_cap.awk /tmp/dts25_gc.awk 2>/dev/null',
     // 4. Write the canonical boot init script (gzip + base64 heredoc) + hook.

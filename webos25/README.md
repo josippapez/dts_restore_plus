@@ -169,8 +169,9 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
 
 4b. **`adecswitch` (same-family stream-switch bin)** — `libgstadecswitch.so`
    (compiled rank 320) is staged in `/var/lib/webosbrew/dts25/` alongside
-   `dtsdec`, and `adecswitch=320` is added to the same `[sw_decoder]` section of
-   `gstcool.conf`. It fronts Dolby (AC-3/E-AC-3), TrueHD/MLP and DTS caps ahead
+   `dtsdec`. `gstcool.conf` gets `adecswitch=320` in `[rank]` and `adecswitch=0`
+   in `[sw_decoder]` (see "Where it is ranked" below). It fronts Dolby
+   (AC-3/E-AC-3), TrueHD/MLP and DTS caps ahead
    of `decproxy` (rank 300) so `decodebin3` keeps one bin across a same-family
    stream switch instead of tearing the hardware decoder down mid-switch, while
    still handing Dolby off to `decproxy` for the actual decode. Because uMS sends
@@ -197,8 +198,21 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
    trying to time it; the parked decoder is released when the bin leaves PAUSED.
    A live `decproxy` absorbs a flush without complaint.
 
-   The rank line is also a config-level kill switch: setting it to `0` reverts to
-   stock `decodebin3` behaviour without touching the boot script.
+   **Where it is ranked.** LG applies `[rank]` and then `[sw_decoder]` once per
+   process, and only its `playbin3` player (`GenericPipeline` in `libpf`) applies
+   `[rank]` a second time. With `adecswitch=320` in `[rank]` and `adecswitch=0` in
+   `[sw_decoder]`, the bin is ranked in those pipelines and nowhere else. It must
+   stay out of LG's static players, which web apps use for MSE audio (HBO Max,
+   Disney+): they create the top-ranked decoder for the codec themselves and hand
+   it the audio resource as a property, and they set `decproxy` to rank 0 for
+   that reason. At rank 320 everywhere, the bin was picked there for AC-3 and
+   E-AC-3, its inner `decproxy` waited for a grant nobody sends, and playback
+   hung at the start. Checked on a C5 (33.31.68) with an MSE page in a web app:
+   E-AC-3 and AC-3 hang at 0 s without the two lines and play with them, and file
+   playback still goes through the bin.
+
+   `[rank] adecswitch=0` is the kill switch: it reverts to stock `decodebin3`
+   behaviour without touching the boot script. TrueHD passthrough needs the bin.
 
 5. **Registry** — the media GStreamer registry is regenerated (with
    `LD_LIBRARY_PATH=/var/lib/webosbrew/truehd/libs` and a plugin path that
