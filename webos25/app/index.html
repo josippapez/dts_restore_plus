@@ -15,6 +15,18 @@
 
     <main class="grid" id="home">
 
+      <!-- ===== Update available (shown only when a newer version is out) ===== -->
+      <section id="updateBanner" class="card update-banner" aria-labelledby="updateText" hidden>
+        <p id="updateText"><strong>Version <span id="updateLatest">&mdash;</span> is out</strong> (you have <span id="updateCurrent">&mdash;</span>).</p>
+        <p id="updateWarn" class="muted">
+          The app closes while it updates. Open it again afterwards and press <strong>Enable</strong>.
+        </p>
+        <p id="updateProgress" class="muted" role="status" aria-live="polite" hidden></p>
+        <div class="actions">
+          <button id="btnUpdate" class="btn btn--sm btn--primary focusable" data-nav>Update now</button>
+        </div>
+      </section>
+
       <div class="toprow" id="toprow">
       <div class="toprow__left">
       <!-- ===== Support (static, deliberately not focusable) ===== -->
