@@ -211,7 +211,7 @@ test("launch shows the last status at once, and presses wait for the live one", 
 
   var release;
   var page = await render(fx("w25-c5"), ["rxTile-dts"], { store: store, hold: new Promise(function (r) { release = r; }) });
-  assert.strictEqual(page.els.cardReceiver.hidden, false);
+  assert.strictEqual(page.els.hdrModel.textContent, "LG OLED77C51LA · webOS 25");
   assert.strictEqual(page.els.stModel.textContent, fx("w25-c5").model);
   assert.match(page.els.hdrModel.textContent, /^LG OLED77C51LA · webOS 25$/);
   var region = (await render(Object.assign({}, fx("w25-c5"), { model: "OLED77C51LA.DEUQLJP" }))).els;
@@ -229,7 +229,7 @@ test("launch shows the last status at once, and presses wait for the live one", 
 function navFrom(page, place, from, keyCode) {
   Object.keys(place).forEach(function (id) {
     var el = page.els[id], p = place[id];
-    el.closest = function () { return p[0]; };
+    el.closest = function (sel) { return sel === ".card" ? p[0] : null; };
     el.getClientRects = function () { return [{}]; };
     el.getBoundingClientRect = function () {
       return { left: p[1], top: p[2], right: p[3], bottom: p[4], width: p[3] - p[1], height: p[4] - p[2] };
@@ -248,10 +248,10 @@ test("launch shows the last volume settings at once, and keeps the live ones", a
   var gain = { dts: 5, truehd: -1.5, presetDts: "night", presetThd: "off", centerDts: 2, centerThd: 0 };
   await render(fx("w25-c5"), [], { store: store, gain: gain });
   var page = await render(fx("w25-c5"), [], { store: store, hold: new Promise(function () {}) });
-  assert.strictEqual(page.els.gainDts.textContent, "+5.0 dB");
+  assert.strictEqual(page.els.gainDts.textContent, "+5 dB");
   assert.strictEqual(page.els.gainTruehd.textContent, "-1.5 dB");
   assert.strictEqual(page.els.presetDts.textContent, "Night");
-  assert.strictEqual(page.els.centerDts.textContent, "+2.0 dB");
+  assert.strictEqual(page.els.centerDts.textContent, "+2 dB");
 });
 
 test("Down from a card's last row goes to that card's button before the next card", async function () {
@@ -272,7 +272,7 @@ test("Up picks the button just above over a farther one that lines up", async fu
 
 test("the DTS tile warns about noise on webOS 26 only", async function () {
   for (var v of ["11.2.0", "11.0.1"]) {
-    var on = (await render(Object.assign(fx("w25-c5"), { webosVersion: v }))).els;
+    var on = (await render(Object.assign(fx("w25-c5"), { webosVersion: v, passthroughOutput: "external_arc passThrough" }))).els;
     assert.strictEqual(on.cardReceiver.hidden, false, v);
     assert.strictEqual(on["rxNote-dts"].hidden, false, v);
     assert.match(on["rxNote-dts"].textContent, /Loud noise reported on webOS 26/);
@@ -430,11 +430,13 @@ test("no update banner when the check says none is newer, or the check fails", a
   assert.doesNotMatch(failed.els.toast.textContent || "", /offline/);
 });
 
-test("a newer version shows a banner that names both versions and warns the app will close", async function () {
+test("a newer version shows only the Update pill; the warning shows once it is pressed", async function () {
   var page = await render(fx("w25-c5"), ["btnUpdate"], { answers: { checkUpdate: OFFER } });
-  assert.strictEqual(page.els.updateBanner.hidden, false);
+  assert.strictEqual(page.els.btnUpdate.hidden, false);
+  assert.ok(!page.els.updateBanner || page.els.updateBanner.hidden, "no banner before Update is pressed");
   assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
-  assert.strictEqual(page.els.updateCurrent.textContent, "2.92.0");
+  await click(page, "btnUpdate");
+  assert.strictEqual(page.els.updateBanner.hidden, false);
   assert.match(HTML, /The app closes while it updates\. Open it again afterwards and press <strong>Apply<\/strong> or <strong>Turn on<\/strong>/);
   assert.strictEqual(page.els.btnUpdate.hidden, false);
   assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
@@ -496,12 +498,12 @@ test("the home card maps the status: on, off, refresh, unsupported", async funct
 });
 
 test("the home tiles open their screens, and Back puts the focus on the tile that opened it", async function () {
-  var page = await render(fx("w25-c5"));
+  var page = await render(Object.assign({}, fx("w25-c5"), { passthroughRequested: true, passthroughOutput: "external_arc passThrough" }));
   var focused = function (id) { return page.els[id].classList.contains("is-focused"); };
   await click(page, "tileSound");
   assert.strictEqual(page.els.screenSound.hidden, false);
   assert.strictEqual(page.els.home.hidden, true);
-  assert.strictEqual(focused("rxTile-off"), true, "Sound opens on the picked choice");
+  assert.strictEqual(focused("rxTile-dts"), true, "Sound opens on the picked choice");
   await click(page, "btnSoundBack");
   assert.strictEqual(page.els.screenSound.hidden, true);
   assert.strictEqual(page.els.home.hidden, false);
@@ -554,15 +556,22 @@ test("Where do you listen only guides: it follows the sound output, and the tile
   var arc = (await render(Object.assign({}, fx("w25-c5"), { passthroughRequested: true, passthroughOutput: "external_arc passThrough" }))).els;
   assert.strictEqual(arc.listenRx.attrs["aria-checked"], "true");
   assert.strictEqual(arc.listenTvText.hidden, true);
+  assert.strictEqual(arc.cardReceiver.hidden, false);
   var speakers = await render(Object.assign({}, fx("w25-c5"), { passthroughOutput: "tv_speaker pcm" }));
   assert.strictEqual(speakers.els.listenTv.attrs["aria-checked"], "true");
   assert.strictEqual(speakers.els.listenTvText.hidden, false);
+  // On the TV's speakers there is nothing to send: no tiles, no setup panel, Report still there.
+  assert.deepStrictEqual([speakers.els.cardReceiver.hidden, speakers.els.rxPanel.hidden, speakers.els.listenTvActions.hidden], [true, true, false]);
+  await click(speakers, "btnListenReport");
+  assert.strictEqual(speakers.els.screenReport.hidden, false);
+  await click(speakers, "btnReportBack");
   await click(speakers, "listenRx");
+  assert.deepStrictEqual([speakers.els.cardReceiver.hidden, speakers.els.rxPanel.hidden], [false, false]);
   assert.strictEqual(speakers.els.listenRx.attrs["aria-checked"], "true");
   assert.strictEqual(speakers.els.listenTvText.hidden, true);
-  assert.deepStrictEqual(serviceCalls(speakers), [], "picking where you listen calls nothing");
+  assert.deepStrictEqual(serviceCalls(speakers).filter(function (c) { return !/^report /.test(c); }), [], "picking where you listen sets nothing");
   await click(speakers, "rxTile-dts");
-  assert.deepStrictEqual(serviceCalls(speakers), ['setPassthrough {"enabled":true,"hd":false}']);
+  assert.deepStrictEqual(serviceCalls(speakers).filter(function (c) { return !/^report /.test(c); }), ['setPassthrough {"enabled":true,"hd":false}']);
 });
 
 test("volume saves on its own a moment after the last press, with no Save button", async function () {
@@ -571,7 +580,7 @@ test("volume saves on its own a moment after the last press, with no Save button
   await click(page, "gDtsUp");
   await click(page, "gDtsUp");
   await click(page, "pThdUp");
-  assert.strictEqual(page.els.gainDts.textContent, "+1.0 dB");
+  assert.strictEqual(page.els.gainDts.textContent, "+1 dB");
   assert.strictEqual(page.els.tileVolumeSum.textContent, "DTS +1 dB, TrueHD 0 dB.");
   assert.deepStrictEqual(serviceCalls(page), [], "not saved while still pressing");
   await sleep(900);

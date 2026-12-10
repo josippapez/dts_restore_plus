@@ -272,3 +272,10 @@ test("the tile summaries say what is set now", function () {
   assert.strictEqual(V.soundSummary(fx("w25-c5")), "The TV decodes DTS and TrueHD.");
   assert.strictEqual(V.soundSummary(fx("native")), "");
 });
+
+test("the test pill says what the test checks", function () {
+  var s = fx("w25-c5");
+  assert.strictEqual(V.testingLabel(s), "Testing: the TV decodes it, so the receiver should show PCM");
+  assert.strictEqual(V.testingLabel(with_(s, { passthroughRequested: true })), "Testing: DTS to the receiver");
+  assert.strictEqual(V.testingLabel(fx("w25-g5-webos26")), "Testing: DTS-HD and TrueHD to the receiver, decoded sound as 5.1 PCM");
+});

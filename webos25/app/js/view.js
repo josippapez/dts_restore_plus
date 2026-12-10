@@ -476,6 +476,13 @@
     return k === "w25" && s.multichRequested ? base + ", decoded sound as 5.1 PCM" : base;
   }
 
+  /** What the guided test checks, for the pill at the top of its screen. */
+  function testingLabel(s) {
+    var ch = choiceOf(s);
+    if (ch === "off") return "Testing: the TV decodes it, so the receiver should show PCM";
+    return "Testing: " + choiceLabel(s, ch);
+  }
+
   /** What the receiver should show for the test clip (codec dts or truehd) with the current choice. */
   function testExpected(s, codec) {
     var ch = choiceOf(s);
@@ -591,6 +598,7 @@
     planChoice: planChoice,
     planKmodTry: planKmodTry,
     choiceLabel: choiceLabel,
+    testingLabel: testingLabel,
     testExpected: testExpected,
     testVerdict: testVerdict,
     reportRows: reportRows,

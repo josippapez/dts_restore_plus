@@ -26,13 +26,10 @@
       </header>
 
       <div class="screen__body">
-        <!-- Update available (shown only when a newer version is out) -->
-        <section id="updateBanner" class="notice" aria-labelledby="updateText" hidden>
-          <p id="updateText"><strong>Version <span id="updateLatestText">&hellip;</span> is out</strong>, and you have <span id="updateCurrent">&hellip;</span>.</p>
-          <p id="updateWarn" class="muted">
-            The app closes while it updates. Open it again afterwards and press <strong>Apply</strong> or <strong>Turn on</strong>.
-          </p>
-          <p id="updateProgress" class="muted" role="status" aria-live="polite" hidden></p>
+        <!-- Shown once Update is pressed: the app closes while it updates -->
+        <section id="updateBanner" class="notice" aria-live="polite" hidden>
+          <p id="updateWarn">The app closes while it updates. Open it again afterwards and press <strong>Apply</strong> or <strong>Turn on</strong>.</p>
+          <p id="updateProgress" class="muted" role="status" hidden></p>
         </section>
 
         <section id="hero" class="hero" data-state="off" aria-labelledby="heroTitle">
@@ -101,7 +98,7 @@
         </nav>
 
         <footer class="foot">
-          <p id="footHelp" class="foot__help">Something wrong? Choose Check it works, then Report a problem. Needs a rooted TV with the Homebrew Channel.</p>
+          <p id="footHelp" class="foot__help">Something wrong? Choose Check it works, then Report a problem.</p>
           <div class="foot__tip">
             <div class="foot__tiptext">
               <div class="foot__tiptitle">Like it? Tip on Ko-fi</div>
@@ -132,7 +129,10 @@
               <span class="choice__title">Receiver or soundbar</span>
             </button>
           </div>
-          <p id="listenTvText" class="lead" hidden>The TV plays DTS and TrueHD through its own speakers. Pick <strong>Let the TV decode it</strong> and there is nothing else to set up.</p>
+          <p id="listenTvText" class="lead" hidden>The TV decodes DTS and TrueHD for its own speakers, so there is nothing to set up. Using a receiver or soundbar? Choose <strong>Receiver or soundbar</strong> above.</p>
+          <div id="listenTvActions" class="row" hidden>
+            <button id="btnListenReport" class="btn focusable" data-nav>Report a problem</button>
+          </div>
 
           <section id="cardReceiver" aria-labelledby="h-receiver" hidden>
             <h2 id="h-receiver" class="h-card">What should the TV send to it?</h2>
@@ -163,7 +163,6 @@
                 </span>
               </button>
             </div>
-            <p id="rxNotes" class="muted" hidden></p>
           </section>
         </div>
 
@@ -179,14 +178,15 @@
             <button id="rxPlaysDtshd" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
               <span class="sw__text">
                 <span class="sw__title">My receiver plays DTS-HD anyway</span>
-                <span class="sw__desc">Some do without listing it. The TV then sends DTS-HD to the receiver instead of decoding DTS itself.</span>
-                <span class="sw__state"><span id="sRxPlaysDtshd"></span></span>
+                <span class="sw__desc">Some do without listing it.</span>
+                <span id="sRxPlaysDtshd" class="sw__state"></span>
               </span>
               <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
             </button>
           </div>
           <hr class="rule">
           <p id="rxNow" class="rx-now" aria-live="polite">&nbsp;</p>
+          <p id="rxNotes" class="small muted" hidden></p>
           <div class="panel__actions">
             <button id="btnRxTest" class="btn btn--primary focusable" data-nav>Test with my receiver</button>
             <button id="btnRxReport" class="btn focusable" data-nav>Report a problem</button>
@@ -393,16 +393,12 @@
           <section class="card card--switch" id="cardAppDts" aria-labelledby="h-appdts" hidden>
             <button id="appDts" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-appdts" disabled>
               <span class="sw__text">
-                <span id="h-appdts" class="sw__title">Show DTS tracks in apps</span>
-                <span class="sw__desc">Makes Stremio and Kodi offer DTS tracks. Experimental. Reopen the app if it was open.</span>
-                <span class="sw__state"><span id="sAppDts"></span></span>
+                <span id="h-appdts" class="sw__title">Show DTS tracks in apps <span class="tag">Experimental</span></span>
+                <span class="sw__desc">Makes Stremio and Kodi offer DTS tracks. Reopen the app after.</span>
+                <span id="sAppDts" class="sw__state"></span>
               </span>
               <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
             </button>
-            <p class="muted small">
-              Devices on the TV's HDMI ports aren't told about DTS, since the TV can't play it from
-              HDMI. One that was already plugged in picks this up after a replug or a TV restart.
-            </p>
           </section>
         </div>
 
@@ -413,8 +409,8 @@
               <button id="multich" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">5.1 when the TV decodes</span>
-                  <span class="sw__desc">Sends decoded sound as 5.1 PCM. For receivers that don't take DTS, and for Let the TV decode it. Needs eARC and Digital Sound Output on Auto or Pass Through. 7.1 is mixed down to 5.1.</span>
-                  <span class="sw__state"><span id="sMultich"></span></span>
+                  <span class="sw__desc">Needs eARC. 7.1 is mixed down to 5.1.</span>
+                  <span id="sMultich" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
               </button>
@@ -423,8 +419,8 @@
               <button id="dtsx" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false" disabled>
                 <span class="sw__text">
                   <span class="sw__title">DTS:X to the receiver <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">For a receiver or soundbar that plays DTS:X but doesn't list it, like an LG SN8Y. The TV then sends it DTS:X instead of mixing it.</span>
-                  <span class="sw__state"><span id="sDtsx"></span></span>
+                  <span class="sw__desc">For receivers that play DTS:X but don't list it.</span>
+                  <span id="sDtsx" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
               </button>
@@ -433,8 +429,8 @@
               <button id="hbr" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">Full-rate DTS-HD <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">Keeps 96/24 and other high-bitrate tracks in DTS-HD instead of plain DTS. Not tested on a TV yet. If the receiver goes silent or crackles, turn it off.</span>
-                  <span class="sw__state"><span id="sHbr"></span></span>
+                  <span class="sw__desc">Keeps 96/24 tracks in DTS-HD. Not tested yet.</span>
+                  <span id="sHbr" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
               </button>
@@ -443,8 +439,8 @@
               <button id="c1TrueHd" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">Decode TrueHD <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">This TV has no TrueHD decoder, so TrueHD tracks play silent. This adds one: TrueHD plays as stereo, on the TV and on a receiver. Not tested on a TV yet. If videos with TrueHD stop playing, turn it off. Restart the TV after changing it.</span>
-                  <span class="sw__state"><span id="sC1TrueHd"></span></span>
+                  <span class="sw__desc">Plays TrueHD as stereo. Not tested yet.</span>
+                  <span id="sC1TrueHd" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
               </button>
@@ -477,6 +473,10 @@
                 <dt>Show DTS tracks, last try</dt><dd id="sAppDtsLast">None</dd>
                 <dt>Reported as</dt><dd id="sEdidType">None</dd>
               </dl>
+              <p class="muted small">
+                Devices on the TV's HDMI ports aren't told about DTS, since the TV can't play it from
+                HDMI. One that was already plugged in picks this up after a replug or a TV restart.
+              </p>
               <dl id="rxDetails" class="status"></dl>
               <div class="row">
                 <button id="btnRouteLog" class="btn btn--sm focusable" data-nav hidden>Show receiver log</button>

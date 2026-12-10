@@ -250,7 +250,7 @@
     var appDtsText = s.appDtsActive
       ? (s.appDtsRequested ? "On" : "Still on. Press the switch to turn it off again")
       : (s.appDtsRequested ? "Not applied. Press the switch to turn it on again" : "Off");
-    setVal("sAppDts", appDtsText,
+    setSwitchState("sAppDts", appDtsText,
       s.appDtsActive && s.appDtsRequested ? "ok"
         : s.appDtsActive !== (s.appDtsRequested === true) ? "warn" : null);
     var last = s.appDtsLast;
@@ -261,7 +261,7 @@
     $("cardDtsx").hidden = !s.dtsxAvailable;
     setSwitch("dtsx", s.dtsxRequested === true, !s.dtsxAvailable);
     var dtsx = V.dtsxText(s);
-    setVal("sDtsx", dtsx[0], dtsx[1]);
+    setSwitchState("sDtsx", dtsx[0], dtsx[1]);
     renderTested(s);
     renderReceiver(s);
     renderHome(s);
@@ -269,6 +269,14 @@
     $("btnAb").disabled = !canW25Test;
     Array.prototype.slice.call(document.querySelectorAll("[data-gain], [data-preset], [data-center]"))
       .forEach(function (el) { el.disabled = !canW25Test; });
+  }
+
+  // A switch already shows on or off, so its line only appears when it says something more.
+  function setSwitchState(id, text, cls) {
+    var el = $(id);
+    el.textContent = text;
+    el.className = "sw__state" + (cls ? " val--" + cls : "");
+    el.hidden = /^(On|Off)$/.test(text);
   }
 
   function show(id, on) { $(id).hidden = !on; }
@@ -482,9 +490,6 @@
       if (!res || !res.newer || !res.ipkUrl || !res.ipkHash) return;
       offeredUpdate = res;
       $("updateLatest").textContent = res.latest;
-      $("updateLatestText").textContent = res.latest;
-      $("updateCurrent").textContent = res.current;
-      $("updateBanner").hidden = false;
       $("btnUpdate").hidden = false;
     }).catch(function () {});
   }
@@ -651,10 +656,9 @@
 
   function renderReceiver(s) {
     var r = V.receiver(s);
-    $("cardReceiver").hidden = !r.show;
-    $("rxPanel").hidden = !r.show;
     armedChoice = "";
     kmodTryPending = false;
+    $("cardReceiver").hidden = $("rxPanel").hidden = true;
     if (!r.show) {
       ["rxMultichRow", "rxPlaysDtshdRow", "rxHbrRow", "rxTrueHdRow"].forEach(function (id) { $(id).hidden = true; });
       renderExtras();
@@ -663,7 +667,9 @@
     var where = listenPick || r.listen;
     $("listenTv").setAttribute("aria-checked", where === "tv" ? "true" : "false");
     $("listenRx").setAttribute("aria-checked", where === "rx" ? "true" : "false");
-    $("listenTvText").hidden = where !== "tv";
+    // On the TV's speakers there is nothing to send: only the explanation and Report a problem.
+    $("listenTvText").hidden = $("listenTvActions").hidden = where !== "tv";
+    $("cardReceiver").hidden = $("rxPanel").hidden = where === "tv";
     $("rxIntro").textContent = r.intro;
     r.tiles.forEach(function (t) {
       var b = $("rxTile-" + t.id);
@@ -695,22 +701,22 @@
     $("rxMultichRow").hidden = !r.multich.show;
     if (r.multich.show) {
       setSwitch("multich", r.multich.checked, receiverBusy);
-      setVal("sMultich", r.multich.text, r.multich.cls);
+      setSwitchState("sMultich", r.multich.text, r.multich.cls);
     }
     $("rxPlaysDtshdRow").hidden = !r.rxPlaysDtshd.show;
     if (r.rxPlaysDtshd.show) {
       setSwitch("rxPlaysDtshd", r.rxPlaysDtshd.checked, receiverBusy);
-      setVal("sRxPlaysDtshd", r.rxPlaysDtshd.text, r.rxPlaysDtshd.cls);
+      setSwitchState("sRxPlaysDtshd", r.rxPlaysDtshd.text, r.rxPlaysDtshd.cls);
     }
     $("rxHbrRow").hidden = !r.hbr.show;
     if (r.hbr.show) {
       setSwitch("hbr", r.hbr.checked, receiverBusy);
-      setVal("sHbr", r.hbr.text, r.hbr.cls);
+      setSwitchState("sHbr", r.hbr.text, r.hbr.cls);
     }
     $("rxTrueHdRow").hidden = !r.c1TrueHd.show;
     if (r.c1TrueHd.show) {
       setSwitch("c1TrueHd", r.c1TrueHd.checked, receiverBusy);
-      setVal("sC1TrueHd", r.c1TrueHd.text, r.c1TrueHd.cls);
+      setSwitchState("sC1TrueHd", r.c1TrueHd.text, r.c1TrueHd.cls);
     }
     renderExtras();
     $("rxNotes").textContent = r.notes.join(" ");
@@ -843,7 +849,7 @@
     var canTest = k === "w25" || k === "c2";
     var entering = screen !== "test";
     $("tTesting").hidden = !guided;
-    $("tTesting").textContent = "Testing: " + V.choiceLabel(lastStatus, V.choiceOf(lastStatus));
+    $("tTesting").textContent = V.testingLabel(lastStatus);
     var both = V.codecsFor(lastStatus).length > 1;
     $("btnTPlayThd").hidden = !both;
     $("tPlayText").textContent = (both ? "A 4-second DTS-HD 5.1 or Dolby TrueHD 5.1 clip that repeats. Test one, then the other."
@@ -1045,7 +1051,8 @@
 
   var GAIN_EL = { dts: "gainDts", truehd: "gainTruehd" };
 
-  function dbText(v) { return (v > 0 ? "+" : "") + v.toFixed(GAIN_STEP_DECIMALS) + " dB"; }
+  // "+3 dB" when whole, "+2.5 dB" otherwise.
+  function dbText(v) { return (v > 0 ? "+" : "") + (v % 1 === 0 ? v.toFixed(0) : v.toFixed(GAIN_STEP_DECIMALS)) + " dB"; }
 
   function renderGain(which) {
     var el = $(GAIN_EL[which]);
@@ -1094,7 +1101,7 @@
   /* Per-codec dialogue (center-channel) boost                              */
   /* ---------------------------------------------------------------------- */
 
-  var CENTER_MIN = -10, CENTER_MAX = 10, CENTER_STEP_DECIMALS = 1;
+  var CENTER_MIN = -10, CENTER_MAX = 10;
   var centerVal = { dts: 0, truehd: 0 };   // what's on screen
 
   var CENTER_EL = { dts: "centerDts", truehd: "centerTruehd" };
@@ -1102,8 +1109,7 @@
   function renderCenter(which) {
     var el = $(CENTER_EL[which]);
     if (!el) return;
-    var v = centerVal[which];
-    el.textContent = (v > 0 ? "+" : "") + v.toFixed(CENTER_STEP_DECIMALS) + " dB";
+    el.textContent = dbText(centerVal[which]);
   }
 
   function stepCenter(which, delta) {
@@ -1302,16 +1308,17 @@
     if (!el) return;
     el.classList.add("is-focused");
     if (typeof el.focus === "function") { try { el.focus(); } catch (e) {} }
-    // Show the card's text and status with its buttons, not just the button.
-    var card = el.closest ? el.closest(".card") : null;
-    if (card) card.scrollIntoView({ block: "nearest" });
+    // The body's scroll-padding keeps the ring clear of the header and the bottom edge.
     el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // Near the top of a screen, show the screen from its top rather than cut under the header.
+    var body = el.closest ? el.closest(".screen") : null;
+    if (body && el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop < 300) body.scrollTop = 0;
   }
 
   // Nothing focusable that way (e.g. a card of plain text above the buttons):
   // scroll instead, so the D-pad alone reaches the whole page.
   function scrollPage(dir) {
-    var grid = document.querySelector(".screen:not([hidden]) .screen__body");
+    var grid = document.querySelector(".screen:not([hidden])");
     if (grid) grid.scrollTop += (dir === KEY.UP ? -1 : 1) * Math.round(grid.clientHeight * 0.6);
   }
 
@@ -1393,7 +1400,7 @@
   /* ---------------------------------------------------------------------- */
 
   // The Sound screen opens on the choice that is picked now.
-  function homeSoundStart() { return $("rxTile-" + V.choiceOf(lastStatus)); }
+  function homeSoundStart() { return $("cardReceiver").hidden ? $("listenTv") : $("rxTile-" + V.choiceOf(lastStatus)); }
 
   function loadVersion() {
     if (typeof XMLHttpRequest === "undefined") return;
@@ -1491,6 +1498,7 @@
     });
     $("btnRxTest").addEventListener("click", function () { openTest(this); });
     $("btnRxReport").addEventListener("click", function () { openReport(this); });
+    $("btnListenReport").addEventListener("click", function () { openReport(this); });
     $("btnCheckReport").addEventListener("click", function () { openReport(this); });
     $("btnRepShare").addEventListener("click", doShare);
     $("btnTPlay").addEventListener("click", function () { testPlay("dts"); });
