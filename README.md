@@ -215,6 +215,9 @@ What the three modes mean:
   formats. If DTS-HD isn't on it (a Sonos Beam Gen 2 lists only plain DTS), every DTS track is
   decoded on the TV and TrueHD still goes out as a bitstream. Decoded DTS reaches the receiver as
   stereo, or as 5.1 with **Send decoded sound as 5.1 PCM** on. This replaces the old **TrueHD only** checkbox.
+  Some receivers play DTS-HD without listing it (a Samsung HW-Q70T), and their list looks the same
+  as the Beam's. Turn on **My receiver plays DTS-HD anyway** (shown with DTS-HD and TrueHD picked,
+  off by default) and the TV never decodes DTS for that reason: DTS-HD goes to the receiver.
 
 Over optical only the DTS core is possible: S/PDIF has no room for DTS-HD, DTS:X or TrueHD.
 

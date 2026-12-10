@@ -341,6 +341,12 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   the marker makes `dtsdec` decode every DTS track while TrueHD still goes out as a
   bitstream. It is read when a DTS track starts, so it applies from the next video.
   Without it, the marker does nothing and the DTS core passes through.
+  Some receivers play DTS-HD without listing it (a Samsung HW-Q70T plays DTS:X and lists
+  none, issue #71) and their list cannot be told from a Sonos Beam Gen 2's. The app's
+  **My receiver plays DTS-HD anyway** switch (off by default, shown with DTS-HD on) writes
+  `/var/lib/webosbrew/dts25/rx-plays-dtshd`. While it exists the watcher never writes
+  `decode-dts` and removes it, so DTS-HD goes to the receiver. The DTS:X hook above does not
+  help such a receiver: it only sets a bit on a DTS-HD descriptor the receiver already lists.
 - **Videos only.** LG applies −3 dB / +3 dB to audio-only files (music), which breaks
   the bitstream, so an audio-only DTS file can come out as loud noise.
 - **Loud noise on webOS 26.** Testers on a C5 and a G5 (43.21.77, Sonos Beam Gen 2) got

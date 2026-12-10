@@ -103,7 +103,7 @@ app's **Send decoded sound as 5.1 PCM**) and the sound output is ARC/eARC. A G5 
 webOS 26) with a Sonos Beam Gen 2 showed multichannel PCM 5.1 for DTS-HD 7.1; the
 channel mapping is not checked yet. What the **DTS** choice sends untouched is
 not changed: DTS is decoded only with Off, or with DTS-HD and TrueHD picked and a receiver that
-lists no DTS-HD. LG plays 8 channels as 5.1, so the side channels of 7.1 are folded into the
+lists no DTS-HD (unless **My receiver plays DTS-HD anyway** is on). LG plays 8 channels as 5.1, so the side channels of 7.1 are folded into the
 rears.
 
 ## Likely impossible without proprietary reverse-engineering
