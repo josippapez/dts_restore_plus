@@ -256,7 +256,7 @@
     var last = s.appDtsLast;
     setVal("sAppDtsLast", last
       ? new Date(last.at * 1000).toLocaleString() + ": " + last.message
-      : "None", last ? (last.result === "on" ? "ok" : "warn") : null);
+      : "None", last ? (last.result === "on" ? "ok" : last.result === "off" ? null : "warn") : null);
     // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
     $("cardDtsx").hidden = !s.dtsxAvailable;
     setSwitch("dtsx", s.dtsxRequested === true, !s.dtsxAvailable);

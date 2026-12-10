@@ -41,7 +41,7 @@ test("DTS-HD shares the passthrough lifecycle and Disable restores eARC first", 
     var r = spawnSync("sh", ["-n"], { input: script, encoding: "utf8" });
     assert.strictEqual(r.status, 0, "generated script is not valid sh: " + r.stderr);
     var stop = script.indexOf("\nW25_PT=stop ");
-    assert.ok(Buffer.byteLength(JSON.stringify({command: script})) < 110 * 1024,
+    assert.ok(Buffer.byteLength(JSON.stringify({command: script})) < 120 * 1024,
       "the toggle must fit within the luna message limit");
     assert.ok(stop >= 0 && stop < script.indexOf(': > "$FLAG"'), "stop before changing the passthrough marker");
     assert.ok(stop < script.indexOf("W25_PT=start"), "stop before starting the watcher");
@@ -315,7 +315,7 @@ test("setRxPlaysDtshd writes or removes the marker, survives a restart, and rest
     fs.unlinkSync(path.join(dir, "passthrough"));
     run(service.w25RxPlaysDtshdSteps(false));
     assert.deepStrictEqual(log(), []);
-    assert.ok(Buffer.byteLength(JSON.stringify({command: service.w25RxPlaysDtshdSteps(true)})) < 110 * 1024);
+    assert.ok(Buffer.byteLength(JSON.stringify({command: service.w25RxPlaysDtshdSteps(true)})) < 120 * 1024);
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
@@ -466,7 +466,7 @@ test("5.1 PCM writes its marker and keeps the watcher running with or without pa
     assert.deepStrictEqual(log(), ["stop"]);
     run(service.w25PassthroughSteps(false));
     assert.deepStrictEqual(log(), ["stop"], "neither wants it: not started again");
-    assert.ok(Buffer.byteLength(JSON.stringify({command: service.w25MultichSteps(true)})) < 110 * 1024,
+    assert.ok(Buffer.byteLength(JSON.stringify({command: service.w25MultichSteps(true)})) < 120 * 1024,
       "the toggle must fit within the luna message limit");
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});

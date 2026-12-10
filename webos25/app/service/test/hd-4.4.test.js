@@ -70,6 +70,19 @@ test("4.4 DTS-HD off stops the watcher and never unloads the 4.4 module", functi
   assert.ok(!/rmmod|delete_module/.test(off), "the 4.4 build has no exit");
 });
 
+// The Full-rate switch is hidden while DTS-HD is off, so its marker could not be cleared and
+// the next turn-on applied Full-rate again unasked.
+test("4.4 DTS-HD off clears the Full-rate marker too", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-off-")));
+  var dir = path.join(r, "var/lib/webosbrew/dts25/4.4");
+  try {
+    ["enabled", "hbr"].forEach(function (f) { write(path.join(dir, f), ""); });
+    assert.strictEqual(sh(service.hd44Steps(false).split("/var/lib/webosbrew").join(r + "/var/lib/webosbrew")).status, 0);
+    assert.strictEqual(fs.existsSync(path.join(dir, "enabled")), false);
+    assert.strictEqual(fs.existsSync(path.join(dir, "hbr")), false, "Full-rate marker survived DTS-HD off");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 test("Enable keeps the 4.4 chain, Disable stops it before the hook, Uninstall removes it", function () {
   var enable = service.cxEnable();
   assert.ok(enable.includes('[ -f "/var/lib/webosbrew/dts25/4.4/enabled" ] && sed -i'));

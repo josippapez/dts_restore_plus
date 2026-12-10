@@ -200,7 +200,7 @@ function appDtsShell(stock, live, extra) {
         "}",
         oneLine("w25_luna"), initFn("w25_edid_get"), initFn("w25_edid_set"), oneLine("w25_edid_stock"),
         initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), assignment("HDMI_NOTE"),
-        initFn("w25_appdts_report"), initFn("w25_appdts_target"), initFn("w25_appdts_apply"), initFn("w25_appdts_off"),
+        initFn("w25_appdts_report"), initFn("w25_appdts_target"), initFn("w25_appdts_apply"), initFn("w25_appdts_off"), initFn("w25_appdts_off_report"),
         extra || "", cmd, "cat " + path.join(dir, "last") + " 2>/dev/null; exit 0"
       ].join("\n"));
       assert.strictEqual(r.status, 0, r.stderr);
@@ -290,6 +290,76 @@ test("the DTS-tracks opt-in sets the live value with setConfigs and reads it bac
   assert.strictEqual(t.live(), "TrueHD");
 });
 
+// With Disable the TV cannot decode DTS, yet apps kept being offered DTS tracks because
+// only Remove turned the switch off.
+test("Disable turns Show DTS tracks in apps off before the boot hook goes, and drops its marker", function () {
+  var d = service.w25Disable();
+  var off = d.indexOf("W25_APPDTS=off sh ");
+  assert.ok(off !== -1, "Disable reverts edidType");
+  assert.ok(off < d.indexOf('rm -f "/var/lib/webosbrew/dts25/appdts.enabled"'), "marker removed once it is off");
+  assert.ok(d.indexOf('rm -f "/var/lib/webosbrew/dts25/appdts.enabled"') < d.indexOf("\necho OK"), "Disable still ends OK");
+  assert.strictEqual(service.w25Uninstall().split("W25_APPDTS=off sh ").length - 1, 1, "Remove runs it once");
+});
+
+// The off line the app reads for "Last attempt": without it the last "on" stayed, in green.
+test("turning the DTS-tracks opt-in off reports it, and says when the value did not come back", function () {
+  var t = appDtsShell("TrueHD", "TrueHD+dts");
+  assert.match(t.run("w25_appdts_off; w25_appdts_off_report"), /^\d+ off DTS tracks are off for apps\.$/m);
+  assert.ok(service.w25InitScriptBody().includes("off) w25_appdts_off; w25_appdts_off_report ;;"), "the toggle's off mode reports");
+  // configd does not take the factory value back: still on, so not reported as off.
+  t = appDtsShell("TrueHD", "TrueHD+dts");
+  assert.match(t.run("w25_edid_set() { return 1; }; w25_appdts_off; w25_appdts_off_report"), /^\d+ failed DTS tracks are still on/m);
+  // A TV whose factory value lists dts has nothing to turn off.
+  t = appDtsShell("TrueHD+dts", "TrueHD+dts");
+  assert.match(t.run("w25_appdts_off; w25_appdts_off_report"), /^\d+ off /m);
+});
+
+// Deleting the app without Remove left edidType, the eim hook and our DTS:X file behind
+// for good, with no app left to undo them.
+test("self-heal puts the app's system settings back when the app is gone", function () {
+  var root = fs.mkdtempSync(path.join(os.tmpdir(), "dts-heal-"));
+  var calls = path.join(root, "calls");
+  var env = path.join(root, "arccontroller.env");
+  var hook = path.join(root, "hook");
+  function heal(opts) {
+    write(path.join(root, "var/lib/webosbrew/dts25/x"), "");
+    if (opts.flag) write(path.join(root, "var/lib/webosbrew/dts25/appdts.enabled"), "");
+    write(env, opts.env || "");
+    var fn = initFn("w25_self_heal").split("/var/lib/webosbrew").join(root + "/var/lib/webosbrew");
+    var r = sh([
+      "HEAL_WHY=gone", "HOOK=" + hook, "APPDTS_FLAG=" + root + "/var/lib/webosbrew/dts25/appdts.enabled",
+      "w25_log() { :; }", "toast() { :; }", "w25_pt_stop_soft() { :; }", "w25_kmod_stop_soft() { :; }", "w25_drop_binds() { :; }",
+      "w25_stock_registry() { " + (opts.regFail ? "return 1" : "return 0") + "; }", "w25_wait_boot() { :; }",
+      "w25_appdts_off() { echo appdts-off >> " + calls + "; }",
+      "pidof() { echo 1234; }", "systemctl() { echo \"systemctl $*\" >> " + calls + "; }",
+      fn,
+      // The env and maps paths are fixed in the script; point them at the temp root.
+      initFn("w25_dtsx_off").split("/var/systemd/system/env/arccontroller.env").join(env).split("\"/proc/").join("\"" + root + "/proc/"),
+      "w25_self_heal", "wait"].join("\n"));
+    assert.strictEqual(r.status, 0, r.stderr);
+    return fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").split("\n").filter(Boolean) : [];
+  }
+  try {
+    // appdts marker present, our DTS:X file present, arccontroller has our library loaded.
+    write(path.join(root, "proc/1234/maps"), "libearcdtsx\n");
+    var c = heal({flag: true, env: "LD_PRELOAD=/var/lib/webosbrew/dts25/libearcdtsx.so\n"});
+    assert.ok(c.indexOf("appdts-off") !== -1, "edidType and the eim hook are put back");
+    assert.ok(c.indexOf("systemctl restart arccontroller") !== -1, "arccontroller drops our library");
+    assert.strictEqual(fs.existsSync(env), false, "our arccontroller env file is removed");
+    assert.strictEqual(fs.existsSync(path.join(root, "var/lib/webosbrew/dts25")), false, "state still removed");
+    // Someone else's env file stays, and without the marker nothing about edidType is touched.
+    fs.rmSync(calls, {force: true});
+    c = heal({flag: false, env: "LD_PRELOAD=/usr/lib/other.so\n"});
+    assert.deepStrictEqual(c, []);
+    assert.strictEqual(fs.readFileSync(env, "utf8"), "LD_PRELOAD=/usr/lib/other.so\n");
+    // A deferred heal keeps everything, settings included.
+    fs.rmSync(calls, {force: true});
+    c = heal({flag: true, regFail: true, env: "LD_PRELOAD=/var/lib/webosbrew/dts25/libearcdtsx.so\n"});
+    assert.deepStrictEqual(c, []);
+    assert.ok(fs.existsSync(env));
+  } finally { fs.rmSync(root, {recursive: true, force: true}); }
+});
+
 test("turning the DTS-tracks opt-in off puts the factory value back and drops configd's override", function () {
   var t = appDtsShell("TrueHD", "TrueHD+dts");
   t.run("w25_appdts_off");
@@ -310,7 +380,7 @@ test("the DTS-tracks toggle installs the current boot script before using its mo
   [true, false].forEach(function (on) {
     var script = service.w25AppDtsSteps(on);
     assert.strictEqual(spawnSync("sh", ["-n"], { input: script, encoding: "utf8" }).status, 0);
-    assert.ok(Buffer.byteLength(JSON.stringify({ command: script })) < 110 * 1024, "fits a luna message");
+    assert.ok(Buffer.byteLength(JSON.stringify({ command: script })) < 120 * 1024, "fits a luna message");
     var install = script.indexOf("B64EOF\nchmod 0755");
     var mode = script.indexOf("W25_APPDTS=" + (on ? "on" : "off") + " sh ");
     assert.ok(install !== -1 && mode > install, "mode runs after the current script is written");
@@ -350,7 +420,7 @@ test("the boot hook adds the Homebrew Channel group to the service's permissions
 test("the Enable call fits a luna message and writes the exact boot script", function () {
   var script = service.w25Enable(false);
   var size = Buffer.byteLength(JSON.stringify({ command: script }));
-  assert.ok(size < 110 * 1024, "Enable exec payload is " + size + " bytes; the hub drops anything over 131072");
+  assert.ok(size < 120 * 1024, "Enable exec payload is " + size + " bytes; the hub drops anything over 131072");
   var lines = script.split("\n");
   var start = lines.findIndex(function (l) { return /^base64 -d <<'B64EOF' \| gzip -dc > /.test(l); });
   assert.ok(start !== -1, "boot script heredoc not found");

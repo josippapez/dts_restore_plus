@@ -145,7 +145,9 @@ EXPECT_GST=1.24
 #      [sw_decoder], so it is ranked in LG's playbin3 pipelines only. Enable writes
 #      that file, so this stamp asks for one Enable after the update.
 #   76 rx-plays-dtshd: the watcher writes no decode-dts (issue #71).
-W25_GATE_VERSION=76
+#   77 turning "Show DTS tracks in apps" off writes an "off" line for the app, and
+#      self-heal reverts edidType, the eim hook and our DTS:X file when the app is gone.
+W25_GATE_VERSION=77
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -189,7 +191,7 @@ MYLIBS=/var/lib/webosbrew/truehd/libs:/var/lib/webosbrew/dts25/libs
 APPDTS_FLAG=/var/lib/webosbrew/dts25/appdts.enabled
 # Outcome of every apply attempt. Kept out of /tmp: the boot log there is gone
 # by the next boot, which left no record of the boots where this did not apply.
-# appdts.last is one line, "<epoch> <on|skipped|failed> <message>", for the app.
+# appdts.last is one line, "<epoch> <on|off|skipped|failed> <message>", for the app.
 APPDTS_LAST=/var/lib/webosbrew/dts25/appdts.last
 APPDTS_HIST=/var/lib/webosbrew/dts25/appdts.log
 # NOTE the /tmp path, not /var/run: /var/run is a symlink to /tmp/var/run, so a
@@ -1205,6 +1207,26 @@ w25_appdts_off() {
     rm -f "$CFG_USER"
   return 0
 }
+# The toggle's own report. w25_appdts_off has several quiet exits, so the outcome is
+# read back from configd: without a line here the app kept showing the last "on".
+w25_appdts_off_report() {
+  CUR=$(w25_edid_get)
+  if case $CUR in *dts*) [ "$CUR" = "$(w25_edid_stock)" ] ;; *) true ;; esac; then
+    w25_appdts_report off "DTS tracks are off for apps."
+  else
+    w25_appdts_report failed "DTS tracks are still on: the TV's settings service did not take the change."
+  fi
+}
+# The app's DTS:X switch hooks arccontroller through this env file. Only a file that
+# names our library is ours.
+w25_dtsx_off() {
+  ARC_ENV=/var/systemd/system/env/arccontroller.env
+  grep -q libearcdtsx "$ARC_ENV" 2>/dev/null || return 0
+  rm -f "$ARC_ENV"
+  grep -q libearcdtsx "/proc/$(pidof arccontroller | cut -d' ' -f1)/maps" 2>/dev/null &&
+    systemctl restart arccontroller
+  return 0
+}
 # --- earc_route for DTS-HD passthrough (webos25/kmod/README.md) -----------------
 # Loaded while the DTS-HD opt-in is on.
 w25_kmod_hold() {
@@ -1256,7 +1278,7 @@ if [ -n "${W25_APPDTS:-}" ]; then
   APPDTS_QUIET=1
   case $W25_APPDTS in
     on) w25_appdts_apply ;;
-    off) w25_appdts_off ;;
+    off) w25_appdts_off; w25_appdts_off_report ;;
   esac
   echo "EDIDTYPE=$(w25_edid_get)"
   exit 0
@@ -1326,6 +1348,10 @@ w25_self_heal() {
     toast "DTS Enabler cleanup deferred: the TV was too busy to rebuild its plugin list. It will finish at the next restart."
     return 1
   fi
+  # What the app's switches changed outside our folders, which nothing else undoes
+  # once the app is gone. Detached like the apply: this runs before configd is up.
+  if [ -f "$APPDTS_FLAG" ]; then ( w25_wait_boot; w25_appdts_off ) </dev/null >/dev/null 2>&1 & fi
+  w25_dtsx_off
   for d in /var/lib/webosbrew/dts25 /var/lib/webosbrew/truehd /var/lib/webosbrew/demux25; do
     [ -d "$d" ] && rm -rf "$d"
   done
