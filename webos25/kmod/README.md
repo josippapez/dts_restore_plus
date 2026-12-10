@@ -665,8 +665,11 @@ DTS-HD as IEC 61937 inside LG's DD+ passthrough:
 | DTS-HD High Resolution 7.1, 96 kHz | clean (labelled E-ARC) | played to its end |
 
 `lease` went back to 0 after each stop, `mix_clears` stayed 1 and `src_fixes` 0, and no
-burst was dropped. A 96/24 Master Audio track was not tried. HBR has not run with the
-app's `dtsdec`.
+burst was dropped. A 96/24 Master Audio track was not tried.
+
+With the app's **Full-rate DTS-HD** switch (app 2.92.2), HBR ran on an OLED77C1PUB (03.53.45)
+with a Denon: the receiver showed DTS-HD MSTR on over a dozen DTS-HD MA films, and the route
+log counted no bad, dropped or lost frames.
 
 ## In the app
 
