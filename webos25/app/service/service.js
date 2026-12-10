@@ -4061,10 +4061,15 @@ function cxStatusProbe() {
 }
 
 /* Full-rate DTS-HD, experimental: init_4.4.sh sets earc_route up for it while the marker is
- * there, and dtsddp then sends 768 kHz bursts. Off leaves earc_route's setting until restart:
- * without the marker dtsddp never uses it. */
+ * there, and dtsddp then sends 768 kHz bursts. Off puts the three settings back to 0, as
+ * init_4.4.sh's hd44_hbr_reset does: left set, earc_route acts on every eARC connection while
+ * an old pipeline holds the lease, not only LG's main audio. */
 function hd44HbrSteps(on) {
-  if (!on) return ['rm -f "' + HD44_DIR + '/hbr"', 'echo OK'].join("\n");
+  if (!on) return [
+    '[ -f "' + HD44_DIR + '/hbr" ] && [ -d /sys/module/earc_route ] && for p in es_out es_rate es_ch; do echo 0 > /sys/module/earc_route/parameters/$p; done',
+    'rm -f "' + HD44_DIR + '/hbr"',
+    'echo OK'
+  ].join("\n");
   return [
     '[ -f "' + HD44_DIR + '/enabled" ] || { echo "ERROR=Turn DTS-HD on first."; exit 1; }',
     ': > "' + HD44_DIR + '/hbr" || exit 1',

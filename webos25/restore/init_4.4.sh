@@ -5,8 +5,9 @@
 #   sh init_4.4.sh          boot or apply: take the app's newer 4.4 files, bind dtsdec, start
 #                          the sound-output watcher, load earc_route-4.4.ko (it stays until
 #                          reboot: the 4.4 build has no exit)
-#   HD44=stop sh init_4.4.sh   stop the watcher and unbind dtsdec; the module stays loaded
-#                          but holds nothing without the lease, so LG's audio is stock
+#   HD44=stop sh init_4.4.sh   stop the watcher, unbind dtsdec and put Full-rate's earc_route
+#                          settings back to 0; the module stays loaded but holds nothing
+#                          without the lease, so LG's audio is stock
 # Always exits 0 at boot: a non-zero webosbrew init script disables root customisations.
 set -u
 HD44_DIR=/var/lib/webosbrew/dts25/4.4
@@ -54,6 +55,16 @@ hd44_watch() {
   done
 }
 
+# With Full-rate set, earc_route acts on every eARC connection while a lease is held, not only
+# LG's main audio. On a C1 it forced the other decoder's connection onto eARC and eARC then
+# underflowed. All three at 0 removes those hooks. Only with our marker: Native Jelly sets the
+# same parameters.
+hd44_hbr_reset() {
+  [ -f "$HD44_DIR/hbr" ] && [ -d /sys/module/earc_route ] || return 0
+  for p in es_out es_rate es_ch; do echo 0 > /sys/module/earc_route/parameters/$p; done
+  hd44_log "earc_route: high bitrate reset (es_out 0, es_rate 0, es_ch 0)"
+}
+
 hd44_stop() {
   : > "$RUN/stopping" 2>/dev/null
   P=$(cat "$RUN/watcher.pid" 2>/dev/null)
@@ -62,6 +73,7 @@ hd44_stop() {
     /var/lib/webosbrew/dts25/passthrough-hd
   [ -f /tmp/gstcool.conf ] && sed '/^dtsdec=/d;/^dtsddp=/d' /tmp/gstcool.conf > "$RUN/gstcool.conf" \
     && cat "$RUN/gstcool.conf" > /tmp/gstcool.conf; rm -f "$RUN/gstcool.conf"
+  hd44_hbr_reset
   # dtsdec stays registered until the next boot but decodes again: its markers are gone.
   hd44_log "stopped; dtsdec decodes again, earc_route stays loaded until reboot, idle without the lease"
 }

@@ -45,7 +45,7 @@ test("full-rate DTS-HD needs DTS-HD on, then sets earc_route up through init_4.4
   assert.strictEqual(spawnSync("sh", ["-n"], { input: on, encoding: "utf8" }).status, 0);
   assert.ok(on.indexOf('[ -f "/var/lib/webosbrew/dts25/4.4/enabled" ] || { echo "ERROR=Turn DTS-HD on first."') === 0);
   assert.ok(on.indexOf(': > "/var/lib/webosbrew/dts25/4.4/hbr"') < on.indexOf('sh "' + HD44_INIT + '"'), "marker before the apply");
-  assert.strictEqual(off, 'rm -f "/var/lib/webosbrew/dts25/4.4/hbr"\necho OK');
+  assert.strictEqual(spawnSync("sh", ["-n"], { input: off, encoding: "utf8" }).status, 0);
   function set(want, stdout, profile) {
     var m = loadService({
       detectProfile: function () { return Promise.resolve({profile: profile || "webos6-armel-gst116", probes: {}}); },
@@ -251,6 +251,50 @@ test("init_4.4.sh sets earc_route's high bitrate only with the hbr marker", func
     boot();
     assert.deepStrictEqual(values(), ["8\n", "192000\n", "1\n"]);
     assert.match(fs.readFileSync(log, "utf8"), /earc_route: high bitrate set \(es_ch 8, es_rate 192000, es_out 1\)\n$/);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
+// Left set, Full-rate's parameters let earc_route act on every eARC connection while an old
+// pipeline holds the lease: on a C1 the other decoder's connection was forced onto eARC, which
+// then underflowed. Both off switches put them back to 0, and only after our own Full-rate.
+function hbrParams(r, values) {
+  var params = path.join(r, "sys/module/earc_route/parameters");
+  ["es_ch", "es_rate", "es_out"].forEach(function (name, i) { write(path.join(params, name), values[i] + "\n"); });
+  return function () {
+    return ["es_ch", "es_rate", "es_out"].map(function (name) { return fs.readFileSync(path.join(params, name), "utf8").trim(); });
+  };
+}
+test("Full-rate off puts earc_route's high bitrate back to 0, only after our own Full-rate", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hbr-")));
+  var hbr = path.join(r, "var/lib/webosbrew/dts25/4.4/hbr");
+  var off = service.hd44HbrSteps(false).replace(/\/var\/lib\/webosbrew|\/sys\/module/g, function (p) { return r + p; });
+  try {
+    var values = hbrParams(r, ["8", "192000", "1"]);
+    write(hbr, "");
+    assert.strictEqual(sh(off).status, 0);
+    assert.deepStrictEqual(values(), ["0", "0", "0"]);
+    assert.ok(!fs.existsSync(hbr));
+    values = hbrParams(r, ["8", "192000", "1"]);
+    assert.strictEqual(sh(off).status, 0);
+    assert.deepStrictEqual(values(), ["8", "192000", "1"], "Native Jelly's own setting stays");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
+test("init_4.4.sh HD44=stop puts earc_route's high bitrate back to 0, only after our own Full-rate", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var stop = function () {
+    var res = sh('HD44=stop sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+  };
+  try {
+    fs.mkdirSync(path.join(r, "run/dts25"), {recursive: true});
+    var values = hbrParams(r, ["8", "192000", "1"]);
+    stop();
+    assert.deepStrictEqual(values(), ["8", "192000", "1"], "Native Jelly's own setting stays");
+    write(path.join(r, "var/lib/webosbrew/dts25/4.4/hbr"), "");
+    stop();
+    assert.deepStrictEqual(values(), ["0", "0", "0"]);
+    assert.match(fs.readFileSync(path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log"), "utf8"), /high bitrate reset/);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
