@@ -76,6 +76,7 @@ w25_umount() {
 }
 
 log "=== unified DTS+TrueHD uninstall start ==="
+EDID_LEFT=
 
 STOP_SCRIPT=$(dirname "$0")/init_dts25.sh
 [ -f "$STOP_SCRIPT" ] || STOP_SCRIPT=$DTS_DEST/init_dts25.sh
@@ -102,7 +103,16 @@ done
 # Show DTS tracks in apps: put the factory tv.model.edidType back and drop
 # configd's override. W25_APPDTS exists since 47.
 if [ "${STOP_VERSION:-0}" -ge 47 ] 2>/dev/null; then
-  W25_APPDTS=off sh "$STOP_SCRIPT" >/dev/null 2>&1 && log "app-dts: factory edidType restored"
+  EDID_NOW=$(W25_APPDTS=off sh "$STOP_SCRIPT" 2>/dev/null | sed -n 's/^EDIDTYPE=//p')
+  EDID_STOCK=$(grep -o '"edidType":"[^"]*"' "$LLS_LIVE" 2>/dev/null | head -n1 | sed 's/.*:"//; s/"$//')
+  case $EDID_NOW in
+    *dts*)
+      if [ "$EDID_NOW" != "$EDID_STOCK" ]; then
+        log "WARN app-dts: edidType is still $EDID_NOW (the TV's settings service did not take the factory value)"
+        EDID_LEFT=$EDID_NOW
+      fi ;;
+  esac
+  [ -n "$EDID_LEFT" ] || log "app-dts: factory edidType restored"
 fi
 # The app's DTS:X switch: arccontroller preloads a library from $DTS_DEST, which step 3 removes.
 ARC_ENV=/var/systemd/system/env/arccontroller.env
@@ -188,6 +198,11 @@ else
 fi
 
 log "=== unified DTS+TrueHD uninstall done ==="
+if [ -n "$EDID_LEFT" ]; then
+  echo "WARNING: the TV's settings service did not answer, so 'Show DTS tracks in apps' is"
+  echo "still on (edidType is $EDID_LEFT). Restart the TV; if apps still list DTS, run"
+  echo "install.sh, turn the switch off in the app, then run uninstall.sh again."
+fi
 if [ "$REG_OK" = 1 ]; then
   echo "DTS + TrueHD uninstall complete (reboot recommended). See $LOG for details."
 else

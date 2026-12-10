@@ -3199,8 +3199,12 @@ function w25DisableSteps() {
     // it at every boot, so put the factory value back, and drop the marker so the
     // switch says Off and the next Enable does not apply it again. An installed
     // script older than gate 47 has no such mode and would apply.
+    //
+    // If configd did not answer, edidType keeps listing dts and Remove would still go
+    // on to delete everything: say so instead of reporting a clean revert.
     'if grep -q "W25_APPDTS=on|off" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
-    '  W25_APPDTS=off sh "' + W25_INIT_SCRIPT + '" >/dev/null 2>&1',
+    '  EDID_NOW=$(W25_APPDTS=off sh "' + W25_INIT_SCRIPT + '" 2>/dev/null | sed -n "s/^EDIDTYPE=//p")',
+    '  case $EDID_NOW in *dts*) [ "$EDID_NOW" = "$(w25_edid_stock)" ] || echo "WARN_EDID=$EDID_NOW" ;; esac',
     'fi',
     'rm -f "' + W25_APPDTS_FLAG + '"',
     'log "=== disable (webos25) done ==="'
@@ -3736,6 +3740,8 @@ function c2Disable(removeState, testOverrides) {
     'c2_detach || c2_recovery_fail "detach incomplete"',
     (removeState ? ':' : 'if [ "$HOOK_KIND" = exact ]; then "$C2_RM" -f "$C2_HOOK" && { [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ]; } || c2_recovery_fail "cannot remove exact hook"; fi'),
     (removeState ? 'if ! c2_cleanup_state; then if c2_restore_snapshot; then c2_refuse recovery "checked C2 cleanup failed; exact ownership snapshot and hook were retained"; else c2_refuse recovery "checked C2 cleanup failed and ownership snapshot restoration failed"; fi; fi; if [ "$HOOK_KIND" = exact ]; then if ! { "$C2_RM" -f "$C2_HOOK" && [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ]; }; then if c2_restore_snapshot; then c2_refuse recovery "exact hook removal failed; ownership snapshot and hook were restored"; else c2_refuse recovery "exact hook removal and ownership snapshot restoration failed"; fi; fi; fi' : '"$C2_RM" -f "$C2_RECOVERY" || c2_refuse cleanup "cannot clear recovery marker"'),
+    // Remove takes the DTS:X switch's env file and library with it; Disable keeps them.
+    (removeState ? dtsxOffLines().join("\n") : ':'),
     'killall starfish-media-pipeline 2>/dev/null || :', 'echo OK', 'exit 0'
   ]).join("\n");
 }
@@ -4088,6 +4094,8 @@ function cxDisable() {
 function cxUninstall() {
   return [
     cxDisable().replace(/\necho OK$/, ""),
+    // The DTS:X switch is offered on any profile whose arccontroller reads the env file.
+    dtsxOffLines().join("\n"),
     'rm -rf "' + CX_STATE + '" && echo "[dts_restore-cx-uninstall] removed ' + CX_STATE + '" >> "' + LOG + '" 2>&1',
     'rm -rf "$(dirname "' + C1_PT_FLAG + '")"',
     'rm -rf "' + HD44_DIR + '"',
@@ -4743,6 +4751,9 @@ function w25PassthroughSteps(on, hd, tryUnverified) {
   lines.push('W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1');
   if (typeof hd === "boolean") {
     lines.push(hd ? ': > "' + W25_HD_FLAG + '"' : 'rm -f "' + W25_HD_FLAG + '" "' + W25_KMOD_DEST + '/try-unverified"');
+    // "My receiver plays DTS-HD anyway" is hidden while DTS-HD is off, so a marker left
+    // here would come back on, unasked, the next time DTS-HD is picked.
+    if (!hd) lines.push('rm -f "' + W25_RX_PLAYS_DTSHD_FLAG + '"');
   }
   if (on) {
     lines.push('mkdir -p "$(dirname "$FLAG")" 2>/dev/null');
@@ -5622,6 +5633,12 @@ function runMechanism(message, action) {
           "). If TV sounds stay silent over eARC, reboot the TV.");
       }
       if (kv.WARN_KMOD) warnings.push(kv.WARN_KMOD);
+      if (kv.WARN_EDID) {
+        res.edidType = kv.WARN_EDID;
+        warnings.push("The TV's settings service did not answer, so \"Show DTS tracks in apps\" is " +
+          "still on (audio format " + kv.WARN_EDID + "). Restart the TV; if apps still list DTS, " +
+          "press Enable, turn the switch off, then Remove.");
+      }
       if (kv.REG_REVERTED !== undefined) {
         res.registryReverted = kv.REG_REVERTED === "1";
         if (!res.registryReverted) {
