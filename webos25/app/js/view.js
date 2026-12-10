@@ -80,7 +80,7 @@
     var k = kind(s);
     var w26 = isWebos26(s);
     if (k === "w25") {
-      // On webOS 26 only TrueHD has been reported through it.
+      // On webOS 26 only a C3 (DTS:X to a Denon) and a G5 (TrueHD) have been reported through it.
       var hd = s.kmodRefusal && !s.kmodCanTry ? "no" : s.kmodCanTry || w26 ? "warn" : "ok";
       return [
         row("DTS and TrueHD on the TV", s.verified ? "ok" : "warn",
@@ -90,7 +90,7 @@
         row("DTS-HD and TrueHD to a receiver", hd,
           hd === "no" ? "Not possible on this TV"
             : s.kmodCanTry ? "Not tested on this TV's kernel yet"
-            : w26 ? "TrueHD works on a C3 and a G5. DTS-HD not reported yet"
+            : w26 ? "Works on a C3. TrueHD also on a G5"
             : "Works on a C2, G2 and G3"),
         row("5.1 PCM to a receiver", "ok", "Works on a G5 with a Sonos")
       ];
