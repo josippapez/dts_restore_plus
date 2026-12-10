@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# build-gst116.sh — Cross-build the webOS 6 / GStreamer 1.16 `dtsdec` plugin
-# for LG OLED C1/G1 (webOS 6, GStreamer 1.16) and test it under qemu.
+# build-gst116.sh — Cross-build the webOS 6 / GStreamer 1.16 `dtsdec` and
+# `truehddec` plugins for LG OLED C1/G1 (webOS 6, GStreamer 1.16) and test them
+# under qemu.
 #
 # Target ABI (report-tv.sh on an OLED65C17LB, firmware 03.53.45):
 #   ELF32 ARM, EABI5 soft-float (e_flags 0x05000200), loader ld-linux.so.3,
@@ -18,6 +19,8 @@
 #     set would make the TV's 1.16 core reject the plugin.
 #   - FFmpeg n4.4.4, dca decoder only, static and --exclude-libs (no exported
 #     av_* symbols), the same tag and soft-float no-asm settings as build.sh.
+#     truehddec links a second build of it with the truehd and mlp decoders
+#     only, so libgstdtsdec.so stays the binary C1 testers ran.
 #
 # Only the Ubuntu apt archive (plain HTTP) is used inside Docker. All sources
 # are cloned on the host at pinned commits into .gst116-src/ (git-ignored) and
@@ -25,6 +28,7 @@
 #
 # Output in webos25/restore/gst116-out/:
 #   libgstdtsdec.so     the plugin (passthrough to S/PDIF + stereo decode)
+#   libgsttruehddec.so  Dolby TrueHD and MLP decoded to stereo PCM
 #   BUILD-REPORT.txt    ELF header, NEEDED, max GLIBC, exports, qemu results
 #
 # Usage: ./build-gst116.sh            build + checks + qemu tests
@@ -36,8 +40,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$HERE/gst116-out}"
 CACHE="${CACHE:-$HERE/.gst116-src}"
 IMAGE=dts-gst116-build
-# The plugin must not need a newer glibc than this. The sysroot is 2.27; the
-# plugin itself is expected to need only GLIBC_2.4/2.7 symbols.
+# A plugin must not need a newer glibc than this. The sysroot is 2.27; the
+# plugins themselves are expected to need only GLIBC_2.4/2.7 symbols.
 GLIBC_CEILING="${GLIBC_CEILING:-2.17}"
 mkdir -p "$OUT" "$CACHE"
 
@@ -158,6 +162,24 @@ RUN cd /src/FFmpeg && ./configure --cross-prefix=arm-linux-gnueabi- \
       || { echo "ERROR: FFmpeg configured without the dca decoder"; exit 1; }; } \
  && make -j"$(nproc)" install >/dev/null \
  && rm -rf /src/FFmpeg
+
+# A second static FFmpeg for truehddec: the truehd and mlp decoders only. Its
+# own prefix and its own layer: the dca build above is what it was.
+COPY FFmpeg /src/FFmpeg
+RUN cd /src/FFmpeg && ./configure --cross-prefix=arm-linux-gnueabi- \
+      --enable-cross-compile --arch=arm --cpu=armv7-a --target-os=linux \
+      --prefix=/opt/ffthd --extra-cflags="-mfloat-abi=soft" \
+      --disable-everything --enable-decoder=truehd --enable-decoder=mlp \
+      --disable-avformat \
+      --disable-avfilter --disable-swresample --disable-swscale \
+      --disable-avdevice --disable-postproc --disable-network \
+      --disable-programs --disable-doc --disable-autodetect \
+      --disable-pthreads --disable-asm \
+      --enable-static --disable-shared --enable-pic >/dev/null \
+ && { grep -q "CONFIG_TRUEHD_DECODER 1" config.h && grep -q "CONFIG_MLP_DECODER 1" config.h \
+      || { echo "ERROR: FFmpeg configured without the truehd and mlp decoders"; exit 1; }; } \
+ && make -j"$(nproc)" install >/dev/null \
+ && rm -rf /src/FFmpeg
 DOCKERFILE_EOF
 
 # --- 3. compile + ELF checks + qemu tests -------------------------------------
@@ -172,7 +194,7 @@ exec > >(tee "$R") 2>&1
 # Let tee finish the report before the container exits, or its last lines are lost.
 TEE=$!
 trap 'exec >&- 2>&-; wait $TEE' EXIT
-echo "=== webOS 6 (GStreamer 1.16) dtsdec build ==="
+echo "=== webOS 6 (GStreamer 1.16) dtsdec and truehddec build ==="
 echo "toolchain: $(arm-linux-gnueabi-gcc --version | head -1)"
 echo "sysroot glibc: $(ls /usr/arm-linux-gnueabi/lib/libc-*.so | sed 's/.*libc-//; s/\.so//')"
 echo "gstreamer headers: $(pkg-config --modversion gstreamer-1.0) / base $(pkg-config --modversion gstreamer-audio-1.0)"
@@ -194,7 +216,24 @@ arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -shared -fPIC -O2 \
   /opt/ffdca/lib/libavcodec.a /opt/ffdca/lib/libavutil.a $LB -lm \
   -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed
 
-so=/out/libgstdtsdec.so
+# truehddec: the same flags, against the truehd/mlp FFmpeg.
+arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -shared -fPIC -O2 \
+  -Wall -Wextra -Wno-unused-parameter -Werror \
+  -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_40 \
+  -DGLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_2_40 -DGST_DISABLE_DEPRECATED \
+  -DVERSION='"1.16.2-webos6truehd"' -DPACKAGE='"gst-plugins-bad"' \
+  -DGST_PACKAGE_NAME='"WebOS DTS restore (webOS 6)"' \
+  -DGST_PACKAGE_ORIGIN='"https://github.com/josippapez/dts_restore_plus"' \
+  -I/opt/ffthd/include $CF \
+  -o /out/libgsttruehddec.so /work/gsttruehddec116.c \
+  /opt/ffthd/lib/libavcodec.a /opt/ffthd/lib/libavutil.a $LB -lm \
+  -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed
+
+# report NAME: the ABI checks of /out/libgstNAME.so.
+report() {
+name=$1
+so=/out/libgst$name.so
+echo; echo "===== libgst$name.so ====="
 echo; echo "=== ELF header (must be ARM, 0x5000200 soft-float) ==="
 arm-linux-gnueabi-readelf -h $so | grep -E "Class|Machine|Flags"
 flags=$(arm-linux-gnueabi-readelf -h $so | sed -n 's/.*Flags: *\(0x[0-9a-f]*\).*/\1/p')
@@ -212,11 +251,14 @@ echo; echo "=== exported symbols (plugin entry points only; 0 FFmpeg) ==="
 arm-linux-gnueabi-nm -D --defined-only $so | awk '{print $3}' | sort
 n=$(arm-linux-gnueabi-nm -D --defined-only $so | grep -cE " (av|ff|avpriv|avcodec|swr)_" || true)
 [ "$n" = 0 ] || { echo "ERROR: $n FFmpeg symbols exported"; exit 1; }
-arm-linux-gnueabi-nm -D --defined-only $so | grep -q " gst_plugin_dtsdec_get_desc$" \
-  || { echo "ERROR: gst_plugin_dtsdec_get_desc not exported"; exit 1; }
+arm-linux-gnueabi-nm -D --defined-only $so | grep -q " gst_plugin_${name}_get_desc$" \
+  || { echo "ERROR: gst_plugin_${name}_get_desc not exported"; exit 1; }
 echo; echo "=== GStreamer/glib imports (all must exist in 1.16.2 / glib 2.40+) ==="
 arm-linux-gnueabi-nm -D --undefined-only $so | awk '{print $2}' | grep -E "^(gst|g)_" | sort | tr '\n' ' '; echo
 echo; sha256sum $so; ls -l $so
+}
+report dtsdec
+report truehddec
 
 [ -z "$SKIP_TESTS" ] || exit 0
 
@@ -312,6 +354,36 @@ d=$(cut -d' ' -f2- /run/dtsc1/last-decision)
 kill $P $W 2>/dev/null; wait $P $W 2>/dev/null || true
 echo "2.5 s after switching to TV speakers -> $d"
 case $d in decode*) ;; *) fail "still $d";; esac
+
+MKV=/testfiles/TrueHD-5.1.mkv
+# The track decoded by a desktop FFmpeg 9.0.2 to S32 5.1(side), then mixed to stereo
+# S16 with truehddec's weights by a separate Python script: 191488 frames.
+THD_REF=fea0eff3145fa8d3a7fe43a926a8701596161a649ac1eb903722b02156837607
+
+echo "--- 8. truehddec loads in the 1.16.2 core"
+INSP truehddec > /tmp/inspect.txt || fail "gst-inspect could not load the plugin"
+grep -E "Version|Rank|Long-name|Klass" /tmp/inspect.txt
+grep -q "audio/x-true-hd" /tmp/inspect.txt && grep -q "audio/x-mlp" /tmp/inspect.txt || fail "sink caps"
+
+echo "--- 9. matroskademux (1.16) -> truehddec: stereo S16LE 48 kHz, bit-exact against the reference mix"
+GL filesrc location=$MKV ! matroskademux ! truehddec \
+  ! "audio/x-raw,format=S16LE,rate=48000,channels=2" ! filesink location=/tmp/thd.raw
+got=$(sha256sum /tmp/thd.raw | cut -d' ' -f1); echo "$(stat -c%s /tmp/thd.raw) bytes $got"
+[ "$got" = "$THD_REF" ] || fail "decoded TrueHD differs from the reference mix"
+od -An -v -td2 -w2 /tmp/thd.raw | awk '{v=$1<0?-$1:$1; if(v>m)m=v} END{print "peak", m; exit !(m>1000)}' \
+  || fail "decoded TrueHD is silent"
+
+echo "--- 10. elementary TrueHD in 1000-byte pieces through the plugin's own parser"
+GL filesrc location=$MKV ! matroskademux ! filesink location=/tmp/es.thd
+GL filesrc location=/tmp/es.thd blocksize=1000 ! "audio/x-true-hd" ! truehddec \
+  ! filesink location=/tmp/thd2.raw
+[ "$(sha256sum /tmp/thd2.raw | cut -d' ' -f1)" = "$THD_REF" ] || fail "parser path differs"
+echo "identical"
+
+echo "--- 11. decodebin autoplugs truehddec by rank"
+GL filesrc location=$MKV ! decodebin ! filesink location=/tmp/thd3.raw
+[ "$(sha256sum /tmp/thd3.raw | cut -d' ' -f1)" = "$THD_REF" ] || fail "decodebin did not use truehddec"
+echo "identical"
 
 echo; echo "ALL QEMU TESTS PASSED"
 CONTAINER_EOF

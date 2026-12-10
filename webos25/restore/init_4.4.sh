@@ -28,6 +28,10 @@ REG_TMP=$RUN/registry.bin
 # copy never reaches LG's player (a C1 tester got the plain DTS decoder after every restart).
 [ -f /var/lib/webosbrew/dtsenabler/cx/env.conf ] && . /var/lib/webosbrew/dtsenabler/cx/env.conf
 REG_LIVE=${BAKED_GST_REGISTRY:-${GST_REGISTRY_1_0:-}}
+# The C1's TrueHD decoder, which the CX hook stages. The scan below names its own
+# directories, so it is named too, or turning DTS-HD on would take TrueHD away.
+THD116=/var/lib/webosbrew/dtsenabler/cx/truehd116
+[ -f "$THD116/libgsttruehddec.so" ] || THD116=
 
 hd44_log() { mkdir -p "$(dirname "$LOG")" && echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
 # Link count 0: the file a bind shows was replaced after it was bound.
@@ -133,7 +137,7 @@ if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
   if timeout -t 1 true 2>/dev/null; then T60='timeout -t 60'; else T60='timeout 60'; fi
   # shellcheck disable=SC2086 # T60 is the command and its options
   GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes \
-    GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:$HD44_DIR \
+    GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:$HD44_DIR${THD116:+:$THD116} \
     $T60 /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>>"$LOG"
   if GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>&1; then
     # The mv replaces the file an earlier run bound, and nothing can be bound over a bind of a

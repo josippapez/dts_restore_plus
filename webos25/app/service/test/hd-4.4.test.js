@@ -161,6 +161,27 @@ test("init_4.4.sh binds the rescanned registry over one the CX hook already boun
 });
 });
 
+// init_4.4.sh's scan names its directories, and the CX hook's gst116 is left out on purpose
+// (its dtsdec is the one being replaced). The C1's TrueHD decoder has to be named, or
+// turning DTS-HD on would take TrueHD away again.
+test("init_4.4.sh scans the C1 TrueHD decoder's directory when it is staged", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var thd = path.join(r, "var/lib/webosbrew/dtsenabler/cx/truehd116");
+  var boot = function () {
+    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+    return fs.readFileSync(path.join(r, "scan.path"), "utf8");
+  };
+  try {
+    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    exe(path.join(tv.bin, "gst-inspect-1.0"), '[ "${GST_REGISTRY_UPDATE:-}" = yes ] && { echo "$GST_PLUGIN_PATH_1_0" > "' + r + '/scan.path"; echo with-dtsdec > "$GST_REGISTRY_1_0"; }; [ -f "$GST_REGISTRY_1_0" ]');
+    var stock = r + "/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:" + r + "/var/lib/webosbrew/dts25/4.4";
+    assert.strictEqual(boot(), stock + "\n", "without it the scan is what it was");
+    write(path.join(thd, "libgsttruehddec.so"), "truehddec");
+    assert.strictEqual(boot(), stock + ":" + thd + "\n");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // A second run in the same boot (Enable, an app update) replaces the file its first run bound.
 // Nothing can be bound over a bind of a replaced file, so a C1 tester's Enable failed with ENOENT
 // and LG's player kept the boot registry. The earlier binds come off first; the CX one stays.

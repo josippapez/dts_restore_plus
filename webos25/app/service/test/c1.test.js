@@ -18,12 +18,14 @@ var SCRIPTS = {
     body: function () { return service.cxInitScriptBody(); },
     dir: "var/lib/webosbrew/dtsenabler/cx",
     gst116: "var/lib/webosbrew/dtsenabler/cx/gst116",
+    thd116: "var/lib/webosbrew/dtsenabler/cx/truehd116",
     log: "tmp/dtsenabler.log"
   },
   root: {
     body: function () { return fs.readFileSync(path.join(ROOT, "init_dts.sh"), "utf8"); },
     dir: "var/lib/webosbrew/dts_restore",
     gst116: "var/lib/webosbrew/dts_restore/gst116",
+    thd116: "var/lib/webosbrew/dts_restore/truehd116",
     log: "tmp/dts_restore.log"
   }
 };
@@ -57,7 +59,9 @@ function tv(kind, c1Kill) {
   return {
     root: r,
     gst116: path.join(r, s.gst116),
+    thd116: path.join(r, s.thd116),
     stage: function () { write(path.join(r, s.gst116, "libgstdtsdec.so"), "dtsdec"); },
+    stageTrueHd: function () { write(path.join(r, s.thd116, "libgsttruehddec.so"), "truehddec"); },
     run: function (env) {
       var res = sh('sh "' + script + '"', Object.assign({PATH: bin + ":" + process.env.PATH,
         GST_REGISTRY_1_0: path.join(r, "registry.bin")}, env || {}));
@@ -105,6 +109,61 @@ Object.keys(SCRIPTS).forEach(function (kind) {
       assert.ok(t.read("inspect.path"), "the registry was not rebuilt");
       // Now both carry dtsdec: a second run leaves them alone.
       write(path.join(t.root, "registry.bin"), "stock " + t.gst116 + "/libgstdtsdec.so");
+      fs.rmSync(path.join(t.root, "inspect.path"));
+      var gstcool = t.read("tmp/gstcool.conf");
+      t.run();
+      assert.equal(t.read("inspect.path"), null, "the registry was rebuilt again");
+      assert.equal(t.read("tmp/gstcool.conf"), gstcool);
+    } finally { t.done(); }
+  });
+
+  // The C1 has no TrueHD decoder. truehddec is scanned and ranked beside dtsdec, and
+  // what the script does for DTS is what it does without it.
+  test(kind + " boot script: the C1 truehddec is scanned and ranked, and DTS's ranks stay as they were", function () {
+    var before = tv(kind), t = tv(kind);
+    try {
+      before.stage();
+      before.run({GST_PLUGIN_PATH: "/lg/extra"});
+      t.stage();
+      t.stageTrueHd();
+      t.run({GST_PLUGIN_PATH: "/lg/extra"});
+      assert.equal(t.read("inspect.path"), t.gst116 + ":" + t.thd116 + ":/lg/extra\n");
+      var gstcool = t.read("tmp/gstcool.conf");
+      assert.match(gstcool, /^truehddec=300$/m);
+      assert.equal(gstcool.replace("truehddec=300\n", ""), before.read("tmp/gstcool.conf"), "only the truehddec line is new");
+      assert.match(t.read(SCRIPTS[kind].log), /truehddec ranked 300/);
+      assert.doesNotMatch(before.read(SCRIPTS[kind].log), /truehddec/);
+    } finally { before.done(); t.done(); }
+  });
+
+  test(kind + " boot script: truehddec is scanned and ranked without the C1 dtsdec too", function () {
+    var t = tv(kind);
+    try {
+      t.stageTrueHd();
+      t.run({GST_PLUGIN_PATH: "/lg/extra"});
+      assert.equal(t.read("inspect.path"), t.thd116 + ":/lg/extra\n");
+      assert.equal(t.read("tmp/gstcool.conf").split("\n[downmix]")[0],
+        "[sw_decoder]\ndts_audiodec=290\navdec_dca=290\ntruehddec=300\n");
+    } finally { t.done(); }
+  });
+
+  // An app update on a TV that already runs the override: the rank file is bound and LG's
+  // player has it open by path, so the line goes into the same file.
+  test(kind + " boot script: a rank file and registry from an install without truehddec gain it once", function () {
+    var t = tv(kind);
+    try {
+      t.stage();
+      t.run();
+      var mounts = t.read("proc/mounts");
+      write(path.join(t.root, "registry.bin"), "stock " + t.gst116 + "/libgstdtsdec.so");
+      fs.rmSync(path.join(t.root, "inspect.path"));
+      t.stageTrueHd();
+      t.run();
+      assert.match(t.read("tmp/gstcool.conf"), /\navdec_dca=290\ntruehddec=300\ndtsdec=300\n/);
+      assert.ok(t.read("inspect.path"), "the registry was not rebuilt");
+      assert.equal(t.read("proc/mounts").split("gstcool.conf").length, mounts.split("gstcool.conf").length, "the rank file was bound again");
+      // Now both carry truehddec: a second run leaves them alone.
+      write(path.join(t.root, "registry.bin"), "stock " + t.gst116 + "/libgstdtsdec.so " + t.thd116 + "/libgsttruehddec.so");
       fs.rmSync(path.join(t.root, "inspect.path"));
       var gstcool = t.read("tmp/gstcool.conf");
       t.run();
@@ -362,6 +421,27 @@ test("install.sh keeps the CX-only install on other GStreamer versions", functio
   } finally { t.done(); }
 });
 
+test("install.sh stages truehddec only with --truehd, on GStreamer 1.16, and a plain reinstall takes it off", function () {
+  var t = installer("1.16.2"), cx = installer("1.14.4");
+  var so = "var/lib/webosbrew/dts_restore/truehd116/libgsttruehddec.so";
+  try {
+    [t, cx].forEach(function (i) { write(path.join(i.root, "src/webos25/restore/gst116-out/libgsttruehddec.so"), "truehddec-116"); });
+    t.sh("bash install.sh -y");
+    assert.equal(t.read(so), null, "off by default");
+    var plain = t.read("tmp/gstcool.conf");
+    assert.doesNotMatch(plain, /truehddec/);
+    t.sh("bash install.sh -y --truehd");
+    assert.equal(t.read(so), "truehddec-116");
+    assert.match(t.read("tmp/gstcool.conf"), /^truehddec=300$/m);
+    t.sh("bash install.sh -y");
+    assert.equal(t.read(so), null);
+    assert.equal(t.read("tmp/gstcool.conf"), plain);
+    assert.match(cx.sh("bash install.sh -y --truehd"), /--truehd needs webOS 6/);
+    assert.equal(cx.read(so), null);
+    assert.doesNotMatch(cx.read("tmp/gstcool.conf"), /truehddec/);
+  } finally { t.done(); cx.done(); }
+});
+
 test("Enable stages the GStreamer 1.16 dtsdec on the C1 profile only", function () {
   var c1 = service.cxEnable(true), cx = service.cxEnable(false);
   assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdtsdec\.so" "\/var\/lib\/webosbrew\/dtsenabler\/cx\/gst116\/"/);
@@ -393,4 +473,94 @@ test("setPassthrough on a C1 runs the C1 steps and reports the receiver", functi
     assert.equal(script, service.c1PassthroughSteps(true));
     assert.match(script, /: > "\/var\/lib\/webosbrew\/dtsc1\/passthrough"/);
   });
+});
+
+/* The app's switch on a temporary root: Enable's staging and the switch's steps run for
+ * real, with the app's payload under the root and the boot script as the tests above run it. */
+function trueHdTv() {
+  var t = tv("app");
+  var move = function (script) {
+    return script.replace(TV_PATHS, function (p) { return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : t.root + p; })
+      .split("/media/developer/apps").join(t.root + "/media/developer/apps");
+  };
+  // Enable writes the boot script from a base64 heredoc: its paths move too.
+  var fix = function (script) {
+    return move(script.replace(/(<<'B64EOF'\n)(.*)(\nB64EOF)/, function (m, a, b64, z) {
+      return a + Buffer.from(move(Buffer.from(b64, "base64").toString("utf8")), "utf8").toString("base64") + z;
+    }));
+  };
+  var app = path.join(t.root, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload");
+  write(path.join(app, "c1/libgstdtsdec.so"), "dtsdec");
+  write(path.join(app, "c1/libgsttruehddec.so"), "truehddec");
+  write(path.join(app, "cx/libgstlibav.so"), "libav");
+  fs.mkdirSync(path.join(t.root, "var/lib/webosbrew/init.d"), {recursive: true});
+  t.steps = function (script) {
+    var res = sh(fix(script), {PATH: path.join(t.root, "bin") + ":" + process.env.PATH,
+      GST_REGISTRY_1_0: path.join(t.root, "registry.bin"), GST_PLUGIN_PATH: "/lg/extra"});
+    return res.stdout;
+  };
+  // What LG's player would see: the rank file, the binds, and what the last scan covered.
+  t.state = function () {
+    return {gstcool: t.read("tmp/gstcool.conf"), mounts: t.read("proc/mounts").split("\n").sort().filter(function (l, i, a) { return l !== a[i - 1]; }),
+      scanned: t.read("inspect.path"), staged: fs.existsSync(path.join(t.thd116, "libgsttruehddec.so"))};
+  };
+  return t;
+}
+
+test("C1 TrueHD is off by default: Enable stages no truehddec and leaves the C1 install as it was", function () {
+  var t = trueHdTv();
+  try {
+    assert.match(t.steps(service.cxEnable(true)), /^OK$/m);
+    var s = t.state();
+    assert.equal(s.staged, false);
+    assert.equal(s.scanned, t.gst116 + ":/lg/extra\n");
+    assert.equal(s.gstcool, "[sw_decoder]\ndts_audiodec=290\navdec_dca=290\ndtsdec=300\n\n[downmix]\nfront=1.25\ncenter=0.75\nlfe=0.75\nrear=0.75\nrear2=0.70\n");
+    assert.doesNotMatch(t.read("tmp/dtsenabler.log"), /truehd/i);
+  } finally { t.done(); }
+});
+
+test("the C1 TrueHD switch stages and ranks truehddec, survives Enable, and off puts everything back", function () {
+  var t = trueHdTv();
+  try {
+    assert.match(t.steps(service.c1TrueHdSteps(true)), /^ERROR=Enable DTS first\.$/m);
+    t.steps(service.cxEnable(true));
+    var before = t.state();
+    assert.match(t.steps(service.c1TrueHdSteps(true)), /^OK$/m);
+    var on = t.state();
+    assert.equal(on.staged, true);
+    assert.equal(on.scanned, t.gst116 + ":" + t.thd116 + ":/lg/extra\n");
+    assert.equal(on.gstcool.replace("truehddec=300\n", ""), before.gstcool, "only the truehddec line is new");
+    assert.notEqual(on.gstcool, before.gstcool);
+    // An app update and Enable keep the choice.
+    t.steps(service.cxEnable(true));
+    assert.deepStrictEqual(t.state(), on);
+    // A CX TV never keeps the 1.16 plugin, whatever the marker says.
+    t.steps(service.cxEnable(false));
+    assert.equal(t.state().staged, false);
+    t.steps(service.cxEnable(true));
+    // The registry a scan with truehddec staged leaves behind, as the TV's would list it.
+    write(path.join(t.root, "registry.bin"), "stock " + t.gst116 + "/libgstdtsdec.so " + t.thd116 + "/libgsttruehddec.so");
+    assert.match(t.steps(service.c1TrueHdSteps(false)), /^OK$/m);
+    assert.deepStrictEqual(t.state(), before, "off is the install from before the switch");
+    assert.equal(t.read("var/lib/webosbrew/dtsc1/truehd"), null);
+    t.steps(service.cxEnable(true));
+    assert.deepStrictEqual(t.state(), before, "and Enable does not bring it back");
+  } finally { t.done(); }
+});
+
+test("setC1TrueHd runs on the C1 profile only", function () {
+  function set(profile, stdout) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return new Promise(function (resolve) { m.handlers.setC1TrueHd({payload: {enabled: true}, respond: resolve}); });
+  }
+  return Promise.all([
+    set("webos6-armel-gst116", "THD_REG=1\nOK\n").then(function (res) { assert.match(res.summary, /^TrueHD decoding on \(experimental\)/); }),
+    set("webos6-armel-gst116", "THD_REG=0\nOK\n").then(function (res) { assert.match(res.summary, /did not register/); }),
+    set("webos6-armel-gst116", "ERROR=Enable DTS first.\n").then(function (res) { assert.equal(res.errorText, "Enable DTS first."); }),
+    set("cx-armv7-gst114", "OK\n").then(function (res) { assert.equal(res.returnValue, false); })
+  ]);
 });

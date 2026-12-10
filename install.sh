@@ -31,16 +31,21 @@ INIT_STUB=$INIT_DIR/restore_dts   # must NOT end in .sh (run-parts skips dotted 
 # webOS 6 (OLED C1/G1, GStreamer 1.16) only: a dtsdec that decodes DTS or, with
 # --passthrough, sends it to an optical/ARC receiver. The flag path is compiled in.
 GST116_SO=$SCRIPT_DIR/webos25/restore/gst116-out/libgstdtsdec.so
+# webOS 6 has no TrueHD decoder either: with --truehd this one decodes TrueHD and
+# MLP to stereo. Experimental: no C1 has run it yet.
+THD116_SO=$SCRIPT_DIR/webos25/restore/gst116-out/libgsttruehddec.so
 PT_FLAG=/var/lib/webosbrew/dtsc1/passthrough
 
 # --- Options ---
 ASSUME_YES=0
 PASSTHROUGH=0
+TRUEHD=0
 for arg in "$@"; do
   case "$arg" in
     -y|--yes) ASSUME_YES=1 ;;
     --passthrough) PASSTHROUGH=1 ;;
-    -h|--help) echo "Usage: install.sh [-y|--yes] [--passthrough]"; exit 0 ;;
+    --truehd) TRUEHD=1 ;;
+    -h|--help) echo "Usage: install.sh [-y|--yes] [--passthrough] [--truehd]"; exit 0 ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -136,7 +141,7 @@ cp -f "$GST_SRC"/*.so "$PAYLOAD_DIR/gst/" || { echo "Could not copy libraries - 
 cp -f "$SCRIPT_DIR/init_dts.sh" "$PAYLOAD_DIR/init_dts.sh" || { echo "Could not copy init_dts.sh - Aborting"; exit 1; }
 chmod 755 "$PAYLOAD_DIR/init_dts.sh"
 
-rm -rf "$PAYLOAD_DIR/gst116"
+rm -rf "$PAYLOAD_DIR/gst116" "$PAYLOAD_DIR/truehd116"
 GST116=0
 case "$GST_VERSION" in
   1.16.*)
@@ -144,7 +149,13 @@ case "$GST_VERSION" in
       mkdir -p "$PAYLOAD_DIR/gst116" && cp -f "$GST116_SO" "$PAYLOAD_DIR/gst116/" && GST116=1
     fi
     [ "$GST116" -eq 1 ] || echo "WARNING: $GST116_SO is missing - DTS decodes with the CX libraries only"
+    if [ "$TRUEHD" -eq 1 ]; then
+      if [ -f "$THD116_SO" ] && mkdir -p "$PAYLOAD_DIR/truehd116" && cp -f "$THD116_SO" "$PAYLOAD_DIR/truehd116/"; then
+        echo "TrueHD decoding is on (experimental)"
+      else rm -rf "$PAYLOAD_DIR/truehd116"; echo "WARNING: $THD116_SO is missing - TrueHD stays silent"; fi
+    fi
     ;;
+  *) [ "$TRUEHD" -eq 1 ] && echo "WARNING: --truehd needs webOS 6 (GStreamer 1.16) - ignored" ;;
 esac
 if [ "$PASSTHROUGH" -eq 1 ] && [ "$GST116" -eq 1 ]; then
   mkdir -p "$(dirname "$PT_FLAG")" && : > "$PT_FLAG"

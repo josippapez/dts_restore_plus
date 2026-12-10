@@ -248,6 +248,17 @@
     };
   }
 
+  /** The C1's TrueHD decoder switch, with DTS enabled. */
+  function c1TrueHdView(s) {
+    if (!s.c1TrueHdAvailable || !s.hookInstalled) return { show: false };
+    return {
+      show: true,
+      checked: s.c1TrueHdRequested === true,
+      text: !s.c1TrueHdRequested ? "Off" : s.c1TrueHdReady ? "On" : "On, but the decoder is not registered. Press Enable, then restart the TV.",
+      cls: s.c1TrueHdRequested ? (s.c1TrueHdReady ? "ok" : "warn") : null
+    };
+  }
+
   /** Details rows for Show details: [label, value, cls]. */
   function detailRows(s) {
     var k = kind(s);
@@ -293,6 +304,7 @@
       notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
       multich: k === "w25" ? multichView(s) : { show: false },
       hbr: k === "c1" ? hbrView(s, ch) : { show: false },
+      c1TrueHd: k === "c1" ? c1TrueHdView(s) : { show: false },
       kmodTry: k === "w25" && !!s.kmodCanTry && ch !== "dtshd" && out === EARC_PT,
       routeLog: k === "w25",
       details: detailRows(s),

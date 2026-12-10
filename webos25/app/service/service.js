@@ -2043,6 +2043,12 @@ var CX_DCA_RANK = "290";
  * The passthrough opt-in and the sound-output watcher's paths are compiled in. */
 var C1_GST          = CX_STATE + "/gst116";
 var C1_DTSDEC_RANK  = "300";
+/* C1/G1 only, an experimental opt-in: webOS 6 has no TrueHD decoder, so truehddec
+ * decodes TrueHD and MLP to stereo. Staged only while the marker is there. A directory
+ * of its own: init_4.4.sh adds it to its registry scan, which leaves gst116's dtsdec out. */
+var C1_THD          = CX_STATE + "/truehd116";
+var C1_THD_RANK     = "300";
+var C1_THD_FLAG     = "/var/lib/webosbrew/dtsc1/truehd";
 var C1_PT_FLAG      = "/var/lib/webosbrew/dtsc1/passthrough";
 var C1_PT_RUN       = "/run/dtsc1";
 var C2_STATE       = "/var/lib/webosbrew/dtsenabler/c2";
@@ -3791,20 +3797,30 @@ function cxInitScriptBody() {
     '[ -f "' + C1_GST + '/libgstdtsdec.so" ] && GST116="' + C1_GST + '"',
     'PT_FLAG=' + C1_PT_FLAG,
     'PT_RUN=' + C1_PT_RUN,
+    "# webOS 6 has no TrueHD decoder: the app stages one while its switch is on",
+    "# (experimental). In a directory of its own, so it is scanned with or without",
+    "# the dtsdec above.",
+    'THD116=""',
+    '[ -f "' + C1_THD + '/libgsttruehddec.so" ] && THD116="' + C1_THD + '"',
     "# 1) Override the GStreamer plugins LG nerfed (guarded against double-mount).",
     libLoop,
     "# 2) Refresh the GStreamer registry (regenerated in /tmp, bound over the real path).",
-    "#    A registry bound by an install without dtsdec is rebuilt.",
+    "#    A registry bound by an install without dtsdec is rebuilt, and so is one that",
+    "#    lists truehddec when it is not staged now, or the other way round.",
     'REG="${GST_REGISTRY_1_0:-$BAKED_GST_REGISTRY}"',
     'if [ -n "$REG" ] && [ -f "$REG" ]; then',
-    '  if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; }; then log "registry already overridden";',
+    '  THD_REG=""',
+    '  grep -q "/truehd116/libgsttruehddec.so" "$REG" && THD_REG=1',
+    '  if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; } &&',
+    '     [ "$THD_REG" = "${THD116:+1}" ]; then log "registry already overridden";',
     '  else',
     '    log "refreshing GStreamer registry"',
     '    export GST_REGISTRY_1_0=/tmp/gst_1_0_registry.arm.bin',
-    '    if [ -n "$GST116" ]; then',
+    '    D="$GST116${THD116:+${GST116:+:}$THD116}"',
+    '    if [ -n "$D" ]; then',
     '      # GST_PLUGIN_PATH_1_0 replaces GST_PLUGIN_PATH, so keep the one in use.',
     '      P=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH-}}',
-    '      export GST_PLUGIN_PATH_1_0="$GST116${P:+:$P}"',
+    '      export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"',
     '    fi',
     '    GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /var/tmp/gst-inspect.log 2>&1',
     '    chmod 644 "$GST_REGISTRY_1_0" 2>/dev/null',
@@ -3837,6 +3853,17 @@ function cxInitScriptBody() {
     '    echo "rear2=' + CX_DOWNMIX.rear2 + '"',
     '  } >> "' + GSTCOOL_TMP + '"',
     '  mount -n --bind "' + GSTCOOL_TMP + '" "' + GSTCOOL + '" || log "WARN: gstcool bind failed"',
+    'fi',
+    "#    truehddec gets its rank in the same file while it is staged, and loses it",
+    "#    when it is not. Written in place: the file is bound, and a new one would",
+    "#    leave the bind on the old.",
+    'if [ -n "$THD116" ] && [ -f "' + GSTCOOL_TMP + '" ] && ! grep -q "^truehddec=" "' + GSTCOOL_TMP + '"; then',
+    '  new=$(sed \'/avdec_dca=/a\\',
+    "truehddec=" + C1_THD_RANK + "' \"" + GSTCOOL_TMP + '") && printf \'%s\\n\' "$new" > "' + GSTCOOL_TMP + '"',
+    '  if grep -q "^truehddec=" "' + GSTCOOL_TMP + '"; then log "truehddec ranked ' + C1_THD_RANK + '"; else log "WARN: could not rank truehddec"; fi',
+    'elif [ -z "$THD116" ] && grep -q "^truehddec=" "' + GSTCOOL_TMP + '" 2>/dev/null; then',
+    '  new=$(sed \'/^truehddec=/d\' "' + GSTCOOL_TMP + '") && printf \'%s\\n\' "$new" > "' + GSTCOOL_TMP + '"',
+    '  log "truehddec\'s rank removed"',
     'fi',
     "# 4) Passthrough opt-in (C1 dtsdec only): a watcher writes",
     '#    "<its pid> <soundOutput> <soundOutputDigital>" on every sound settings',
@@ -3942,11 +3969,15 @@ function cxEnable(c1) {
     'mkdir -p "' + CX_GST + '" || { log "FATAL: cannot create ' + CX_GST + '"; exit 0; }',
     'n=0; for f in "' + PAYLOAD_CX + '"/*.so; do [ -f "$f" ] && cp -f "$f" "' + CX_GST + '/" && n=$((n+1)); done',
     'log "staged $n .so from ' + PAYLOAD_CX + '"',
-    'rm -rf "' + C1_GST + '"'
+    'rm -rf "' + C1_GST + '" "' + C1_THD + '"'
   ].concat(c1 ? [
     // Optional: without it, DTS decodes through the CX payload as before.
     'if mkdir -p "' + C1_GST + '" && cp -f "' + PAYLOAD_C1 + '/libgstdtsdec.so" "' + C1_GST + '/"; then log "staged the GStreamer 1.16 dtsdec";',
-    'else rm -rf "' + C1_GST + '"; log "WARN: GStreamer 1.16 dtsdec not staged; DTS decodes with the CX payload only"; fi'
+    'else rm -rf "' + C1_GST + '"; log "WARN: GStreamer 1.16 dtsdec not staged; DTS decodes with the CX payload only"; fi',
+    // Only with the experimental TrueHD switch on. Without it TrueHD is silent, as on a stock C1.
+    'if [ -f "' + C1_THD_FLAG + '" ]; then',
+    '  ' + c1TrueHdStage() + ' || log "WARN: TrueHD decoder not staged; TrueHD stays silent"',
+    'fi'
   ] : []).concat([
     // 2. Bake the GStreamer registry path from THIS exec session (boot has none).
     'mkdir -p "' + CX_STATE + '"',
@@ -4068,6 +4099,8 @@ function cxStatusProbe() {
     // C1 passthrough, same contract as webOS 25: the output only while the watcher is alive.
     'echo "PT_FLAG=$([ -f ' + C1_PT_FLAG + ' ] && echo 1 || echo 0)"',
     'P=$(cat ' + C1_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + C1_PT_RUN + '/sound-output 2>/dev/null)"',
+    'echo "THD_FLAG=$([ -f ' + C1_THD_FLAG + ' ] && echo 1 || echo 0)"',
+    c1TrueHdProbe(),
     'echo "HD44_KERNEL=$(uname -r)"',
     'echo "HD44_ENABLED=$([ -f ' + HD44_DIR + '/enabled ] && echo 1 || echo 0)"',
     'echo "HD44_KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',
@@ -4393,6 +4426,9 @@ service.register("status", function (message) {
         base.kmodLoaded = kv.HD44_KMOD === "1";
         base.hd44Last = kv.HD44_LAST || "";
         base.hd44HbrRequested = kv.HD44_HBR === "1";
+        base.c1TrueHdAvailable = profile === PROFILE_C1;
+        base.c1TrueHdRequested = kv.THD_FLAG === "1";
+        base.c1TrueHdReady = kv.THD_REG === "1";
         base.hd44HbrReady = kv.HD44_HBR_SET === "1";
         message.respond(base);
       });
@@ -4693,6 +4729,37 @@ function w25PtReceiver(out) {
   return /^external_(arc|optical) (passThrough|auto)$/.test(out || "");
 }
 
+/** Stage the C1 TrueHD decoder; a failed copy leaves none behind. */
+function c1TrueHdStage() {
+  return '{ mkdir -p "' + C1_THD + '" && cp -f "' + PAYLOAD_C1 + '/libgsttruehddec.so" "' + C1_THD + '/" && log "staged the TrueHD decoder" || { rm -rf "' + C1_THD + '"; false; }; }';
+}
+
+/** C1 TrueHD decoding on/off, experimental. The boot script does the rest both ways: it
+ *  rescans the registry and adds or removes truehddec's rank to match what is staged. */
+function c1TrueHdSteps(on) {
+  return [
+    APPBASE_PRELUDE,
+    'LOG=' + LOG,
+    'log() { echo "[dts_restore-cx-truehd $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
+    '[ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Enable DTS first."; exit 1; }'
+  ].concat(on ? [
+    c1TrueHdStage() + ' || { echo "ERROR=The TrueHD decoder could not be copied."; exit 1; }',
+    'mkdir -p "$(dirname "' + C1_THD_FLAG + '")" && : > "' + C1_THD_FLAG + '"'
+  ] : [
+    'rm -f "' + C1_THD_FLAG + '"',
+    'rm -rf "' + C1_THD + '"'
+  ]).concat([
+    'sh "' + CX_INIT_SCRIPT + '" </dev/null',
+    c1TrueHdProbe(),
+    'echo OK'
+  ]).join("\n");
+}
+
+/** THD_REG: 1 when the registry LG's player reads lists truehddec. */
+function c1TrueHdProbe() {
+  return 'echo "THD_REG=$(. "' + CX_ENV_CONF + '" 2>/dev/null; grep -q "/truehd116/libgsttruehddec.so" "${BAKED_GST_REGISTRY:-/nonexistent}" 2>/dev/null && echo 1 || echo 0)"';
+}
+
 /** The C1 dtsdec passes DTS through only to these outputs (gstdtsdec116.c). */
 function c1PtReceiver(out) {
   return /^external_(arc|optical) passThrough$/.test(out || "");
@@ -4770,6 +4837,32 @@ service.register("setHd44Hbr", function (message) {
         summary: !want ? "Full-rate DTS-HD off, from the next video."
           : kv.HBR_SET === "1" ? "Full-rate DTS-HD on (experimental), from the next video."
           : "Full-rate DTS-HD is on, but the kernel module didn't take it. Restart the TV." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setC1TrueHd: {enabled:boolean}. TrueHD decoded on a C1, experimental. */
+service.register("setC1TrueHd", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_C1) {
+      message.respond({ returnValue: false, profile: d.profile,
+        errorText: "TrueHD decoding is only available on the C1 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(c1TrueHdSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "TrueHD decoding could not be changed." });
+        return;
+      }
+      logActionResult("c1-truehd", d.profile, want ? "on" : "off", "registry=" + (kv.THD_REG || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "TrueHD decoding off. Restart the TV to finish."
+          : kv.THD_REG === "1" ? "TrueHD decoding on (experimental). Restart the TV, then play a TrueHD video."
+          : "TrueHD decoding is on, but the decoder did not register. Restart the TV and check again." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

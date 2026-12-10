@@ -57,6 +57,17 @@ test("the C1's full-rate DTS-HD switch shows only while DTS-HD is picked", funct
   assert.strictEqual(V.receiver(fx("w25-g5-webos26")).hbr.show, false);
 });
 
+test("the C1's experimental TrueHD switch shows on the C1 profile once DTS is enabled, off by default", function () {
+  var s = with_(fx("c1-03.53.45-hd44"), { c1TrueHdAvailable: true, hookInstalled: true });
+  assert.deepStrictEqual(V.receiver(s).c1TrueHd, { show: true, checked: false, text: "Off", cls: null });
+  var on = V.receiver(with_(s, { c1TrueHdRequested: true, c1TrueHdReady: true })).c1TrueHd;
+  assert.deepStrictEqual([on.checked, on.text, on.cls], [true, "On", "ok"]);
+  assert.strictEqual(V.receiver(with_(s, { c1TrueHdRequested: true })).c1TrueHd.cls, "warn");
+  assert.strictEqual(V.receiver(with_(s, { hookInstalled: false })).c1TrueHd.show, false);
+  assert.strictEqual(V.receiver(fx("cx")).c1TrueHd.show, false);
+  assert.strictEqual(V.receiver(fx("w25-g5-webos26")).c1TrueHd.show, false);
+});
+
 test("the C1 passes DTS through on Pass Through only, so Auto is flagged with the fix", function () {
   var r = V.receiver(with_(fx("c1-03.21.05"), { passthroughOutput: "external_arc auto", passthroughToReceiver: false }));
   assert.deepStrictEqual(r.checks.map(function (c) { return c.ok; }), [true, false]);

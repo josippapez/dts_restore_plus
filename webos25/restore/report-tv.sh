@@ -182,7 +182,7 @@ grep 'gstreamer-1.0\|gst_1_0_registry\|gstcool.conf\|device_codec_capability' /p
 # What the media pipeline will load: the live registry, read without updating it.
 REG=/mnt/flash/data/gst_1_0_registry.arm.bin
 live_registry() {
-  for e in dtsdec adecswitch truehdmat avdec_truehd; do
+  for e in dtsdec adecswitch truehdmat avdec_truehd truehddec; do
     r=$(GST_REGISTRY_1_0=$REG GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no gst-inspect-1.0 "$e" 2>/dev/null |
       grep -E '^  (Filename|Rank)' | tr -s ' ' | tr '\n' ' ')
     echo "registry $e: ${r:-absent}"

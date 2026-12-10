@@ -30,6 +30,10 @@ GST116=""
 [ -f "$PAYLOAD_DIR/gst116/libgstdtsdec.so" ] && GST116="$PAYLOAD_DIR/gst116"
 PT_FLAG=/var/lib/webosbrew/dtsc1/passthrough
 PT_RUN=/run/dtsc1
+# webOS 6 has no TrueHD decoder: install.sh --truehd stages one (experimental).
+# In a directory of its own, so it is scanned with or without the dtsdec above.
+THD116=""
+[ -f "$PAYLOAD_DIR/truehd116/libgsttruehddec.so" ] && THD116="$PAYLOAD_DIR/truehd116"
 
 # 1. Override the GStreamer plugins LG nerfed (guarded against double-mounting).
 #    libgstmpegtsdemux.so is included for future m2ts/BD DTS support; the loop
@@ -49,16 +53,21 @@ done
 # 2. Refresh the GStreamer registry (regenerated in /tmp, bound over the real path).
 REG="${GST_REGISTRY_1_0:-$BAKED_GST_REGISTRY}"
 if [ -n "$REG" ] && [ -f "$REG" ]; then
-  # A registry bound by an install without dtsdec is rebuilt.
-  if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; }; then
+  # A registry bound by an install without dtsdec is rebuilt, and so is one that
+  # lists truehddec when it is not staged now, or the other way round.
+  THD_REG=""
+  grep -q "/truehd116/libgsttruehddec.so" "$REG" && THD_REG=1
+  if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; } &&
+     [ "$THD_REG" = "${THD116:+1}" ]; then
     log "registry already overridden"
   else
     log "refreshing GStreamer registry"
     export GST_REGISTRY_1_0=/tmp/gst_1_0_registry.arm.bin
-    if [ -n "$GST116" ]; then
+    D="$GST116${THD116:+${GST116:+:}$THD116}"
+    if [ -n "$D" ]; then
       # GST_PLUGIN_PATH_1_0 replaces GST_PLUGIN_PATH, so keep the one in use.
       P=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH-}}
-      export GST_PLUGIN_PATH_1_0="$GST116${P:+:$P}"
+      export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"
     fi
     GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /var/tmp/gst-inspect.log 2>&1
     chmod 644 "$GST_REGISTRY_1_0" 2>/dev/null
@@ -94,6 +103,17 @@ dtsdec=300' /etc/gst/gstcool.conf > /tmp/gstcool.conf
     echo "rear2=$rear2"
   } >> /tmp/gstcool.conf
   mount -n --bind /tmp/gstcool.conf /etc/gst/gstcool.conf || log "WARN: gstcool bind failed"
+fi
+#    truehddec gets its rank in the same file while it is staged, and loses it
+#    when it is not. Written in place: the file is bound, and a new one would
+#    leave the bind on the old.
+if [ -n "$THD116" ] && [ -f /tmp/gstcool.conf ] && ! grep -q "^truehddec=" /tmp/gstcool.conf; then
+  new=$(sed '/avdec_dca=/a\
+truehddec=300' /tmp/gstcool.conf) && printf '%s\n' "$new" > /tmp/gstcool.conf
+  if grep -q "^truehddec=" /tmp/gstcool.conf; then log "truehddec ranked 300"; else log "WARN: could not rank truehddec"; fi
+elif [ -z "$THD116" ] && grep -q "^truehddec=" /tmp/gstcool.conf 2>/dev/null; then
+  new=$(sed '/^truehddec=/d' /tmp/gstcool.conf) && printf '%s\n' "$new" > /tmp/gstcool.conf
+  log "truehddec's rank removed"
 fi
 
 # 4. Passthrough opt-in (webOS 6 dtsdec only): a watcher writes

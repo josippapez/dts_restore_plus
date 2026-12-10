@@ -286,6 +286,22 @@ test("5.1 PCM is a switch in the receiver card on webOS 25 only", async function
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxMultichRow.hidden, true);
 });
 
+test("TrueHD decoding is an experimental switch on a C1, and hidden elsewhere", async function () {
+  var s = fx("c1-03.53.45-hd44");
+  s.c1TrueHdAvailable = true;
+  s.hookInstalled = true;
+  var page = await render(s);
+  assert.strictEqual(page.els.rxTrueHdRow.hidden, false);
+  assert.strictEqual(page.els.c1TrueHd.checked, false);
+  assert.strictEqual(page.els.sC1TrueHd.textContent, "Off");
+  page.els.c1TrueHd.checked = true;
+  page.els.c1TrueHd.listeners.change.forEach(function (fn) { fn.call(page.els.c1TrueHd); });
+  await settle();
+  assert.deepStrictEqual(serviceCalls(page), ['setC1TrueHd {"enabled":true}']);
+  assert.strictEqual((await render(fx("cx"))).els.rxTrueHdRow.hidden, true);
+  assert.strictEqual((await render(fx("w25-c5"))).els.rxTrueHdRow.hidden, true);
+});
+
 test("full-rate DTS-HD is a switch in the receiver card while a C1 sends DTS-HD", async function () {
   var page = await render(fx("c1-03.53.45-hd44"));
   assert.strictEqual(page.els.rxHbrRow.hidden, false);
