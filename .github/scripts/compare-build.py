@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compare native payloads in a committed reference and a clean build directory.
 
-A hash mismatch is diagnostic in phase one, not a CI failure. Missing expected
-files, unreadable files and empty reference sets are errors. For symlinks,
+A hash mismatch, a missing expected file, an unreadable file or an empty
+reference set fails CI: the committed binaries must be what the sources build. For symlinks,
 compare both the target bytes and the literal link destination.
 """
 import hashlib
@@ -59,12 +59,13 @@ def compare(reference, rebuilt, report, component):
             failed = True
         else:
             status = "MATCH" if left == right else "MISMATCH"
+            failed = failed or left != right
         rows.append(f"| `{name}` | {status} | {cell(left)} | {cell(right)} |")
     if not before:
         rows.append("\nERROR: no committed native payloads found.")
     if component == "kmod-out":
         rows.append("\nCompile-only: private firmware ABI/export validation and on-device tests are not performed.")
-    rows.append("\nHash mismatches and new files are informational; missing expected files fail CI.")
+    rows.append("\nNew files are informational; mismatched and missing files fail CI.")
     output = "\n".join(rows) + "\n"
     report.write_text(output)
     print(output)

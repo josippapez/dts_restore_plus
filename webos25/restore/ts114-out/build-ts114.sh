@@ -197,9 +197,9 @@ RUN dpkg --add-architecture armel && \\
     printf 'deb http://snapshot.debian.org/archive/debian/%s bullseye main\\n' "\$SNAPSHOT" > /etc/apt/sources.list && \\
     rm -f /etc/apt/sources.list.d/*.list && \\
     printf 'Package: *\\nPin: origin "snapshot.debian.org"\\nPin-Priority: 1001\\n' > /etc/apt/preferences.d/snapshot && \\
-    apt-get -o Acquire::Check-Valid-Until=false update && \\
-    DEBIAN_FRONTEND=noninteractive apt-get -y --allow-downgrades dist-upgrade && \\
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \\
+    apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::http::Pipeline-Depth=0 -o Acquire::Check-Valid-Until=false update && \\
+    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::http::Pipeline-Depth=0 -y --allow-downgrades dist-upgrade && \\
+    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::http::Pipeline-Depth=0 install -y --no-install-recommends \\
       build-essential gcc-arm-linux-gnueabi g++-arm-linux-gnueabi \\
       meson ninja-build pkg-config flex bison python3 \\
       libglib2.0-dev-bin libglib2.0-dev:armel zlib1g-dev:armel \\
