@@ -25,7 +25,7 @@ LG's own firmware files are never edited in place, and everything can be undone 
 | TV | What you get | How |
 |---|---|---|
 | **webOS 25 platform**: the tested sets are C5, G5, G3, G2, C2, CS, UR7500, UA73 and UT81 (exact models and firmware in the [tested list](webos25/README.md#compatibility-gate-reversibility-and-self-heal)) | DTS and TrueHD decoded up to 7.1 channels, in MKV, MP4, TS and M2TS. Dolby Vision profile 7 plays as Dolby Vision. Optional: send the DTS core, or full DTS-HD and TrueHD, to a receiver | DTS Enabler app, or the CLI in [`webos25/`](webos25/README.md) |
-| **OLED A1 / C1 / G1** (webOS 6) | DTS decoded to stereo, or the DTS core sent to an optical or ARC receiver | DTS Enabler app, or the root `install.sh` ([steps below](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
+| **OLED A1 / C1 / G1** (webOS 6) | DTS decoded to stereo, or the DTS core sent to an optical or ARC receiver. TrueHD decoded to stereo behind an experimental switch, not tested on a TV yet | DTS Enabler app, or the root `install.sh` ([steps below](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
 | **OLED CX, BX, some NanoCell** (webOS 3 to 6) | DTS decoded to stereo, plus Matroska Dolby Vision | Root `install.sh` ([steps below](#older-tvs-webos-3-to-6)) |
 | **OLED C2 / G2 on webOS 22 firmware** | DTS in MKV and MP4 only. Experimental, not verified on hardware, needs a two-step opt-in, exact firmware only | DTS Enabler app ([details](webos25/app/README.md#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified)) |
 | **C4, G4, M4, T4** (webOS 24), and **C3, G3, M3** on webOS 23 firmware | LG's own DTS decoder, so there is no DTS to restore. The app says so. On a C3, local MKV playback can still be gated by LG | None needed |
@@ -399,6 +399,7 @@ wget -O dts_restore_plus.tar.gz https://github.com/josippapez/dts_restore_plus/a
 tar -xzf dts_restore_plus.tar.gz && cd dts_restore_plus-main
 ./install.sh                 # decode only
 ./install.sh --passthrough   # also send DTS to an optical/ARC receiver
+./install.sh --truehd        # also decode TrueHD (experimental, see below)
 ```
 
 LG's media player already runs from boot on these TVs, so the installer asks for a reboot.
@@ -418,6 +419,13 @@ In the app, pick **DTS** in **Sound to your receiver**.
   (USB) and Moonfin with Emby Direct Play reach the receiver as DTS 5.1.
 - **Decoding to the TV speakers** works on an OLED48A16LA (A1, webOS 6.5.3): DTS core and
   DTS-HD MA, Moonfin with Jellyfin Direct Play (discussion #50).
+- **TrueHD (experimental, not tested on a TV yet).** These TVs have no TrueHD decoder, so a
+  TrueHD track is silent. **Decode TrueHD (experimental)** in the app's **Sound to your
+  receiver** card, or `./install.sh --truehd`, adds `truehddec`
+  ([source](webos25/restore/src/gst116/gsttruehddec116.c)), which decodes TrueHD and MLP to
+  stereo. It is off by default, and off leaves the TV as it was without it: turn the switch
+  off, or run `./install.sh` again without `--truehd`, then restart the TV. It never sends
+  TrueHD to a receiver as a bitstream.
 - **Not tested:** HDMI ARC, a G1, and DTS in MP4/TS/M2TS.
 - **Native Emby app:** it decides DTS support from the model year, so the server transcodes.
 - **Kodi** decodes DTS itself. Don't make `tv.model.edidType` advertise DTS: Kodi's playback
@@ -621,6 +629,7 @@ passthrough module and its scripts, which are GPL-2.0-only; each keeps its own l
 | `webos25/restore/demux-out/libgst{isomp4,mpegtsdemux,matroska,mpegpsdemux}.so` | LGPL-2.1-or-later | built from gst-plugins-good / -bad |
 | `webos25/restore/truehd-out/libgstlibav.so`, `libav*.so*`, `libsw*.so*` | LGPL-2.1-or-later | ffmpeg 4.4 configured **without** `--enable-gpl` / `--enable-version3` (see `webos25/restore/build-truehd.sh`) |
 | `webos25/restore/gst116-out/libgstdtsdec.so` (packaged in `payload/c1/`) | LGPL-2.1-or-later | `webos25/restore/src/gst116/gstdtsdec116.c` (from gst-plugins-bad `ext/dts`) with ffmpeg n4.4.4's `dca` decoder linked in **statically**, configured **without** `--enable-gpl` / `--enable-version3` / `--enable-nonfree` (see `webos25/restore/build-gst116.sh`) |
+| `webos25/restore/gst116-out/libgsttruehddec.so` (packaged in `payload/c1/`) | LGPL-2.1-or-later | `webos25/restore/src/gst116/gsttruehddec116.c` with ffmpeg n4.4.4's `truehd` and `mlp` decoders linked in **statically**, configured **without** `--enable-gpl` / `--enable-version3` / `--enable-nonfree` (see `webos25/restore/build-gst116.sh`) |
 | `webos25/restore/out/libgstdtsdec.so` | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` (LGPL) with ffmpeg n4.4.4's `dca` decoder linked in **statically**, configured **without** `--enable-gpl` / `--enable-version3` / `--enable-nonfree` (see `webos25/restore/build.sh`). Before webos25-2.43 it linked libdca and was GPL-2.0-or-later |
 | `webos25/restore/kmod-out/earc_route-*.ko`, `webos25/kmod/earc-route-load.sh` | GPL-2.0-only | `webos25/kmod/`, derived from Glasshouse and lg-g5-dts (see `webos25/kmod/NOTICE`); nothing else links it |
 

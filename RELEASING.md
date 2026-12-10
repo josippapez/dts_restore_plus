@@ -39,6 +39,8 @@ webos25/restore/demux-out/   libgstisomp4.so, libgstmpegtsdemux.so (MP4/TS/M2TS 
 webos25/restore/ts114-out/   libgstmpegtsdemux.so                (1.14.4 build, C2 app profile)
 webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16 dtsdec, C1/G1: root
                               installer and C1 app profile)
+                             libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
+                              experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko (webos25/kmod, GPL-2.0-only)
 webos25/restore/4.4-out/     libgstdtsdec.so                     (kernel 4.4/webOS 6 build, GStreamer 1.16)
 ```
@@ -58,7 +60,8 @@ Never edit a generated `payload/**` binary.
   `libgstadecswitch.so`, and built alone as `out/lgroute-control`);
   `gstadecswitch.c`, `gstadecswitch.h`; `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
-  `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5)
+  `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5);
+  `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, see below)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
@@ -80,6 +83,15 @@ Never edit a generated `payload/**` binary.
 it from `webos25/kmod/` into the CLI tarball's `kmod-out/` and the app's
 `payload/webos25-hdmi/`. The 6.12 module has never run on a TV: it loads only after the
 user presses Try anyway in the app.
+
+**The C1 TrueHD decoder is an opt-in that no TV has run.** `gst116-out/libgsttruehddec.so`
+is checked by `build-gst116.sh` only: the ABI report and its QEMU tests, which decode
+`testfiles/TrueHD-5.1.mkv` bit-exact against a reference mix. It ships the way the 6.12
+module does: nothing stages, scans or ranks it until the user turns on **Decode TrueHD
+(experimental)** in the app, or runs the root `install.sh --truehd`. With the switch off a
+C1 install is the same as before it existed (`c1.test.js` checks the rank file, the scan
+path and the binds). After changing its source, rebuild, commit the binary and the report
+with the source, and have it played on a C1 before the switch loses its experimental label.
 
 **The kernel 4.4 (webOS 6) DTS-HD binaries are verified on a C1, not the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4.ko` go into `payload/4.4/` with
@@ -256,7 +268,8 @@ cp -f  ../../gst/libgstlibav.so ../../gst/libgstisomp4.so \
 mkdir -p payload/c2-ts
 cp -f  ../restore/ts114-out/libgstmpegtsdemux.so                       payload/c2-ts/
 mkdir -p payload/c1
-cp -f  ../restore/gst116-out/libgstdtsdec.so                          payload/c1/
+cp -f  ../restore/gst116-out/libgstdtsdec.so \
+       ../restore/gst116-out/libgsttruehddec.so                       payload/c1/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
        ../kmod/earc-route-load.sh ../restore/init_4.4.sh                payload/4.4/
