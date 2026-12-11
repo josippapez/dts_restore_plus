@@ -308,6 +308,16 @@ test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and a tester ca
       boot();
       assert.ok(ok("ddp-ok"));
     });
+    // A C1 on webOS 6.4.0 (kernel of 20 Nov 2024) has other builds that behave the same.
+    var libs640 = {
+      "gstreamer-1.0/libgstlxaudiosink.so": "9b1e153f36dcca8d5cb6630a479c6be2ee48deaa319f18b29c5920cde26d929d",
+      "gstreamer-1.0/libgstlxaudiodec.so": "d52533b5457d4e815e84ed13eb65e9862a9da81212a9b55230b35e8d7c64f02e",
+      "liblxa.so.2.0.0": "356c47d1567d3c0ebd7eabd9e9d6a8dcb4ba9c4679085d3cfc69c2f412ac737e",
+    };
+    Object.keys(libs640).forEach(function (name) { write(lib(name), libs640[name]); });
+    boot();
+    assert.ok(ok("sink-ok") && ok("ddp-ok"), "webOS 6.4.0");
+    Object.keys(libs).forEach(function (name) { write(lib(name), libs[name]); });
     boot("HD44=stop");
     assert.ok(!ok("ddp-ok") && !ok("sink-ok"));
     assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL);

@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* The kernel functions a BRK target reads, found by name and accepted by shape. Before
- * including: EARC_FUNCTIONS(X), X(name, count, shape). A shape is FNV-1a over the function's
+ * including: EARC_FUNCTIONS(X), X(name, count, shape, alt). A shape is FNV-1a over the function's
  * count instructions with every link-time immediate masked (ADRP/ADR, B/BL targets, offsets
  * from an ADRP-derived base): builds of one source share it, while opcodes, registers,
- * struct offsets and constants stay pinned. Shared by the module and test/legacy-audio/check.c. */
+ * struct offsets and constants stay pinned. alt is the shape another analysed LG build has, or 0.
+ * Shared by the module and test/legacy-audio/check.c. */
 #ifndef EARC_CORE_CODE_H
 #define EARC_CORE_CODE_H
 
@@ -13,15 +14,15 @@ struct earc_code {
     u32 count;
 };
 
-#define EARC_ENUM(name, count, shape) EF_##name,
+#define EARC_ENUM(name, count, shape, alt) EF_##name,
 enum { EARC_FUNCTIONS(EARC_ENUM) EF_COUNT };
 #undef EARC_ENUM
 
 static const struct earc_function {
     const char *name;
-    u32 count, shape;
+    u32 count, shape, alt;
 } earc_functions[] = {
-#define EARC_ROW(name, count, shape) {#name, count, shape},
+#define EARC_ROW(name, count, shape, alt) {#name, count, shape, alt},
     EARC_FUNCTIONS(EARC_ROW)
 #undef EARC_ROW
 };
@@ -97,7 +98,12 @@ static void earc_scan(const struct earc_code *fn, u32 width, int store, struct e
     }
 }
 
-/* The first of functions index..end - 1 missing or not of the analysed shape, or 0. */
+static int earc_shape_ok(unsigned int index, u32 shape)
+{
+    return shape == earc_functions[index].shape || (earc_functions[index].alt && shape == earc_functions[index].alt);
+}
+
+/* The first of functions index..end - 1 missing or not of an analysed shape, or 0. */
 static const char *earc_check(const struct earc_code *fns, unsigned int index, unsigned int end)
 {
     struct earc_scan scan;
@@ -105,7 +111,7 @@ static const char *earc_check(const struct earc_code *fns, unsigned int index, u
         if (!fns[index].address)
             return earc_functions[index].name;
         earc_scan(&fns[index], 0, 0, &scan);
-        if (scan.shape != earc_functions[index].shape)
+        if (!earc_shape_ok(index, scan.shape))
             return earc_functions[index].name;
     }
     return 0;

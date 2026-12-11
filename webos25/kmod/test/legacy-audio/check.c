@@ -74,7 +74,7 @@ static int run(const char *dir)
         fns[i].count = (u32)((end - address) / 4);
         earc_scan(&fns[i], 0, 0, &scan);
         printf("  %-40s %4u 0x%08x%s\n", earc_functions[i].name, fns[i].count, scan.shape,
-               fns[i].count != earc_functions[i].count || scan.shape != earc_functions[i].shape ? "  <- differs" : "");
+               fns[i].count != earc_functions[i].count || !earc_shape_ok((unsigned int)i, scan.shape) ? "  <- differs" : "");
         if (fns[i].count != earc_functions[i].count) fns[i].address = 0;
     }
     error = earc_check(fns, 0, EF_COUNT);
