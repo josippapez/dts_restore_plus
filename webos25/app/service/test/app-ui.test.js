@@ -45,6 +45,7 @@ async function render(status, homeNav, opts) {
   var navEls = [];
   var docClick = [];
   var docKey = [];
+  var settingsBody = null;
   var document = {
     readyState: "complete", activeElement: null, body: element("body"),
     getElementById: function (id) { return els[id] || (els[id] = element(id)); },
@@ -66,17 +67,7 @@ async function render(status, homeNav, opts) {
     },
     querySelector: function (sel) {
       if (sel !== ".screen__body--settings" || !opts.settingsLayout) return null;
-      // The two columns of More settings, holding the real card elements.
-      var body = { className: "screen__body screen__body--settings", children: [] };
-      [["cardGain", "cardAppDts"], ["cardExtras", "cardThisTv"]].forEach(function (ids) {
-        var col = { children: [], appendChild: function (c) {
-          if (c.parentNode) c.parentNode.children.splice(c.parentNode.children.indexOf(c), 1);
-          c.parentNode = col; col.children.push(c); return c; } };
-        ids.forEach(function (id) { var el = document.getElementById(id); el.parentNode = null; col.appendChild(el); });
-        body.children.push(col);
-      });
-      opts.settingsLayout.body = body;
-      return body;
+      return settingsBody;
     },
     createElement: element,
     addEventListener: function (type, fn, capture) {
@@ -101,6 +92,15 @@ async function render(status, homeNav, opts) {
       : opts.answers && opts.answers[o.method] || { returnValue: true, summary: "ok" };
     (read && opts.hold || Promise.resolve()).then(function () { o.onSuccess(answer); });
   } } };
+  if (opts.settingsLayout) {
+    // More settings' cards, in page order, hidden or not as the page starts them.
+    settingsBody = opts.settingsLayout.body = { className: "screen__body screen__body--settings",
+      children: ["cardAppDts", "cardExtras", "cardThisTv"].map(function (id) {
+        var el = document.getElementById(id);
+        el.hidden = new RegExp('id="' + id + '"[^>]*\\shidden>').test(HTML);
+        return el;
+      }) };
+  }
   (homeNav || []).forEach(function (id) {
     var el = document.getElementById(id);
     el.disabled = false;
@@ -152,6 +152,14 @@ test("Turn on and Turn off are on the home card, Remove from TV is under More se
   assert.ok(at("screenSettings") < at("btnUninstall") && at("btnUninstall") < at("screenReport"));
 });
 
+test("Volume shows only the volume card, and More settings has no volume card", function () {
+  var at = function (id) { return HTML.indexOf('id="' + id + '"'); };
+  assert.ok(at("screenVolume") < at("cardGain") && at("cardGain") < at("screenSettings"));
+  ["cardAppDts", "cardExtras", "cardThisTv"].forEach(function (id) {
+    assert.ok(at("screenSettings") < at(id) && at(id) < at("screenReport"), id);
+  });
+});
+
 test("opening the test screen leaves focus on its Play button", async function () {
   var page = await render(fx("c1-03.21.05"), ["btnRxTest"]);
   await click(page, "btnRxTest");
@@ -200,6 +208,39 @@ test("webOS 25 tests TrueHD too: its own clip, its own answers, its own report r
   await click(page, "btnTReport");
   var rows = page.els.repWhat.children.map(function (c) { return c.textContent; });
   assert.deepStrictEqual(rows.slice(4, 8), ["DTS test", "Noise or crackling", "TrueHD test", "Dolby TrueHD, came back every time"]);
+});
+
+test("Check it works asks about the TV speakers when that is where you listen", async function () {
+  var answers = { answers: { test: { returnValue: true, pass: true, summary: "ok", results: {} } } };
+  var ids = ["dtshd", "dts", "truehd", "pcm", "tv", "silent", "noise"];
+  // The sound output says receiver, but TV speakers picked on the Sound screen wins.
+  var page = await render(Object.assign({}, fx("w25-c5"), { passthroughRequested: true, passthroughOutput: "external_arc passThrough" }), [], answers);
+  await click(page, "tileSound");
+  await click(page, "listenTv");
+  await click(page, "btnSoundBack");
+  await click(page, "btnCheck");
+  assert.strictEqual(page.els.tTesting.textContent, "Testing: DTS and TrueHD on the TV speakers");
+  assert.doesNotMatch(page.els.tPlayText.textContent, /receiver/);
+  assert.deepStrictEqual([page.els.tAsk.textContent, page.els.tStepText2.textContent, page.els.tAnsDisplayLabel.textContent],
+    ["What do you hear?", "Listen", "You heard"]);
+  await click(page, "btnTPlay");
+  assert.deepStrictEqual(ids.map(function (d) { return page.els["tDisp-" + d].hidden; }), [true, true, true, true, false, false, false]);
+  assert.strictEqual(page.els["tDisp-tv"].classList.contains("is-focused"), true);
+  await click(page, "tDisp-tv");
+  await click(page, "tSkip-yes");
+  assert.strictEqual(page.els.tResultTitle.textContent, "It works");
+  assert.match(page.els.tResultText.textContent, /^The TV plays DTS/);
+
+  // With no pick, the guess from the sound output decides: TV speakers here, a receiver on eARC.
+  var speakers = await render(Object.assign({}, fx("w25-c5"), { passthroughOutput: "tv_speaker pcm" }), [], answers);
+  await click(speakers, "btnCheck");
+  assert.strictEqual(speakers.els.tAsk.textContent, "What do you hear?");
+  var rx = await render(fx("w25-g5-webos26"), [], answers);
+  await click(rx, "btnCheck");
+  assert.strictEqual(rx.els.tAsk.textContent, "What does your receiver show?");
+  assert.match(rx.els.tPlayText.textContent, /Turn the receiver on first/);
+  await click(rx, "btnTPlay");
+  assert.deepStrictEqual(ids.map(function (d) { return rx.els["tDisp-" + d].hidden; }), [false, false, true, false, false, false, false]);
 });
 
 test("other TVs test DTS only", async function () {
@@ -534,17 +575,21 @@ test("the home tiles open their screens, and Back puts the focus on the tile tha
   assert.strictEqual(page.els.home.hidden, false);
   assert.strictEqual(focused("tileSound"), true);
 
-  // Volume and More settings share one screen; the remote's Back key goes back too.
+  // Volume has its own screen, apart from More settings; the remote's Back key goes back too.
   await click(page, "tileVolume");
-  assert.strictEqual(page.els.screenSettings.hidden, false);
+  assert.deepStrictEqual([page.els.screenVolume.hidden, page.els.screenSettings.hidden], [false, true]);
   assert.strictEqual(focused("gDtsUp"), true);
   page.docKey.forEach(function (fn) { fn({ keyCode: 461, preventDefault: function () {} }); });
-  assert.strictEqual(page.els.screenSettings.hidden, true);
+  assert.strictEqual(page.els.screenVolume.hidden, true);
   assert.strictEqual(focused("tileVolume"), true);
   await click(page, "tileMore");
+  assert.deepStrictEqual([page.els.screenVolume.hidden, page.els.screenSettings.hidden], [true, false]);
   assert.strictEqual(focused("btnDetails"), true);
   await click(page, "btnSettingsBack");
   assert.strictEqual(focused("tileMore"), true);
+  await click(page, "tileVolume");
+  await click(page, "btnVolumeBack");
+  assert.strictEqual(focused("tileVolume"), true);
 
   // Check it works from the card; from Sound, Back to Sound and Done to home.
   await click(page, "btnCheck");
@@ -649,15 +694,13 @@ test("a TV that cannot send to a receiver gets the self-test and the clips, not 
   assert.ok(page.calls.indexOf("test {}") !== -1);
 });
 
-test("More settings has no empty column: This TV moves left when only the right column has cards", async function () {
+test("More settings has no empty column: one card left takes the whole width", async function () {
   var layout = {};
-  var c1 = Object.assign({}, fx("w25-c5"), { profile: "c1", supported: true });
-  await render(c1, [], { settingsLayout: layout });
-  var body = layout.body;
-  var visible = function (col) { return col.children.some(function (c) { return !c.hidden; }); };
-  assert.ok(visible(body.children[0]) && visible(body.children[1]) || / screen__body--one/.test(body.className),
-    "either both columns have a card or the grid is one column");
-  var page = await render(fx("w25-c5"), [], { settingsLayout: layout });
-  assert.ok(!/screen__body--one/.test(layout.body.className), "a C5 keeps two columns");
-  assert.strictEqual(page.els.cardThisTv.parentNode, layout.body.children[1]);
+  var shown = function () { return layout.body.children.filter(function (c) { return !c.hidden; }).map(function (c) { return c.id; }); };
+  await render(fx("w25-c5"), [], { settingsLayout: layout });
+  assert.deepStrictEqual(shown(), ["cardAppDts", "cardExtras", "cardThisTv"]);
+  assert.doesNotMatch(layout.body.className, /screen__body--one/, "a C5 gets two columns");
+  await render(fx("native"), [], { settingsLayout: layout });
+  assert.deepStrictEqual(shown(), ["cardThisTv"]);
+  assert.match(layout.body.className, / screen__body--one$/);
 });

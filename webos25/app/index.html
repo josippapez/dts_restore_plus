@@ -207,12 +207,12 @@
         <div class="steps-col">
           <ol class="steps" aria-label="Steps" id="tSteps">
             <li id="tStepItem1"><span class="step__n" aria-hidden="true">1</span><span>Play the test sound</span></li>
-            <li id="tStepItem2"><span class="step__n" aria-hidden="true">2</span><span>Look at the receiver</span></li>
+            <li id="tStepItem2"><span class="step__n" aria-hidden="true">2</span><span id="tStepText2">Look at the receiver</span></li>
             <li id="tStepItem3"><span class="step__n" aria-hidden="true">3</span><span>Jump back</span></li>
             <li id="tStepItem4"><span class="step__n" aria-hidden="true">4</span><span>Result</span></li>
           </ol>
           <dl class="answers" id="tAnswers">
-            <dt>Receiver showed</dt><dd id="tAnsDisplay">Not answered yet</dd>
+            <dt id="tAnsDisplayLabel">Receiver showed</dt><dd id="tAnsDisplay">Not answered yet</dd>
             <dt>After jumping back</dt><dd id="tAnsSkip">Not answered yet</dd>
           </dl>
           <p id="tAuto" class="auto" role="status" aria-live="polite" hidden>&nbsp;</p>
@@ -234,8 +234,8 @@
               </div>
             </div>
             <div id="tStep2" hidden>
-              <h2 class="question">What does your receiver show?</h2>
-              <p class="lead">Look at the receiver or soundbar, not the TV.</p>
+              <h2 id="tAsk" class="question">What does your receiver show?</h2>
+              <p id="tAskLead" class="lead">Look at the receiver or soundbar, not the TV.</p>
               <div class="answer-grid">
                 <button id="tDisp-dtshd" class="answer focusable" data-nav data-display="dtshd">DTS-HD<span class="answer__desc">MA, HI RES or Master Audio</span></button>
                 <button id="tDisp-dts" class="answer focusable" data-nav data-display="dts">DTS<span class="answer__desc">Just DTS</span></button>
@@ -243,7 +243,7 @@
                 <button id="tDisp-pcm" class="answer focusable" data-nav data-display="pcm">PCM or Multi Ch<span class="answer__desc">The TV decoded it</span></button>
                 <button id="tDisp-silent" class="answer focusable" data-nav data-display="silent">No sound<span class="answer__desc">Nothing plays</span></button>
                 <button id="tDisp-noise" class="answer focusable" data-nav data-display="noise">Noise or crackling<span class="answer__desc">Turn the volume down</span></button>
-                <button id="tDisp-tv" class="answer focusable" data-nav data-display="tv">TV speakers<span class="answer__desc">I hear it from the TV</span></button>
+                <button id="tDisp-tv" class="answer focusable" data-nav data-display="tv"><span id="tDispTitle-tv">TV speakers</span><span id="tDispDesc-tv" class="answer__desc">I hear it from the TV</span></button>
               </div>
             </div>
             <div id="tStep3" hidden>
@@ -308,20 +308,18 @@
       </div>
     </section>
 
-    <!-- ===== More settings: volume, apps, receiver extras, this TV ===== -->
-    <section id="screenSettings" class="screen" aria-labelledby="h-settings" hidden>
+    <!-- ===== Volume: make-up gain, compression and dialogue ===== -->
+    <section id="screenVolume" class="screen" aria-labelledby="h-gain" hidden>
       <header class="head head--sub">
-        <button id="btnSettingsBack" class="back focusable" data-nav aria-label="Back to home"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Home</button>
-        <h1 id="h-settings">More settings</h1>
+        <button id="btnVolumeBack" class="back focusable" data-nav aria-label="Back to home"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Home</button>
+        <h1 id="h-gain">Volume</h1>
       </header>
-      <div class="screen__body screen__body--settings">
-        <div class="col">
+      <div class="screen__body screen__body--volume">
           <!-- Hidden outright off webOS 25: make-up gain/DRC only exists inside decoders
                this project builds, and those are only injected where LG removed its own.
                On C3/C4-era sets LG's native decoder handles loudness itself, so these
                controls could never do anything. See docs/MULTI-MODEL.md section 2.6. -->
           <section class="card" id="cardGain" aria-labelledby="h-gain">
-            <h2 id="h-gain" class="h-card">Volume</h2>
             <p class="muted">DTS and TrueHD play quieter than Dolby. Changes save on their own and apply from the next video.</p>
             <div class="mixer">
               <span></span><span class="mixer__head">DTS</span><span class="mixer__head">TrueHD</span>
@@ -389,7 +387,16 @@
               </div>
             </div>
           </section>
+      </div>
+    </section>
 
+    <!-- ===== More settings: apps, receiver extras, this TV ===== -->
+    <section id="screenSettings" class="screen" aria-labelledby="h-settings" hidden>
+      <header class="head head--sub">
+        <button id="btnSettingsBack" class="back focusable" data-nav aria-label="Back to home"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Home</button>
+        <h1 id="h-settings">More settings</h1>
+      </header>
+      <div class="screen__body screen__body--settings">
           <section class="card card--switch" id="cardAppDts" aria-labelledby="h-appdts" hidden>
             <button id="appDts" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-appdts" disabled>
               <span class="sw__text">
@@ -400,9 +407,7 @@
               <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
             </button>
           </section>
-        </div>
 
-        <div class="col">
           <section class="card" id="cardExtras" aria-labelledby="h-extras" hidden>
             <h2 id="h-extras" class="h-card">Receiver extras</h2>
             <div id="rxMultichRow" hidden>
@@ -486,7 +491,6 @@
               <pre id="routeLog" class="log" hidden></pre>
             </div>
           </section>
-        </div>
       </div>
     </section>
 

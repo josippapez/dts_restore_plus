@@ -746,28 +746,13 @@
   }
 
   // Receiver extras only has a card while one of its switches does.
-  /* No empty half on More settings: with no visible card in the left column (a C1 has no Volume or app
-   * card), the "This TV" card moves left when the right column has two or more, otherwise the grid is one column. */
+  // No empty half on More settings: one card left takes the whole width.
   function layoutSettings() {
     var body = document.querySelector(".screen__body--settings");
-    var left = body && body.children[0];
-    var right = body && body.children[1];
-    var tv = $("cardThisTv");
-    if (!left || !right || !tv) return;
-    var visible = function (col) {
-      for (var i = 0; i < col.children.length; i++) {
-        if (!col.children[i].hidden) return true;
-      }
-      return false;
-    };
-    if (tv.parentNode === left) right.appendChild(tv);
-    var visibleInRight = 0;
-    for (var i = 0; i < right.children.length; i++) {
-      if (!right.children[i].hidden) visibleInRight++;
-    }
-    if (!visible(left) && visibleInRight > 1) left.appendChild(tv);
-    var one = !visible(left) || !visible(right);
-    body.className = body.className.replace(/ ?screen__body--one/, "") + (one ? " screen__body--one" : "");
+    if (!body) return;
+    var shown = 0;
+    for (var i = 0; i < body.children.length; i++) if (!body.children[i].hidden) shown++;
+    body.className = body.className.replace(/ ?screen__body--one/, "") + (shown < 2 ? " screen__body--one" : "");
   }
 
   function renderExtras() {
@@ -826,13 +811,13 @@
   /* Test and report screens                                                */
   /* ---------------------------------------------------------------------- */
 
-  var screen = "";            // "" (home), "sound", "test", "settings" or "report"
+  var screen = "";            // "" (home), "sound", "test", "volume", "settings" or "report"
   var trail = [];             // where Back goes: [{screen, opener}], opener gets the focus back
   var currentFocus = null;
-  var testRun = null;         // {step, codec, display, skip}
+  var testRun = null;         // {step, codec, display, skip, where}
   var lastAnswers = {};       // the last finished test of each codec, for the report
   var jumpTimer = null;
-  var SCREENS = { sound: "screenSound", test: "screenTest", settings: "screenSettings", report: "screenReport" };
+  var SCREENS = { sound: "screenSound", test: "screenTest", volume: "screenVolume", settings: "screenSettings", report: "screenReport" };
 
   function showScreen(name) {
     screen = name;
@@ -885,18 +870,29 @@
   }
 
   // The guided test needs a way to send sound to a receiver. Every TV with a patch gets the self-test.
+  // It asks about the receiver or the TV speakers, whichever Where do you listen picks.
   function openTest(opener) {
-    testRun = { step: 1, codec: "", display: "", skip: "" };
     var k = V.kind(lastStatus);
     var guided = k === "w25" || k === "c1";
+    var where = guided ? listenPick || V.receiver(lastStatus).listen : "";
+    var tv = where === "tv";
+    testRun = { step: 1, codec: "", display: "", skip: "", where: where };
     var canTest = k === "w25" || k === "c2";
     var entering = screen !== "test";
     $("tTesting").hidden = !guided;
-    $("tTesting").textContent = V.testingLabel(lastStatus);
+    $("tTesting").textContent = V.testingLabel(lastStatus, where);
     var both = V.codecsFor(lastStatus).length > 1;
     $("btnTPlayThd").hidden = !both;
-    $("tPlayText").textContent = (both ? "A 4-second DTS-HD 5.1 or Dolby TrueHD 5.1 clip that repeats. Test one, then the other."
-      : "A 4-second DTS-HD 5.1 clip that repeats.") + " Turn the receiver on first, and keep the volume low.";
+    $("tPlayText").textContent = (both ? "A 4-second DTS-HD 5.1 or Dolby TrueHD 5.1 clip that repeats. Test one, then the other." +
+        " The TrueHD clip is a steady chord over a black picture."
+      : "A 4-second DTS-HD 5.1 clip that repeats.") + (tv ? " Keep the volume low." : " Turn the receiver on first, and keep the volume low.");
+    $("tStepText2").textContent = tv ? "Listen" : "Look at the receiver";
+    $("tAsk").textContent = tv ? "What do you hear?" : "What does your receiver show?";
+    $("tAskLead").textContent = tv ? "Listen to the TV speakers." : "Look at the receiver or soundbar, not the TV.";
+    $("tDispTitle-tv").textContent = tv ? "Clear sound" : "TV speakers";
+    $("tDispDesc-tv").textContent = tv ? "From the TV speakers" : "I hear it from the TV";
+    $("tDisp-tv").style.order = tv ? "-1" : "";
+    $("tAnsDisplayLabel").textContent = tv ? "You heard" : "Receiver showed";
     $("tGuided").hidden = !guided;
     $("tSteps").hidden = !guided;
     $("tAnswers").hidden = !guided;
@@ -925,7 +921,7 @@
     $("tAnsDisplay").textContent = titleIn(V.DISPLAY, testRun.display) || "Not answered yet";
     $("tAnsSkip").textContent = titleIn(V.SKIP, testRun.skip) || (step === 4 ? "Not tested" : "Not answered yet");
     if (step === 4) {
-      var r = V.testVerdict(lastStatus, testRun.display, testRun.skip, testRun.codec);
+      var r = V.testVerdict(lastStatus, testRun.display, testRun.skip, testRun.codec, testRun.where);
       $("tResultTitle").textContent = r.title;
       $("tResultTitle").className = "question " + (r.ok ? "val--ok" : "val--warn");
       $("tResultText").textContent = r.text;
@@ -937,11 +933,13 @@
     }
   }
 
-  // codec: "dts" or "truehd". The answers list only what that clip can show.
+  // codec: "dts" or "truehd". The answers list only what that clip can show, and on the TV speakers only what you hear.
   function testPlay(codec) {
     testRun.codec = codec;
+    var tv = testRun.where === "tv";
     V.DISPLAY.forEach(function (d) {
-      $("tDisp-" + d.id).hidden = codec === "truehd" ? d.id === "dtshd" || d.id === "dts" : d.id === "truehd";
+      $("tDisp-" + d.id).hidden = tv ? !/^(tv|silent|noise)$/.test(d.id)
+        : codec === "truehd" ? d.id === "dtshd" || d.id === "dts" : d.id === "truehd";
     });
     var v = $("tVideo");
     v.src = codec === "truehd" ? TEST_FILES.truehd : TEST_FILES.mp4;
@@ -953,13 +951,13 @@
     }
     testRun.step = 2;
     renderTest();
-    setFocus($(codec === "truehd" ? "tDisp-truehd" : "tDisp-dtshd"));
+    setFocus($(tv ? "tDisp-tv" : codec === "truehd" ? "tDisp-truehd" : "tDisp-dtshd"));
   }
 
   function finishTest() {
     testRun.step = 4;
     lastAnswers[testRun.codec] = { display: testRun.display, skip: testRun.skip, at: new Date().toLocaleString(),
-      ok: V.testVerdict(lastStatus, testRun.display, testRun.skip, testRun.codec).ok };
+      ok: V.testVerdict(lastStatus, testRun.display, testRun.skip, testRun.codec, testRun.where).ok };
     stopTestVideo();
     renderTest();
   }
@@ -1481,9 +1479,9 @@
     });
     $("btnCheck").addEventListener("click", function () { openTest(this); });
     $("tileSound").addEventListener("click", function () { openScreen("sound", this); setFocus(homeSoundStart()); });
-    $("tileVolume").addEventListener("click", function () { openScreen("settings", this); setFocus($("gDtsUp")); });
+    $("tileVolume").addEventListener("click", function () { openScreen("volume", this); setFocus($("gDtsUp")); });
     $("tileMore").addEventListener("click", function () { openScreen("settings", this); setFocus($("btnDetails")); });
-    ["btnSoundBack", "btnSettingsBack", "btnTestBack", "btnReportBack"].forEach(function (id) {
+    ["btnSoundBack", "btnVolumeBack", "btnSettingsBack", "btnTestBack", "btnReportBack"].forEach(function (id) {
       $(id).addEventListener("click", goBack);
     });
     $("listenTv").addEventListener("click", function () { listenPick = "tv"; renderReceiver(lastStatus); });

@@ -154,7 +154,7 @@ pre code { background: none; padding: 0; }
 
 /* ---- Cards and headings ---- */
 .card { background: var(--card); border: 1px solid var(--card-line); border-radius: 24px; padding: 32px 40px; }
-.card + .card, .col > * + * { margin-top: 24px; }
+.card + .card { margin-top: 24px; }
 .card--big { border-radius: 28px; padding: 48px 56px; }
 .card--switch { padding: 32px 40px; }
 .card--switch .small { margin-top: 16px; }
@@ -288,10 +288,12 @@ pre code { background: none; padding: 0; }
 .testvideo { width: 100%; max-width: 640px; margin-top: 12px; background: #000; border-radius: 8px; }
 
 /* ---- More settings ---- */
-.screen__body--settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; align-items: start; }
-.screen__body--one { grid-template-columns: minmax(0, 1fr); }
-.col { min-width: 0; }
-.col > .card > * + * { margin-top: 12px; }
+/* Cards flow down two columns that the browser balances; a card never splits across them. */
+.screen__body--settings { column-count: 2; column-gap: 32px; }
+.screen__body--settings > .card { break-inside: avoid; margin: 0 0 24px; }
+.screen__body--one { column-count: 1; }
+.screen__body--volume { max-width: 960px; }
+.screen__body--settings > .card > * + *, .screen__body--volume > .card > * + * { margin-top: 12px; }
 .mixer { display: grid; grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; align-items: center; margin-top: 16px; }
 .mixer__head { text-align: center; color: var(--muted); font-size: 24px; font-weight: 600; }
 .mixer__label { font-size: 28px; font-weight: 500; }
@@ -354,7 +356,8 @@ pre code { background: none; padding: 0; }
   .hero__text, .lead { font-size: 22px; }
   .hometiles { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .panel, .steps-col { width: auto; margin: 24px 0 0; }
-  .screen__body--settings, .report-grid, .report-row2, .listen, .answer-grid { grid-template-columns: minmax(0, 1fr); }
+  .report-grid, .report-row2, .listen, .answer-grid { grid-template-columns: minmax(0, 1fr); }
+  .screen__body--settings { column-count: 1; }
   .mixer { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .mixer__label { grid-column: 1 / -1; }
   .samples li { grid-template-columns: minmax(0, 1fr) auto; }

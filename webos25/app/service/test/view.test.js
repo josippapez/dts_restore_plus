@@ -187,6 +187,17 @@ test("the test result: works only when the receiver shows what was picked and sk
   assert.strictEqual(V.testExpected(fx("w25-g5-webos26"), "dts"), "pcm");
 });
 
+test("on the TV speakers the test expects the TV to play it, whatever is sent to a receiver", function () {
+  var hd = fx("w25-g5-webos26");
+  assert.strictEqual(V.testExpected(hd, "dts", "tv"), "tv");
+  assert.strictEqual(V.testVerdict(hd, "tv", "yes", "dts", "tv").ok, true);
+  assert.strictEqual(V.testVerdict(hd, "dtshd", "yes", "dts", "tv").ok, false);
+  assert.strictEqual(V.testVerdict(hd, "noise", "", "dts", "tv").title, "The TV played noise");
+  assert.doesNotMatch(V.testVerdict(hd, "silent", "", "dts", "tv").text, /receiver/);
+  assert.strictEqual(V.testingLabel(hd, "tv"), "Testing: DTS and TrueHD on the TV speakers");
+  assert.strictEqual(V.testingLabel(fx("c1-03.21.05"), "tv"), "Testing: DTS on the TV speakers");
+});
+
 test("the TrueHD test: the receiver gets TrueHD only with DTS-HD and TrueHD picked on webOS 25", function () {
   var hd = fx("w25-g5-webos26");
   // TrueHD still goes out when the TV decodes DTS for a receiver without DTS-HD.

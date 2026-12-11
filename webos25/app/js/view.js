@@ -476,15 +476,18 @@
     return k === "w25" && s.multichRequested ? base + ", decoded sound as 5.1 PCM" : base;
   }
 
-  /** What the guided test checks, for the pill at the top of its screen. */
-  function testingLabel(s) {
+  /** What the guided test checks, for the pill at the top of its screen. where: rx or tv, as in listening(). */
+  function testingLabel(s, where) {
+    if (where === "tv") return "Testing: " + (kind(s) === "w25" ? "DTS and TrueHD" : "DTS") + " on the TV speakers";
     var ch = choiceOf(s);
     if (ch === "off") return "Testing: the TV decodes it, so the receiver should show PCM";
     return "Testing: " + choiceLabel(s, ch);
   }
 
-  /** What the receiver should show for the test clip (codec dts or truehd) with the current choice. */
-  function testExpected(s, codec) {
+  /** What the receiver should show for the test clip (codec dts or truehd) with the current choice.
+   * On the TV speakers nothing is sent, so the TV plays it whatever the choice. */
+  function testExpected(s, codec, where) {
+    if (where === "tv") return "tv";
     var ch = choiceOf(s);
     if (codec === "truehd") return kind(s) === "w25" && ch === "dtshd" ? "truehd" : "pcm";
     if (ch === "dtshd") return kind(s) === "w25" && s.decodeDtsRequested ? "pcm" : "dtshd";
@@ -497,8 +500,9 @@
   }
 
   /** The result screen for the two answers. ok:true means nothing to report. */
-  function testVerdict(s, display, skip, codec) {
-    var want = testExpected(s, codec);
+  function testVerdict(s, display, skip, codec, where) {
+    var want = testExpected(s, codec, where);
+    var speakers = where === "tv";
     var name = codecOf(codec).name;
     var match = display === want || (want === "pcm" && display === "tv");
     if (match && skip === "yes") {
@@ -511,9 +515,16 @@
         text: skip === "late" ? "The sound came back late after skipping. A report helps us fix it."
           : "The sound stopped after skipping and stayed off. A report helps us fix it." };
     }
+    if (display === "noise" && speakers) {
+      return { ok: false, title: "The TV played noise", text: "Turn the volume down. A report helps us fix it." };
+    }
     if (display === "noise") {
       return { ok: false, title: "The receiver got sound it couldn't read",
         text: "Turn the receiver down and pick Off. A report helps us fix it." };
+    }
+    if (display === "silent" && speakers) {
+      return { ok: false, title: "No sound",
+        text: "Check that the TV isn't muted and plays through its own speakers, then test again. If it stays silent, a report helps us fix it." };
     }
     if (display === "silent") {
       return { ok: false, title: "No sound",
