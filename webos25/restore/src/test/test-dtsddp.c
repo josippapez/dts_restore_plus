@@ -1200,6 +1200,17 @@ static void test_hbr (void)
   stop ();
   g_free (lease);
 
+  /* LG left its word mixed after an AC-3 track: with the lease held, ours still goes in. */
+  set_output (2, 1, 0, 0, 1);
+  start ("2");
+  g_object_set (sink, "index", 1, NULL);
+  push_group (0);
+  g_assert_cmpint (bin->lease_fd, >=, 0);
+  g_assert_true (output_is (2, 5, 0, 0, 0));
+  g_assert_true (holds (nth (0, TRUE), hbr_ref, 3 * DDP_HBR_BURST));
+  stop ();
+  set_output (2, 5, 0, 0, 0);
+
   /* Back to dtsdec: the lease goes with the DDP chain. */
   start ("2");
   push_group (0);
