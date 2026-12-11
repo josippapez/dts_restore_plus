@@ -5,24 +5,26 @@
 #ifndef EARC_TARGET_LEGACY_AUDIO_H
 #define EARC_TARGET_LEGACY_AUDIO_H
 
-/* X(name, instructions, shape). The kernel's own break-hook and patching code first. */
+/* X(name, instructions, shape, alt). The kernel's own break-hook and patching code first.
+ * shape is 03.53.31's and 03.53.45's; alt is a C1 on webOS 6.4.0 (kernel built 20 Nov 2024),
+ * where these two differ and every other function and hook site is the same. */
 #define EARC_FUNCTIONS(X) \
-    X(brk_handler, 48, 0xf9b3ebae) \
-    X(register_break_hook, 22, 0x1b85b958) \
-    X(unregister_break_hook, 22, 0xa9f2f344) \
-    X(aarch64_insn_patch_text, 48, 0x5b32365f) \
-    X(__aarch64_insn_write, 68, 0x2b0c4fa9) \
-    X(AUDIO_SetIecOutEncodedType, 76, 0x1807a087) \
-    X(sndout_earc_output_type, 98, 0x2e09f863) \
-    X(_AUDIO_SetSRCFormat, 64, 0x126d7054) \
-    X(sndout_earc_onoff, 62, 0xfcee5c03) \
-    X(AUDIO_GetMainAudioIndex, 22, 0x5e81df6b) \
-    X(sndout_connect_output, 246, 0x5f1b9283) \
-    X(_arc_connect_output, 224, 0x757c904c) \
-    X(_AUDIO_ConnectRenderer, 190, 0xfbd15345) \
-    X(_AUDIO_ConnectOutput_FindOutCtrlModule, 290, 0x6d51cac6) \
-    X(_AUDIO_ConnectOutput_FindConnectModule, 508, 0x4d33bae8) \
-    X(_AUDIO_ConnectOutput_FindOutModule, 352, 0x47d00ffc)
+    X(brk_handler, 48, 0xf9b3ebae, 0) \
+    X(register_break_hook, 22, 0x1b85b958, 0) \
+    X(unregister_break_hook, 22, 0xa9f2f344, 0) \
+    X(aarch64_insn_patch_text, 48, 0x5b32365f, 0) \
+    X(__aarch64_insn_write, 68, 0x2b0c4fa9, 0) \
+    X(AUDIO_SetIecOutEncodedType, 76, 0x1807a087, 0x04c0a642) \
+    X(sndout_earc_output_type, 98, 0x2e09f863, 0) \
+    X(_AUDIO_SetSRCFormat, 64, 0x126d7054, 0) \
+    X(sndout_earc_onoff, 62, 0xfcee5c03, 0) \
+    X(AUDIO_GetMainAudioIndex, 22, 0x5e81df6b, 0xec747d8b) \
+    X(sndout_connect_output, 246, 0x5f1b9283, 0) \
+    X(_arc_connect_output, 224, 0x757c904c, 0) \
+    X(_AUDIO_ConnectRenderer, 190, 0xfbd15345, 0) \
+    X(_AUDIO_ConnectOutput_FindOutCtrlModule, 290, 0x6d51cac6, 0) \
+    X(_AUDIO_ConnectOutput_FindConnectModule, 508, 0x4d33bae8, 0) \
+    X(_AUDIO_ConnectOutput_FindOutModule, 352, 0x47d00ffc, 0)
 #include "../../core/code.h"
 
 /* From these on, functions are checked and hooks armed only while HBR is configured: the load
