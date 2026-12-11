@@ -228,15 +228,23 @@ ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
     self->logged_at = now;
     self->lines++;
   }
-  if (ok && out[4] == 0 && out[0] != 1 && !(out[0] == 2 && out[1] >= 5 && out[1] <= 7)
+  /* With our lease held, a mixed (out[4] == 1) output is ours to overwrite: LG writes
+   * PCM-mixed when it switches from AC-3 to DTS-HD before the lease opens, and
+   * waiting for it to clear left the track silent on a C1. */
+  if (ok && (out[4] == 0 || self->lease_fd >= 0) && out[0] != 1
+      && !(out[0] == 2 && out[1] >= 5 && out[1] <= 7 && out[4] == 0)
       && (set_up || (!point && self->rewrites < 3
               && now - self->wrote_at >= G_TIME_SPAN_SECOND))) {
+    gboolean accepted;
     if (!set_up)
       self->rewrites++;
     self->wrote = TRUE;
     self->wrote_at = now;
+    accepted = lgroute_control_set_output (ddp_output) == 0;
+    if (accepted)
+      out[4] = 0;
     lgroute_log ("ddp: eARC output set to LG's E-AC-3 value: %s",
-        lgroute_control_set_output (ddp_output) == 0 ? "accepted" : "refused");
+        accepted ? "accepted" : "refused");
   }
   g_mutex_unlock (&self->lock);
   return ok && out[4] == 0;
