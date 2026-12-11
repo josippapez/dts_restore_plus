@@ -130,7 +130,41 @@ try {
 }
 
 var PKG_ID = "io.github.josippapez.dtsenabler.service";
-var service = new Service(PKG_ID);
+
+/* webos-service exits 5 s after its last call ends, and stops that timer for a new
+ * call only once LG's activity manager has answered for it. A call that came in at
+ * the 5 s mark was lost and its caller got "Message not processed" (issue #70).
+ * Like the Homebrew Channel's own service: count calls here, and exit once none has
+ * run for 30 s. */
+var IDLE_EXIT_MS = 30000;
+function KeepAlive(idleMs, exit) {
+  this.calls = 0;
+  this.timer = null;
+  this.idleMs = idleMs;
+  this.exit = exit;
+  this.idle();
+}
+KeepAlive.prototype.idle = function () {
+  var self = this;
+  clearTimeout(this.timer);
+  this.timer = setTimeout(function () {
+    if (self.calls === 0) self.exit(); else self.idle();
+  }, this.idleMs);
+};
+KeepAlive.prototype.create = function (spec, callback) {
+  this.calls++;
+  if (callback) callback({ returnValue: true });
+};
+// webos-service reads an adopt's answer from .payload.
+KeepAlive.prototype.adopt = function (activity, callback) {
+  this.calls++;
+  if (callback) callback({ payload: { returnValue: true } });
+};
+KeepAlive.prototype.complete = function (activity, callback) {
+  if (--this.calls === 0) this.idle();
+  if (callback) callback({ returnValue: true });
+};
+var service = new Service(PKG_ID, new KeepAlive(IDLE_EXIT_MS, function () { process.exit(0); }));
 
 var HBC_EXEC = "luna://org.webosbrew.hbchannel.service/exec";
 var HBC_REBOOT = "luna://org.webosbrew.hbchannel.service/reboot";
@@ -2159,7 +2193,7 @@ function c2IsNativeLibav(libav) {
  * Resolves on transport success with {stdout,stderr,returnValue}; rejects
  * only when the Luna call itself fails (HBC missing / TV not rooted).
  */
-function rootExec(command) {
+function rootExec(command, retried) {
   return new Promise(function (resolve, reject) {
     // ls-hubd's LD_PRELOAD (libsystrim) makes every fork ~5x slower; SSH/CLI shells run without it.
     service.call(HBC_EXEC, { command: "unset LD_PRELOAD\n" + command }, function (msg) {
@@ -2173,6 +2207,12 @@ function rootExec(command) {
       var noOutput = p.stdout === undefined && p.stderr === undefined &&
                      p.stdoutString === undefined && p.stderrString === undefined;
       if (p.returnValue === false && noOutput) {
+        // The bus says the Homebrew Channel never read the call, so nothing ran:
+        // its service was shutting down as the call came. Send it once more.
+        if (!retried && /^Message not processed/.test(p.errorText || "")) {
+          rootExec(command, true).then(resolve, reject);
+          return;
+        }
         reject({
           errorText: p.errorText || "exec call failed - is the Homebrew Channel installed and the TV rooted?",
           raw: p

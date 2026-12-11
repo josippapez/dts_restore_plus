@@ -23,7 +23,7 @@ function loadService(mocks) {
     "w25PtReceiver: w25PtReceiver, w25HdOutput: w25HdOutput, w25PassthroughSteps: w25PassthroughSteps, w25MultichSteps: w25MultichSteps, w25RxPlaysDtshdSteps: w25RxPlaysDtshdSteps, w25Enable: w25Enable," +
     "w25HdReadinessSteps: w25HdReadinessSteps, w25HdReason: w25HdReason, w25RouteLogSteps: w25RouteLogSteps, reportSteps: reportSteps, shareReportSteps: shareReportSteps," +
     "w25Disable: w25Disable, w25Uninstall: w25Uninstall, dtsxSteps: dtsxSteps," +
-    "w25KmodReason: w25KmodReason," +
+    "w25KmodReason: w25KmodReason, KeepAlive: KeepAlive, rootExec: rootExec," +
     "compareVersions: compareVersions," +
     "cxInitScriptBody: cxInitScriptBody, cxEnable: cxEnable, c1PtReceiver: c1PtReceiver, c1PassthroughSteps: c1PassthroughSteps, c1WatcherStop: c1WatcherStop," +
     "c1TrueHdSteps: c1TrueHdSteps, hd44Steps: hd44Steps, hd44RefreshSteps: hd44RefreshSteps, hd44HbrSteps: hd44HbrSteps, cxDisable: cxDisable, cxUninstall: cxUninstall," +
@@ -31,15 +31,28 @@ function loadService(mocks) {
     "sets: C2_EXPECTED_SETS, matchSet: c2MatchSet," +
     "libav: C2_EXPECTED_SETS[0].libav, iso: C2_EXPECTED_SETS[0].iso, mkv: C2_EXPECTED_SETS[0].mkv}};";
   var handlers = {};
-  var FakeService = function () { this.register = function (name, handler) { handlers[name] = handler; }; };
+  // bus.replies: what the service's Luna calls get back, in order. bus.keepAlive: what the
+  // service hands webos-service to count its calls.
+  var bus = {calls: [], replies: [], keepAlive: undefined};
+  var FakeService = function (id, keepAlive) {
+    bus.keepAlive = keepAlive;
+    this.register = function (name, handler) { handlers[name] = handler; };
+    this.call = function (uri, payload, callback) {
+      bus.calls.push({uri: uri, payload: payload});
+      callback({payload: bus.replies.shift() || {returnValue: true, stdoutString: "", stderrString: ""}});
+    };
+  };
   var context = {
     require: function (name) { return name === "webos-service" ? FakeService : require(name); },
     module: {exports: {}}, exports: {}, Buffer: Buffer, console: console,
-    setTimeout: setTimeout, clearTimeout: clearTimeout
+    // The service's 30 s idle exit must neither hold a test file open nor end it.
+    setTimeout: function (fn, ms) { var t = setTimeout(fn, ms); t.unref(); return t; },
+    clearTimeout: clearTimeout, process: {exit: function () {}}
   };
   vm.runInNewContext(source, context, {filename: SERVICE});
   Object.keys(mocks || {}).forEach(function (name) { context[name] = mocks[name]; });
   context.module.exports.handlers = handlers;
+  context.module.exports.bus = bus;
   return context.module.exports;
 }
 

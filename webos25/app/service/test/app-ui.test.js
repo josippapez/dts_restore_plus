@@ -90,6 +90,8 @@ async function render(status, homeNav, opts) {
     var answer = o.method === "status" ? status
       : o.method === "getMakeupGain" && opts.gain ? opts.gain
       : opts.answers && opts.answers[o.method] || { returnValue: true, summary: "ok" };
+    // A list answers call by call, its last answer from then on.
+    if (Array.isArray(answer)) answer = answer.length > 1 ? answer.shift() : answer[0];
     (read && opts.hold || Promise.resolve()).then(function () { o.onSuccess(answer); });
   } } };
   if (opts.settingsLayout) {
@@ -527,6 +529,30 @@ function heroOf(page) {
   return { state: e.hero.attrs["data-state"], title: e.heroTitle.textContent,
     buttons: ["btnCheck", "btnEnable", "btnDisable", "btnVerdict", "btnForce"].filter(function (id) { return e[id].hidden === false; }) };
 }
+
+test("a call lost as the service shut down is sent once more; only a denied call shows the permission fix", async function () {
+  var off = Object.assign({}, fx("w25-c5"), { active: false });
+  var lost = { returnValue: false, errorCode: -1, errorText: "Message not processed." };
+  var count = function (page) { return page.calls.filter(function (c) { return c === "enable {}"; }).length; };
+  var permShown = function (page) { return !!page.els.permBlock && page.els.permBlock.hidden === false; };
+
+  var once = await render(off, [], { answers: { enable: [lost, { returnValue: true, profile: "webos25-armel-gst124" }] } });
+  await click(once, "btnEnable");
+  assert.strictEqual(count(once), 2);
+  assert.doesNotMatch(once.els.toast.textContent, /failed/);
+  assert.strictEqual(permShown(once), false);
+
+  var twice = await render(off, [], { answers: { enable: [lost] } });
+  await click(twice, "btnEnable");
+  assert.strictEqual(count(twice), 2, "sent once more, not again and again");
+  assert.match(twice.els.toast.textContent, /Message not processed/);
+  assert.strictEqual(permShown(twice), false);
+
+  var denied = await render(off, [], { answers: { enable: [{ returnValue: false, errorText: 'Denied method call "exec" for category "/"' }] } });
+  await click(denied, "btnEnable");
+  assert.strictEqual(count(denied), 1);
+  assert.strictEqual(permShown(denied), true);
+});
 
 test("the home card maps the status: on, off, refresh, unsupported", async function () {
   var base = fx("w25-c5");

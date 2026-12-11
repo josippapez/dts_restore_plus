@@ -57,8 +57,8 @@
             </p>
             <div id="permBlock" class="note-warn" hidden>
               <p>
-                The TV blocked this app's call to the Homebrew Channel. Try again once. If it
-                keeps happening, run this over SSH, then press <strong>Turn on</strong>:
+                The TV blocked this app's call to the Homebrew Channel. Run this over SSH,
+                then press <strong>Turn on</strong>:
               </p>
               <pre><code>F=/var/luna-service2-dev/client-permissions.d/io.github.josippapez.dtsenabler.service.service.json; grep -q hbchannel.service.group $F || sed -i 's/"\]}$/","org.webosbrew.hbchannel.service.group"]}/' $F; ls-control scan-services</code></pre>
             </div>

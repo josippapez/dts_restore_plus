@@ -317,9 +317,8 @@ Common cases:
   receiver is the sound output. Use **Show receiver log** in the app to see why HD was refused.
 - **Loud noise on an audio-only file.** Passthrough works for videos only. Turn it off for music
   files.
-- **webOS 11: "Message not processed" or "Denied method call".** The TV blocks the app's calls to
-  the Homebrew Channel until its permission file lists the Homebrew group. Run this once over SSH,
-  then press **Enable**:
+- **webOS 11: "Denied method call".** The TV blocks the app's calls to the Homebrew Channel until
+  its permission file lists the Homebrew group. Run this once over SSH, then press **Enable**:
 
   ```sh
   F=/var/luna-service2-dev/client-permissions.d/io.github.josippapez.dtsenabler.service.service.json; grep -q hbchannel.service.group $F || sed -i 's/"\]}$/","org.webosbrew.hbchannel.service.group"]}/' $F; ls-control scan-services
@@ -327,6 +326,8 @@ Common cases:
 
   The boot hook adds it from 2.7.43 on, but an update from 2.7.42 or older cannot run Enable to
   install that hook.
+- **"Message not processed".** A call reached the app's service as it was shutting down, so it
+  never ran. Press the button again.
 - **Problems on CX, BX or C1:** see [Older TVs](#troubleshooting-older-tvs).
 
 ### Safety and limits

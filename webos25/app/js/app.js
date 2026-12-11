@@ -25,8 +25,18 @@
   /* Service bridge                                                          */
   /* ---------------------------------------------------------------------- */
 
-  function callService(method, params) {
-    params = params || {};
+  function callService(method, params, retried) {
+    return callOnce(method, params || {}).catch(function (err) {
+      // The bus says our service never read the call: it was shutting down as the
+      // call came. Nothing ran, so send it once more.
+      if (!retried && err && /^Message not processed/.test(err.errorText || "")) {
+        return callService(method, params, true);
+      }
+      throw err;
+    });
+  }
+
+  function callOnce(method, params) {
     return new Promise(function (resolve, reject) {
       if (window.webOS && window.webOS.service && window.webOS.service.request) {
         window.webOS.service.request(SERVICE, {
@@ -83,7 +93,8 @@
     // webOS 11 refuses the Homebrew Channel call until the boot hook has added its
     // permission group, and an app update from <= 2.7.42 cannot run Enable to install
     // that hook. The toast is gone in 5s, so the fix stays on screen instead.
-    if (/Message not processed|Denied method call/.test(text)) $("permBlock").hidden = false;
+    // "Message not processed" is a call lost while a service shut down, not this.
+    if (/Denied method call/.test(text)) $("permBlock").hidden = false;
     return text;
   }
 
