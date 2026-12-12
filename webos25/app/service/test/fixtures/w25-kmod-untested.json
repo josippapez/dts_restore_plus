@@ -8,6 +8,6 @@
   "passthroughHdRequested": false, "decodeDtsRequested": false, "passthroughHdReady": false, "passthroughHdReason": "",
   "multichRequested": false, "multichToReceiver": false,
   "kmodKernel": "5.4.210-tv",
-  "kmodRefusal": "The DTS-HD kernel module fits this TV's kernel (5.4.210-tv) but has not been tested on it yet, so it is disabled. Use Try anyway to load it at your own risk.",
+  "kmodRefusal": "The DTS-HD kernel module fits this TV's kernel (5.4.210-tv) but has not been tested on it yet, so it stays off until you try it: on the Sound screen, press DTS-HD and TrueHD twice.",
   "kmodCanTry": true, "kmodLoaded": false, "kmodLoader": ""
 }

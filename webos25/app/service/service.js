@@ -5239,7 +5239,7 @@ service.register("setDtsx", function (message) {
 /** Why earc_route cannot run here (w25_kmod_refusal), as a sentence; DTS-HD needs it. */
 function w25KmodReason(code, kernel) {
   switch (code) {
-    case "unverified": return "The DTS-HD kernel module fits this TV's kernel (" + (kernel || "unknown") + ") but has not been tested on it yet, so it is disabled. Use Try anyway to load it at your own risk.";
+    case "unverified": return "The DTS-HD kernel module fits this TV's kernel (" + (kernel || "unknown") + ") but has not been tested on it yet, so it stays off until you try it: on the Sound screen, press DTS-HD and TrueHD twice.";
     case "signed": return "This TV only loads kernel modules signed by LG, so the DTS-HD kernel module cannot run here. Receivers get the DTS core.";
     case "kernel": return "The DTS-HD kernel module does not fit this TV's kernel (" + (kernel || "unknown") + ").";
     case "crashed": return "The TV restarted while the DTS-HD kernel module was loading, so it is not loaded again. Turn DTS-HD off and on to retry.";

@@ -89,7 +89,7 @@
           w26 ? "Loud noise on a C5 and a G5 with webOS 26" : "Works on webOS 25"),
         row("DTS-HD and TrueHD to a receiver", hd,
           hd === "no" ? "Not possible on this TV"
-            : s.kmodCanTry ? "Not tested on this TV's kernel yet"
+            : s.kmodCanTry ? "Not tested on this TV yet. You can try it on the Sound screen"
             : w26 ? "Works on a C3. TrueHD also on a G5"
             : "Works on a C2, G2 and G3"),
         row("5.1 PCM to a receiver", "ok", "Works on a G5 with a Sonos")
@@ -146,14 +146,15 @@
       }
     } else if (s.kmodRefusal && !s.kmodCanTry) {
       hd.disabled = true; hd.note = s.kmodRefusal; hd.noteKind = "warn";
-    } else if (s.kmodCanTry) {
-      hd.disabled = true; hd.note = "Not tested on this TV's kernel yet."; hd.noteKind = "warn";
     } else if (o.where === "optical") {
       hd.disabled = true; hd.note = "Needs eARC. Optical carries only the DTS core."; hd.noteKind = "warn";
     } else if (o.where === "other") {
       hd.disabled = true; hd.note = "Needs an eARC receiver as the sound output."; hd.noteKind = "warn";
     } else if (o.where === "arc" && o.mode !== "passThrough") {
       hd.disabled = true; hd.note = "Needs Digital Sound Output on Pass Through."; hd.noteKind = "warn";
+    } else if (s.kmodCanTry) {
+      // The settings above come first: an untested kernel is the one blocker the user may accept.
+      hd.note = "Not tested on this TV yet. Press twice to try it at your own risk."; hd.noteKind = "warn";
     }
     return [off, dts, hd];
   }
@@ -384,7 +385,6 @@
       rxPlaysDtshd: rxPlaysDtshdView(s),
       hbr: k === "c1" ? hbrView(s, ch) : { show: false },
       c1TrueHd: k === "c1" ? c1TrueHdView(s) : { show: false },
-      kmodTry: k === "w25" && !!s.kmodCanTry && ch !== "dtshd" && out === EARC_PT,
       routeLog: k === "w25",
       details: detailRows(s),
       test: true,
@@ -403,9 +403,11 @@
       if (to === "off") return { steps: [{ method: "setPassthrough", params: { enabled: false, hd: false } }], arm: "" };
       if (to === "dts") return { steps: [{ method: "setPassthrough", params: { enabled: true, hd: false } }], arm: "" };
       if (to === "dtshd") {
-        var hdOn = { method: "setPassthrough", params: { enabled: true, hd: true } };
+        var hdOn = { method: "setPassthrough", params: s.kmodCanTry
+          ? { enabled: true, hd: true, tryUnverified: true } : { enabled: true, hd: true } };
         // The DTS-HD call reads the sound output, which only the passthrough watcher writes.
-        return { steps: s.passthroughRequested ? [hdOn] : [{ method: "setPassthrough", params: { enabled: true } }, hdOn], arm: "" };
+        return { steps: s.passthroughRequested ? [hdOn] : [{ method: "setPassthrough", params: { enabled: true } }, hdOn],
+          arm: s.kmodCanTry ? "Press again to load it on a TV nobody has tested" : "" };
       }
     }
     if (k === "c1") {
@@ -420,12 +422,6 @@
       return { steps: steps, arm: "" };
     }
     return { steps: [], arm: "" };
-  }
-
-  /** Try anyway for the DTS-HD kernel module on an untested kernel. */
-  function planKmodTry() {
-    return { steps: [{ method: "setPassthrough", params: { enabled: true, hd: true, tryUnverified: true } }],
-      arm: "Press again to load it on an untested kernel" };
   }
 
   /* ------------------------------------------------------------------ */
@@ -607,7 +603,6 @@
     soundSummary: soundSummary,
     volumeSummary: volumeSummary,
     planChoice: planChoice,
-    planKmodTry: planKmodTry,
     choiceLabel: choiceLabel,
     testingLabel: testingLabel,
     testExpected: testExpected,

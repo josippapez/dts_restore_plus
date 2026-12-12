@@ -678,7 +678,6 @@
 
   // A choice that loads a kernel module needs a second press; a misclick must not load it.
   var armedChoice = "";
-  var kmodTryPending = false;
   var receiverBusy = false;
 
   var listenPick = "";   // the user's own pick of where they listen; it only guides
@@ -686,7 +685,6 @@
   function renderReceiver(s) {
     var r = V.receiver(s);
     armedChoice = "";
-    kmodTryPending = false;
     $("cardReceiver").hidden = $("rxPanel").hidden = true;
     if (!r.show) {
       ["rxMultichRow", "rxPlaysDtshdRow", "rxHbrRow", "rxTrueHdRow"].forEach(function (id) { $(id).hidden = true; });
@@ -750,8 +748,6 @@
     renderExtras();
     $("rxNotes").textContent = r.notes.join(" ");
     $("rxNotes").hidden = !r.notes.length;
-    $("btnKmodTry").hidden = !r.kmodTry;
-    $("btnKmodTry").textContent = "Try DTS-HD anyway";
     $("btnRouteLog").hidden = !r.routeLog;
     renderRows("rxDetails", r.details);
   }
@@ -805,17 +801,6 @@
     }
     armedChoice = "";
     runPlan(plan.steps, to === "off" ? "Turning it off…" : "Switching to " + $("rxTitle-" + to).textContent + "…");
-  }
-
-  function doKmodTry() {
-    var plan = V.planKmodTry();
-    if (!kmodTryPending) {
-      kmodTryPending = true;
-      $("btnKmodTry").textContent = plan.arm;
-      return;
-    }
-    kmodTryPending = false;
-    runPlan(plan.steps, "Loading the DTS-HD kernel module…");
   }
 
   /* ---------------------------------------------------------------------- */
@@ -1544,11 +1529,6 @@
     wireSwitch("c1TrueHd", function (on) {
       runPlan([{ method: "setC1TrueHd", params: { enabled: on } }],
         on ? "Turning on TrueHD decoding…" : "Turning off TrueHD decoding…");
-    });
-    $("btnKmodTry").addEventListener("click", doKmodTry);
-    $("btnKmodTry").addEventListener("blur", function () {
-      kmodTryPending = false;
-      $("btnKmodTry").textContent = "Try DTS-HD anyway";
     });
     $("btnRxTest").addEventListener("click", function () { openTest(this); });
     $("btnRxReport").addEventListener("click", function () { openReport(this); });

@@ -119,15 +119,29 @@ test("DTS-HD is greyed out with the reason when it cannot work", function () {
   });
 });
 
-test("an untested kernel offers Try anyway only on an eARC receiver in Pass Through", function () {
+test("an untested kernel: the DTS-HD tile itself is the Try anyway, after two presses", function () {
   var s = fx("w25-kmod-untested");
-  var r = V.receiver(s);
-  assert.strictEqual(tile(r, "dtshd").disabled, true);
-  assert.strictEqual(r.kmodTry, true);
+  var t = tile(V.receiver(s), "dtshd");
+  assert.deepStrictEqual([t.disabled, t.noteKind], [false, "warn"]);
+  assert.ok(/Press twice/.test(t.note), t.note);
   assert.strictEqual(V.testedRows(s)[2].state, "warn");
-  assert.strictEqual(V.receiver(with_(s, { passthroughOutput: "external_arc auto" })).kmodTry, false);
-  assert.strictEqual(V.planKmodTry().steps[0].params.tryUnverified, true);
-  assert.ok(V.planKmodTry().arm);
+  var plan = V.planChoice(s, "dtshd");
+  assert.strictEqual(plan.steps[plan.steps.length - 1].params.tryUnverified, true);
+  assert.ok(plan.arm);
+  // Passthrough off: it is turned on first, and the DTS-HD step still carries the opt-in.
+  plan = V.planChoice(with_(s, { passthroughRequested: false }), "dtshd");
+  assert.deepStrictEqual(plan.steps.map(function (st) { return !!st.params.tryUnverified; }), [false, true]);
+});
+
+test("an untested kernel: a TV setting that blocks DTS-HD is named before the kernel", function () {
+  var s = with_(fx("w25-kmod-untested"), { passthroughOutput: "external_arc auto" });
+  assert.deepStrictEqual([tile(V.receiver(s), "dtshd").disabled, tile(V.receiver(s), "dtshd").note],
+    [true, "Needs Digital Sound Output on Pass Through."]);
+});
+
+test("a tested kernel loads DTS-HD on one press, with no opt-in", function () {
+  var plan = V.planChoice(with_(fx("w25-c5"), { passthroughRequested: true }), "dtshd");
+  assert.deepStrictEqual([plan.arm, !!plan.steps[0].params.tryUnverified], ["", false]);
 });
 
 test("C2, CX and native TVs: no receiver options, and the tested list says so", function () {
