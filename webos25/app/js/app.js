@@ -1466,6 +1466,54 @@
     x.send();
   }
 
+  // Let webOS apply the media audio settings before the first codec test.
+  function warmUpMedia() {
+    var v, timer, finish;
+
+    function onVisibility() { if (document.hidden) finish(); }
+
+    function cleanup() {
+      if (!v) return;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", finish);
+      v.onended = v.onerror = null;
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+      v.remove();
+    }
+
+    return new Promise(function (resolve, reject) {
+      finish = function () { resolve(); };
+      v = document.createElement("video");
+      v.muted = true;
+      v.volume = 0;
+      v.playsInline = true;
+      v.setAttribute("aria-hidden", "true");
+      v.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none";
+      document.body.appendChild(v);
+      timer = setTimeout(function () {
+        reject(new Error("Media warm-up timed out"));
+      }, 5000);
+      document.addEventListener("visibilitychange", onVisibility);
+      window.addEventListener("pagehide", finish);
+      v.onended = finish;
+      v.onerror = function () {
+        reject(v.error || new Error("Media playback failed"));
+      };
+      v.src = "startup.mp4";
+      var p = v.play();
+      if (p && typeof p.catch === "function") p.catch(reject);
+    }).then(cleanup, function (error) {
+      try {
+        cleanup();
+      } finally {
+        throw error;
+      }
+    });
+  }
+
   function init() {
     $("btnEnable").addEventListener("click", doEnable);
     $("btnDisable").addEventListener("click", doDisable);
@@ -1617,7 +1665,9 @@
     if (cached) renderStatus(cached);
     var start = homeStart();
     setFocus(start);
-    refreshStatus().then(function () {
+    warmUpMedia().catch(function (e) {
+      console.warn("Media warm-up failed:", e);
+    }).then(refreshStatus).then(function () {
       if (start.classList.contains("is-focused")) setFocus(homeStart());
       return checkUpdate();
     });

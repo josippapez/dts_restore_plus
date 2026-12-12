@@ -40,6 +40,12 @@ The probe takes a few seconds, so the app first shows the last status it got on 
 (kept in the app's local storage) and replaces it when the probe answers. Until then a
 press only shows "Checking this TV, one moment".
 
+At startup, the app plays a bundled one-second silent H.264/AAC clip
+(`startup.mp4`) to initialize the native media pipeline and let webOS apply
+its media audio settings before reading the live status. The player is hidden
+and released on completion, error, backgrounding, or a five-second timeout.
+The app does not write the TV's Digital Sound Output setting.
+
 Those collapse to a **profile**, and the profile selects the mechanism:
 
 ```
