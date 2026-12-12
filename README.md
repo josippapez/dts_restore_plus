@@ -266,7 +266,7 @@ flowchart TD
   signed), on kernels where its derived addresses do not match, and when another DTS tool such as
   Glasshouse or lg-g5-dts is already active. It has run on webOS 25
   (`5.4.268-329.ptl4tv.5`), on a C3 with webOS 26 (`6.12.44-352`) and, as its own build, on
-  webOS 6 C1s. On every kernel except `5.4.268-329.ptl4tv.5` it loads only after a second press on **DTS-HD and TrueHD**.
+  webOS 6 C1s. On every kernel except `5.4.268-329.ptl4tv.5` and `6.12.44-352` it loads only after a second press on **DTS-HD and TrueHD**.
 
 ---
 

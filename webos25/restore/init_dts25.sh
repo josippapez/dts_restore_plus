@@ -147,7 +147,8 @@ EXPECT_GST=1.24
 #   76 rx-plays-dtshd: the watcher writes no decode-dts (issue #71).
 #   77 turning "Show DTS tracks in apps" off writes an "off" line for the app, and
 #      self-heal reverts edidType, the eim hook and our DTS:X file when the app is gone.
-W25_GATE_VERSION=77
+#   78 the DTS-HD module loads on 6.12.44-352 (webOS 26) without Try anyway.
+W25_GATE_VERSION=78
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -306,7 +307,7 @@ w25_kmod_refusal() {
   [ "$(cat /sys/module/module/parameters/sig_enforce 2>/dev/null)" != Y ] || { echo signed; return 0; }
   sh "$KMOD_DIR/earc-route-load.sh" --check >/dev/null 2>&1 || { echo kernel; return 0; }
   case $(uname -r) in
-    5.4.268-329.ptl4tv.5) ;;
+    5.4.268-329.ptl4tv.5|6.12.44-352) ;;
     *) [ -f "$KMOD_DIR/try-unverified" ] || { echo unverified; return 0; } ;;
   esac
   if [ -f "$KMOD_DIR/loading" ]; then echo crashed

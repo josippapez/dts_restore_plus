@@ -38,7 +38,7 @@ test("the loader's check decides the fit; only kernels run on are enabled", func
     assert.strictEqual(refusal("5.4.268-329.ptl4tv.5"), "[]");
     assert.strictEqual(refusal("5.4.268-329.ptl4tv.2"), "[unverified]", "G2 kernel never run on");
     assert.strictEqual(refusal("5.4.268-320"), "[unverified]", "fits, never run on");
-    assert.strictEqual(refusal("6.12.44-352"), "[unverified]");
+    assert.strictEqual(refusal("6.12.44-352"), "[]", "webOS 26: run on a C3 and a G5");
     write(path.join(kmod, "try-unverified"), "");
     assert.strictEqual(refusal("5.4.268-329.ptl4tv.2"), "[]", "the user's Try anyway");
     fs.unlinkSync(path.join(kmod, "try-unverified"));
