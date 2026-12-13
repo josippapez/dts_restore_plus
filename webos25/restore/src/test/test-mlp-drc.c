@@ -70,7 +70,7 @@ test_detector_parity (void)
   for (k = 0; k < sizeof (amps) / sizeof (amps[0]); k++) {
     double a = amps[k];
     int c, n, count_p = 0, count_i = 0;
-    float lvl_p, lvl_32, lvl_16;
+    float sum_sq, lvl_p, lvl_32, lvl_16;
     char label[96];
 
     for (c = 0; c < NCH; c++) {
@@ -83,19 +83,23 @@ test_detector_parity (void)
       }
     }
 
-    /* no channel skipped, so both detectors see the same sample set */
-    lvl_p = dts_drc_level_dbfs (dts_drc_sum_squares (planar, NCH, NSMP, -1,
-            &count_p), count_p);
-    lvl_32 = dts_drc_level_dbfs (mlp_drc_sum_squares_ilv (ilv32, NSMP, NCH, -1,
-            -1, 1, &count_i), count_i);
+    /* No channel skipped, so both detectors see the same sample set.
+     * Compute the sum before reading its output count. */
+    sum_sq = dts_drc_sum_squares (planar, NCH, NSMP, -1,
+        &count_p);
+    lvl_p = dts_drc_level_dbfs (sum_sq, count_p);
+    sum_sq = mlp_drc_sum_squares_ilv (ilv32, NSMP, NCH, -1,
+        -1, 1, &count_i);
+    lvl_32 = dts_drc_level_dbfs (sum_sq, count_i);
     report (count_p == count_i && count_p == NCH * NSMP,
         "sample counts agree");
     snprintf (label, sizeof (label), "amp %.3f: S32 detector == planar float",
         a);
     near (lvl_32, lvl_p, 0.01, label);
 
-    lvl_16 = dts_drc_level_dbfs (mlp_drc_sum_squares_ilv (ilv16, NSMP, NCH, -1,
-            -1, 0, &count_i), count_i);
+    sum_sq = mlp_drc_sum_squares_ilv (ilv16, NSMP, NCH, -1,
+        -1, 0, &count_i);
+    lvl_16 = dts_drc_level_dbfs (sum_sq, count_i);
     snprintf (label, sizeof (label), "amp %.3f: S16 detector == planar float",
         a);
     /* S16 quantisation is the only difference, and it grows as the signal
@@ -114,7 +118,7 @@ test_lfe_exclusion (void)
 {
   static int32_t ilv[NCH * NSMP];
   int n, count = 0;
-  float lvl;
+  float sum_sq, lvl;
 
   puts ("[2] LFE exclusion");
 
@@ -123,8 +127,9 @@ test_lfe_exclusion (void)
   for (n = 0; n < NSMP; n++)
     ilv[n * NCH + LFE_CH] = 2147483647;
 
-  lvl = dts_drc_level_dbfs (mlp_drc_sum_squares_ilv (ilv, NSMP, NCH, LFE_CH, -1, 1,
-          &count), count);
+  sum_sq = mlp_drc_sum_squares_ilv (ilv, NSMP, NCH, LFE_CH, -1, 1,
+      &count);
+  lvl = dts_drc_level_dbfs (sum_sq, count);
   report (count == (NCH - 1) * NSMP, "LFE samples are not counted");
   near (lvl, DTS_DRC_LEVEL_FLOOR_DB, 1e-4,
       "full-scale LFE alone -> detector floor");
@@ -133,8 +138,9 @@ test_lfe_exclusion (void)
 
   /* Same buffer WITHOUT the exclusion would read far louder — proves the
    * skip argument is load-bearing, not decorative. */
-  lvl = dts_drc_level_dbfs (mlp_drc_sum_squares_ilv (ilv, NSMP, NCH, -1, -1, 1,
-          &count), count);
+  sum_sq = mlp_drc_sum_squares_ilv (ilv, NSMP, NCH, -1, -1, 1,
+      &count);
+  lvl = dts_drc_level_dbfs (sum_sq, count);
   report (lvl > -10.0f, "negative control: including the LFE reads loud");
 
   /* A TrueHD layout can carry a SECOND LFE (AV_CH_LOW_FREQUENCY_2 is in
@@ -145,13 +151,15 @@ test_lfe_exclusion (void)
     ilv[n * NCH + LFE_CH] = 2147483647;
     ilv[n * NCH + LFE2_CH] = 2147483647;
   }
-  lvl = dts_drc_level_dbfs (mlp_drc_sum_squares_ilv (ilv, NSMP, NCH, LFE_CH,
-          LFE2_CH, 1, &count), count);
+  sum_sq = mlp_drc_sum_squares_ilv (ilv, NSMP, NCH, LFE_CH,
+      LFE2_CH, 1, &count);
+  lvl = dts_drc_level_dbfs (sum_sq, count);
   report (count == (NCH - 2) * NSMP, "both LFE channels are skipped");
   near (lvl, DTS_DRC_LEVEL_FLOOR_DB, 1e-4,
       "full-scale LFE + LFE2 alone -> detector floor");
-  lvl = dts_drc_level_dbfs (mlp_drc_sum_squares_ilv (ilv, NSMP, NCH, LFE_CH,
-          -1, 1, &count), count);
+  sum_sq = mlp_drc_sum_squares_ilv (ilv, NSMP, NCH, LFE_CH,
+      -1, 1, &count);
+  lvl = dts_drc_level_dbfs (sum_sq, count);
   report (lvl > -10.0f,
       "negative control: skipping only LFE1 still reads the LFE2 signal");
 }
