@@ -729,6 +729,46 @@ static void restart_tests (void)
     unwire (&route, pad, source);
   }
 
+  /* 12d. A looped clip replays over and over, and each replay arms with our
+   * last restart's id still on the pad. Every restart must send an id LG's sink
+   * has not just seen, of a size the route keeps whole. Built on the pad's id,
+   * LG's 75-byte ids nested until the 100-byte cut repeated one on the fifth
+   * play, and a C2 played that carrier three times too slowly. */
+  const gchar *lg_id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef:1/00001100";
+  reset (&route);
+  graph = after;
+  wire (&route, &pad, &source);
+  gst_pad_push_event (source, gst_event_new_stream_start (lg_id));
+  gst_element_set_state (route.sink, GST_STATE_PLAYING);
+  push_carrier (source);
+  push_carrier (source);
+  g_assert_true (route.configured);
+  gchar *last = pad_stream_id (pad);
+  g_assert_cmpstr (last, ==, lg_id);
+  for (int play = 2; play <= 8; play++) {
+    GstElement *sink = gst_object_ref (route.sink);
+    lgroute_disarm (&route);                        /* the decoder's EOS */
+    route.replay = TRUE;
+    route.sink = sink; route.sinkpad = gst_object_ref (pad); route.lease = 2;
+    g_strlcpy (route.resource, "ADEC1", sizeof route.resource);
+    route.events = gst_pad_add_probe (pad, EVENT_PROBE_MASK, event_probe, &route, NULL);
+    route.buffers = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, buffer_probe, &route, NULL);
+    arm_on_carrier (&route, pad);
+    g_assert_true (route.restart_pending);
+    push_carrier (source);
+    g_assert_false (route.failed); g_assert_false (route.restart_pending);
+    g_assert_true (route.configured);
+    id = pad_stream_id (pad);
+    g_assert_cmpstr (id, !=, last);
+    g_assert_true (g_str_has_prefix (id, lg_id));
+    g_assert_cmpuint (strlen (id), <, sizeof route.stream_id);
+    g_free (last);
+    last = id;
+  }
+  g_assert_cmpstr (last, ==, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef:1/00001100/lgroute-restart7");
+  g_free (last);
+  unwire (&route, pad, source);
+
   /* 13. A rebuild mid-play restarts too, and only twice: the third gives up. */
   reset (&route);
   graph = after;
