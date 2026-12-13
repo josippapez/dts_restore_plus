@@ -28,10 +28,71 @@
 #      the patch body and forgetting the line counts — with neither.
 #
 # Usage: sh run-tests.sh          (exit 0 = everything passed)
+#        sh run-tests.sh --docker modern|legacy (full host suite in Docker)
 
 set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Docker is optional; the default path below uses the host's own toolchain.
+if [ "$#" -ne 0 ]; then
+  if [ "$#" -ne 2 ] || [ "$1" != --docker ]; then
+    echo "Usage: $0 [--docker modern|legacy]" >&2
+    exit 2
+  fi
+  case "$2" in
+    modern) BASE_IMAGE=ubuntu:24.04; LEGACY=no ;;
+    legacy) BASE_IMAGE=debian/eol:bullseye-slim; LEGACY=yes ;;
+    *) echo "Usage: $0 [--docker modern|legacy]" >&2; exit 2 ;;
+  esac
+
+  ROOT="$(cd "$HERE/../../../.." && pwd)"
+  IMAGE="dts25-host-tests-$2"
+  CTX="$(mktemp -d)"
+  trap 'rm -rf "$CTX"' EXIT
+
+  # Use an empty context, like the production build scripts.
+  docker build --build-arg BASE_IMAGE="$BASE_IMAGE" \
+    -t "$IMAGE" -f - "$CTX" <<'DOCKERFILE_EOF'
+ARG BASE_IMAGE
+FROM $BASE_IMAGE
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get -o APT::Update::Error-Mode=any update && \
+    apt-get install -y --no-install-recommends \
+      build-essential git pkg-config ffmpeg libavformat-dev libavcodec-dev libavutil-dev \
+      libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+      gstreamer1.0-plugins-base linux-libc-dev && \
+    rm -rf /var/lib/apt/lists/*
+DOCKERFILE_EOF
+
+  docker run --rm -i -v "$ROOT:/src:ro" -w /src -e LEGACY="$LEGACY" "$IMAGE" \
+    bash -euo pipefail -s <<'CONTAINER_EOF'
+git config --global --add safe.directory /src
+echo "=== Dependency versions ==="
+pkg-config --modversion glib-2.0 gstreamer-1.0 libavcodec libavformat
+if [ "$LEGACY" = yes ]; then
+  pkg-config --exists "gstreamer-1.0 < 1.20"
+else
+  pkg-config --exists "gstreamer-1.0 >= 1.20"
+fi
+
+LOG="$(mktemp)"
+trap 'rm -f "$LOG"' EXIT
+sh webos25/restore/src/test/run-tests.sh | tee "$LOG"
+
+# dtsddp uses GStreamer < 1.20 and is covered by the legacy environment.
+# No other host-test skip is expected.
+awk -v legacy="$LEGACY" '
+  tolower($1) == "skip" &&
+    !(legacy == "no" && $0 == "skip  Linux, GStreamer 1.14-1.18 and FFmpeg development files required") {
+      print "Unexpected skipped test: " $0
+      failed = 1
+    }
+  END { exit failed }
+' "$LOG"
+CONTAINER_EOF
+  exit 0
+fi
+
 SRC="$HERE/../gstdtsdec.c"
 TRUEHD="$HERE/../../build-truehd.sh"
 [ -f "$TRUEHD" ] || { echo "ERROR: $TRUEHD not found" >&2; exit 1; }
