@@ -554,7 +554,7 @@ test("registry rebuilds scan the plugin folders of the media pipeline", function
   var two = "/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0";
   var three = two + ":/usr/palm/resources/com.webos.resource.media-framework.resource/lib/gstreamer-1.0";
   var local = function (text) {
-    return text.replaceAll("/proc/", dir + "/proc/").replaceAll("/etc/systemd/", dir + "/etc/systemd/").replaceAll("/tmp/", dir + "/");
+    return text.replaceAll("/tmp/", dir + "/").replaceAll("/proc/", dir + "/proc/").replaceAll("/etc/systemd/", dir + "/etc/systemd/");
   };
   var uninstall = fs.readFileSync(path.join(ROOT, "webos25/restore/uninstall.sh"), "utf8");
   var lookup = uninstall.slice(uninstall.indexOf("\nGST_PATH="), uninstall.indexOf("\nCLEAN_REG="));
