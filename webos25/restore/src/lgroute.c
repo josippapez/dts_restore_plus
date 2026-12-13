@@ -760,6 +760,16 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
         route->draining = TRUE;
         return GST_PAD_PROBE_OK;
       }
+      /* The decoder disarms at its EOS while LG's playsink queue still feeds
+       * the sink the stream's last buffers, and the probe outlives the disarm
+       * by a few ms. Those buffers pass, as they do once it is gone: failing
+       * on one left a looped clip decoding core for the rest of its replays,
+       * at three of five ends on a C2. */
+      g_mutex_lock (&route_lock);
+      gboolean disarmed = !route->sink;
+      g_mutex_unlock (&route_lock);
+      if (disarmed)
+        return GST_PAD_PROBE_OK;
       route_fail (route, "carrier arrived before renderer caps");
       return GST_PAD_PROBE_DROP;
     }

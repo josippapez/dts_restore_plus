@@ -769,6 +769,23 @@ static void restart_tests (void)
   g_free (last);
   unwire (&route, pad, source);
 
+  /* 12e. The decoder's EOS disarms the route while LG's playsink queue still
+   * feeds the sink, and a buffer can reach the probe before it is removed. It
+   * passes and fails nothing, so the next replay arms again. */
+  reset (&route);
+  graph = after;
+  wire (&route, &pad, &source);
+  gst_element_set_state (route.sink, GST_STATE_PLAYING);
+  push_carrier (source);
+  push_carrier (source);
+  g_assert_true (route.configured);
+  GstElement *ended = gst_object_ref (route.sink);
+  lgroute_disarm (&route);                          /* the decoder's EOS */
+  g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
+  g_assert_false (route.failed);
+  route.sink = ended;
+  unwire (&route, pad, source);
+
   /* 13. A rebuild mid-play restarts too, and only twice: the third gives up. */
   reset (&route);
   graph = after;
