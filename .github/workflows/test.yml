@@ -1,0 +1,73 @@
+name: Tests
+
+# Host tests run independently of the expensive ARM binary rebuild.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  javascript:
+    name: JavaScript tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '20'
+      - run: node --test webos25/app/service/test/*.test.js
+
+  consistency:
+    name: Consistency checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '20'
+      - run: sh webos25/restore/check-init-sync.sh
+      - run: sh webos25/restore/check-report-sync.sh
+      - run: sh webos25/restore/check-revert-sync.sh
+      - run: node webos25/restore/check-kv-sync.js
+      - run: sh webos25/restore/check-manifest-floor.sh
+      - name: Check app and service versions
+        run: |
+          version=$(node -p "require('./webos25/app/appinfo.json').version")
+          sh webos25/restore/check-app-version.sh "webos25-$version"
+
+  native:
+    name: Native tests / ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [modern, legacy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run host C and GStreamer tests
+        run: sh webos25/restore/src/test/run-tests.sh --docker ${{ matrix.name }}
+
+  kernel:
+    name: Kernel module tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The loader fixtures run on the host. Suites requiring private LG
+      # kernel captures are intentionally skipped by the existing runner.
+      - run: sh webos25/kmod/test/run.sh

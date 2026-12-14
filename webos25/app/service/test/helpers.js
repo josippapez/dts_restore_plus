@@ -70,13 +70,31 @@ function write(file, text, mode) {
 }
 // macOS assesses each new executable on first run (~100 ms); hard links to an already-run inode skip that.
 var stubs = {};
-function exe(file, text) {
-  var body = "#!/bin/sh\n" + text + "\n";
+function exe(file, text, interpreter) {
+  var body = "#!" + (interpreter || "/bin/sh") + "\n" + text + "\n";
   fs.mkdirSync(path.dirname(file), {recursive: true});
   // Overwriting a cached stub would hand its new body to every later link of the old one.
   Object.keys(stubs).forEach(function (b) { if (stubs[b] === file) delete stubs[b]; });
   fs.rmSync(file, {force: true});
   try { fs.linkSync(stubs[body], file); } catch (e) { write(file, body, 0o755); stubs[body] = file; }
+}
+
+// On Linux, LD_TRACE_LOADED_OBJECTS makes the dynamic linker exit before a
+// shell-script loader stub runs. A static interpreter clears it before exec.
+var loaderShell;
+function loaderInterpreter() {
+  if (process.platform !== "linux") return "/bin/sh";
+  if (loaderShell) return loaderShell;
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-loader-shell-"));
+  process.once("exit", function () { fs.rmSync(dir, {recursive: true, force: true}); });
+  var file = path.join(dir, "sh");
+  var result = spawnSync(process.env.CC || "cc", ["-static", "-x", "c", "-", "-o", file], {
+    input: "#include <stdlib.h>\n#include <unistd.h>\nint main(int argc, char **argv) { (void)argc; unsetenv(\"LD_TRACE_LOADED_OBJECTS\"); argv[0] = \"/bin/sh\"; execv(argv[0], argv); return 127; }\n",
+    encoding: "utf8"
+  });
+  assert.equal(result.status, 0, "build static loader fixture interpreter: " + result.stderr);
+  loaderShell = file;
+  return loaderShell;
 }
 
 /* A fixture contains only temporary paths.  Fake commands intentionally fail
@@ -104,7 +122,7 @@ function fixture() {
   exe(path.join(bin, "gst-inspect-1.0"), '[ "$1" = --version ] && { echo "GStreamer 1.18.2"; exit 0; }; [ "${FAIL_INSPECT:-}" = 1 ] && exit 1; if [ -n "${GST_REGISTRY_1_0:-}" ] && [ "$#" -eq 0 ]; then printf registry > "$GST_REGISTRY_1_0" || exit 1; fi; exit 0');
   exe(path.join(bin, "gst-launch-1.0"), '[ "${FAIL_LAUNCH:-}" = 1 ] && exit 1; out=; for a in "$@"; do case "$a" in location=*) out=${a#location=};; esac; done; [ -n "$out" ] || exit 1; dd if=/dev/zero of="$out" bs=100001 count=1 >/dev/null 2>&1');
   exe(path.join(bin, "timeout"), 'shift; exec "$@"');
-  exe(path.join(bin, "stat"), '[ "$1" = -c%s ] && exec /usr/bin/stat -f%z "$2"; exec /usr/bin/stat "$@"');
+  exe(path.join(bin, "stat"), process.platform === "darwin" ? '[ "$1" = -c%s ] && exec /usr/bin/stat -f%z "$2"; exec /usr/bin/stat "$@"' : 'exec /usr/bin/stat "$@"');
   // MISS_DEP reproduces the real shape of an unresolved dependency: the loader
   // SUCCEEDS and reports the missing library in its trace output. FAIL_TRACE is the
   // different case where the loader itself cannot run.
@@ -112,7 +130,7 @@ function fixture() {
     '[ "${MISS_DEP:-}" = 1 ] && { echo "\tlibgstsubtitle-1.0.so.0 => not found"; exit 0; }; ' +
     // TS_MISS_DEP fails the trace for the TS demuxer ONLY: that case must degrade
     // to MP4/MKV, never fail the whole enable.
-    'case "${1:-}" in *libgstmpegtsdemux.so) [ "${TS_MISS_DEP:-}" = 1 ] && { echo "\tlibgstmpegts-1.0.so.0 => not found"; exit 0; };; esac; exit 0');
+    'case "${1:-}" in *libgstmpegtsdemux.so) [ "${TS_MISS_DEP:-}" = 1 ] && { echo "\tlibgstmpegts-1.0.so.0 => not found"; exit 0; };; esac; exit 0', loaderInterpreter());
   [["cp", "/bin/cp"], ["rm", "/bin/rm"], ["rmdir", "/bin/rmdir"], ["mkdir", "/bin/mkdir"], ["mv", "/bin/mv"], ["chmod", "/bin/chmod"], ["ln", "/bin/ln"], ["sed", "/usr/bin/sed"]].forEach(function (entry) {
     exe(path.join(bin, entry[0]), '[ "${FAIL_' + entry[0].toUpperCase() + ':-}" = 1 ] && exit 1; [ -n "${FAIL_' + entry[0].toUpperCase() + '_PATH:-}" ] && { for a in "$@"; do [ "$a" = "$FAIL_' + entry[0].toUpperCase() + '_PATH" ] && exit 1; done; }; exec ' + entry[1] + ' "$@"');
   });

@@ -120,7 +120,8 @@ read_or_graph (const gchar *filename, gchar **contents, gsize *length, GError **
 {
   if (!strcmp (filename, "/proc/self/cmdline")) {
     static const char args[] = "starfish-media-pipeline\0pipeline_process\0-scom.webos.pipeline._p1\0";
-    *contents = g_memdup2 (args, sizeof args - 1);
+    *contents = g_malloc (sizeof args - 1);
+    memcpy (*contents, args, sizeof args - 1);
     *length = sizeof args - 1;
     return TRUE;
   }

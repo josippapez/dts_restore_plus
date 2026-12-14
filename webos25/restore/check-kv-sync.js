@@ -56,7 +56,8 @@ function loadService() {
   var ctx = {
     require: function (n) { return n === "webos-service" ? FakeService : require(n); },
     module: {exports: {}}, exports: {}, Buffer: Buffer, console: console,
-    setTimeout: setTimeout, clearTimeout: clearTimeout, Promise: Promise
+    setTimeout: function (fn, ms) { var t = setTimeout(fn, ms); t.unref(); return t; },
+    clearTimeout: clearTimeout, Promise: Promise
   };
   vm.runInNewContext(src, ctx, {filename: SERVICE});
   return ctx.module.exports;
