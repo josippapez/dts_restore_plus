@@ -110,8 +110,9 @@ test("native DTS on webOS 25 is decided by the compatibility check", function ()
   assert.strictEqual(profileAfterGate({audiodec: "yes", rank: "290", verdict: "unverified"}), "native-dts");
   // An absent DCA rank still reports native DTS when LG's decoder is registered.
   assert.strictEqual(profileAfterGate({audiodec: "yes", rank: "absent", verdict: "unverified", near: "0"}), "native-dts");
-  // Not in the table, LG's decoder at rank 0: the gated native case.
-  assert.strictEqual(profileAfterGate({audiodec: "yes", rank: "0", verdict: "unverified"}), "native-dts-gated");
+  // Not in the table, LG's decoder at rank 0: LG's DTS is off, so the restore profile
+  // and Try anyway stay (the G3 on 43.22.04 in issue #70).
+  assert.strictEqual(profileAfterGate({audiodec: "yes", rank: "0", verdict: "unverified"}), "webos25-armel-gst124");
   // The G3: a verified row keeps the restore profile.
   assert.strictEqual(profileAfterGate({audiodec: "yes", rank: "0", verdict: "verified"}), "webos25-armel-gst124");
   // Same stock plugins as a verified TV, another model: keeps it, so Try anyway is offered.

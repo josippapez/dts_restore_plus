@@ -306,7 +306,8 @@ esac
 # is registered. Use the native DTS heuristic for the remaining profiles.
 # Keep this fallback in sync with the app's DETECT_PROBE. The app then reports a
 # webOS 25 set with dts_audiodec as native DTS unless its compatibility check
-# matches the TV; this report has no verified table, so it stops here.
+# matches the TV or avdec_dca is at rank 0; this report has no verified table, so
+# it stops here.
 case "$PROFILE" in
   webos22-o22-gst118|webos22-o22-c2-diagnostic|webos25-armel-gst124) ;;
   *)
