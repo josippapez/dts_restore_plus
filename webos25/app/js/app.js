@@ -150,6 +150,8 @@
     if (profile === "webos25-armel-gst124") {
       var cont = !!s.containersActive;
       setVal("stContainers", cont ? "MP4 / TS / M2TS active" : "inactive", cont ? "ok" : "off");
+      // HDR10 is what LG's own player does with profile 7, so it isn't a fault.
+      setVal("stP7", s.p7DolbyVision ? "Dolby Vision" : "HDR10, as LG plays it", s.p7DolbyVision ? "ok" : "");
     } else if (profile === "webos22-o22-gst118" || s.ownerMarker) {
       var c2cont = !!s.containersActive;
       // TS/M2TS is optional on C2: the demuxer only binds when it stages and its
@@ -158,8 +160,10 @@
         ? (s.tsBound ? "MP4 / TS / M2TS active" : "MP4 active (TS/M2TS unavailable)")
         : "MP4 only (inactive)";
       setVal("stContainers", c2label, c2cont ? "ok" : "off");
+      setVal("stP7", "n/a");
     } else {
       setVal("stContainers", "n/a");
+      setVal("stP7", "n/a");
     }
 
     if (!supported) {

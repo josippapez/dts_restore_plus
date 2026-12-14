@@ -603,6 +603,13 @@ existing sample-index memory limit while preserving declared sync points.
 
 ## Dolby Vision profile 7 (MKV and MP4)
 
+**Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
+in MKV and MP4. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
+library (`/usr/lib/librpu_m.so`) we have tested. Everywhere else, and on any TV with the app
+turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
+one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
+added, open an issue with the app's full report, which includes that library's hash.
+
 Stock LG `matroskademux` plays a Dolby Vision **profile 7** MKV (UHD Blu-ray) as plain
 HDR10: it returns early with *"Dolby Vision profile 7 is not supported, but can play as
 HDR10"*. `build-demux.sh` rebuilds `libgstmatroska.so` from LG's webOS-25 source with that

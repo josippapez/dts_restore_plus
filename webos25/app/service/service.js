@@ -263,6 +263,8 @@ var W25_DMX_DEST    = "/var/lib/webosbrew/demux25";
 var W25_ISO_LIVE    = "/usr/lib/gstreamer-1.0/libgstisomp4.so";
 var W25_TSD_LIVE    = "/usr/lib/gstreamer-1.0/libgstmpegtsdemux.so";
 var W25_MKV_LIVE    = "/usr/lib/gstreamer-1.0/libgstmatroska.so";
+// The boot script writes this once our P7 parser is bound; without it P7 plays as HDR10.
+var W25_P7_DV       = "/run/dts25/p7-dv";
 /* awk programs that generate the two overrides (same logic as install.sh;
  * written to the TV via base64 heredoc + run with `awk -f` to avoid any
  * shell quoting hazard). Author constants only -- nothing caller-supplied. */
@@ -4186,6 +4188,7 @@ function w25StatusProbe() {
     'echo "ISOBIND=$(grep -c " ' + W25_ISO_LIVE + ' " /proc/mounts 2>/dev/null)"',
     'echo "TSDBIND=$(grep -c " ' + W25_TSD_LIVE + ' " /proc/mounts 2>/dev/null)"',
     'echo "MKVBIND=$(grep -c " ' + W25_MKV_LIVE + ' " /proc/mounts 2>/dev/null)"',
+    'echo "P7DV=$([ -f ' + W25_P7_DV + ' ] && echo 1 || echo 0)"',
     'echo "DMXSTAGED=$([ -f ' + W25_DMX_DEST + '/libgstisomp4.so ] && [ -f ' + W25_DMX_DEST + '/libgstmpegtsdemux.so ] && echo 1 || echo 0)"',
     // The boot hook rewrites stock.fp on EVERY run, so "mtime older than boot"
     // means the hook has not run yet this boot. Read all three clocks in one
@@ -4478,6 +4481,7 @@ service.register("status", function (message) {
         base.isomp4Bound = isobind;
         base.mpegtsBound = tsdbind;
         base.matroskaBound = parseInt(kv.MKVBIND, 10) > 0;   // Dolby Vision profile 7 MKV
+        base.p7DolbyVision = kv.P7DV === "1";
         base.demuxPayloadStaged = kv.DMXSTAGED === "1";
         base.containersActive = hook && isobind && tsdbind;   // mp4/ts/m2ts DTS
         // The registry is regenerated + COPIED over the media path (not bind-mounted),

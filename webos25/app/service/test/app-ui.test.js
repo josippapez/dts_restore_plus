@@ -326,6 +326,16 @@ test("Up picks the button just above over a farther one that lines up", async fu
   }, "stepper", 38), "details");
 });
 
+test("profile 7 reads as Dolby Vision while our parser is on, and as LG plays it otherwise", async function () {
+  var src = fs.readFileSync(path.join(APPDIR, "service", "service.js"), "utf8");
+  assert.ok(src.includes('base.p7DolbyVision = kv.P7DV === "1"'));
+  assert.ok(src.includes('echo "P7DV=$([ -f \' + W25_P7_DV + \' ] && echo 1 || echo 0)"'));
+  assert.ok(src.includes('"P7_DV=/run/dts25/p7-dv"') && src.includes('var W25_P7_DV       = "/run/dts25/p7-dv"'));
+  assert.strictEqual((await render(Object.assign(fx("w25-c5"), { p7DolbyVision: true }))).els.stP7.textContent, "Dolby Vision");
+  assert.strictEqual((await render(Object.assign(fx("w25-c5"), { p7DolbyVision: false }))).els.stP7.textContent, "HDR10, as LG plays it");
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.stP7.textContent, "n/a");
+});
+
 test("the DTS tile warns about noise on webOS 26 only", async function () {
   for (var v of ["11.2.0", "11.0.1"]) {
     var on = (await render(Object.assign(fx("w25-c5"), { webosVersion: v, passthroughOutput: "external_arc passThrough" }))).els;
