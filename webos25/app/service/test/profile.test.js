@@ -453,6 +453,9 @@ test("the optional Profile 7 parser requires a verified native library and a wor
   try {
     var defaults = { MYPARSE: staged, LGPARSE: stock, NATIVE_HASH: verifiedHash, TRACE_OUTPUT: "", TRACE_STATUS: "0" };
     assert.strictEqual(sh(script, defaults).status, 0);
+    // The C2 43.22.27 / G3 43.22.04 / C4 43.21.96 build (issue #83).
+    var webos26Hash = "0b9a2d14c354a4219eac35520270b7713bf1450e402adaa1007c60e0737cf39a";
+    assert.strictEqual(sh(script, Object.assign({}, defaults, { NATIVE_HASH: webos26Hash })).status, 0);
     [
       { MYPARSE: path.join(dir, "missing.so") },
       { LGPARSE: path.join(dir, "missing.so") },

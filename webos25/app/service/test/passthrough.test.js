@@ -687,6 +687,26 @@ test("the verified set covers the B5 OLED48B5PUA on firmware 43.22.72", function
   assert.strictEqual(r.stdout.trim(), "verified|LG B5 OLED48B5PUA (firmware 43.22.72, GStreamer 1.24.10)", r.stderr);
 });
 
+test("the verified set covers the C4, G3 and C2 on webOS 26 and the B3 on 33.31.75", function () {
+  var webos26 = "M_LIBAV=b6bd548d7ce362613fff6674a4556b85 M_ISOMP4=fc669a9c2b03581fcb2f88654129989d M_MPEGTS=45eade4fe51301b9b736fe6789669018";
+  [
+    ["OLED77C47LA.DVSQLJP", webos26, "LG C4 OLED77C47LA (firmware 43.21.96, GStreamer 1.24.10)"],
+    ["OLED77G36LA", webos26, "LG G3 OLED77G36LA (firmware 43.22.04, GStreamer 1.24.10)"],
+    ["OLED48C24LA", webos26, "LG C2 OLED48C24LA (firmware 43.22.27, GStreamer 1.24.10)"],
+    ["OLED55B33LA", "M_LIBAV=73e01f3d1ed9d9feb95f1260bfdda2f9 M_ISOMP4=cf4d9bb9e3c3ad83f1a75a399d2f0b93 M_MPEGTS=772fb3b29e224423035eec9e93615b23",
+      "LG B3 OLED55B33LA (webOS 10.3.2, GStreamer 1.24.0)"]
+  ].forEach(function (tv) {
+    var script = [
+      initFn("w25_fp_differs"), initFn("w25_verdict"),
+      "w25_fp_get() { :; }", "w25_product_id() { echo " + tv[0] + "; }",
+      "GST_MM_NOW=1.24 " + tv[1],
+      "w25_verdict", 'echo "$VERDICT|$LABEL"'
+    ].join("\n");
+    var r = sh(script);
+    assert.strictEqual(r.stdout.trim(), "verified|" + tv[2], r.stderr);
+  });
+});
+
 test("HD sink allowlist accepts exact tested hashes only", function () {
   var fn = initFn("w25_pt_sink_verified");
   var known = "90dba3ef32704ce4096bf1e6045d2879d0c2192d507bc04d1e8e98437f420a43";

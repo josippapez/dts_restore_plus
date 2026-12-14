@@ -148,7 +148,9 @@ EXPECT_GST=1.24
 #   77 turning "Show DTS tracks in apps" off writes an "off" line for the app, and
 #      self-heal reverts edidType, the eim hook and our DTS:X file when the app is gone.
 #   78 the DTS-HD module loads on 6.12.44-352 (webOS 26) without Try anyway.
-W25_GATE_VERSION=78
+#   79 verified sets for the C4, G3 and C2 on webOS 26 (43.21.96, 43.22.04, 43.22.27) and
+#      the B3 OLED55B33LA on 33.31.75; the P7 parser accepts their librpu_m.so.
+W25_GATE_VERSION=79
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -664,6 +666,17 @@ w25_verdict() {
 # Player. The bundled TrueHD MKV gave noise and no picture from the app's Play button.
 # Decoding only: the eARC module does not load on this Realtek kernel.
 1.24|4626c50fefd51be7df5ecef78241eab3|61cd58e420b151d168d8a53ac0a71c0e|ab6f349937c03ba95d0ebcfcb0d625e1|OLED*B5*|LG B5 OLED48B5PUA (firmware 43.22.72, GStreamer 1.24.10)
+# C4, G3 and C2 on webOS 26: the same stock builds of all three plugins on each (owner
+# reports). An OLED77C47LA on 43.21.96 played DTS and TrueHD decoded and to a receiver (#73).
+# An OLED77G36LA on 43.22.04 sent DTS-HD and TrueHD Atmos to a Denon (#70). An OLED48C24LA
+# on 43.22.27 sent DTS and TrueHD to a soundbar and played DTS in Moonfin (#74).
+1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*C4*|LG C4 OLED77C47LA (firmware 43.21.96, GStreamer 1.24.10)
+1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*G3*|LG G3 OLED77G36LA (firmware 43.22.04, GStreamer 1.24.10)
+1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*C2*|LG C2 OLED48C24LA (firmware 43.22.27, GStreamer 1.24.10)
+# B3 on webOS 10.3.2 (firmware 33.31.75): the same stock plugins as the UR7500 row. An
+# OLED55B33LA passed the self-tests after opting in, played DTS-HD and TrueHD, and sent DTS
+# to a receiver over optical (#85).
+1.24|73e01f3d1ed9d9feb95f1260bfdda2f9|cf4d9bb9e3c3ad83f1a75a399d2f0b93|772fb3b29e224423035eec9e93615b23|OLED*B3*|LG B3 OLED55B33LA (webOS 10.3.2, GStreamer 1.24.0)
 W25_SETS
   [ "$VERDICT" = verified ] && return 0
   # A hash match on an untested model leaves VERDICT=unverified + CANFORCE=1 and must
@@ -750,6 +763,9 @@ w25_p7_parser_ready() {
   p7_hash=$(sha256sum /usr/lib/librpu_m.so 2>/dev/null)
   case "${p7_hash%% *}" in
     a7434cf3b77c46be2d806e17bf38bfaeacfa51decec6fc64ee75089707827c83) ;;
+    # C2 43.22.27, G3 43.22.04 and C4 43.21.96: same ABI and parser size, P7 shown as
+    # Dolby Vision on the C2 (#83).
+    0b9a2d14c354a4219eac35520270b7713bf1450e402adaa1007c60e0737cf39a) ;;
     *) w25_log "P7 parser skipped: unrecognized native RPU library"; return 1 ;;
   esac
   if ! p7_deps=$(LD_LIBRARY_PATH="$MYLIBS" LD_TRACE_LOADED_OBJECTS=1 "$LD_SO" "$MYPARSE" 2>&1) ||
