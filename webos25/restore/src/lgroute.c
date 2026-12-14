@@ -498,11 +498,23 @@ static void route_fail (LgRoute *route, const gchar *reason)
   lgroute_log ("failed, decoding instead: %s", reason);
 }
 
+/* Accept the exact carrier with or without the TrueHD Atmos flag. */
+static gboolean caps_match_carrier (const GstCaps *caps)
+{
+  GstCaps *carrier = lgroute_carrier_caps ();
+  gboolean same = caps && gst_caps_is_equal (caps, carrier);
+  if (caps && !same) {
+    gst_caps_set_simple (carrier, "atmos", G_TYPE_BOOLEAN, TRUE, NULL);
+    same = gst_caps_is_equal (caps, carrier);
+  }
+  gst_caps_unref (carrier);
+  return same;
+}
+
 static gboolean pad_has_carrier (GstPad *pad)
 {
-  GstCaps *current = pad ? gst_pad_get_current_caps (pad) : NULL, *carrier = lgroute_carrier_caps ();
-  gboolean same = current && gst_caps_is_equal (current, carrier);
-  gst_caps_unref (carrier);
+  GstCaps *current = pad ? gst_pad_get_current_caps (pad) : NULL;
+  gboolean same = caps_match_carrier (current);
   if (current) gst_caps_unref (current);
   return same;
 }
@@ -671,10 +683,9 @@ static GstPadProbeReturn event_probe (GstPad *pad, GstPadProbeInfo *info, gpoint
       lgroute_log ("flush, converter %s %s", route->converter, converter_present (route) ? "present" : "gone");
   }
   if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
-    GstCaps *caps = NULL, *carrier = lgroute_carrier_caps ();
+    GstCaps *caps = NULL;
     gst_event_parse_caps (event, &caps);
-    gboolean is_carrier = gst_caps_is_equal (caps, carrier);
-    gst_caps_unref (carrier);
+    gboolean is_carrier = caps_match_carrier (caps);
     if (!is_carrier) {
       /* The earlier stream's own caps, queued like its buffers. */
       if (route->waiting)

@@ -110,33 +110,6 @@ rears.
 
 - Rebuilding LG's closed `lgaudiosink` / `lxaudiodec` / `liblxa` / audio HAL.
 
-## The related question, now settled: the "Dolby Atmos" / "DTS:X" badge
-
-Investigated 2026-08-19 on the same C5, because it is the question users actually
-ask: *AC-3 content shows an Atmos badge and DTS/TrueHD content does not — can that
-be fixed?* **No, and for a sharper reason than passthrough.**
-
-**An AVR is not involved.** The badge appears with **TV speakers only** and no AVR
-attached, so this is not an eARC/EDID question at all — LG renders the objects
-internally. (An earlier assumption that the badge required an AVR was wrong.)
-
-The badge is produced by **`libgstlgaudiodec.so`**, LG's native audio decoder
-element, and it is the only component with an Atmos codepath:
-`LGADEC_CODEC_EAC3_ATMOS`, `LGADEC_CODEC_AC4_ATMOS`, `INPUT_STREAM_ATMOS` /
-`INPUT_STREAM_NON_ATMOS`, `atmos_decoding`, `isAtmos`, `lgadec_get_atmos`. Its sink
-caps are:
-
-```
-audio/x-ac3  x-ac4  x-adpcm  x-alaw  x-eac3  x-flac  x-iamf  x-lpcm  x-lpcm-1
-x-mulaw  x-opus  x-private-lg-lpcm  x-private-ts-lpcm  x-private1-ac3
-x-private1-lpcm  x-private2-lpcm  x-raw  x-vorbis  x-wma
-```
-
-**No `audio/x-dts`. No `audio/x-true-hd`.** Only E-AC-3 and AC-4 have Atmos enums at
-all. So object audio can never reach the one element able to badge or render it, and
-DTS:X / TrueHD-Atmos are structurally excluded — independently of the sink-caps
-problem above.
-
 ## "Can we just re-enable the TV's native DTS, or port a C4's?" — no, settled
 
 Asked because the 2024 sets (C4/G4/M4/T4) keep full native DTS while the 2025 sets
@@ -226,7 +199,3 @@ inaudible until an AVR is attached over eARC.
 3. `strings` the SoC audio driver / `libAudioResources.so` for the
    `src_codec_ext_type_t` → output-mode mapping table — that table (or a driver
    ioctl), not a config file, is the true gate.
-
-**Bottom line:** the Atmos/DTS:X badge on the TV is out of reach — LG's only
-Atmos-capable decoder does not accept DTS or TrueHD input at all. With full DTS-HD
-passthrough an eARC receiver renders DTS:X itself.
