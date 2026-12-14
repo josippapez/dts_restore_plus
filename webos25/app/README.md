@@ -611,7 +611,7 @@ The boot-script side is `restore/init_dts25.sh`.
   - **DTS-HD and TrueHD** (webOS 25) also writes the `passthrough-hd` flag. Needs eARC,
     Digital Sound Output on Pass Through, and an LG audio sink build on the tested list.
     From Off the app turns passthrough on first, then HD.
-  - **DTS-HD** (C1, firmware 03.53.45) calls `setHd44Passthrough`. It loads a kernel
+  - **DTS-HD** (C1, firmware 03.53.45 or webOS 6.4.0's 03.41.05) calls `setHd44Passthrough`. It loads a kernel
     module that stays until the TV restarts, so it takes a second press.
   - **Full-rate DTS-HD (experimental)**, a switch shown while the C1 sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets

@@ -670,6 +670,8 @@ burst was dropped. A 96/24 Master Audio track was not tried.
 With the app's **Full-rate DTS-HD** switch (app 2.92.2), HBR ran on an OLED77C1PUB (03.53.45)
 with a Denon: the receiver showed DTS-HD MSTR on over a dozen DTS-HD MA films, and the route
 log counted no bad, dropped or lost frames. 96/24 Master Audio tracks played fine too.
+An OLED55C1RLA on firmware 03.41.05 (webOS 6.4.0, kernel built Nov 20 2024) played DTS-HD MA
+and DTS:X at full rate over eARC to a soundbar, switching from and back to AC-3 included (#72).
 
 ## In the app
 
