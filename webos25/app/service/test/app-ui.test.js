@@ -336,6 +336,12 @@ test("profile 7 reads as Dolby Vision while our parser is on, and as LG plays it
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.stP7.textContent, "n/a");
 });
 
+test("Show DTS tracks warns that webOS 26 web apps can't see it, on webOS 26 only", async function () {
+  var w26 = (await render(fx("w25-g5-webos26"))).els;
+  assert.strictEqual(w26.appDtsNote.hidden, false);
+  assert.strictEqual((await render(fx("w25-c5"))).els.appDtsNote.hidden, true);
+});
+
 test("the DTS tile warns about noise on webOS 26 only", async function () {
   for (var v of ["11.2.0", "11.0.1"]) {
     var on = (await render(Object.assign(fx("w25-c5"), { webosVersion: v, passthroughOutput: "external_arc passThrough" }))).els;

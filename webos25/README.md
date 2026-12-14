@@ -230,6 +230,10 @@ over `luna://com.webos.service.config`), and Kodi uses the same key for
 `SupportsDTS()`. On a C5 it reads `TrueHD`, so DTS tracks never appear even with
 the patch active and working.
 
+On webOS 26, LG's config service refuses `tv.model.edidType` to web apps (error -6,
+seen on a G5 on 43.21.77), so the opt-in can't reach apps that run as web pages there.
+The app says so under the switch on webOS 26.
+
 The app's **Show DTS tracks in apps** card flips it to `TrueHD+dts`, or to `ac3+dts` on
 sets that report `ac3` (a UR7500 does). It is deliberately **not** part of Enable and
 defaults to off.

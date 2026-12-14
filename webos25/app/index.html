@@ -400,7 +400,8 @@
             <button id="appDts" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-appdts" disabled>
               <span class="sw__text">
                 <span id="h-appdts" class="sw__title">Show DTS tracks in apps <span class="tag">Experimental</span></span>
-                <span class="sw__desc">Makes Stremio and Kodi offer DTS tracks. Reopen the app after. Jellyfin doesn't use this: turn on Enable DTS (DCA) in its Playback settings.</span>
+                <span class="sw__desc">Tells apps the TV plays DTS, so apps that check, like Stremio and Kodi, offer DTS tracks. Reopen the app after. Jellyfin doesn't check: turn on Enable DTS (DCA) in its Playback settings.</span>
+                <span id="appDtsNote" class="sw__desc" hidden>On webOS 26, LG blocks web apps from checking, so it may do nothing for them.</span>
                 <span id="sAppDts" class="sw__state"></span>
               </span>
               <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>

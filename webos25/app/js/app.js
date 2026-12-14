@@ -260,6 +260,7 @@
     // Showing DTS tracks in apps: webOS 25 only, and shown only there so the card
     // does not advertise a switch the C2/G2 path cannot honour.
     $("cardAppDts").hidden = !canW25Test;
+    $("appDtsNote").hidden = !V.isWebos26(s);
     setSwitch("appDts", s.appDtsActive === true, !canW25Test);
     setVal("sEdidType", s.edidType || "None");
     var appDtsText = s.appDtsActive

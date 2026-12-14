@@ -611,6 +611,7 @@
     reportText: reportText,
     codecsFor: codecsFor,
     dtsxText: dtsxText,
+    isWebos26: isWebos26,
     DISPLAY: DISPLAY,
     SKIP: SKIP
   };
