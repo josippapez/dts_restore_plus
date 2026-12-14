@@ -554,8 +554,15 @@ static gboolean restart_wanted (LgRoute *route, const gchar *why)
   return TRUE;
 }
 
+#define RESTART_TAG "/lgroute-restart"
+
 /* A new stream id is what makes LG's sink close, reopen and restart the
- * renderer; event_probe sees it too and redoes our setup on the next buffer. */
+ * renderer; event_probe sees it too and redoes our setup on the next buffer.
+ * The id is the stream's own, cut at our tag, with the number after the one
+ * the pad holds. A replay arms with our last restart's id still on the pad:
+ * built on it, the tags nested until the 100-byte cut sent the same id twice.
+ * On a C2 the fifth play of a looped clip then kept LG's renderer, which
+ * played the carrier three times too slowly. */
 static gboolean restart_renderer (LgRoute *route)
 {
   g_mutex_lock (&route_lock);
@@ -564,7 +571,11 @@ static gboolean restart_renderer (LgRoute *route)
   if (!pad)
     return FALSE;
   route->restart_pending = FALSE;
-  gchar *id = g_strdup_printf ("%.100s/lgroute-restart%u", route->stream_id, ++route->restarts);
+  route->restarts++;
+  const gchar *tag = strstr (route->stream_id, RESTART_TAG);
+  gsize base = tag ? (gsize) (tag - route->stream_id) : strlen (route->stream_id);
+  guint number = tag ? (guint) g_ascii_strtoull (tag + strlen (RESTART_TAG), NULL, 10) : 0;
+  gchar *id = g_strdup_printf ("%.*s" RESTART_TAG "%u", (int) MIN (base, 100), route->stream_id, number + 1);
   gboolean sent = gst_pad_send_event (pad, gst_event_new_stream_start (id));
   g_free (id);
   gst_object_unref (pad);
@@ -749,6 +760,16 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
         route->draining = TRUE;
         return GST_PAD_PROBE_OK;
       }
+      /* The decoder disarms at its EOS while LG's playsink queue still feeds
+       * the sink the stream's last buffers, and the probe outlives the disarm
+       * by a few ms. Those buffers pass, as they do once it is gone: failing
+       * on one left a looped clip decoding core for the rest of its replays,
+       * at three of five ends on a C2. */
+      g_mutex_lock (&route_lock);
+      gboolean disarmed = !route->sink;
+      g_mutex_unlock (&route_lock);
+      if (disarmed)
+        return GST_PAD_PROBE_OK;
       route_fail (route, "carrier arrived before renderer caps");
       return GST_PAD_PROBE_DROP;
     }
