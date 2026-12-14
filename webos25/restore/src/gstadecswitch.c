@@ -222,12 +222,8 @@ gst_adecswitch_is_decproxy (GstElement * element)
  * as often as LG writes that pair. The call is the one lgroute.c makes for its
  * carrier.
  *
- * TrueHD gets the same correction, on the native ES route only. LG can label a
- * TrueHD Atmos track "true-hd" with immersive "none". truehdmat reads Atmos
- * from the stream's major sync and posts
- * "truehdmat-profile" once the route carries the bitstream; the label is then
- * corrected toward that report (gst_adecswitch_handle_message). A new stream
- * or a fallback to decoding ends the correction.
+ * TrueHD Atmos is advertised by the MAT carrier caps instead. Keep the
+ * original AC-3 / E-AC-3 correction, but do not poll or rewrite TrueHD labels.
  * ------------------------------------------------------------------------- */
 #ifndef LUNA_SEND
 #define LUNA_SEND "/usr/bin/luna-send"
@@ -1047,18 +1043,12 @@ gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer da
     return GST_PAD_PROBE_OK;
   gst_event_parse_caps (event, &caps);
   factory = gst_adecswitch_factory_for_caps (caps);
-  /* Identical TrueHD CAPS do not reset the decoder's reported profile. */
-  if (!(self->decoder && !self->truehd_fallback
-          && !g_strcmp0 (factory, "truehdmat")
-          && !g_strcmp0 (self->decoder_factory, factory)
-          && self->caps && gst_caps_is_equal (self->caps, caps))) {
-    gint serial = g_atomic_int_add (&self->label_serial, 1) + 1;
+  gint serial = g_atomic_int_add (&self->label_serial, 1) + 1;
 
-    if (!g_strcmp0 (factory, DECPROXY_FACTORY))
-      gst_adecswitch_check_label (self, serial,
-          (AudioLabel) { AUDIO_CODEC_AC3, ATMOS_PRESENT },
-          (AudioLabel) { AUDIO_CODEC_EAC3, ATMOS_PRESENT });
-  }
+  if (!g_strcmp0 (factory, DECPROXY_FACTORY))
+    gst_adecswitch_check_label (self, serial,
+        (AudioLabel) { AUDIO_CODEC_AC3, ATMOS_PRESENT },
+        (AudioLabel) { AUDIO_CODEC_EAC3, ATMOS_PRESENT });
   if (self->caps && gst_caps_is_equal (self->caps, caps)
       && !g_strcmp0 (factory, "truehdmat")
       && !g_strcmp0 (self->decoder_factory, "avdec_truehd"))
@@ -1075,27 +1065,12 @@ gst_adecswitch_handle_message (GstBin *bin, GstMessage *message)
 {
   GstAdecSwitch *self = GST_ADECSWITCH (bin);
   if (GST_MESSAGE_TYPE (message) == GST_MESSAGE_ELEMENT
-      && gst_message_has_name (message, "truehdmat-profile")
-      && self->decoder && GST_MESSAGE_SRC (message) == GST_OBJECT (self->decoder)) {
-    gboolean atmos;
-    /* Ours alone: during a fallback it is dropped, never left for LG's bus. */
-    if (!g_strcmp0 (self->decoder_factory, "truehdmat") && !self->truehd_fallback
-        && gst_structure_get_boolean (gst_message_get_structure (message), "atmos", &atmos)) {
-      gint serial = g_atomic_int_add (&self->label_serial, 1) + 1;
-      gst_adecswitch_check_label (self, serial,
-          (AudioLabel) { AUDIO_CODEC_TRUEHD, atmos ? ATMOS_ABSENT : ATMOS_PRESENT },
-          (AudioLabel) { AUDIO_CODEC_TRUEHD, atmos ? ATMOS_PRESENT : ATMOS_ABSENT });
-    }
-    gst_message_unref (message);
-    return;
-  }
-  if (GST_MESSAGE_TYPE (message) == GST_MESSAGE_ELEMENT
       && gst_message_has_name (message, "truehdmat-fallback")
       && self->decoder && GST_MESSAGE_SRC (message) == GST_OBJECT (self->decoder)
       && self->caps) {
     /* Switch before dispatching the next input, after handle_frame returned. */
     self->truehd_fallback = TRUE;
-    /* Stop correcting the native ES label when falling back to decoding. */
+    /* Cancel any outstanding label correction on fallback. */
     g_atomic_int_inc (&self->label_serial);
     gst_message_unref (message);
     return;

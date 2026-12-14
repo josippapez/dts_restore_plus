@@ -2171,8 +2171,7 @@ typedef struct {
   GstDtsDec parent;
   gint pending;
   gboolean synced;
-  AtmosState atmos_state;
-  AtmosState reported_atmos_state;
+  AtmosState caps_atmos_state;
 } GstTruehdMat;
 typedef struct { GstDtsDecClass parent; } GstTruehdMatClass;
 G_DEFINE_TYPE (GstTruehdMat, gst_truehd_mat, GST_TYPE_DTSDEC)
@@ -2184,8 +2183,7 @@ gst_truehd_mat_start (GstAudioDecoder * decoder)
   GstDtsDec *dts = GST_DTSDEC (decoder);
   self->pending = 0;
   self->synced = FALSE;
-  self->atmos_state = ATMOS_UNKNOWN;
-  self->reported_atmos_state = ATMOS_UNKNOWN;
+  self->caps_atmos_state = ATMOS_UNKNOWN;
   dts->pt_output_ok = TRUE;
   lgroute_init (&dts->hd_route, GST_ELEMENT (dts));
   return TRUE;
@@ -2202,26 +2200,13 @@ gst_truehd_mat_stop (GstAudioDecoder * decoder)
 static gboolean
 gst_truehd_mat_set_format (GstAudioDecoder * decoder, GstCaps * caps)
 {
-  GstTruehdMat *self = (GstTruehdMat *) decoder;
   gint rate = 0;
-  self->atmos_state = ATMOS_UNKNOWN;
-  self->reported_atmos_state = ATMOS_UNKNOWN;
+  (void) decoder;
   if (gst_structure_has_field (gst_caps_get_structure (caps, 0), "rate")
       && (!gst_structure_get_int (gst_caps_get_structure (caps, 0), "rate", &rate)
           || (rate != 48000 && rate != 96000 && rate != 192000)))
     return FALSE;
   return TRUE;
-}
-
-static gboolean
-gst_truehd_mat_sink_event (GstAudioDecoder * decoder, GstEvent * event)
-{
-  GstTruehdMat *self = (GstTruehdMat *) decoder;
-  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START) {
-    self->atmos_state = ATMOS_UNKNOWN;
-    self->reported_atmos_state = ATMOS_UNKNOWN;
-  }
-  return GST_AUDIO_DECODER_CLASS (gst_truehd_mat_parent_class)->sink_event (decoder, event);
 }
 
 static GstFlowReturn
@@ -2262,27 +2247,17 @@ gst_truehd_mat_fallback (GstAudioDecoder * decoder)
   return gst_audio_decoder_finish_frame (decoder, NULL, result);
 }
 
-/* Preserve the PCM carrier's routing label. Report only a known, changed
- * profile when the native ES route is ready and not suppressing the carrier. */
-static void
-gst_truehd_mat_report_profile (GstTruehdMat * self)
+static gboolean
+gst_truehd_mat_set_caps (GstAudioDecoder * decoder, AtmosState state)
 {
-  GstDtsDec *dts = GST_DTSDEC (self);
-  const LgRoute *route = &dts->hd_route;
-
-  if (self->atmos_state == ATMOS_UNKNOWN
-      || self->atmos_state == self->reported_atmos_state)
-    return;
-
-  if (!route->native_es || !route->unmixed || route->failed
-      || route->slow_windows)
-    return;
-
-  self->reported_atmos_state = self->atmos_state;
-  gst_element_post_message (GST_ELEMENT (dts),
-      gst_message_new_element (GST_OBJECT (dts),
-          gst_structure_new ("truehdmat-profile", "atmos", G_TYPE_BOOLEAN,
-              self->atmos_state == ATMOS_PRESENT, NULL)));
+  GstCaps *caps = lgroute_carrier_caps ();
+  /* LG lgaudiosink reports immersive=ATMOS if the boolean field is readable,
+   * even when its value is FALSE. Omit the field for non-Atmos TrueHD. */
+  if (state == ATMOS_PRESENT)
+    gst_caps_set_simple (caps, "atmos", G_TYPE_BOOLEAN, TRUE, NULL);
+  gboolean ok = gst_audio_decoder_set_output_caps (decoder, caps);
+  gst_caps_unref (caps);
+  return ok;
 }
 
 static GstFlowReturn
@@ -2295,8 +2270,6 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
   guint8 *data = NULL;
   gint size, result;
   AtmosState state;
-  GstFlowReturn flow;
-  gboolean carrier;
   GstBuffer *output;
 
   if (!input) {
@@ -2308,8 +2281,7 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
     return GST_FLOW_OK;
   }
   if (!dts->spdif || dts->hd_route.failed) {
-    if (dts->hd_route.failed || !gst_dtsdec_hd_open (dts, AV_CODEC_ID_TRUEHD)
-        || (!dts->hd_route.configured && !gst_dtsdec_hd_set_caps (dts)))
+    if (dts->hd_route.failed || !gst_dtsdec_hd_open (dts, AV_CODEC_ID_TRUEHD))
       return gst_truehd_mat_fallback (decoder);
   }
   if (!gst_buffer_map (input, &map, GST_MAP_READ))
@@ -2331,8 +2303,18 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
     }
   }
   state = truehd_atmos_profile (map.data, map.size);
-  if (state != ATMOS_UNKNOWN)
-    self->atmos_state = state;
+  /* Unknown profiles must not overwrite advertised caps. */
+  if (self->caps_atmos_state == ATMOS_UNKNOWN
+      || (state != ATMOS_UNKNOWN && state != self->caps_atmos_state)) {
+    AtmosState caps_state = state == ATMOS_PRESENT ? ATMOS_PRESENT : ATMOS_ABSENT;
+    if (!gst_truehd_mat_set_caps (decoder, caps_state)) {
+      gst_buffer_unmap (input, &map);
+      return gst_truehd_mat_fallback (decoder);
+    }
+    self->caps_atmos_state = caps_state;
+    lgroute_log ("truehd: MAT carrier caps %s Atmos",
+        caps_state == ATMOS_PRESENT ? "with" : "without");
+  }
   if (avio_open_dyn_buf (&dts->spdif->pb) < 0) {
     gst_buffer_unmap (input, &map);
     return GST_FLOW_ERROR;
@@ -2357,14 +2339,10 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
   dts->pt_output_ok = dts->pt_output_ok && gst_dtsdec_passthrough_allowed (dts);
   if (!dts->pt_output_ok)
     gst_buffer_memset (output, 0, 0, size);
-  carrier = dts->pt_output_ok && dts->hd_silence >= 96000;
   gst_dtsdec_hd_lead (dts, output);
   result = self->pending;
   self->pending = 0;
-  flow = gst_audio_decoder_finish_frame (decoder, output, result);
-  if (flow == GST_FLOW_OK && carrier)
-    gst_truehd_mat_report_profile (self);
-  return flow;
+  return gst_audio_decoder_finish_frame (decoder, output, result);
 }
 
 static void
@@ -2375,8 +2353,6 @@ gst_truehd_mat_flush (GstAudioDecoder * decoder, gboolean hard)
   (void) hard;
   self->pending = 0;
   self->synced = FALSE;
-  self->atmos_state = ATMOS_UNKNOWN;
-  self->reported_atmos_state = ATMOS_UNKNOWN;
   /* Seeking resets MAT accumulation, not the already configured renderer. */
   avformat_free_context (dts->spdif);
   dts->spdif = NULL;
@@ -2408,7 +2384,6 @@ gst_truehd_mat_class_init (GstTruehdMatClass * klass)
   decoder->stop = gst_truehd_mat_stop;
   decoder->set_format = gst_truehd_mat_set_format;
   decoder->parse = gst_truehd_mat_parse;
-  decoder->sink_event = gst_truehd_mat_sink_event;
   decoder->handle_frame = gst_truehd_mat_handle_frame;
   decoder->flush = gst_truehd_mat_flush;
   decoder->getcaps = gst_truehd_mat_getcaps;
