@@ -169,14 +169,17 @@ bought, and what is therefore permanently out of reach here: DSP-offloaded decod
 and the DTS:X badge with DAP object rendering. (DTS-HD MA lossless was on this list
 until webos25-2.43; `dtsdec` now decodes it in software.)
 
-There *is* a real signalling mechanism, and it is a dead end for us: LG's demuxers
-and parsers set an **`immersive=ATMOS` caps field** (`tsdemux.c:3031/3156/3742/3786`
+LG's demuxers and parsers provide a bitstream signalling mechanism:
+they set an **`immersive=ATMOS` caps field** (`tsdemux.c:3031/3156/3742/3786`
 via `gst_ts_demux_set_caps_for_private_atmos_audio()`, `qtdemux.c:15180`,
 `gstac3parse.c:650`, read back at `gstac3parse.c:960`). But it is set on **bitstream**
 caps for E-AC-3/AC-4 only, feeding the same `lgaudiodec` that will not accept DTS or
 TrueHD. `libgstdecproxy.so` and `libgstcool` contain no `immersive`/`ATMOS` strings.
 The shipped `libavcodec` has **zero** `atmos|OAMD|EMDF|joc` strings, so our decoder
-has no object awareness either.
+has no object awareness either. This limits the decoder path, not Atmos
+notification reporting for passthrough: the MAT carrier uses a separate
+sink caps contract, documented in
+[TrueHD Atmos notification](#truehd-atmos-notification).
 
 What our path *does* deliver, measured: a real `Dolby TrueHD + Dolby Atmos` 7.1 MKV
 decodes to the **full 8-channel bed** (`S32LE 48000 channels=8 mask=0x0c3f`), with no
@@ -191,6 +194,99 @@ rendered; what a DTS:X title's bed decodes to has not been measured.
 terminates at `output_speaker`/`output_hp` with no `OUT_ARC`/`OUTES_ARC`/`MATENC`
 node. So everything folds to 4 channels regardless — any "more channels" upgrade is
 inaudible until an AVR is attached over eARC.
+
+## TrueHD Atmos notification
+
+The previous TrueHD label polling (#63) could produce duplicate Dolby
+notifications on C4 (43.21.96, #90). The MAT carrier can instead advertise
+the detected Atmos profile to LG's sink. This concerns notification
+metadata, not proof of object rendering or lossless transport.
+
+### Caps contract
+
+In the examined webOS 24–26 LG audio sinks, a successfully read
+`atmos` boolean caps field produces `immersive=ATMOS`, regardless of the
+boolean value.
+For non-Atmos content, **omit the field rather than setting it to false**.
+For Atmos content, supply `atmos=(boolean)true`.
+
+The examined component is `/usr/lib/gstreamer-1.0/libgstlgaudiosink.so`.
+
+In `gst_lg_audio_render_event()`, the branch tests the return value of
+`gst_structure_get_boolean()`, not the boolean it reads. Equivalent
+pseudocode (not original LG source):
+
+```c
+if (gst_structure_get_boolean(caps_structure, "atmos", &atmos)) {
+    audio_info.atmos = atmos;
+    gst_structure_set(info, "immersive", G_TYPE_STRING, "ATMOS", NULL);
+} else {
+    audio_info.atmos = FALSE;
+    gst_structure_set(info, "immersive", G_TYPE_STRING, "none", NULL);
+}
+```
+
+| Caps field | Sink media-info immersive value |
+| --- | --- |
+| absent | `none` |
+| boolean `false` | `ATMOS` |
+| boolean `true` | `ATMOS` |
+
+The boolean itself is retained in the internal audio information. This
+finding applies to the examined caps-event path.
+
+### Implementation
+
+`truehd_atmos_profile()` in [`truehd-atmos.h`](../restore/src/truehd-atmos.h)
+uses a valid TrueHD major sync to identify the 16-channel spatial
+presentation (four substreams and the presentation bit), following the
+FFmpeg profile check. Minor syncs, invalid headers and unsupported
+substream counts are unknown observations, not evidence of plain TrueHD.
+
+In [`gstdtsdec.c`](../restore/src/gstdtsdec.c), `gst_truehd_mat_handle_frame()`
+and `gst_truehd_mat_set_caps()` apply the sink contract:
+
+| Detected profile | Carrier caps |
+| --- | --- |
+| `ATMOS_PRESENT` | Set `atmos=(boolean)true` |
+| `ATMOS_ABSENT` | Omit `atmos` |
+| `ATMOS_UNKNOWN`, before the initial caps configuration | Omit `atmos` |
+| `ATMOS_UNKNOWN`, after caps have been configured | Preserve the existing caps |
+
+A subsequent known profile change updates caps; repeating the same profile
+does not. `gst_truehd_mat_start()` initializes the advertised state to unknown.
+`gst_truehd_mat_flush()` resets MAT accumulation and synchronization, but
+preserves the advertised profile across seeks. The switch can reuse the
+same decoder factory across track changes.
+
+`caps_match_carrier()` in [`lgroute.c`](../restore/src/lgroute.c) accepts
+both carrier caps variants. A rejected output caps update requests
+fallback to `avdec_truehd`. In
+[`gstadecswitch.c`](../restore/src/gstadecswitch.c), the existing AC-3 to
+E-AC-3 label correction remains; TrueHD labels are no longer polled or
+rewritten.
+
+### Firmware evidence
+
+| Model and firmware | webOS | HD allowlist match | SHA-256 | ELF build ID |
+| --- | --- | --- | --- | --- |
+| C2 04.40.93 | 22 | no | `92f41f40b7004d19b8e25dddfe51b238b7cc1c74bfb8b874efdd7773a46bfeed` | `0ba975a30437a54707d33bc06672e71af74024e1` |
+| C3 13.40.76 | 23 | no | `9a2e32f05658bfa09942c1f3645210b2c12808e583d7f671f469935ae95d9ba8` | `114a991f7fd049c0f24b2291e1929393f93e4d8b` |
+| C2 23.25.55 | 24 | no | `a9c012247a6e83cf2f605bbd0a84ac508d3f381dcdd089712fb08373ffefcf88` | `6d90675e011b0354ceed96b12b26af93884a0cdd` |
+| C4 23.23.30 | 24 | no | `22250f5d5094cb9b2e0afe5386590edc00261d28454b446e8737f36c27fcde06` | `45e8c39df5b5e76daced2a6420c8662c69718f8f` |
+| G2 33.22.95 | 25 | yes | `792caa7e048a8550ec3c67e0fd4c9d94684d0633e0ff250a2bcbd0e29d538fe9` | `e9f48b12b3b8d4c2aaf5f00a8ce5153aed48eeed` |
+| C4 33.31.69 | 25 | yes | `21ad477c010fc6cb2e6989ff263892981b9d26d28cd83d1736edc3331bf80745` | `102ae7f6ecf660ac0b55bc713554408490d00337` |
+| C5 33.31.69 | 25 | yes | `90dba3ef32704ce4096bf1e6045d2879d0c2192d507bc04d1e8e98437f420a43` | `a7977a3e730e6d0a6c70eb3ddd2b9ae04ee45d7f` |
+| C3/C4 43.21.96 | 26 | yes | `0180ba9fc389b7a9cf9a417adf1f2a576144d24b5b7aeefdf81adae53d83cbf2` | `e45c2ae0e841ff4abac2c57f32c12df233083f54` |
+| C2 43.21.94, C5 43.21.96 | 26 | yes | `8dff6d1b17f0d451e9965247ee1741fbb9f7081e1c4e818db05db9f30d225d35` | `df3e2257162b0dd301825e765703da5224c7ab1f` |
+| C6 43.21.98 | 26 | no | `883093db3a2b9b518ddf37231eaebb7b62723737dc9417510f091a929906bde5` | `e2a0c6708449c6517a4bb6b3c3db571bc3bef001` |
+
+Static analysis covers all five distinct HD passthrough allowlisted sink
+builds (seven firmware releases). The three other webOS 24–26 releases
+with the same caps contract are not allowlisted. The examined webOS 22–23
+sinks retain the boolean but do not assign immersive metadata in this
+caps path. The examined webOS 4.5–6 LX sinks lack the field name.
+No change to the allowlist is made here.
 
 ## Remaining unknowns (only worth chasing with an AVR attached)
 
