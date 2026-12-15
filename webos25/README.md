@@ -599,11 +599,10 @@ existing sample-index memory limit while preserving declared sync points.
   `Dolby TrueHD + Dolby Atmos` 7.1 MKV yields `audio/x-raw, S32LE, 48000, channels=8`
   (`channel-mask=0x0c3f`) with no substream or downmix warnings. Only the **object layer** is
   dropped, which no open decoder renders.
-- **No object audio, and no "Dolby Atmos"/"DTS:X" badge** for DTS or TrueHD — and this is not an
-  AVR or eARC limitation: the badge appears on TV speakers alone for AC-3, because LG's
-  `libgstlgaudiodec.so` is the only element with an Atmos codepath and its sink caps accept
-  neither `audio/x-dts` nor `audio/x-true-hd`. Structural, not configurable. See
-  [`docs/PASSTHROUGH.md`](docs/PASSTHROUGH.md).
+- **No object audio in software decode.** The decoded DTS or TrueHD bed does not
+  produce the Dolby Atmos or DTS:X badge. TrueHD passthrough can instead signal
+  Atmos through the MAT carrier caps on the verified sink builds. See
+  [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
 
 ## Dolby Vision profile 7 (MKV and MP4)
 
