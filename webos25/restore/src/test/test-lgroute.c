@@ -491,7 +491,8 @@ static void resume_tests (void)
 #define ARC_STATUS(codec) "[SPK]\nOpen=1\n\n[ARC]\nOpen=1\nArcMode=BYPASS\nOutputCodec=" codec \
     "\nOutputChannel=0\nMute=0\nUnderflow=0\n\n[EARC]\nEArcOnOff=On\n"
   g_unlink (BYPASS_SEEN);
-  /* Until this TV has shown its bypass in that status, the status decides nothing. */
+  /* Until this TV has shown its bypass in that status, a mixed reading silences
+   * and fails nothing (the first play after boot only asks LG to route again). */
   g_assert_true (g_file_set_contents (LGROUTE_SNDOUT, ARC_STATUS ("PCM"), -1, NULL));
   reset (&route);
   caps_event (&route); graph = after;
@@ -1288,6 +1289,36 @@ static void native_es_tests (void)
   g_assert_true (lease_open);
   lgroute_disarm (&route);
   g_assert_false (lease_open);
+  /* The first play after boot: LG's renderer opened while Digital Sound Out
+   * read "auto" and left eARC on PCM, and this TV has not shown its bypass yet.
+   * The lease is held and the status says mixed: LG is asked once to route it
+   * again, the carrier is not silenced, and nothing is failed. */
+  g_unlink (BYPASS_SEEN);
+  g_assert_true (g_file_set_contents (LGROUTE_SNDOUT, ARC_STATUS ("PCM"), -1, NULL));
+  reset (&route);
+  route.native_es = TRUE;
+  caps_event (&route);
+  graph = "digraph {\nqueue_04180027_0000000000000001_out0 -> lipsync_04230029_0000000000000002_in0;\n}\n";
+  aren_tail = 0x04230029;
+  g_unlink (ROUTE_LOG);
+  int first_unmixes = unmixes;
+  g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
+  g_assert_true (lease_open);
+  g_assert_cmpint (unmixes, ==, first_unmixes + 1);
+  g_assert_false (last_silent);
+  route.next_check = 0;
+  g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
+  g_assert_cmpint (unmixes, ==, first_unmixes + 1);
+  g_assert_false (last_silent);
+  g_assert_false (route.failed);
+  g_assert_false (g_file_test (BYPASS_SEEN, G_FILE_TEST_EXISTS));
+  gchar *first_log = NULL;
+  g_assert_true (g_file_get_contents (ROUTE_LOG, &first_log, NULL, NULL));
+  g_assert_nonnull (strstr (first_log, "LG has eARC mixed, asking LG to route it again; LG output: "
+      "ArcMode=BYPASS OutputCodec=PCM"));
+  g_free (first_log);
+  lgroute_disarm (&route);
+  g_unlink (LGROUTE_SNDOUT);
   reset (&route);
   route.native_es = TRUE;
   caps_event (&route);

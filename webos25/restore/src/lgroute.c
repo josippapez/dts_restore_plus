@@ -839,17 +839,29 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
    * while the word read unmixed: white noise at the receiver. The kernel's
    * status names the route it took. It counts once this TV has shown its
    * bypass there, so a kernel that words it differently changes nothing. */
+  gboolean status_mixed = FALSE;
   if (unmixed > 0 && (due || !route->unmixed)) {
     int bypassing = lg_bypassing ();
-    if (bypassing > 0 && access (BYPASS_SEEN, F_OK))
+    if (bypassing > 0 && access (BYPASS_SEEN, F_OK)) {
       g_file_set_contents (BYPASS_SEEN, "", 0, NULL);
+      gchar *lg = lg_output ();
+      lgroute_log ("LG's output is Pass-Through, the first this boot%s", lg);
+      g_free (lg);
+    }
     route->in_mixer = bypassing == 0 && !access (BYPASS_SEEN, F_OK);
+    status_mixed = bypassing == 0;
   }
   gboolean in_mixer = unmixed > 0 && route->in_mixer;
   /* After a track switch LG keeps the previous track's mixer route; rewriting
-   * the output type makes it run _set_output again, where the lease bypasses. */
-  if (in_mixer && route->lease_fd >= 0 && !route->rerouted) {
+   * the output type makes it run _set_output again, where the lease bypasses.
+   * On the first play after boot LG's renderer opened while Digital Sound Out
+   * read "auto" and kept eARC on PCM, before this TV had shown a bypass: the
+   * mixed status alone asks LG again. */
+  if ((in_mixer || status_mixed) && route->lease_fd >= 0 && !route->rerouted) {
     route->rerouted = TRUE;
+    gchar *lg = lg_output ();
+    lgroute_log ("LG has eARC mixed, asking LG to route it again%s", lg);
+    g_free (lg);
     lgroute_control_unmix ();
   }
   if (in_mixer)

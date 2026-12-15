@@ -252,3 +252,24 @@ up to LG's pipeline bus. On the C5 (33.31.68) DTS-in-mp4.mp4 and TrueHD-5.1.mkv
 decode through adecswitch to the same md5 as the 2.91.7 build, also with a faked
 eARC receiver. The C5 cannot reach the TrueHD passthrough branch without a real
 receiver; the host test covers it.
+
+The 2026-12-15 libgstdtsdec.so is a test build for the C4 first-play case, not yet
+verified on a receiver. After a TV restart LG's renderer can open while Digital Sound
+Out still reads auto and leave eARC on PCM; the route then waited for LG's kernel status
+to show Pass-Through, which this TV had not done yet this boot, so nothing asked LG to
+route eARC again and the first DTS-HD play was silent. With the lease held and the
+kernel status reading a mixed codec, the route now asks LG once per stream, as it
+already did after a track switch, and logs it ("LG has eARC mixed, asking LG to route
+it again") and the first Pass-Through it sees each boot. Silence and the "LG keeps the
+carrier in its mixer" failure still wait for that first Pass-Through. Rebuilding
+2f5a4e8 reproduced the committed libgstdtsdec.so and lgroute-control byte for byte;
+lgroute-control, switch-out/libgstadecswitch.so and 4.4-out/libgstdtsdec.so rebuilt
+byte-identically from this source. On the C5 (33.31.68) the silent decoder test gives the
+same decoded md5s and results as the 2.99.3 build, which cannot exercise the route
+(no receiver).
+  size        : 3473028 bytes
+  sha256      : 32e213e942f201852d31138635772f9b7190a8a1d1bf3536fbec6eb260b82bd1
+  max GLIBC   : GLIBC_2.35
+  NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libc.so.6
+  e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
