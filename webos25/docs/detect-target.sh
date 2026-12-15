@@ -241,8 +241,8 @@ case "$GST_MM" in
     ;;
   1.18)
     case "$HARDWARE_ID" in
-      HE_DTV_W22O_AFABATAA|HE_DTV_W22O_AFABATPU)
-        case "$PRODUCT_ID" in OLED*C2*|OLED*G2*|OLED*CS*) C2_MODEL=1 ;; *) C2_MODEL=0 ;; esac
+      HE_DTV_W22O_AFABATAA|HE_DTV_W22O_AFABATPU|HE_DTV_W23M_AFADATAA)
+        case "$PRODUCT_ID" in OLED*C2*|OLED*G2*|OLED*CS*|[0-9][0-9]UR91*) C2_MODEL=1 ;; *) C2_MODEL=0 ;; esac
         # Each accepted image is an explicit firmware+webOS+GStreamer triple, not a
         # range: 7.4.0 pairs only with 1.18.2, 9.2.2 only with 1.18.5. The 9.2.2 entry
         # came from an OLED55CS6LA owner report and its extracted firmware.
