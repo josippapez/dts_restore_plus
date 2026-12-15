@@ -313,7 +313,7 @@ hash and verifies all eleven parser factories at the bind-mounted path.
 It retries the registry scan with the stock parser only if that factory
 check fails and the replacement is detached.
 
-  sha256   : 7bd9362e534553f3576408e7dcf5814d479d97b5b58a512afdf1a5e046462f8c
+  sha256   : f53bbdf4f1388d57ebe527b03fd4ea75d0ed7fed063830fd4fd3ff4079bfb42d
   size     : 286520 bytes
   ABI      : ARM EABI5 soft-float, e_flags 0x05000200, maximum GLIBC 2.4
   NEEDED   : GStreamer and GLib libraries, libdl.so.2, libc.so.6
@@ -333,6 +333,19 @@ byte-identical. With the native library absent, the P7 pipeline gave one
 warning and its output matched the reference byte for byte. ARM/QEMU buffer
 tests also cover Annex B padding, shared memory, metadata and stream reset
 after a failure.
+
+FEL mapping (issue #88): a FEL mapping is designed for the base layer plus
+the EL residual, and applied to the base layer alone it can distort the
+picture (the AVS Forum FEL test clip flashes from 0:26). The callback now
+gives FEL RPUs the identity mapping before rpu_write, as dovi_tool -m 2 does.
+MEL keeps its mapping, and so does any RPU whose parsed data is not laid out
+as the C2's librpu_m.so lays it out, which is checked on each RPU. On a C2
+(43.22.27), with that TV's librpu_m.so, the parser code turned every RPU of
+three FEL samples (2876, 5183 and 1454 RPUs) into the RPUs dovi_tool 2.3.4
+-m 2 writes, byte for byte, and left a P7 MEL sample byte-identical. The
+earlier parser of this section had SHA-256
+7bd9362e534553f3576408e7dcf5814d479d97b5b58a512afdf1a5e046462f8c (286520 bytes);
+the four container demuxers rebuilt byte-identically with this change.
 
 On-device validation (LG G3, firmware 33.31.68, local test IPK 2.7.80)
 -----------------------------------------------------------------

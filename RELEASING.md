@@ -211,7 +211,8 @@ Play a P7 MP4 (Dolby Vision badge), a P8.1 MP4 (still Dolby Vision), and
 If `libgstvideoparsersbad.so` changed, confirm that P7 FEL plays correctly after a cold
 boot and after P5, P8 and P7 MEL titles. Cover single-layer MKV and dual-layer MP4.
 Play a full-frame P7 title after one with RPU letterbox offsets and confirm that it
-resets the active area.
+resets the active area. Play the AVS Forum FEL test clip past 0:26 and confirm that
+there are no colour flashes.
 
 The TrueHD `.ts`/`.m2ts` case is easy to skip and easy to be fooled by: BD TrueHD
 carries an AC-3 compatibility substream on the **same PID**, so if the TrueHD pad is

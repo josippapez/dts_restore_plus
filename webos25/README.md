@@ -305,7 +305,9 @@ and DTS in MKV are unaffected.
 
 - DV comes from the **base layer + RPU metadata**. On firmware with a supported native
   RPU library, the HEVC parser disables the FEL residual request for this playback path
-  and keeps the profile 7 signalling.
+  and keeps the profile 7 signalling. A FEL mapping is designed for the base layer plus
+  the residual, so the parser also sets it to identity, as `dovi_tool -m 2` does
+  (issue #88). MEL keeps its mapping.
 - **Only where that parser runs.** The boot script writes `/run/dts25/p7-dv` once the
   parser is bound, and the three demuxers signal profile 7 as Dolby Vision only while that
   file exists. Without it (an RPU library the parser was not tested with, such as a C3 on

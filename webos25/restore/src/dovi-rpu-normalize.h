@@ -4,6 +4,8 @@
  * The TV's native reader and writer resolve mapping references, escape the
  * payload and regenerate its CRC. The native layouts below match the known
  * librpu_m ABI, guarded by the activation and runtime compatibility checks.
+ * A FEL mapping is designed for BL plus the EL residual, so without the EL it
+ * is set to identity, as dovi_tool -m 2 does; MEL keeps its mapping.
  */
 #include <dlfcn.h>
 #include <string.h>
@@ -21,6 +23,7 @@ typedef struct {
   void (*destroy) (gpointer);
   void (*writer_cleanup) (gpointer, gpointer);
   guint8 *dm;
+  guint8 *payload;
   guint8 *native;
   gsize native_capacity;
   guint16 active_area[4];
@@ -28,6 +31,7 @@ typedef struct {
   gboolean failed;
   gboolean parser_initialized;
   guint frames;
+  guint fel_frames;
 } DoviNormalize;
 
 /* The failure marker shares the stream state's lifetime without keeping the
@@ -48,6 +52,85 @@ dovi_bl_rpu_required (const GstStructure *caps)
   gst_structure_get_int (caps, "dolby-vision-profile", &profile);
   gst_structure_get_boolean (caps, "dolby-vision", &dovi);
   return dovi && profile == 7;
+}
+
+/* librpu_m's parsed mapping, found by reading RPUs whose mapping dovi_tool
+ * reports. Header: num_pivots[3] u8 at 38; pivot deltas and absolute pivots,
+ * [3][16] u16 at 42 and 138; NLQ method and pivots at 242..307. Payload:
+ * mapping_idc[3][15] u8 at 0; polynomial (52-byte) and MMR (180-byte) pieces
+ * at 92 + [3][15], reached through s32 offsets [3][15] at 28320; NLQ
+ * parameters at 26740 + [3], seven s32 each (offset, vdr_in_max, deadzone
+ * slope and threshold, the last three as integer and fraction), reached
+ * through s32 offsets [3] at 28532. */
+#define DOVI_PAYLOAD_SIZE 28728
+#define DOVI_PIECES 92
+#define DOVI_NLQ 26740
+#define DOVI_PIECE_OFFSETS 28320
+#define DOVI_NLQ_OFFSETS 28532
+
+/* FEL in exactly that layout, checked on each RPU: every piece the header
+ * counts sits where the layout puts it, none past them, and the NLQ is in
+ * place. FEL as dovi_tool tells it from MEL: some component's residual
+ * parameters differ from MEL's (zero offset, vdr_in_max 1.0, zero deadzone).
+ * Anything else, including a library laid out otherwise, is left as is. */
+static gboolean
+dovi_payload_fel (const guint8 *header, const guint8 *payload)
+{
+  static const guint32 mel[7] = { 0, 1, 0, 0, 0, 0, 0 };
+  gboolean fel = FALSE;
+  guint c, i;
+
+  for (c = 0; c < 3; c++) {
+    guint pivots = header[38 + c];
+
+    if (pivots < 2 || pivots > 16 || GST_READ_UINT32_LE (payload +
+            DOVI_NLQ_OFFSETS + 4 * c) != DOVI_NLQ + 7 * 4 * c)
+      return FALSE;
+    for (i = 0; i < 15; i++) {
+      guint idc = payload[15 * c + i];
+      guint32 at = GST_READ_UINT32_LE (payload + DOVI_PIECE_OFFSETS +
+          4 * (15 * c + i));
+
+      if (idc > 1 || (i + 1 >= pivots && (idc || at)))
+        return FALSE;
+      if (i + 1 < pivots && at != DOVI_PIECES + 15 * c * (idc ? 180 : 52) +
+          i * (idc ? 180 : 52))
+        return FALSE;
+    }
+    for (i = 0; i < G_N_ELEMENTS (mel); i++)
+      if (GST_READ_UINT32_LE (payload + DOVI_NLQ + 7 * 4 * c + 4 * i) != mel[i])
+        fel = TRUE;
+  }
+  return fel;
+}
+
+/* dovi_tool's set_empty_p81_mapping: pivots 0 and 1023 and the order-1
+ * polynomial 0 + 1 * x on every component, with no NLQ. The result is what
+ * this reader makes of the RPU dovi_tool -m 2 writes for the same input.
+ * Only after dovi_payload_fel, which checks the layout. */
+static void
+dovi_identity_mapping (guint8 *header, guint8 *payload)
+{
+  guint c;
+
+  header[21] = 0; /* el_spatial_resampling_filter_flag, as dovi_tool */
+  memset (header + 42, 0, 2 * 3 * 16 * 2);
+  memset (header + 242, 0, 308 - 242);
+  memset (payload + DOVI_NLQ, 0, 3 * 7 * 4);
+  memset (payload + DOVI_NLQ_OFFSETS, 0, 3 * 4);
+  memset (payload, 0, 3 * 15);
+  memset (payload + DOVI_PIECES, 0, 3 * 15 * 180);
+  memset (payload + DOVI_PIECE_OFFSETS, 0, 3 * 15 * 4);
+  for (c = 0; c < 3; c++) {
+    guint8 *piece = payload + DOVI_PIECES + 15 * 52 * c;
+    header[38 + c] = 2;
+    GST_WRITE_UINT16_LE (header + 44 + 32 * c, 1023);
+    GST_WRITE_UINT16_LE (header + 140 + 32 * c, 1023);
+    GST_WRITE_UINT32_LE (piece, 1); /* polynomial order */
+    GST_WRITE_UINT32_LE (piece + 16, 1); /* integer part of x's coefficient */
+    GST_WRITE_UINT32_LE (payload + DOVI_PIECE_OFFSETS + 15 * 4 * c,
+        piece - payload);
+  }
 }
 
 static void
@@ -74,6 +157,14 @@ dovi_native_callback (gpointer opaque, gint event, gpointer sequence,
   normalized_header[6] = 1; /* vdr_seq_info_present_flag */
   normalized_header[22] = 1; /* sequence.disable_residual_flag */
   normalized_header[26] = 0; /* use_prev_vdr_rpu_flag: payload is resolved */
+  if (payload_size == DOVI_PAYLOAD_SIZE &&
+      dovi_payload_fel (normalized_header, payload)) {
+    memcpy (s->payload, payload, DOVI_PAYLOAD_SIZE);
+    dovi_identity_mapping (normalized_header, s->payload);
+    payload = s->payload;
+    if (!s->fel_frames++)
+      GST_INFO ("P7 FEL: BL mapping set to identity, no EL residual");
+  }
   memcpy (s->dm, dm, dm_size);
   count = s->dm[74];
   for (i = 0; i < count; i++) {
@@ -130,6 +221,7 @@ dovi_normalize_free (gpointer opaque)
     s->writer_cleanup (s->writer, s->writer_sample);
   g_free (s->parser);
   g_free (s->dm);
+  g_free (s->payload);
   g_free (s->native);
   if (s->output) g_byte_array_unref (s->output);
   if (s->library) dlclose (s->library);
@@ -144,7 +236,7 @@ dovi_normalize_create (void)
   gint (*query) (gpointer), (*init) (gpointer, gpointer);
   gint (*writer_init) (gpointer *, gpointer *, gpointer);
   gint size;
-  G_STATIC_ASSERT (sizeof (DoviNativeConf) == 40);
+  G_STATIC_ASSERT (GLIB_SIZEOF_VOID_P != 4 || sizeof (DoviNativeConf) == 40);
   /* The compatibility gate fingerprints this exact library on the TV. */
   s->library = dlopen ("/usr/lib/librpu_m.so", RTLD_NOW | RTLD_LOCAL);
   if (!s->library) goto fail;
@@ -169,8 +261,10 @@ dovi_normalize_create (void)
   if (size != 17354416) goto fail; /* verified webOS 25 native ABI */
   s->parser = g_try_malloc0 (size);
   s->dm = g_try_malloc0 (67396);
+  s->payload = g_try_malloc0 (DOVI_PAYLOAD_SIZE);
   s->output = g_byte_array_new ();
-  if (!s->parser || !s->dm || init (s->parser, &conf) != 0) goto fail;
+  if (!s->parser || !s->dm || !s->payload || init (s->parser, &conf) != 0)
+    goto fail;
   s->parser_initialized = TRUE;
   if (writer_init (&s->writer, &s->writer_sample, conf.flags) != 0) goto fail;
   return s;

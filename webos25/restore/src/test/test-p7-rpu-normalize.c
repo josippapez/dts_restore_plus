@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later
- * Run on the TV with one supplied P7 FEL HEVC RPU NAL (7c 01 19 ...).
+ * Run on the TV with one supplied P7 HEVC RPU NAL (7c 01 19 ...): FEL must
+ * read back with the identity mapping, MEL with its own.
  * Exercises the production implementation against LG's native CRC parser.
  * Use --buffer-only for profile selection, buffer sharing and fallback tests
  * that do not need the native library or a Dolby Vision fixture.
@@ -22,6 +23,7 @@ read_callback (gpointer ctx, gint event, gpointer sequence, guint8 *header,
 {
   Parsed *p = ctx;
   g_assert_cmpint (event, ==, 0);
+  g_assert_cmpint (size, ==, DOVI_PAYLOAD_SIZE);
   g_assert_cmpint (dm_size, ==, sizeof p->dm);
   memcpy (p->header, header, sizeof p->header);
   memcpy (p->dm, dm, sizeof p->dm);
@@ -97,6 +99,28 @@ fixture (DoviNormalize *api, Parsed *original, gint area)
   return g_byte_array_free_to_bytes (nal);
 }
 
+/* What the reader sees in the normalized RPU: FEL pivots and pieces are the
+ * identity mapping, MEL ones are the stream's own. */
+static void
+check_mapping (const Parsed *original, const Parsed *p)
+{
+  guint8 header[316], *payload = g_malloc (DOVI_PAYLOAD_SIZE);
+  const guint8 *read = p->payload;
+
+  memcpy (header, original->header, sizeof header);
+  memcpy (payload, original->payload, DOVI_PAYLOAD_SIZE);
+  if (dovi_payload_fel (header, payload))
+    dovi_identity_mapping (header, payload);
+  g_assert_cmpint (p->header[21], ==, header[21]);
+  g_assert_cmpmem (p->header + 38, 234 - 38, header + 38, 234 - 38);
+  g_assert_cmpmem (read, 3 * 15, payload, 3 * 15);
+  g_assert_cmpmem (read + DOVI_PIECES, 3 * 15 * 180, payload + DOVI_PIECES,
+      3 * 15 * 180);
+  g_assert_cmpmem (read + DOVI_PIECE_OFFSETS, 3 * 15 * 4,
+      payload + DOVI_PIECE_OFFSETS, 3 * 15 * 4);
+  g_free (payload);
+}
+
 static void
 check (DoviNormalize *api, Parsed *original, GstElement *element,
     GBytes *nal, gboolean annex_b, gint area)
@@ -126,6 +150,7 @@ check (DoviNormalize *api, Parsed *original, GstElement *element,
   read_nal (api, handle, map.data + 4, map.size - 4);
   g_assert_cmpint (p.calls, ==, 1);
   g_assert_cmpint (p.header[22], ==, 1);
+  check_mapping (original, &p);
   /* Color matrices, signal range, mastering luminance and scene metadata. */
   g_assert_cmpmem (p.dm, 74, original->dm, 74);
   for (i = 0; i < p.dm[74]; i++) {
@@ -143,6 +168,130 @@ check (DoviNormalize *api, Parsed *original, GstElement *element,
   api->destroy (handle); g_free (handle);
   gst_buffer_unmap (output, &map);
   gst_buffer_unref (output); gst_buffer_unref (input);
+}
+
+/* The first RPU of the AVS Forum FEL test clip as librpu_m hands it to the
+ * callback (nonzero header bytes and payload s32), and what the reader makes
+ * of the RPU dovi_tool -m 2 writes for it. */
+static const guint32 fel_header[][2] = {
+  { 0, 2 }, { 2, 18 }, { 4, 1 }, { 6, 1 }, { 10, 23 }, { 13, 1 }, { 15, 10 },
+  { 16, 10 }, { 17, 12 }, { 21, 1 }, { 25, 1 }, { 38, 9 }, { 39, 2 },
+  { 40, 2 }, { 44, 128 }, { 46, 128 }, { 48, 128 }, { 50, 128 }, { 52, 128 },
+  { 54, 128 }, { 56, 128 }, { 58, 127 }, { 76, 255 }, { 77, 3 },
+  { 108, 255 }, { 109, 3 }, { 140, 128 }, { 143, 1 }, { 144, 128 },
+  { 145, 1 }, { 147, 2 }, { 148, 128 }, { 149, 2 }, { 151, 3 }, { 152, 128 },
+  { 153, 3 }, { 154, 255 }, { 155, 3 }, { 172, 255 }, { 173, 3 },
+  { 204, 255 }, { 205, 3 }, { 243, 2 }, { 246, 255 }, { 247, 3 },
+  { 278, 255 }, { 279, 3 }, { 309, 1 }, { 310, 1 }
+};
+static const guint32 fel_payload[][2] = {
+  { 12, 16777216 }, { 28, 65536 }, { 92, 1 }, { 108, 1 }, { 144, 1 },
+  { 160, 1 }, { 196, 1 }, { 212, 1 }, { 248, 1 }, { 264, 1 }, { 300, 1 },
+  { 316, 1 }, { 352, 1 }, { 368, 1 }, { 404, 1 }, { 420, 1 }, { 456, 1 },
+  { 472, 1 }, { 2792, 3 }, { 2892, 6391320 }, { 2920, 3195660 },
+  { 2948, 1597830 }, { 5492, 3 }, { 5596, 6391320 }, { 5624, 3195660 },
+  { 5652, 1597830 }, { 26740, 512 }, { 26748, 1048576 }, { 26756, 2048 },
+  { 26768, 512 }, { 26776, 1048576 }, { 26784, 2048 }, { 26796, 512 },
+  { 26804, 1048576 }, { 26812, 2048 }, { 28320, 92 }, { 28324, 144 },
+  { 28328, 196 }, { 28332, 248 }, { 28336, 300 }, { 28340, 352 },
+  { 28344, 404 }, { 28348, 456 }, { 28380, 2792 }, { 28440, 5492 },
+  { 28532, 26740 }, { 28536, 26768 }, { 28540, 26796 }
+};
+static const guint32 p81_header[][2] = {
+  { 0, 2 }, { 2, 18 }, { 4, 1 }, { 6, 1 }, { 10, 23 }, { 13, 1 }, { 15, 10 },
+  { 16, 10 }, { 17, 12 }, { 22, 1 }, { 25, 1 }, { 38, 2 }, { 39, 2 },
+  { 40, 2 }, { 44, 255 }, { 45, 3 }, { 76, 255 }, { 77, 3 }, { 108, 255 },
+  { 109, 3 }, { 140, 255 }, { 141, 3 }, { 172, 255 }, { 173, 3 },
+  { 204, 255 }, { 205, 3 }, { 309, 1 }, { 310, 1 }
+};
+static const guint32 p81_payload[][2] = {
+  { 92, 1 }, { 108, 1 }, { 872, 1 }, { 888, 1 }, { 1652, 1 }, { 1668, 1 },
+  { 28320, 92 }, { 28380, 872 }, { 28440, 1652 }
+};
+
+static void
+load_pairs (guint8 *data, gsize size, const guint32 (*pairs)[2], guint count,
+    gboolean bytes)
+{
+  guint i;
+
+  memset (data, 0, size);
+  for (i = 0; i < count; i++) {
+    if (bytes)
+      data[pairs[i][0]] = pairs[i][1];
+    else
+      GST_WRITE_UINT32_LE (data + pairs[i][0], pairs[i][1]);
+  }
+}
+
+static void
+load_fel (guint8 *header, guint8 *payload)
+{
+  load_pairs (header, 316, fel_header, G_N_ELEMENTS (fel_header), TRUE);
+  load_pairs (payload, DOVI_PAYLOAD_SIZE, fel_payload,
+      G_N_ELEMENTS (fel_payload), FALSE);
+}
+
+/* That FEL RPU with one header byte or one payload s32 changed. */
+static gboolean
+fel_changed (gboolean in_header, guint at, guint32 value)
+{
+  guint8 header[316], *payload = g_malloc (DOVI_PAYLOAD_SIZE);
+  gboolean fel;
+
+  load_fel (header, payload);
+  if (in_header)
+    header[at] = value;
+  else
+    GST_WRITE_UINT32_LE (payload + at, value);
+  fel = dovi_payload_fel (header, payload);
+  g_free (payload);
+  return fel;
+}
+
+static void
+check_fel_mapping (void)
+{
+  static const guint32 mel[7] = { 0, 1, 0, 0, 0, 0, 0 };
+  guint8 header[316], p81[316];
+  guint8 *payload = g_malloc (DOVI_PAYLOAD_SIZE);
+  guint8 *expected = g_malloc (DOVI_PAYLOAD_SIZE);
+  guint c, i;
+
+  /* The identity mapping gives what the reader makes of dovi_tool's RPU,
+   * which has the same layout but is no longer FEL. */
+  load_fel (header, payload);
+  load_pairs (p81, sizeof p81, p81_header, G_N_ELEMENTS (p81_header), TRUE);
+  load_pairs (expected, DOVI_PAYLOAD_SIZE, p81_payload,
+      G_N_ELEMENTS (p81_payload), FALSE);
+  g_assert_true (dovi_payload_fel (header, payload));
+  header[22] = 1; /* the callback's disable_residual_flag */
+  dovi_identity_mapping (header, payload);
+  g_assert_cmpmem (header, sizeof header, p81, sizeof p81);
+  g_assert_cmpmem (payload, DOVI_PAYLOAD_SIZE, expected, DOVI_PAYLOAD_SIZE);
+  g_assert_false (dovi_payload_fel (header, payload));
+
+  /* MEL keeps its mapping; one FEL component is enough. */
+  load_fel (header, payload);
+  for (c = 0; c < 3; c++)
+    for (i = 0; i < G_N_ELEMENTS (mel); i++)
+      GST_WRITE_UINT32_LE (payload + DOVI_NLQ + 7 * 4 * c + 4 * i, mel[i]);
+  g_assert_false (dovi_payload_fel (header, payload));
+  GST_WRITE_UINT32_LE (payload + DOVI_NLQ + 7 * 4 * 2, 512);
+  g_assert_true (dovi_payload_fel (header, payload));
+
+  /* Not this layout: a piece past the count, a counted piece missing or
+   * elsewhere, an unknown method, the NLQ elsewhere or absent. */
+  g_assert_true (fel_changed (FALSE, 0, 0));
+  g_assert_false (fel_changed (TRUE, 38, 8));
+  g_assert_false (fel_changed (TRUE, 38, 10));
+  g_assert_false (fel_changed (FALSE, DOVI_PIECE_OFFSETS + 12, 249));
+  g_assert_false (fel_changed (FALSE, 12, 0x02000000)); /* mapping_idc[1][0] */
+  g_assert_false (fel_changed (FALSE, DOVI_NLQ_OFFSETS + 8,
+          DOVI_NLQ + 7 * 4 * 2 + 4));
+  g_assert_false (fel_changed (FALSE, DOVI_NLQ_OFFSETS + 8, 0));
+  g_free (payload);
+  g_free (expected);
 }
 
 typedef struct {
@@ -320,11 +469,13 @@ int main (int argc, char **argv)
   gsize size;
   GBytes *absent, *bars, *zero;
   GstElement *element;
+  gboolean fel;
   gst_init (&argc, &argv);
   GST_DEBUG_CATEGORY_INIT (test_debug, "p7-rpu-test", 0, "P7 RPU test");
   check_splice (TRUE);
   check_splice (FALSE);
   check_fail_open ();
+  check_fel_mapping ();
   /* The assembly marker does not change which profile needs normalization. */
   {
     gint profile, compositor;
@@ -342,11 +493,12 @@ int main (int argc, char **argv)
     }
   }
   if (argc == 2 && g_str_equal (argv[1], "--buffer-only")) {
-    puts ("PASS: P7 Annex B and packetized splicing, memory sharing, metadata and stream fallback");
+    puts ("PASS: P7 Annex B and packetized splicing, memory sharing, metadata, "
+        "stream fallback and FEL mapping layout");
     return 0;
   }
   if (argc != 2) {
-    g_printerr ("Usage: %s FEL_HEVC_RPU_NAL | --buffer-only\n", argv[0]);
+    g_printerr ("Usage: %s P7_HEVC_RPU_NAL | --buffer-only\n", argv[0]);
     return 2;
   }
   g_assert_true (g_file_get_contents (argv[1], &data, &size, NULL));
@@ -355,7 +507,8 @@ int main (int argc, char **argv)
   handle = reader (api, &original);
   read_nal (api, handle, (guint8 *) data, size);
   g_assert_cmpint (original.calls, ==, 1);
-  g_assert_cmpint (original.header[22], ==, 0); /* actually FEL */
+  g_assert_cmpint (original.header[22], ==, 0); /* actually dual layer */
+  fel = dovi_payload_fel (original.header, original.payload);
   absent = fixture (api, &original, -1);
   bars = fixture (api, &original, 140);
   zero = fixture (api, &original, 0);
@@ -375,6 +528,8 @@ int main (int argc, char **argv)
   api->destroy (handle); g_free (handle);
   dovi_normalize_free (api);
   g_bytes_unref (absent); g_bytes_unref (bars); g_bytes_unref (zero); g_free (data);
-  puts ("PASS: P7 profile selection, residual flag, native CRC, active area and buffer metadata");
+  printf ("PASS: P7 profile selection, residual flag, %s, native CRC, "
+      "active area and buffer metadata\n",
+      fel ? "FEL identity mapping" : "MEL mapping kept");
   return 0;
 }
