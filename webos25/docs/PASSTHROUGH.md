@@ -205,10 +205,15 @@ metadata, not proof of object rendering or lossless transport.
 **Native ES route only.** The `atmos` field is added on the native ES route
 (the route log says `native ES bypass tail`) and nowhere else. The PCM carrier
 (`configured converter`) keeps its caps without the field, as before, and never
-reported Atmos. A fresh play on most TVs starts on the PCM carrier; native ES
-is the tested C2 build, and a track switch on TVs whose own kernel takes
-DTS-HD (see Full DTS-HD over eARC). The route is settled when the decoder arms
-it, before the first carrier caps go out, and stays fixed until it is disarmed.
+reported Atmos. Native ES is the tested C2 build and, on TVs whose own kernel
+takes DTS-HD (see Full DTS-HD over eARC), a stream that arms while LG's sink
+already holds caps: a switch from another codec's track, and a C4's first
+DTS-HD play after a restart (#77). Other fresh plays start on the PCM carrier.
+The route is settled when the decoder arms it, before the first carrier caps go
+out, and stays fixed until it is disarmed.
+
+How LG turns the flag into a notification, across 15 firmware releases, is in
+[ATMOS-REPORTING.md](ATMOS-REPORTING.md).
 
 ### Caps contract
 

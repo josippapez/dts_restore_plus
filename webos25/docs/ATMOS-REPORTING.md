@@ -1,5 +1,9 @@
 # Dolby Atmos reporting — firmware investigation
 
+A December 2026 investigation by shark300 (#93), kept as a snapshot: it is not
+updated with later firmware or code changes. What the code does now is in
+[PASSTHROUGH.md](PASSTHROUGH.md#truehd-atmos-notification).
+
 ## Background and scope
 
 This document investigates Dolby Atmos notification reporting for TrueHD
@@ -83,36 +87,9 @@ and the native notification machinery.
 
 ## Caps contract
 
-In the examined webOS 24–26 LG audio sinks, a successfully read
-`atmos` boolean caps field produces `immersive=ATMOS`, regardless of the
-boolean value.
-For non-Atmos content, **omit the field rather than setting it to false**.
-For Atmos content, supply `atmos=(boolean)true`.
-
-The examined component is `/usr/lib/gstreamer-1.0/libgstlgaudiosink.so`.
-
-In `gst_lg_audio_render_event()`, the branch tests the return value of
-`gst_structure_get_boolean()`, not the boolean it reads. Equivalent
-pseudocode (not original LG source):
-
-```c
-if (gst_structure_get_boolean(caps_structure, "atmos", &atmos)) {
-    audio_info.atmos = atmos;
-    gst_structure_set(info, "immersive", G_TYPE_STRING, "ATMOS", NULL);
-} else {
-    audio_info.atmos = FALSE;
-    gst_structure_set(info, "immersive", G_TYPE_STRING, "none", NULL);
-}
-```
-
-| Caps field | Sink media-info immersive value |
-|---|---|
-| absent | `none` |
-| boolean `false` | `ATMOS` |
-| boolean `true` | `ATMOS` |
-
-The boolean itself is retained in the internal audio information. This
-finding applies to the examined caps-event path.
+LG's webOS 24–26 sink reports Atmos whenever the `atmos` caps field is
+present, whatever its value. The contract, with the sink's branch, is in
+[PASSTHROUGH.md](PASSTHROUGH.md#caps-contract).
 
 ## Firmware compatibility
 
