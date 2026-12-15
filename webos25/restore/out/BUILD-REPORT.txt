@@ -253,8 +253,10 @@ decode through adecswitch to the same md5 as the 2.91.7 build, also with a faked
 eARC receiver. The C5 cannot reach the TrueHD passthrough branch without a real
 receiver; the host test covers it.
 
-The 2026-12-15 libgstdtsdec.so is a test build for the C4 first-play case, not yet
-verified on a receiver. After a TV restart LG's renderer can open while Digital Sound
+The 2026-12-15 libgstdtsdec.so fixes the C4 first-play case, verified by a tester
+on an OLED C4 (43.21.96) with an eARC receiver: after a TV restart the first DTS-HD
+play logged the request and LG's output went from PCM to Pass-Through 2 ms later.
+After a TV restart LG's renderer can open while Digital Sound
 Out still reads auto and leave eARC on PCM; the route then waited for LG's kernel status
 to show Pass-Through, which this TV had not done yet this boot, so nothing asked LG to
 route eARC again and the first DTS-HD play was silent. With the lease held and the

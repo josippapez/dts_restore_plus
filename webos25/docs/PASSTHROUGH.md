@@ -39,6 +39,9 @@ a codec name (`PCM`, `MAT`, ...) means the mixer or an encoder feeds eARC, and a
 carrier sent that way is white noise at the receiver. Once a TV has shown
 `Pass-Through` there since boot (`/run/dts25/bypass-seen`), the carrier is silent
 whenever the kernel is not on the bypass, and falls back after a second of it.
+With the lease held, a codec name there has the route ask LG once per stream to
+set its eARC output up again, also before the first `Pass-Through`: after a TV
+restart a C4 kept the first play on `PCM` until asked.
 The carrier is also silent while LG plays it too slowly.
 
 Unknown sink builds refuse HD. The older investigation below describes the stock
