@@ -371,38 +371,45 @@ static void resume_tests (void)
   lgroute_disarm (&route);
 
   /* 7. A track switch on a real pad: the new id comes without caps, because the
-   * carrier caps stay sticky. LG's sink restarts its renderer, so setup is redone. */
-  reset (&route);
-  pad = gst_pad_new ("switch", GST_PAD_SINK); source = gst_pad_new ("src", GST_PAD_SRC);
-  gst_pad_set_event_function (pad, accept_event);
-  gst_pad_set_chain_function (pad, accept_buffer);
-  g_assert_true (gst_pad_set_active (pad, TRUE));
-  g_assert_true (gst_pad_set_active (source, TRUE));
-  g_assert_cmpint (gst_pad_link (source, pad), ==, GST_PAD_LINK_OK);
-  route.sinkpad = gst_object_ref (pad);
-  route.events = gst_pad_add_probe (pad, EVENT_PROBE_MASK, event_probe, &route, NULL);
-  route.buffers = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, buffer_probe, &route, NULL);
-  GstCaps *carrier_caps = lgroute_carrier_caps ();
-  GstSegment segment;
-  gst_segment_init (&segment, GST_FORMAT_TIME);
-  gst_pad_push_event (source, gst_event_new_stream_start ("track1"));
-  gst_pad_push_event (source, gst_event_new_caps (carrier_caps));
-  gst_pad_push_event (source, gst_event_new_segment (&segment));
-  graph = after;
-  formats_before = formats;
-  gst_pad_push (source, gst_buffer_new_allocate (NULL, 32768, NULL));
-  gst_pad_push (source, gst_buffer_new_allocate (NULL, 32768, NULL));
-  g_assert_true (route.configured); g_assert_cmpint (formats, ==, formats_before + 1);
-  gst_pad_push_event (source, gst_event_new_stream_start ("track2"));
-  g_assert_true (((TestSink *) route.sink)->pcm);   /* set before LG's sink reopens */
-  gst_pad_push (source, gst_buffer_new_allocate (NULL, 32768, NULL));
-  g_assert_false (route.failed); g_assert_true (route.configured);
-  g_assert_cmpint (formats, ==, formats_before + 2);
-  g_assert_false (((TestSink *) route.sink)->pcm);  /* the new FIRST leaves as ES */
-  gst_caps_unref (carrier_caps);
-  lgroute_disarm (&route);
-  gst_pad_unlink (source, pad);
-  gst_object_unref (source); gst_object_unref (pad);
+   * carrier caps stay sticky. LG's sink restarts its renderer, so setup is redone.
+   * Exercise both plain and Atmos carrier caps on first play and track switch. */
+  for (int atmos = 0; atmos <= 1; atmos++) {
+    reset (&route);
+    pad = gst_pad_new ("switch", GST_PAD_SINK); source = gst_pad_new ("src", GST_PAD_SRC);
+    gst_pad_set_event_function (pad, accept_event);
+    gst_pad_set_chain_function (pad, accept_buffer);
+    g_assert_true (gst_pad_set_active (pad, TRUE));
+    g_assert_true (gst_pad_set_active (source, TRUE));
+    g_assert_cmpint (gst_pad_link (source, pad), ==, GST_PAD_LINK_OK);
+    route.sinkpad = gst_object_ref (pad);
+    route.events = gst_pad_add_probe (pad, EVENT_PROBE_MASK, event_probe, &route, NULL);
+    route.buffers = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, buffer_probe, &route, NULL);
+    GstCaps *carrier_caps = lgroute_carrier_caps ();
+    if (atmos) gst_caps_set_simple (carrier_caps, "atmos", G_TYPE_BOOLEAN, TRUE, NULL);
+    GstSegment segment;
+    gst_segment_init (&segment, GST_FORMAT_TIME);
+    gst_pad_push_event (source, gst_event_new_stream_start ("track1"));
+    g_assert_true (gst_pad_push_event (source, gst_event_new_caps (carrier_caps)));
+    g_assert_false (route.failed);
+    g_assert_true (route.first);
+    gst_pad_push_event (source, gst_event_new_segment (&segment));
+    graph = after;
+    formats_before = formats;
+    gst_pad_push (source, gst_buffer_new_allocate (NULL, 32768, NULL));
+    gst_pad_push (source, gst_buffer_new_allocate (NULL, 32768, NULL));
+    g_assert_false (route.failed);
+    g_assert_true (route.configured); g_assert_cmpint (formats, ==, formats_before + 1);
+    gst_pad_push_event (source, gst_event_new_stream_start ("track2"));
+    g_assert_true (((TestSink *) route.sink)->pcm);   /* set before LG's sink reopens */
+    gst_pad_push (source, gst_buffer_new_allocate (NULL, 32768, NULL));
+    g_assert_false (route.failed); g_assert_true (route.configured);
+    g_assert_cmpint (formats, ==, formats_before + 2);
+    g_assert_false (((TestSink *) route.sink)->pcm);  /* the new FIRST leaves as ES */
+    gst_caps_unref (carrier_caps);
+    lgroute_disarm (&route);
+    gst_pad_unlink (source, pad);
+    gst_object_unref (source); gst_object_unref (pad);
+  }
 
   /* 8. LG playing the carrier at a quarter of its rate (a CS after resume) fails
    * over to decoding after three slow windows. */

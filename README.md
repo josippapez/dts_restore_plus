@@ -193,8 +193,8 @@ flowchart TD
 What the three modes mean:
 
 - **Decode (default).** The TV decodes the track to PCM. DTS-HD MA decodes lossless. Object audio
-  (DTS:X, Atmos) is not rendered, and the TV shows no Atmos or DTS:X badge. That badge needs LG's
-  own decoder, which does not accept DTS or TrueHD ([why](webos25/docs/PASSTHROUGH.md)).
+  (DTS:X, Atmos) is not rendered, and software decoding does not produce the Atmos or DTS:X badge.
+  TrueHD passthrough has a separate [Atmos notification path](webos25/docs/PASSTHROUGH.md#truehd-atmos-notification).
 - **DTS** in **Sound to your receiver**. The 48 kHz DTS core is packed as IEC 61937 (the standard wrapper
   for compressed audio over a stereo link) inside a 16-bit stereo stream, and the receiver decodes
   real DTS 5.1. The sound output must be ARC, eARC or optical, with *Digital Sound Output* on Pass
