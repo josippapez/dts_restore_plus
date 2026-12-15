@@ -2209,6 +2209,19 @@ gst_truehd_mat_set_format (GstAudioDecoder * decoder, GstCaps * caps)
   return TRUE;
 }
 
+/* adecswitch keeps this element across a TrueHD track switch, and the base
+ * class's own STREAM_START flush leaves the advertised state alone (a seek
+ * must not re-send caps). The new track decides its caps from its own first
+ * major sync, so none of its frames goes out under the old track's. */
+static gboolean
+gst_truehd_mat_sink_event (GstAudioDecoder * decoder, GstEvent * event)
+{
+  GstTruehdMat *self = (GstTruehdMat *) decoder;
+  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START)
+    self->caps_atmos_state = ATMOS_UNKNOWN;
+  return GST_AUDIO_DECODER_CLASS (gst_truehd_mat_parent_class)->sink_event (decoder, event);
+}
+
 static GstFlowReturn
 gst_truehd_mat_parse (GstAudioDecoder * decoder, GstAdapter * adapter,
     gint * offset, gint * length)
@@ -2247,6 +2260,7 @@ gst_truehd_mat_fallback (GstAudioDecoder * decoder)
   return gst_audio_decoder_finish_frame (decoder, NULL, result);
 }
 
+/* Native ES route only: the PCM carrier's caps stay as they were. */
 static gboolean
 gst_truehd_mat_set_caps (GstAudioDecoder * decoder, AtmosState state)
 {
@@ -2281,7 +2295,11 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
     return GST_FLOW_OK;
   }
   if (!dts->spdif || dts->hd_route.failed) {
-    if (dts->hd_route.failed || !gst_dtsdec_hd_open (dts, AV_CODEC_ID_TRUEHD))
+    /* hd_open arms the route, which is where native_es is settled: it stays
+     * fixed until the route is disarmed, so it is known before any caps go out. */
+    if (dts->hd_route.failed || !gst_dtsdec_hd_open (dts, AV_CODEC_ID_TRUEHD)
+        || (!dts->hd_route.native_es && !dts->hd_route.configured
+            && !gst_dtsdec_hd_set_caps (dts)))
       return gst_truehd_mat_fallback (decoder);
   }
   if (!gst_buffer_map (input, &map, GST_MAP_READ))
@@ -2302,18 +2320,27 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
       return gst_audio_decoder_finish_frame (decoder, NULL, 1);
     }
   }
-  state = truehd_atmos_profile (map.data, map.size);
-  /* Unknown profiles must not overwrite advertised caps. */
-  if (self->caps_atmos_state == ATMOS_UNKNOWN
-      || (state != ATMOS_UNKNOWN && state != self->caps_atmos_state)) {
-    AtmosState caps_state = state == ATMOS_PRESENT ? ATMOS_PRESENT : ATMOS_ABSENT;
-    if (!gst_truehd_mat_set_caps (decoder, caps_state)) {
+  /* Native ES route: LG's sink reads Atmos off the carrier caps, so they are
+   * set once, at the first frame whose profile is known, never from a guess
+   * that a later major sync would flip. Frames before it finish empty, like the
+   * ones before the first sync. A known profile that differs from the
+   * advertised one (a real change mid-stream) updates them; a minor sync or
+   * an invalid major sync (unknown) never does. */
+  if (dts->hd_route.native_es) {
+    state = truehd_atmos_profile (map.data, map.size);
+    if (state == ATMOS_UNKNOWN && self->caps_atmos_state == ATMOS_UNKNOWN) {
       gst_buffer_unmap (input, &map);
-      return gst_truehd_mat_fallback (decoder);
+      return gst_audio_decoder_finish_frame (decoder, NULL, 1);
     }
-    self->caps_atmos_state = caps_state;
-    lgroute_log ("truehd: MAT carrier caps %s Atmos",
-        caps_state == ATMOS_PRESENT ? "with" : "without");
+    if (state != ATMOS_UNKNOWN && state != self->caps_atmos_state) {
+      if (!gst_truehd_mat_set_caps (decoder, state)) {
+        gst_buffer_unmap (input, &map);
+        return gst_truehd_mat_fallback (decoder);
+      }
+      self->caps_atmos_state = state;
+      lgroute_log ("truehd: MAT carrier caps %s Atmos",
+          state == ATMOS_PRESENT ? "with" : "without");
+    }
   }
   if (avio_open_dyn_buf (&dts->spdif->pb) < 0) {
     gst_buffer_unmap (input, &map);
@@ -2384,6 +2411,7 @@ gst_truehd_mat_class_init (GstTruehdMatClass * klass)
   decoder->stop = gst_truehd_mat_stop;
   decoder->set_format = gst_truehd_mat_set_format;
   decoder->parse = gst_truehd_mat_parse;
+  decoder->sink_event = gst_truehd_mat_sink_event;
   decoder->handle_frame = gst_truehd_mat_handle_frame;
   decoder->flush = gst_truehd_mat_flush;
   decoder->getcaps = gst_truehd_mat_getcaps;

@@ -370,6 +370,25 @@ else
 fi
 
 echo
+echo "=== 13b. TrueHD MAT carrier caps: the Atmos field per route, track switch, first sync (Linux, GStreamer, FFmpeg) ==="
+if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-audio-1.0 gstreamer-base-1.0 libavformat libavcodec libavutil 2>/dev/null; then
+  # gstdtsdec.c is included by the test; lgroute.c is linked with its arm step renamed.
+  THD_CF="-DVERSION=\"test\" -DPACKAGE=\"test\" -DGST_PACKAGE_NAME=\"test\" -DGST_PACKAGE_ORIGIN=\"test\" -DLGROUTE_RUN=\"$WORK/truehdmat\""
+  PKG="$(pkg-config --cflags --libs gstreamer-audio-1.0 gstreamer-base-1.0 libavformat libavcodec libavutil)"
+  # shellcheck disable=SC2086
+  $CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare -Wno-deprecated-declarations \
+      $THD_CF -Dlgroute_arm=lgroute_arm_real -c -o "$WORK/lgroute.o" "$HERE/../lgroute.c" \
+      $(pkg-config --cflags gstreamer-1.0)
+  # shellcheck disable=SC2086
+  $CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare -Wno-deprecated-declarations \
+      $THD_CF -o "$WORK/test-truehdmat-caps" "$HERE/test-truehdmat-caps.c" "$WORK/lgroute.o" \
+      "$HERE/../lgroute-control.c" $PKG -lm -ldl
+  G_DEBUG=fatal-warnings "$WORK/test-truehdmat-caps"
+else
+  echo "skip  Linux, GStreamer and FFmpeg development files required"
+fi
+
+echo
 echo "=== 14. HDMI EDID hook: find libhdmi-conn-protocol's edidType numbers ==="
 $CC -std=c11 -O2 -Wall -Wextra -Werror -o "$WORK/test-edidaudio" "$HERE/test-edidaudio.c"
 "$WORK/test-edidaudio"

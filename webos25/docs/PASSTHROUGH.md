@@ -202,6 +202,14 @@ notifications on C4 (43.21.96, #90). The MAT carrier can instead advertise
 the detected Atmos profile to LG's sink. This concerns notification
 metadata, not proof of object rendering or lossless transport.
 
+**Native ES route only.** The `atmos` field is added on the native ES route
+(the route log says `native ES bypass tail`) and nowhere else. The PCM carrier
+(`configured converter`) keeps its caps without the field, as before, and never
+reported Atmos. A fresh play on most TVs starts on the PCM carrier; native ES
+is the tested C2 build, and a track switch on TVs whose own kernel takes
+DTS-HD (see Full DTS-HD over eARC). The route is settled when the decoder arms
+it, before the first carrier caps go out, and stays fixed until it is disarmed.
+
 ### Caps contract
 
 In the examined webOS 24–26 LG audio sinks, a successfully read
@@ -246,18 +254,23 @@ substream counts are unknown observations, not evidence of plain TrueHD.
 In [`gstdtsdec.c`](../restore/src/gstdtsdec.c), `gst_truehd_mat_handle_frame()`
 and `gst_truehd_mat_set_caps()` apply the sink contract:
 
-| Detected profile | Carrier caps |
-| --- | --- |
-| `ATMOS_PRESENT` | Set `atmos=(boolean)true` |
-| `ATMOS_ABSENT` | Omit `atmos` |
-| `ATMOS_UNKNOWN`, before the initial caps configuration | Omit `atmos` |
-| `ATMOS_UNKNOWN`, after caps have been configured | Preserve the existing caps |
+| Route | Detected profile | Carrier caps |
+| --- | --- | --- |
+| PCM carrier | any | No `atmos`, as before |
+| Native ES | `ATMOS_PRESENT` | Set `atmos=(boolean)true` |
+| Native ES | `ATMOS_ABSENT` | Omit `atmos` |
+| Native ES | `ATMOS_UNKNOWN`, before the stream's first caps | No caps yet: the frame finishes empty, like the frames before the first major sync |
+| Native ES | `ATMOS_UNKNOWN`, after caps have been configured | Preserve the existing caps |
 
-A subsequent known profile change updates caps; repeating the same profile
-does not. `gst_truehd_mat_start()` initializes the advertised state to unknown.
+The caps are set once, at the first frame whose profile is known, so the
+unknown-to-known flip that would show a second toast never happens. A
+subsequent known profile change updates caps; repeating the same profile
+does not. `gst_truehd_mat_start()` initializes the advertised state to unknown,
+and so does `STREAM_START`: the switch keeps the same decoder across a track
+change, and the new track decides its caps from its own first major sync, so
+none of its frames goes out under the old track's caps.
 `gst_truehd_mat_flush()` resets MAT accumulation and synchronization, but
-preserves the advertised profile across seeks. The switch can reuse the
-same decoder factory across track changes.
+preserves the advertised profile across seeks (a seek sends no new caps).
 
 `caps_match_carrier()` in [`lgroute.c`](../restore/src/lgroute.c) accepts
 both carrier caps variants. A rejected output caps update requests

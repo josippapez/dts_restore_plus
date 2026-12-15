@@ -601,7 +601,7 @@ existing sample-index memory limit while preserving declared sync points.
   dropped, which no open decoder renders.
 - **No object audio in software decode.** The decoded DTS or TrueHD bed does not
   produce the Dolby Atmos or DTS:X badge. TrueHD passthrough can instead signal
-  Atmos through the MAT carrier caps on the verified sink builds. See
+  Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. See
   [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
 
 ## Dolby Vision profile 7 (MKV and MP4)

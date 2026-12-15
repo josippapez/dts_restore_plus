@@ -275,3 +275,47 @@ same decoded md5s and results as the 2.99.3 build, which cannot exercise the rou
   NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
                 libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libc.so.6
   e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The 2026-12-15 build with TrueHD Atmos carrier caps (PR #91 by shark300, #90) tells
+LG's sink about TrueHD Atmos through the MAT carrier caps instead of correcting LG's
+label afterwards. LG's lgaudiosink treats a readable "atmos" caps field as Atmos
+whatever its value, so truehdmat adds atmos=true on the native ES route for an Atmos
+stream and omits the field otherwise; the PCM carrier route keeps the caps it had.
+The caps are set once, at the first frame whose major sync is valid (minor and invalid
+major syncs before it finish empty), so they never go out without the field and flip
+on later; a STREAM_START clears them, so a track switch decides them from the new
+track's own first major sync; a seek keeps them. lgroute.c accepts the carrier with or
+without the field. adecswitch no longer polls or rewrites a TrueHD label
+(truehdmat-profile is gone) and keeps the AC-3 to E-AC-3 correction. Rebuilding
+c0eb63b (2.99.4) reproduced out/libgstdtsdec.so, lgroute-control,
+switch-out/libgstadecswitch.so and 4.4-out/libgstdtsdec.so byte for byte, so the
+changes below come from the source alone. lgroute-control and every binary in
+truehd-out, demux-out, edid-out, ts114-out, gst116-out and kmod-out are
+byte-identical to 2.99.4. On the C5 (33.31.68) the silent decoder test gives the same
+decoded md5s and results as the 2.99.4 libgstdtsdec.so on every row, and the same again
+with the new adecswitch in place of the old one; the C5 has no receiver, so it cannot
+reach the truehdmat route. The 4.4 build compiles the same truehdmat code, but its
+lgroute_arm always refuses, so truehdmat falls back to decoding there and no TrueHD
+behaviour changes on a C1 (init_4.4.sh ranks dtsdec and dtsddp, never truehdmat, and does
+not install adecswitch); DTS-HD on a C1 needs a smoke test. NOT verified on a receiver.
+  out/libgstdtsdec.so
+    size        : 3473068 bytes
+    sha256      : b96467faf3e6e5b54f9a12a5345048474eb8113a1d6b2d12ac75f4e369272d2f
+    max GLIBC   : GLIBC_2.35
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+  switch-out/libgstadecswitch.so
+    size        : 34872 bytes
+    sha256      : 6ed34317f5cc682f7002952dde4fa7f73266d4ad409c08c4e974d695e3893c78
+    max GLIBC   : GLIBC_2.7
+    NEEDED      : libgstreamer-1.0.so.0 libgobject-2.0.so.0 libglib-2.0.so.0 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float]
+  4.4-out/libgstdtsdec.so
+    size        : 4078432 bytes
+    sha256      : 71c9ce514935851bf5a868b6d44829f05eeb642656fec83b35cf8258b4161986
+    max GLIBC   : GLIBC_2.28   [the webOS 6 cap]
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
+                  libpthread.so.0 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
