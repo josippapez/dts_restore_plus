@@ -1,5 +1,5 @@
 /* Luna methods for the opt-in switches: HD 4.4 passthrough, C1 TrueHD, passthrough,
- * multichannel, receiver, App-DTS and DTS:X. Split out of service.js; the code is
+ * multichannel, full-frame Dolby Vision, receiver, App-DTS and DTS:X. Split out of service.js; the code is
  * moved as it was. */
 "use strict";
 
@@ -25,6 +25,7 @@ var w25HdOutput = require("./w25-optin").w25HdOutput;
 var w25HdReason = require("./w25-optin").w25HdReason;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
 var w25MultichOutput = require("./w25-optin").w25MultichOutput;
+var w25DvL5FullSteps = require("./w25-optin").w25DvL5FullSteps;
 var w25MultichSteps = require("./w25-optin").w25MultichSteps;
 var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
@@ -210,6 +211,32 @@ service.register("setMultich", function (message) {
         summary: !want ? "5.1 PCM off: decoded sound reaches the receiver as before, from the next video."
           : w25MultichOutput(kv.PT_OUT) ? "5.1 PCM on, from the next video."
           : "5.1 PCM on. It starts once the TV sends sound to an eARC receiver with Digital Sound Output on Auto or Pass Through." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setDvL5Full: {enabled:boolean}. webOS 25 only: the Dolby Vision parser is in no other payload. */
+service.register("setDvL5Full", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "Full-frame Dolby Vision is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25DvL5FullSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.DV_L5_FULL !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("dv-l5-full", d.profile, want ? "on" : "off", "p7dv=" + (kv.P7DV || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "Full-frame Dolby Vision off, from the next video."
+          : kv.P7DV === "1" ? "Full-frame Dolby Vision on, from the next video."
+          : "Full-frame Dolby Vision on. It starts once the Dolby Vision parser is in use, after the next restart." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

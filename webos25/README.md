@@ -323,6 +323,14 @@ and DTS in MKV are unaffected.
   web apps. Audio decoding and passthrough worked. The earlier parser also cleared
   inherited letterbox offsets when switching to a full-frame P7 title. See the
   [demux build report](restore/demux-out/BUILD-REPORT.txt) for the tested artifact.
+- **Full-frame Dolby Vision (opt-in, issue #89).** Some TVs dim what falls outside the L5
+  active area. A release cropped to the picture that keeps the master's L5, or one whose L5
+  stays at 2.39:1 while the picture opens up, then shows dimmed bands over real picture.
+  While `/var/lib/webosbrew/dts25/dv-l5-full` exists when a stream starts (More settings >
+  Full-frame Dolby Vision), the parser writes every L5 active area as the full frame and
+  also rewrites profile 8 RPUs. Letterbox bars are black either way. Without the flag
+  nothing changes. On a C2 (43.22.27), a P8 IMAX encode cropped to 3840x2016 with L5
+  top/bottom 72 lost its bands with the flag and showed them again without it.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
   This can still happen when normalization fails and the parser passes through the

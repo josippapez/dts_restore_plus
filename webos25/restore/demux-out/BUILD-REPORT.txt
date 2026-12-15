@@ -313,8 +313,8 @@ hash and verifies all eleven parser factories at the bind-mounted path.
 It retries the registry scan with the stock parser only if that factory
 check fails and the replacement is detached.
 
-  sha256   : f53bbdf4f1388d57ebe527b03fd4ea75d0ed7fed063830fd4fd3ff4079bfb42d
-  size     : 286520 bytes
+  sha256   : 389d8674d7fe0a3b1fbf8a96c74353566a3e3466858d4cc21feafff8ca3a00dd
+  size     : 286524 bytes
   ABI      : ARM EABI5 soft-float, e_flags 0x05000200, maximum GLIBC 2.4
   NEEDED   : GStreamer and GLib libraries, libdl.so.2, libc.so.6
 
@@ -333,6 +333,14 @@ byte-identical. With the native library absent, the P7 pipeline gave one
 warning and its output matched the reference byte for byte. ARM/QEMU buffer
 tests also cover Annex B padding, shared memory, metadata and stream reset
 after a failure.
+
+Full-frame Dolby Vision opt-in (issue #89): with
+/var/lib/webosbrew/dts25/dv-l5-full present when a stream starts, every L5
+active area is written as the full frame and profile 8 goes through the same
+reader and writer. Without it nothing changes for any profile. The earlier
+parser of this section had SHA-256
+f53bbdf4f1388d57ebe527b03fd4ea75d0ed7fed063830fd4fd3ff4079bfb42d (286520 bytes);
+the four container demuxers rebuilt byte-identically with this change.
 
 FEL mapping (issue #88): a FEL mapping is designed for the base layer plus
 the EL residual, and applied to the base layer alone it can distort the

@@ -20,14 +20,20 @@ replace('#define GST_CAT_DEFAULT h265_parse_debug',
         '#define GST_CAT_DEFAULT h265_parse_debug\n#include "dovi-rpu-normalize.h"')
 replace('''  h265parse->has_dolby_vision_field = FALSE;''', '''  h265parse->has_dolby_vision_field = FALSE;
   g_object_set_qdata_full (G_OBJECT (h265parse), dovi_state_key (), NULL, NULL);
-  g_object_set_data (G_OBJECT (h265parse), "dts-restore-p7-bl-enabled", NULL);''')
+  g_object_set_data (G_OBJECT (h265parse), "dts-restore-p7-bl-enabled", NULL);
+  g_object_set_data (G_OBJECT (h265parse), DOVI_L5_FULL_KEY, NULL);''')
 replace('''  /* Dolby HDR */
   if (gst_structure_has_field (str, "dolby-vision"))''', '''  /* The profile 7 decoder uses the base layer even when the input has
    * separate encoded layers. Normalize the RPU-bearing track before any
    * layer assembly. A combiner can join encoded tracks without supplying
-   * a decoded enhancement-layer residual. */
+   * a decoded enhancement-layer residual. The full-frame L5 opt-in is read
+   * once here and also sends profile 8 through the same rewrite. */
   {
-    gboolean enabled = dovi_bl_rpu_required (str);
+    gboolean l5_full = dovi_l5_full_wanted ();
+    gboolean enabled = dovi_bl_rpu_required (str) ||
+        dovi_l5_full_required (str, l5_full);
+    g_object_set_data (G_OBJECT (h265parse), DOVI_L5_FULL_KEY,
+        GINT_TO_POINTER (l5_full));
     g_object_set_data (G_OBJECT (h265parse), "dts-restore-p7-bl-enabled",
         GINT_TO_POINTER (enabled));
     if (enabled)
@@ -68,4 +74,4 @@ source.write_text(text)
 meson.write_text(build)
 (directory / 'dovi-rpu-normalize.h').write_bytes(
     (Path(__file__).parent / 'src/dovi-rpu-normalize.h').read_bytes())
-print('Dolby Vision P7 patch: base-layer RPU normalization and per-stream active area')
+print('Dolby Vision P7 patch: base-layer RPU normalization, per-stream active area and full-frame L5 opt-in')

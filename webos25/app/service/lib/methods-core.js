@@ -156,6 +156,7 @@ service.register("status", function (message) {
         base.multichRequested = kv.MULTICH === "1";
         base.rxPlaysDtshd = kv.RX_PLAYS_DTSHD === "1";
         base.multichToReceiver = base.multichRequested && w25MultichOutput(kv.PT_OUT);
+        base.dvL5FullRequested = kv.DV_L5_FULL === "1";
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
         base.kmodKernel = p.KMOD_KERNEL || "";

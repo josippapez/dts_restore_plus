@@ -10,6 +10,7 @@ var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var W25_DEST = require("./constants").W25_DEST;
 var W25_INIT_SCRIPT = require("./constants").W25_INIT_SCRIPT;
 var W25_KMOD_DEST = require("./constants").W25_KMOD_DEST;
+var W25_P7_DV = require("./constants").W25_P7_DV;
 
 /* setMakeupGain: write BOTH gain.conf files (DTS + TrueHD/MLP) via rootExec --
  * now the full per-codec config: the bare-float gain line PLUS the DRC
@@ -77,6 +78,9 @@ var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
 var W25_RX_PLAYS_DTSHD_FLAG = W25_DEST + "/rx-plays-dtshd";
 /* adecswitch sends decoded 5.1/7.1 to an ARC/eARC receiver as multichannel PCM while this exists. */
 var W25_MULTICH_FLAG = W25_DEST + "/multich";
+/* The Dolby Vision parser rewrites every L5 active area to the full frame, and also takes
+ * profile 8, for streams that start while this exists (dovi-rpu-normalize.h). */
+var W25_DV_L5_FULL_FLAG = W25_DEST + "/dv-l5-full";
 
 /* The newest route log lines, for testers without SSH to photograph. */
 function w25RouteLogSteps() {
@@ -180,6 +184,16 @@ function w25MultichSteps(on) {
   ].join("\n");
 }
 
+/* Read by the parser when a stream starts, so no watcher or restart is involved. */
+function w25DvL5FullSteps(on) {
+  return ["set -u",
+    on ? 'mkdir -p ' + W25_DEST + ' && : > ' + W25_DV_L5_FULL_FLAG : 'rm -f ' + W25_DV_L5_FULL_FLAG,
+    'echo "DV_L5_FULL=$([ -f ' + W25_DV_L5_FULL_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "P7DV=$([ -f ' + W25_P7_DV + ' ] && echo 1 || echo 0)"',
+    "exit 0"
+  ].join("\n");
+}
+
 /* On: the marker goes in and decode-dts goes out now. Off: the marker goes and a running
  * watcher restarts, so its follower reads the receiver's list again and applies it. */
 function w25RxPlaysDtshdSteps(on) {
@@ -227,12 +241,14 @@ module.exports = {
   W25_DECODE_DTS_FLAG: W25_DECODE_DTS_FLAG,
   W25_RX_PLAYS_DTSHD_FLAG: W25_RX_PLAYS_DTSHD_FLAG,
   W25_MULTICH_FLAG: W25_MULTICH_FLAG,
+  W25_DV_L5_FULL_FLAG: W25_DV_L5_FULL_FLAG,
   w25RouteLogSteps: w25RouteLogSteps,
   w25HdReadinessSteps: w25HdReadinessSteps,
   w25HdReason: w25HdReason,
   w25HdOutput: w25HdOutput,
   w25PassthroughSteps: w25PassthroughSteps,
   w25MultichSteps: w25MultichSteps,
+  w25DvL5FullSteps: w25DvL5FullSteps,
   w25RxPlaysDtshdSteps: w25RxPlaysDtshdSteps,
   w25MultichOutput: w25MultichOutput,
   w25PtReceiver: w25PtReceiver,

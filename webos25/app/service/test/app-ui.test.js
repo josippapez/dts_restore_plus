@@ -392,6 +392,25 @@ test("5.1 PCM is a switch in the receiver card on webOS 25 only", async function
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxMultichRow.hidden, true);
 });
 
+test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by default, calls the service", async function () {
+  var s = Object.assign(fx("w25-c5"), { p7DolbyVision: true });
+  var page = await render(s);
+  assert.strictEqual(page.els.cardDvFull.hidden, false);
+  assert.strictEqual(page.els.dvFull.attrs["aria-checked"], "false");
+  assert.strictEqual(page.els.sDvFull.textContent, "Off");
+  await click(page, "dvFull");
+  assert.deepStrictEqual(serviceCalls(page), ['setDvL5Full {"enabled":true}']);
+  var on = (await render(Object.assign({}, s, { dvL5FullRequested: true }))).els;
+  assert.strictEqual(on.dvFull.attrs["aria-checked"], "true");
+  assert.strictEqual(on.sDvFull.textContent, "On");
+  // On while the parser is not in use: still shown, so it can be turned off.
+  var idle = (await render(Object.assign({}, s, { dvL5FullRequested: true, p7DolbyVision: false }))).els;
+  assert.strictEqual(idle.cardDvFull.hidden, false);
+  assert.match(idle.sDvFull.textContent, /isn't in use/);
+  assert.strictEqual((await render(Object.assign({}, s, { p7DolbyVision: false }))).els.cardDvFull.hidden, true);
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvFull.hidden, true);
+});
+
 test("My receiver plays DTS-HD anyway: off by default, shown with DTS-HD on webOS 25, calls the service", async function () {
   var s = fx("w25-c5");
   s.passthroughRequested = true; s.passthroughHdRequested = true;
