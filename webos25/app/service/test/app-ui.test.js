@@ -403,6 +403,14 @@ test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by 
   var on = (await render(Object.assign({}, s, { dvL5FullRequested: true }))).els;
   assert.strictEqual(on.dvFull.attrs["aria-checked"], "true");
   assert.strictEqual(on.sDvFull.textContent, "On");
+  // Right after an app update, until Apply, the staged parser is the old one: it starts after Apply.
+  var stale = (await render(Object.assign({}, s, { dvL5FullRequested: true, payloadStale: true,
+    payloadStaleFiles: ["libgstvideoparsersbad.so"] }))).els;
+  assert.strictEqual(stale.sDvFull.textContent, "On. It starts after Apply");
+  assert.match(stale.sDvFull.className, /val--warn/);
+  // Another stale file does not hold it back.
+  assert.strictEqual((await render(Object.assign({}, s, { dvL5FullRequested: true, payloadStale: true,
+    payloadStaleFiles: ["libgstmatroska.so"] }))).els.sDvFull.textContent, "On");
   // On while the parser is not in use: still shown, so it can be turned off.
   var idle = (await render(Object.assign({}, s, { dvL5FullRequested: true, p7DolbyVision: false }))).els;
   assert.strictEqual(idle.cardDvFull.hidden, false);

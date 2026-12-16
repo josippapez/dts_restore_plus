@@ -325,15 +325,19 @@
   }
 
   /** More settings: full-frame Dolby Vision. Shown where the Dolby Vision parser is in use,
-   * and while it is on so it can be turned off again. */
+   * and while it is on so it can be turned off again. Right after an app update, until Apply,
+   * the staged parser is still the old one, which ignores the flag. */
   function dvL5FullView(s) {
     var on = s.dvL5FullRequested === true;
     var live = s.p7DolbyVision === true;
+    var staged = (s.payloadStaleFiles || []).indexOf("libgstvideoparsersbad.so") < 0;
     return {
       show: kind(s) === "w25" && (live || on),
       checked: on,
-      text: !on ? "Off" : live ? "On" : "On, but the Dolby Vision parser isn't in use on this TV right now",
-      cls: on ? (live ? "ok" : "warn") : null
+      text: !on ? "Off"
+        : !live ? "On, but the Dolby Vision parser isn't in use on this TV right now"
+        : staged ? "On" : "On. It starts after Apply",
+      cls: on ? (live && staged ? "ok" : "warn") : null
     };
   }
 
