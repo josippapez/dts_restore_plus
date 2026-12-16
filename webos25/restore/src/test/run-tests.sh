@@ -441,5 +441,17 @@ else
 fi
 
 echo
+echo "=== 18. Dolby Vision RPU normalizer: profile selection, AU splicing, fallback (Linux + GStreamer development files) ==="
+# The native reader/writer part needs LG's librpu_m.so on a TV (build-p7-rpu-tests.sh).
+if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-1.0 2>/dev/null; then
+  $CC -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
+      -o "$WORK/test-p7-rpu-normalize" "$HERE/test-p7-rpu-normalize.c" \
+      $(pkg-config --cflags --libs gstreamer-1.0) -ldl
+  G_DEBUG=fatal-warnings "$WORK/test-p7-rpu-normalize" --buffer-only
+else
+  echo "skip  Linux GStreamer development files required"
+fi
+
+echo
 echo "=== ALL CHECKS PASSED ==="
 exit 0
