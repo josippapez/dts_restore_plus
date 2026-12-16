@@ -23,28 +23,8 @@
 #include "drc-core.inc"
 #include "mlp-binding.inc"
 
-static int checks = 0, failures = 0;
-
-static void
-report (int ok, const char *label)
-{
-  checks++;
-  if (!ok)
-    failures++;
-  printf ("  %-4s %s\n", ok ? "ok" : "FAIL", label);
-}
-
-static void
-near (double got, double want, double tol, const char *label)
-{
-  int ok = fabs (got - want) <= tol;
-
-  checks++;
-  if (!ok)
-    failures++;
-  printf ("  %-4s %-50s got %12.6f  want %12.6f\n", ok ? "ok" : "FAIL", label,
-      got, want);
-}
+#define NEAR_LABEL_WIDTH 50
+#include "test-report.h"
 
 #define NCH 6
 #define NSMP 160
