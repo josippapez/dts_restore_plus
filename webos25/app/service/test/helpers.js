@@ -63,6 +63,13 @@ function sh(script, env) {
   var e = Object.assign({}, process.env, env || {});
   return spawnSync("sh", ["-c", script], {encoding: "utf8", env: e, timeout: 30000});
 }
+// The probe calls gst-inspect-1.0 when it is on PATH. A host GStreamer (Homebrew on a Mac)
+// makes a probe run depend on this machine, and it can hang well past sh()'s timeout.
+function pathWithoutGst() {
+  return process.env.PATH.split(path.delimiter).filter(function (d) {
+    return !fs.existsSync(path.join(d, "gst-inspect-1.0"));
+  }).join(path.delimiter);
+}
 function write(file, text, mode) {
   fs.mkdirSync(path.dirname(file), {recursive: true});
   fs.writeFileSync(file, text || "");
@@ -154,4 +161,4 @@ function initFn(name) {
   return fn.slice(0, fn.indexOf("}") + 1).join("\n");
 }
 
-module.exports = {ROOT, SERVICE, loadService, service, C, sh, write, exe, fixture, run, ok, initFn};
+module.exports = {ROOT, SERVICE, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};

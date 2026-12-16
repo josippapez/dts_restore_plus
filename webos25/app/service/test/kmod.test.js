@@ -7,7 +7,7 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var spawnSync = require("node:child_process").spawnSync;
-var {service, sh, write, exe, ok, initFn, loadService, ROOT} = require("./helpers");
+var {service, sh, pathWithoutGst, write, exe, ok, initFn, loadService, ROOT} = require("./helpers");
 
 var body = service.w25InitScriptBody();
 function oneLine(name) {
@@ -241,7 +241,7 @@ test("install.sh and Enable stage the module and its loader", function () {
 });
 
 test("the read-only probe reports the module", function () {
-  var r = sh(service.DETECT_PROBE);
+  var r = sh(service.DETECT_PROBE, {PATH: pathWithoutGst()});
   assert.strictEqual(r.status, 0, r.stderr);
   ["KMOD_KERNEL=", "KMOD_REFUSAL=payload", "KMOD_LOADED=0", "KMOD_LOADER="].forEach(function (k) {
     assert.match(r.stdout, new RegExp("^" + k, "m"), k);
