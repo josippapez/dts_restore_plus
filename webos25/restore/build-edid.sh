@@ -4,9 +4,12 @@
 # services: libedidaudio.so keeps "Show DTS tracks in apps" out of the
 # HDMI-input EDID (src/edidaudio.c, loaded into /usr/sbin/eim), and
 # libearcdtsx.so lists DTS:X for a receiver that lists DTS-HD without it
-# (src/earcdtsx.c, loaded into /usr/sbin/arccontroller). Same target ABI and
-# container recipe as build-switch.sh: 32-bit ARM, EABI5 soft-float
-# (ld-linux.so.3), glibc 2.35.
+# (src/earcdtsx.c, loaded into /usr/sbin/arccontroller). Both are 32-bit ARM,
+# EABI5 soft-float (ld-linux.so.3). libedidaudio.so uses the same container
+# recipe as build-switch.sh (glibc 2.35). libearcdtsx.so is also offered on
+# webOS 6, where the C1 has glibc 2.28, so it is built against Ubuntu 18.04's
+# glibc 2.27 with the C1 builds' ceiling of 2.17, like build-gst116.sh. Before
+# glibc 2.34, dlsym and pthread_once live in libdl and libpthread.
 #
 # Produces webos25/restore/edid-out/{libedidaudio.so,libearcdtsx.so}. Requires Docker.
 #
@@ -14,26 +17,14 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$HERE/edid-out}"
-GLIBC_CEILING=2.35
 mkdir -p "$OUT"
 
-docker run --rm -i \
-  -v "$HERE/src":/work:ro \
-  -v "$OUT":/out \
-  -e GLIBC_CEILING="$GLIBC_CEILING" \
-  debian:12-slim /bin/bash -euo pipefail -s <<'CONTAINER_EOF'
-    export DEBIAN_FRONTEND=noninteractive
-    SNAPSHOT=20250601T000000Z
-    rm -f /etc/apt/sources.list.d/debian.sources
-    printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s bookworm main\n' "$SNAPSHOT" > /etc/apt/sources.list
-    apt-get update -qq
-    apt-get install -y -qq --no-install-recommends \
-      gcc-arm-linux-gnueabi libc6-dev-armel-cross binutils file >/dev/null 2>&1
-
+# Runs in the container after the toolchain is installed.
+BUILD_FN=$(cat <<'BUILD_EOF'
     build() {
       SO=/out/$1
       arm-linux-gnueabi-gcc -shared -fPIC -O2 -Wall -Wextra -Werror -std=gnu11 \
-        -o "$SO" "/work/$2" -Wl,--no-undefined
+        -o "$SO" "/work/$2" ${LDLIBS:-} -Wl,--no-undefined
       arm-linux-gnueabi-strip --strip-unneeded "$SO"
 
       echo "=== BUILT $1 ==="
@@ -56,6 +47,39 @@ docker run --rm -i \
       fi
       echo "md5: $(md5sum "$SO" | cut -d' ' -f1)"
     }
-    build libedidaudio.so edidaudio.c _Z23_EDID_CTRL_GetAudioType23EDID_AUDIO_INPUT_TYPE_Tb23EDID_AUDIO_CAPABILITY_Tbbbb
-    build libearcdtsx.so earcdtsx.c ioctl
+BUILD_EOF
+)
+
+{
+  cat <<'CONTAINER_EOF'
+    export DEBIAN_FRONTEND=noninteractive
+    SNAPSHOT=20250601T000000Z
+    rm -f /etc/apt/sources.list.d/debian.sources
+    printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s bookworm main\n' "$SNAPSHOT" > /etc/apt/sources.list
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends \
+      gcc-arm-linux-gnueabi libc6-dev-armel-cross binutils file >/dev/null 2>&1
 CONTAINER_EOF
+  echo "$BUILD_FN"
+  echo "build libedidaudio.so edidaudio.c _Z23_EDID_CTRL_GetAudioType23EDID_AUDIO_INPUT_TYPE_Tb23EDID_AUDIO_CAPABILITY_Tbbbb"
+} | docker run --rm -i \
+  -v "$HERE/src":/work:ro \
+  -v "$OUT":/out \
+  -e GLIBC_CEILING=2.35 \
+  debian:12-slim /bin/bash -euo pipefail -s
+
+{
+  cat <<'CONTAINER_EOF'
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends \
+      gcc-arm-linux-gnueabi libc6-dev-armel-cross binutils-arm-linux-gnueabi file >/dev/null 2>&1
+CONTAINER_EOF
+  echo "$BUILD_FN"
+  echo "build libearcdtsx.so earcdtsx.c ioctl"
+} | docker run --rm -i \
+  -v "$HERE/src":/work:ro \
+  -v "$OUT":/out \
+  -e GLIBC_CEILING=2.17 \
+  -e LDLIBS="-ldl -lpthread" \
+  ubuntu:18.04 /bin/bash -euo pipefail -s

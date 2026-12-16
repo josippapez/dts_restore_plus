@@ -310,6 +310,8 @@ goes in `payload/c2-ts/` because `payload/cx/` is shared with the CX profile.
       the Homebrew listing floor in `packaging/homebrew/*.yml` must not exclude a webOS
       release the service gates a profile on. `>=10.0` once shipped alongside a C2
       profile gated on webOS 7.4.0, making that profile unreachable
+- [ ] `sh webos25/restore/check-glibc-floor.sh` passes (the test workflow runs it):
+      `edid-out/libearcdtsx.so` also loads on webOS 6, whose glibc is 2.28
 - [ ] `appinfo.json` and `service/package.json` both carry the tag's MAJOR.MINOR.PATCH
 - [ ] Docs updated (`webos25/README.md`, this file)
 - [ ] Tag pushed → release workflow green → assets present on the release

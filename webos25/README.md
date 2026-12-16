@@ -301,6 +301,12 @@ only when it is the app's, then restart arccontroller. Verified on a C4 (OLED77C
 33.31.68 and 43.21.96) with an SN8Y. On a C5 the hook loads and reports `waiting` with
 no receiver attached.
 
+The library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
+C1 on 03.53.45 has glibc 2.28, and a build that needed `GLIBC_2.34` never loaded there.
+The C1's arccontroller reads the receiver's capability data with the same control
+(`0x0098B901`, 268 bytes, CDS at byte 8), so the hook applies there too. That the C1
+then passes DTS:X unmixed is not tested yet.
+
 ## Send DTS to a receiver (passthrough, opt-in)
 
 LG sends any non-Dolby PCM to an ARC/eARC or optical receiver as a 2-channel 16-bit
