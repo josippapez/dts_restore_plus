@@ -202,6 +202,9 @@ var HD44_INIT_SCRIPT  = HD44_DIR + "/init_4.4.sh";
 /* DTS-HD's Try anyway on LG libraries that are not the analysed builds (init_4.4.sh, TRY). */
 var HD44_TRY_FLAG     = HD44_DIR + "/try-untested-libs";
 var HD44_FILES        = "libgstdtsdec.so earc_route-4.4.ko earc-route-load.sh init_4.4.sh";
+/* The kernels init_4.4.sh runs on. A CX gets the E-AC-3 route only: earc_route-4.4.ko is the C1's. */
+var HD44_C1_KERNEL    = "4.4.84-229.kcl4tv.6";
+var HD44_CX_KERNEL    = "4.4.84-219.jcl4tvmr.6";
 
 var LOG = "/tmp/dtsenabler.log";
 
@@ -4246,7 +4249,8 @@ function c1Hd44MatchSh() {
   return [
     'HD44_MATCH=0',
     APPBASE_PRELUDE,
-    'if [ "$(uname -r)" = 4.4.84-229.kcl4tv.6 ] && [ -f "' + PAYLOAD_44 + '/init_4.4.sh" ]; then',
+    'K=$(uname -r)',
+    'if { [ "$K" = ' + HD44_C1_KERNEL + ' ] || [ "$K" = ' + HD44_CX_KERNEL + ' ]; } && [ -f "' + PAYLOAD_44 + '/init_4.4.sh" ]; then',
     '  eval "$(grep -E \'^(SINK|ADEC|LXA)(_SHA256)?=\' "' + PAYLOAD_44 + '/init_4.4.sh")"',
     '  hd44_sha() { h=$(sha256sum "$1" 2>/dev/null); h=${h%% *}; [ -n "$h" ] && case " $2 " in *" $h "*) return 0 ;; esac; return 1; }',
     '  hd44_sha "$SINK" "$SINK_SHA256" && hd44_sha "$ADEC" "$ADEC_SHA256" && hd44_sha "$LXA" "$LXA_SHA256" && HD44_MATCH=1',
@@ -4325,7 +4329,7 @@ function hd44Steps(on, tryUntested) {
   return [
     "set -u",
     APPBASE_PRELUDE,
-    '[ "$(uname -r)" = 4.4.84-229.kcl4tv.6 ] || { echo "ERROR=DTS-HD on webOS 6 needs kernel 4.4.84-229.kcl4tv.6; this TV runs $(uname -r)."; exit 1; }',
+    'case "$(uname -r)" in ' + HD44_C1_KERNEL + '|' + HD44_CX_KERNEL + ') ;; *) echo "ERROR=DTS-HD needs kernel ' + HD44_C1_KERNEL + ' (C1) or ' + HD44_CX_KERNEL + ' (CX); this TV runs $(uname -r)."; exit 1 ;; esac',
     '[ -e "' + CX_HOOK + '" ] || { echo "ERROR=Press Enable first: DTS-HD builds on the DTS restore it installs."; exit 1; }',
     'case "$(cut -d" " -f2- /run/dts25/sound-output 2>/dev/null)" in "external_arc passThrough"|"") ;; *) echo "ERROR=DTS-HD needs an eARC receiver with Digital Sound Output on Pass Through."; exit 1 ;; esac',
     'mkdir -p "' + HD44_DIR + '" || exit 1',
@@ -4599,7 +4603,8 @@ service.register("status", function (message) {
         base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT);
         base.active = hook && base.overridesMounted && rank === parseInt(CX_DCA_RANK, 10);
         base.verified = false;  // CX mechanism carried over, NOT verified on hardware
-        base.hd44Available = profile === PROFILE_C1 && kv.HD44_KERNEL === "4.4.84-229.kcl4tv.6";
+        base.hd44Available = (profile === PROFILE_C1 && kv.HD44_KERNEL === HD44_C1_KERNEL)
+          || (profile === PROFILE_CX && kv.HD44_KERNEL === HD44_CX_KERNEL);
         base.hd44Requested = kv.HD44_ENABLED === "1";
         base.hd44Output = kv.HD44_OUT || "";
         base.kmodLoaded = kv.HD44_KMOD === "1";
@@ -4996,14 +5001,14 @@ function c1PassthroughSteps(on) {
   return lines.join("\n");
 }
 
-/* setHd44Passthrough: {enabled:boolean}. Kernel 4.4 (webOS 6) only, experimental and off by default. */
+/* setHd44Passthrough: {enabled:boolean}. Kernel 4.4 (C1, CX) only, experimental and off by default. */
 service.register("setHd44Passthrough", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   var tryUntested = !!(message.payload && message.payload.tryUntested);
   detectProfile().then(function (d) {
-    if (d.profile !== PROFILE_C1) {
+    if (d.profile !== PROFILE_C1 && d.profile !== PROFILE_CX) {
       message.respond({ returnValue: false, profile: d.profile,
-        errorText: "DTS-HD for webOS 6 is only available on the C1 profile (found '" + d.profile + "')." });
+        errorText: "DTS-HD on kernel 4.4 is only available on the C1 and CX profiles (found '" + d.profile + "')." });
       return;
     }
     return rootExec(hd44Steps(want, tryUntested)).then(function (r) {
@@ -5018,7 +5023,8 @@ service.register("setHd44Passthrough", function (message) {
         summary: want
           ? (kv.DDP === "1" ? "DTS-HD on (experimental): DTS-HD tracks go to the eARC receiver from the next video."
             : "DTS-HD is not tested on this TV's LG audio build, so the receiver gets plain DTS.")
-          : "DTS-HD off: DTS is decoded again. The kernel module stays loaded, idle, until the TV restarts."
+          : "DTS-HD off: DTS is decoded again." + (d.profile === PROFILE_C1
+            ? " The kernel module stays loaded, idle, until the TV restarts." : "")
       });
     });
   }).catch(function (e) {

@@ -174,6 +174,24 @@ test("webOS 25 choices map to setPassthrough calls, DTS-HD from Off in two", fun
   assert.strictEqual(V.planChoice(off, "dtshd").arm, "");
 });
 
+test("a CX on its known kernel can try DTS-HD, with a second press, and turn it off", function () {
+  var cx = with_(fx("cx"), { hd44Available: true, hd44Match: false });
+  var r = V.receiver(cx);
+  assert.deepStrictEqual(r.tiles.map(function (t) { return t.disabled; }), [false, true, false]);
+  assert.match(r.tiles[2].note, /Not tested on a CX yet. Press twice/);
+  assert.strictEqual(r.hbr.show, false, "no kernel module, no Full-rate");
+  assert.deepStrictEqual(V.planChoice(cx, "dtshd").steps, [{ method: "setHd44Passthrough", params: { enabled: true, tryUntested: true } }]);
+  assert.match(V.planChoice(cx, "dtshd").arm, /Press again/);
+  assert.deepStrictEqual(V.planChoice(cx, "dts").steps, []);
+  assert.strictEqual(V.testedRows(cx)[2].state, "warn");
+  var on = with_(cx, { hd44Requested: true, hd44Forced: true, hd44Output: "external_arc passThrough" });
+  assert.strictEqual(V.receiver(on).choice, "dtshd");
+  assert.strictEqual(V.receiver(on).now.text, "DTS-HD goes to the eARC receiver.");
+  assert.strictEqual(V.receiver(on).tiles[2].note, "Trying it: not tested on this TV.");
+  assert.deepStrictEqual(V.planChoice(on, "off").steps, [{ method: "setHd44Passthrough", params: { enabled: false } }]);
+  assert.deepStrictEqual(V.receiver(with_(cx, { active: false })).tiles[2].disabled, true, "needs DTS on first");
+});
+
 test("C1 choices: DTS-HD asks for a second press, and leaving it turns it off first", function () {
   var dts = fx("c1-03.21.05");
   var hd = fx("c1-03.53.45-hd44");

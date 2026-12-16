@@ -39,14 +39,24 @@ void lgroute_log (const gchar *format, ...)
   fclose (log);
 }
 
+/* A CX's sink has no pcm-multi-ch, so its PCM bypass cannot be on. */
+void lgroute_sink_state (GstElement *sink, guint *index, gboolean *mixer, gboolean *pcm)
+{
+  *pcm = FALSE;
+  g_object_get (sink, "index", index, "mixer", mixer, NULL);
+  if (g_object_class_find_property (G_OBJECT_GET_CLASS (sink), "pcm-multi-ch"))
+    g_object_get (sink, "pcm-multi-ch", pcm, NULL);
+}
+
 /* The boot script hashes SINK_PLUGIN once and writes LGROUTE_SINK_OK on a match. */
 static gboolean verified_sink (GstElement *sink)
 {
   GstElementFactory *factory = gst_element_get_factory (sink);
+  GObjectClass *klass = G_OBJECT_GET_CLASS (sink);
   GstPlugin *plugin;
   gboolean ok;
   if (!factory || strcmp (GST_OBJECT_NAME (factory), "audiosink")
-      || !g_object_class_find_property (G_OBJECT_GET_CLASS (sink), "pcm-multi-ch"))
+      || !g_object_class_find_property (klass, "index") || !g_object_class_find_property (klass, "mixer"))
     return FALSE;
   plugin = gst_plugin_feature_get_plugin (GST_PLUGIN_FEATURE (factory));
   if (!plugin)

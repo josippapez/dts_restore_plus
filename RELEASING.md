@@ -100,7 +100,8 @@ webOS 6 card and confirms twice. The committed pair has run on testers' C1s: the
 `dtsdec` played DTS-HD MA 5.1 and 7.1 to a Denon, and the module, with its HBR hooks
 armed by `es_*`, played TrueHD Atmos, DTS-HD MA and DTS:X from another app to an LG S95QR.
 We have no C1, so a rebuild of either is tested in QEMU against extracted C1 firmware,
-then run by a C1 tester before it is committed.
+then run by a C1 tester before it is committed. The same `dtsdec` runs on an OLED CX
+(kernel `4.4.84-219.jcl4tvmr.6`) as an untested test build, without the module.
 
 Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a
 rebuild — but still cut a new release so the tarball/`.ipk` carry the change.

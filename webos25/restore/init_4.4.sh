@@ -1,5 +1,5 @@
 #!/bin/sh
-# init_4.4.sh -- kernel 4.4.84-229 (webOS 6) DTS-HD passthrough, EXPERIMENTAL.
+# init_4.4.sh -- kernel 4.4 (C1 on webOS 6, CX on webOS 5) DTS-HD passthrough, EXPERIMENTAL.
 #
 # Runs only while the opt-in marker exists ($HD44_DIR/enabled); the app writes it.
 #   sh init_4.4.sh          boot or apply: take the app's newer 4.4 files, bind dtsdec, start
@@ -123,7 +123,12 @@ if [ -z "${HD44_REFRESHED:-}" ]; then
     HD44_REFRESHED=1; export HD44_REFRESHED; exec sh "$HD44_DIR/init_4.4.sh" ;;
   esac
 fi
-[ "$(uname -r)" = 4.4.84-229.kcl4tv.6 ] || { hd44_log "refused: kernel $(uname -r) is not 4.4.84-229.kcl4tv.6"; exit 0; }
+# A CX gets the E-AC-3 route only: earc_route-4.4.ko is built for the C1's kernel.
+case "$(uname -r)" in
+  4.4.84-229.kcl4tv.6) HD44_KMOD=1 ;;
+  4.4.84-219.jcl4tvmr.6) HD44_KMOD= ;;
+  *) hd44_log "refused: kernel $(uname -r) is not 4.4.84-229.kcl4tv.6 (C1) or 4.4.84-219.jcl4tvmr.6 (CX)"; exit 0 ;;
+esac
 [ -f "$MYDTS" ] || { hd44_log "refused: $MYDTS missing"; exit 0; }
 mkdir -p "$RUN" && rm -f "$RUN/stopping"
 
@@ -199,13 +204,13 @@ fi
 P=$(cat "$RUN/watcher.pid" 2>/dev/null)
 if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch ) </dev/null >/dev/null 2>&1 & fi
 
-if [ ! -d /sys/module/earc_route ]; then
+if [ -n "$HD44_KMOD" ] && [ ! -d /sys/module/earc_route ]; then
   OUT=$(sh "$HD44_DIR/earc-route-load.sh" --dts-hd 2>&1 </dev/null)
   hd44_log "earc_route: $OUT"
 fi
 # High bitrate, opt-in: eARC as 8 channels at 192 kHz for dtsddp's lease, from LG's next
 # eARC connect. Left as is without the marker: Native Jelly sets the same parameters.
-if [ -f "$HD44_DIR/hbr" ] && [ -d /sys/module/earc_route ]; then
+if [ -n "$HD44_KMOD" ] && [ -f "$HD44_DIR/hbr" ] && [ -d /sys/module/earc_route ]; then
   PARAMS=/sys/module/earc_route/parameters
   if echo 8 > $PARAMS/es_ch && echo 192000 > $PARAMS/es_rate && echo 1 > $PARAMS/es_out; then
     hd44_log "earc_route: high bitrate set (es_ch 8, es_rate 192000, es_out 1)"

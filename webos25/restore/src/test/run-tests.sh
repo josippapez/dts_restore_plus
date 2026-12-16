@@ -435,6 +435,7 @@ if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-audio-1.0 "gstream
       -o "$WORK/test-dtsddp" "$HERE/test-dtsddp.c" \
       $(pkg-config --cflags --libs gstreamer-audio-1.0 gstreamer-base-1.0 libavformat libavcodec libavutil) -lm -ldl
   G_DEBUG=fatal-warnings "$WORK/test-dtsddp" "$HERE"
+  G_DEBUG=fatal-warnings "$WORK/test-dtsddp" "$HERE" cx
 else
   echo "skip  Linux, GStreamer 1.14-1.18 and FFmpeg development files required"
 fi

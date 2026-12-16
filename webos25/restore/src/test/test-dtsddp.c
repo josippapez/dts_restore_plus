@@ -75,6 +75,8 @@ static gboolean output_is (long st, long ct, long channel, long rate, long mix)
 
 /* ---- LG's sink ---- */
 typedef struct { GstBaseSink parent; gboolean pcm, mixer; guint index; } FakeSink;
+/* FALSE: a CX's sink, which has no pcm-multi-ch. */
+static gboolean sink_has_pcm = TRUE;
 typedef struct { GstBaseSinkClass parent; } FakeSinkClass;
 G_DEFINE_TYPE (FakeSink, fake_sink, GST_TYPE_BASE_SINK)
 /* What reached it since the last start: buffers, and events and buffers as text. */
@@ -127,7 +129,8 @@ static void fake_sink_class_init (FakeSinkClass *klass)
   GObjectClass *object = G_OBJECT_CLASS (klass);
   object->set_property = fake_sink_set;
   object->get_property = fake_sink_get;
-  g_object_class_install_property (object, 1, g_param_spec_boolean ("pcm-multi-ch", "pcm", "pcm", FALSE, G_PARAM_READWRITE));
+  if (sink_has_pcm)
+    g_object_class_install_property (object, 1, g_param_spec_boolean ("pcm-multi-ch", "pcm", "pcm", FALSE, G_PARAM_READWRITE));
   g_object_class_install_property (object, 2, g_param_spec_uint ("index", "index", "index", 0, 8, 0, G_PARAM_READWRITE));
   g_object_class_install_property (object, 3, g_param_spec_boolean ("mixer", "mixer", "mixer", FALSE, G_PARAM_READWRITE));
   gst_element_class_add_static_pad_template (GST_ELEMENT_CLASS (klass), &tmpl);
@@ -1232,13 +1235,29 @@ static void test_hbr (void)
   g_print ("ok   dtsddp: high bitrate only when asked, set up and leased; 768 kHz bursts, lease released\n");
 }
 
+/* A CX's sink has no PCM bypass setting: the stream still goes over E-AC-3. */
+static void test_cx_sink (void)
+{
+  set_output (2, 5, 0, 0, 0);
+  start ("2");
+  g_object_set (sink, "index", 1, NULL);
+  push_group (0);
+  g_assert_cmpint (logged ("ddp: armed on ADEC1, mode 2\n"), ==, 1);
+  g_assert_true (holds (nth (0, TRUE), ref, DDP_CHUNK));
+  g_assert_cmpint (fake_writes, ==, 0);
+  stop ();
+  start ("2"); g_object_set (sink, "mixer", TRUE, NULL); assert_dtsdec ("LG's sink is AMIXER0"); stop ();
+  g_print ("ok   dtsddp: a sink without pcm-multi-ch (CX) takes the E-AC-3 route\n");
+}
+
 int main (int argc, char **argv)
 {
   gsize in_size, ref_size;
   gchar *path;
 
   gst_init (&argc, &argv);
-  g_assert_cmpint (argc, ==, 2);
+  g_assert_true (argc == 2 || (argc == 3 && !strcmp (argv[2], "cx")));
+  sink_has_pcm = argc == 2;
   path = g_build_filename (argv[1], "ddp-dts.in", NULL);
   g_assert_true (g_file_get_contents (path, (gchar **) &dts, &in_size, NULL));
   g_free (path);
@@ -1272,13 +1291,17 @@ int main (int argc, char **argv)
   stop ();
   g_assert_true (gst_element_register (NULL, "ac3_audiodec", GST_RANK_NONE, fake_dec_get_type ()));
 
-  test_gates ();
-  test_swap ();
-  test_timeline ();
-  test_fall_back ();
-  test_control ();
-  test_async ();
-  test_hbr ();
+  if (sink_has_pcm) {
+    test_gates ();
+    test_swap ();
+    test_timeline ();
+    test_fall_back ();
+    test_control ();
+    test_async ();
+    test_hbr ();
+  } else {
+    test_cx_sink ();
+  }
 
   g_ptr_array_unref (sunk);
   g_string_free (seen, TRUE);

@@ -16,7 +16,7 @@ var HD44_INIT = "/var/lib/webosbrew/dts25/4.4/init_4.4.sh";
 test("4.4 DTS-HD steps refuse other kernels and a TV without the DTS restore", function () {
   var on = service.hd44Steps(true);
   assert.strictEqual(spawnSync("sh", ["-n"], { input: on, encoding: "utf8" }).status, 0);
-  assert.ok(on.includes('[ "$(uname -r)" = 4.4.84-229.kcl4tv.6 ] ||'));
+  assert.ok(on.includes('case "$(uname -r)" in 4.4.84-229.kcl4tv.6|4.4.84-219.jcl4tvmr.6) ;; *) echo "ERROR=DTS-HD needs kernel'));
   assert.ok(on.indexOf("/var/lib/webosbrew/init.d/restore_dts") < on.indexOf('cp -f'), "needs Enable first");
   ["libgstdtsdec.so", "earc_route-4.4.ko", "earc-route-load.sh", "init_4.4.sh"].forEach(function (f) {
     assert.ok(on.includes(f), "stages " + f);
@@ -117,7 +117,7 @@ test("init_4.4.sh: off by default, exact kernel, never writes /usr, exits 0", fu
   assert.strictEqual(spawnSync("sh", ["-n", "-c", script], { encoding: "utf8" }).status, 0);
   var gate = script.indexOf('\n[ -f "$HD44_DIR/enabled" ] || exit 0\n');
   assert.ok(gate >= 0 && gate < script.indexOf('earc-route-load.sh" --dts-hd'), "the marker gates the module load");
-  assert.ok(script.includes('[ "$(uname -r)" = 4.4.84-229.kcl4tv.6 ]'));
+  assert.ok(script.includes('  4.4.84-229.kcl4tv.6) HD44_KMOD=1 ;;\n  4.4.84-219.jcl4tvmr.6) HD44_KMOD= ;;\n'));
   assert.ok(!/remount,rw|> *\/usr\//.test(script), "LG's /usr stays untouched");
   assert.ok(!/rmmod/.test(script));
   var lines = script.trim().split("\n");
@@ -505,12 +505,38 @@ test("init_4.4.sh takes untested LG libraries only with the Try anyway marker, n
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
+// A CX runs the E-AC-3 route only: earc_route-4.4.ko is built for the C1's kernel.
+test("init_4.4.sh on a CX: dtsddp with Try anyway, never the kernel module or Full-rate", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var gc = path.join(r, "tmp/gstcool.conf"), params = path.join(r, "sys/module/earc_route/parameters");
+  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  try {
+    exe(path.join(tv.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
+    exe(path.join(tv.bin, "sha256sum"), '[ -f "$1" ] || exit 1; printf "%s  %s\\n" "$(cat "$1")" "$1"');
+    ["gstreamer-1.0/libgstlxaudiosink.so", "gstreamer-1.0/libgstlxaudiodec.so", "liblxa.so.2.0.0"].forEach(function (name) {
+      write(path.join(r, "usr/lib", name), "cx " + name);
+    });
+    write(path.join(r, "var/lib/webosbrew/dts25/4.4/try-untested-libs"), "");
+    write(path.join(r, "var/lib/webosbrew/dts25/4.4/hbr"), "");
+    write(path.join(params, "es_out"), "0\n");
+    write(gc, "[rank]\ndecproxy=300\n");
+    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.ok(fs.existsSync(path.join(r, "run/dts25/ddp-ok")));
+    assert.match(fs.readFileSync(gc, "utf8"), /^dtsddp=310$/m);
+    var text = fs.readFileSync(log, "utf8");
+    assert.match(text, /DTS-HD tried anyway on untested LG libraries/);
+    assert.doesNotMatch(text, /refused|earc_route/);
+    assert.strictEqual(fs.readFileSync(path.join(params, "es_out"), "utf8"), "0\n", "Full-rate left alone");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 test("C1 DTS-HD's second press writes the libraries marker after the kernel check; off, Disable and Remove drop it", function () {
   var MARKER = "/var/lib/webosbrew/dts25/4.4/try-untested-libs";
   var tried = service.hd44Steps(true, true), plain = service.hd44Steps(true);
   assert.strictEqual(spawnSync("sh", ["-n"], { input: tried, encoding: "utf8" }).status, 0);
   var write_ = tried.indexOf(': > "' + MARKER + '"');
-  assert.ok(write_ > tried.indexOf('[ "$(uname -r)" = 4.4.84-229.kcl4tv.6 ] ||'), "after the kernel check");
+  assert.ok(write_ > tried.indexOf('case "$(uname -r)" in'), "after the kernel check");
   assert.ok(write_ < tried.indexOf('sh "' + HD44_INIT + '"'), "before init_4.4.sh reads it");
   assert.ok(plain.includes('rm -f "' + MARKER + '"') && !plain.includes(': > "' + MARKER + '"'), "a press without Try anyway drops it");
   assert.ok(service.cxDisable().includes('rm -f "/var/lib/webosbrew/dts25/4.4/enabled" "' + MARKER + '"'), "Disable turns DTS-HD off");
@@ -522,6 +548,19 @@ test("C1 DTS-HD's second press writes the libraries marker after the kernel chec
     assert.strictEqual(sh(service.hd44Steps(false).split("/var/lib/webosbrew").join(r + "/var/lib/webosbrew")).status, 0);
     assert.strictEqual(fs.existsSync(path.join(dir, "try-untested-libs")), false, "DTS-HD off");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
+test("setHd44Passthrough runs on a CX, and turning it off there names no kernel module", async function () {
+  var ran = [];
+  var m = loadService({
+    detectProfile: function () { return Promise.resolve({profile: "cx-armv7-gst114", probes: {}}); },
+    rootExec: function (cmd) { ran.push(cmd); return Promise.resolve({stdout: "DDP=1\nOK\n", stderr: ""}); },
+    logActionResult: function () {}
+  });
+  var call = function (payload) { return new Promise(function (resolve) { m.handlers.setHd44Passthrough({payload: payload, respond: resolve}); }); };
+  assert.match((await call({enabled: true, tryUntested: true})).summary, /^DTS-HD on \(experimental\)/);
+  assert.ok(ran[0].includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
+  assert.strictEqual((await call({enabled: false})).summary, "DTS-HD off: DTS is decoded again.");
 });
 
 test("setHd44Passthrough passes the libraries opt-in to the steps", async function () {

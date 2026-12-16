@@ -260,6 +260,9 @@ DTS pad from the demuxer, so the fix is library-override-centric.
   `0→290` with a `[downmix]` section in `gstcool.conf`.
 - **Disable:** remove the boot hook, best-effort unmount all overrides +
   gstcool + registry bind. LG's own files were never modified.
+- **DTS-HD (test build):** on kernel `4.4.84-219.jcl4tvmr.6` the Sound screen offers the C1's
+  DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`) without the kernel module. See
+  the C1 profile below.
 - **Uninstall:** disable + `rm -rf /var/lib/webosbrew/dtsenabler/cx`.
 
 ## Features and opt-ins (webOS 25)
@@ -625,7 +628,7 @@ The boot-script side is `restore/init_dts25.sh`.
   which lifts only that list on the TV, and the choice then says "Trying it: not tested on
   this TV." Turning the choice off or Remove deletes it.
   Nothing else can be pressed past: kernel module refusals, a C1 kernel other than
-  `4.4.84-229.kcl4tv.6`, firmware drift, DTS being off, the TV's output settings, another app's
+  `4.4.84-229.kcl4tv.6` (a CX's other than `4.4.84-219.jcl4tvmr.6`), firmware drift, DTS being off, the TV's output settings, another app's
   `arccontroller.env` and an `edidType` without a DTS form stay greyed. An untested kernel the
   module fits and a TV not on the tested list keep their own Try anyway.
   - **DTS** writes the `passthrough` flag and starts the sound-output watcher. While the
@@ -640,6 +643,9 @@ The boot-script side is `restore/init_dts25.sh`.
     module that stays until the TV restarts, so it takes a second press. On LG libraries that
     are not the analysed builds that press also writes `4.4/try-untested-libs`, and
     `restore/init_4.4.sh` then writes `sink-ok` and `ddp-ok` for them.
+  - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`, test build) is the C1's DTS-HD without
+    the kernel module and without Full-rate. Its LG libraries are on no analysed list, so it
+    always takes the second press. Nobody has played it on a CX yet.
   - **Full-rate DTS-HD (experimental)**, a switch shown while the C1 sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too

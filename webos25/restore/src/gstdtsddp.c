@@ -673,7 +673,7 @@ ddp_sink_event (GstPad * pad, GstPadProbeInfo * info, gpointer data)
     return GST_PAD_PROBE_OK;
   gst_event_parse_caps (GST_PAD_PROBE_INFO_EVENT (info), &caps);
   text = gst_caps_to_string (caps);
-  g_object_get (sink, "index", &index, "mixer", &mixer, "pcm-multi-ch", &pcm, NULL);
+  lgroute_sink_state (sink, &index, &mixer, &pcm);
   lgroute_log ("ddp: caps reach %s%u, PCM bypass %s: %s", mixer ? "AMIXER" : "ADEC", index,
       pcm ? "on" : "off", text);
   g_free (text);
@@ -819,7 +819,7 @@ ddp_refusal (GstDtsDdp * self, const guint8 * d, gsize size, gchar why[LGROUTE_W
     return why;
   if (!(self->lgsink = lgroute_sink (GST_ELEMENT (self))))
     return "no LG sink";
-  g_object_get (self->lgsink, "index", &self->index, "mixer", &mixer, "pcm-multi-ch", &pcm, NULL);
+  lgroute_sink_state (self->lgsink, &self->index, &mixer, &pcm);
   if (mixer || self->index > 1 || pcm) {
     g_snprintf (why, LGROUTE_WHY, "LG's sink is %s%u%s", mixer ? "AMIXER" : "ADEC", self->index,
         pcm ? " with PCM bypass" : "");

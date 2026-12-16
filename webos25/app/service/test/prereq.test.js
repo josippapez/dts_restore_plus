@@ -70,6 +70,16 @@ test("the C1 status carries the LG library match and whether ddp-ok is there", a
   assert.ok(service.cxStatusProbe().includes('echo "HD44_DDP=$([ -f /run/dts25/ddp-ok ] && echo 1 || echo 0)"'));
 });
 
+test("DTS-HD is offered on a C1 and a CX, each on its own kernel only", async function () {
+  var available = function (profile, kernel) {
+    return statusOf(profile, "HOOK=1\nHD44_KERNEL=" + kernel + "\n").then(function (s) { return s.hd44Available; });
+  };
+  assert.strictEqual(await available("webos6-armel-gst116", "4.4.84-229.kcl4tv.6"), true);
+  assert.strictEqual(await available("cx-armv7-gst114", "4.4.84-219.jcl4tvmr.6"), true);
+  assert.strictEqual(await available("cx-armv7-gst114", "4.4.84-229.kcl4tv.6"), false);
+  assert.strictEqual(await available("webos6-armel-gst116", "4.4.84-219.jcl4tvmr.6"), false);
+});
+
 test("the C1 probe matches LG's sink, decoder and liblxa against init_4.4.sh's own lists", function () {
   var init = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8");
   var hashes = {};
@@ -87,6 +97,7 @@ test("the C1 probe matches LG's sink, decoder and liblxa against init_4.4.sh's o
   }
   assert.strictEqual(run("4.4.84-229.kcl4tv.6", hashes.ADEC), "HD44_MATCH=1");
   assert.strictEqual(run("4.4.84-229.kcl4tv.6", "0".repeat(64)), "HD44_MATCH=0");
+  assert.strictEqual(run("4.4.84-219.jcl4tvmr.6", hashes.ADEC), "HD44_MATCH=1", "a CX's kernel");
   assert.strictEqual(run("5.4.1", hashes.ADEC), "HD44_MATCH=0");
 });
 
