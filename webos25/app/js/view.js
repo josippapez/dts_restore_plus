@@ -14,6 +14,8 @@
 
   var EARC_PT = "external_arc passThrough";
 
+  var TURN_ON_FIRST = "Turn on DTS first.";
+
   var HOW_TO = "On the remote: Settings > Sound > Advanced Settings > Digital Sound Output > " +
     "Pass Through. It is only listed while the receiver is the sound output.";
 
@@ -128,13 +130,18 @@
   }
 
   function w25Tiles(s, out) {
-    var o = splitOutput(out);
+    // While the watcher isn't running the service reads the output once, so the reasons still apply.
+    var o = splitOutput(out || s.soundOutputNow);
     var ch = choiceOf(s);
     var off = tile("off", "Let the TV decode it", "The TV decodes DTS and TrueHD. A receiver gets PCM.");
     var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over optical, ARC or eARC.");
     if (isWebos26(s)) {
       dts.note = "Loud noise reported on webOS 26. Turn the receiver down first.";
       dts.noteKind = "warn";
+    }
+    // Nothing of ours plays DTS while it is off, so a choice would only be saved.
+    if (!s.active && ch !== "dts") {
+      dts.disabled = true; dts.note = TURN_ON_FIRST; dts.noteKind = "warn";
     }
     var hd = tile("dtshd", "DTS-HD and TrueHD", "Whole DTS-HD and TrueHD tracks over eARC.");
     if (ch === "dtshd") {
@@ -146,6 +153,10 @@
       }
     } else if (s.kmodRefusal && !s.kmodCanTry) {
       hd.disabled = true; hd.note = s.kmodRefusal; hd.noteKind = "warn";
+    } else if (s.passthroughSinkOk === false) {
+      hd.disabled = true; hd.note = "This TV's LG audio sink build is not on the tested list."; hd.noteKind = "warn";
+    } else if (!s.active) {
+      hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
     } else if (o.where === "optical") {
       hd.disabled = true; hd.note = "Needs eARC. Optical carries only the DTS core."; hd.noteKind = "warn";
     } else if (o.where === "other") {
@@ -163,12 +174,23 @@
     var off = tile("off", "Let the TV decode it", "The TV decodes DTS. A receiver gets stereo.");
     var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over optical, ARC or eARC.");
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC. The receiver shows DTS-HD HI RES.");
-    if (s.hd44Available) {
-      hd.note = "Most 96/24 tracks go out as DTS. Loads a kernel module that stays until the TV restarts.";
-    } else {
+    var enabled = !!s.hookInstalled && !!s.payloadStaged;
+    var ch = choiceOf(s);
+    if (!enabled && ch !== "dts") {
+      dts.disabled = true; dts.note = TURN_ON_FIRST; dts.noteKind = "warn";
+    }
+    if (!s.hd44Available) {
       hd.disabled = true;
       hd.note = "Not tested on firmware " + (s.firmwareVersion || "unknown") + " yet.";
       hd.noteKind = "warn";
+    } else if (!enabled && ch !== "dtshd") {
+      hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
+    } else if (s.hd44Match === false && ch !== "dtshd") {
+      hd.disabled = true;
+      hd.note = "This TV's LG audio libraries are not on the tested list, so the receiver would get plain DTS.";
+      hd.noteKind = "warn";
+    } else {
+      hd.note = "Most 96/24 tracks go out as DTS. Loads a kernel module that stays until the TV restarts.";
     }
     return [off, dts, hd];
   }
@@ -237,37 +259,46 @@
     return { text: "The TV decodes DTS.", cls: null };
   }
 
+  /** A switch that is off can't be turned on while a prerequisite is missing; one already on can always be turned off. */
+  function lock(v, reason) {
+    v.disabled = !v.checked && !!reason;
+    v.note = v.disabled ? reason : "";
+    return v;
+  }
+
   function multichView(s) {
-    return {
+    return lock({
       show: true,
       checked: s.multichRequested === true,
       text: !s.multichRequested ? "Off"
         : s.multichToReceiver ? "On"
         : "On, waiting for an eARC receiver with Digital Sound Output on Auto or Pass Through",
       cls: s.multichRequested ? (s.multichToReceiver ? "ok" : "warn") : null
-    };
+    }, s.active ? "" : TURN_ON_FIRST);
   }
 
   /** Shown where the boot watcher can decode DTS on the TV for a receiver that lists no DTS-HD. */
   function rxPlaysDtshdView(s) {
     var on = s.rxPlaysDtshd === true;
-    return {
+    return lock({
       show: kind(s) === "w25" && !!s.passthroughRequested && !!s.passthroughHdRequested,
       checked: on,
       text: on ? "On. DTS-HD goes to the receiver" : "Off. The TV decodes DTS when the receiver lists no DTS-HD",
       cls: on ? "ok" : null
-    };
+    }, s.active ? "" : TURN_ON_FIRST);
   }
 
   /** The C1's full-rate DTS-HD switch, shown while DTS-HD is picked. */
   function hbrView(s, ch) {
     if (ch !== "dtshd") return { show: false };
-    return {
+    return lock({
       show: true,
       checked: s.hd44HbrRequested === true,
       text: !s.hd44HbrRequested ? "Off" : s.hd44HbrReady ? "On" : "On, waiting for the kernel module. Use Restart TV in More settings.",
       cls: s.hd44HbrRequested ? (s.hd44HbrReady ? "ok" : "warn") : null
-    };
+    }, !s.kmodLoaded ? "Needs the kernel module, which loads when DTS-HD is on."
+      : s.hd44Ddp === false ? "This TV's LG decoder build is not on the tested list, so the receiver gets plain DTS."
+      : "");
   }
 
   /** The C1's TrueHD decoder switch, with DTS enabled. */
@@ -337,7 +368,10 @@
     if (verdict === "native") {
       return { state: "native", title: "This TV plays DTS by itself", text: "There is nothing to turn on." };
     }
-    if (!supported) {
+    // Turn on is refused unless the TV is on the tested list or the user already opted in.
+    var k = kind(s);
+    var refused = (k === "w25" || k === "c2") && verdict !== "verified" && verdict !== "forced" && !s.active;
+    if (!supported || refused) {
       var title = verdict === "unverified" ? "This TV hasn't been tested yet"
         : verdict === "drift" ? "DTS is paused" : verdict === "gated" ? "DTS isn't available on this TV"
         : "This TV isn't supported";
@@ -354,6 +388,34 @@
     }
     return { state: "off", title: "DTS and TrueHD sound is off",
       text: "Turn it on to hear videos with DTS or Dolby TrueHD sound. It stays on after a restart." };
+  }
+
+  /** The Volume settings and A/B Render: they need our decoder, A/B the staged one. */
+  function volumeView(s) {
+    s = s || {};
+    var w25 = kind(s) === "w25";
+    return {
+      disabled: !w25 || !s.active,
+      note: w25 && !s.active ? TURN_ON_FIRST : "",
+      abDisabled: !w25 || !s.dtsPayloadStaged,
+      abNote: w25 && !s.dtsPayloadStaged ? TURN_ON_FIRST : ""
+    };
+  }
+
+  /** The DTS:X switch: not while another arccontroller.env is in place. dtsxText says why. */
+  function dtsxView(s) {
+    return { disabled: !s.dtsxAvailable || !!s.dtsxForeign };
+  }
+
+  /** Show DTS tracks in apps. Only the factory forms w25_appdts_target in init_dts25.sh knows get a DTS form. */
+  function appDtsView(s) {
+    s = s || {};
+    var on = s.appDtsActive === true;
+    var reason = !s.active ? TURN_ON_FIRST
+      : s.edidType !== "TrueHD" && s.edidType !== "ac3"
+        ? "This TV reports '" + (s.edidType || "nothing") + "', which has no DTS form the app can add."
+      : "";
+    return { disabled: !on && !!reason, note: !on ? reason : "" };
   }
 
   /** Everything the Sound screen shows. show:false hides the card. */
@@ -611,6 +673,9 @@
     reportText: reportText,
     codecsFor: codecsFor,
     dtsxText: dtsxText,
+    dtsxView: dtsxView,
+    appDtsView: appDtsView,
+    volumeView: volumeView,
     isWebos26: isWebos26,
     DISPLAY: DISPLAY,
     SKIP: SKIP

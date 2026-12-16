@@ -3,6 +3,7 @@
   "returnValue": true, "profile": "webos6-armel-gst116", "supported": true,
   "model": "OLED65C16LA", "firmwareVersion": "03.21.05", "webosVersion": "6.3.0",
   "mechanism": "demuxer-override", "active": true, "verified": false,
+  "hookInstalled": true, "payloadStaged": true,
   "passthroughRequested": true, "passthroughOutput": "external_arc passThrough", "passthroughToReceiver": true,
   "hd44Available": false, "hd44Requested": false, "hd44Output": "", "kmodLoaded": false, "hd44Last": ""
 }

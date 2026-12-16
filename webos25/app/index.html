@@ -320,6 +320,7 @@
                controls could never do anything. See docs/MULTI-MODEL.md section 2.6. -->
           <section class="card" id="cardGain" aria-labelledby="h-gain">
             <p class="muted">DTS and TrueHD play quieter than Dolby. Changes save on their own and apply from the next video.</p>
+            <p id="gainNote" class="tile__note tile__note--warn" hidden></p>
             <div class="mixer">
               <span></span><span class="mixer__head">DTS</span><span class="mixer__head">TrueHD</span>
               <span class="mixer__label">Louder by</span>
@@ -371,6 +372,7 @@
                   Plays the bundled DTS clip with compression off (<strong>A</strong>) and with
                   your saved settings (<strong>B</strong>), so you can hear the difference.
                 </p>
+                <p id="abNote" class="tile__note tile__note--warn" hidden></p>
                 <div class="row">
                   <button id="btnAb"  class="btn btn--sm btn--primary focusable" data-nav disabled>Render A/B</button>
                   <button id="btnAbA" class="btn btn--sm focusable" data-nav disabled>Play&nbsp;A (off)</button>

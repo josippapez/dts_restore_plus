@@ -746,3 +746,49 @@ test("More settings has no empty column: one card left takes the whole width", a
   assert.deepStrictEqual(shown(), ["cardThisTv"]);
   assert.match(layout.body.className, / screen__body--one$/);
 });
+
+test("a switch that can't work is disabled and says why, in place of its state", async function () {
+  var s = fx("w25-c5");
+  s.active = false;
+  s.edidType = "TrueHD";
+  var page = (await render(s)).els;
+  assert.strictEqual(page.multich.disabled, true);
+  assert.strictEqual(page.sMultich.textContent, "Turn on DTS first.");
+  assert.strictEqual(page.sMultich.hidden, false);
+  assert.strictEqual(page.appDts.disabled, true);
+  assert.strictEqual(page.sAppDts.textContent, "Turn on DTS first.");
+  assert.strictEqual(page["rxTile-dts"].disabled, true);
+  assert.strictEqual(page["rxNote-dts"].textContent, "Turn on DTS first.");
+  assert.strictEqual(page.gainNote.textContent, "Turn on DTS first.");
+  assert.strictEqual(page.gainNote.hidden, false);
+  assert.strictEqual(page.btnAb.disabled, true);
+  assert.strictEqual(page.abNote.textContent, "Turn on DTS first.");
+  var on = (await render(Object.assign(fx("w25-c5"), { edidType: "TrueHD", dtsPayloadStaged: true }))).els;
+  assert.deepStrictEqual([on.multich.disabled, on.appDts.disabled, on.btnAb.disabled, on.gainNote.hidden], [false, false, false, true]);
+  assert.strictEqual(on.sMultich.hidden, true);
+});
+
+test("DTS:X is disabled while another arccontroller.env is in place", async function () {
+  var s = Object.assign(fx("w25-c5"), { dtsxAvailable: true, dtsxForeign: true });
+  var page = await render(s);
+  assert.strictEqual(page.els.dtsx.disabled, true);
+  assert.match(page.els.sDtsx.textContent, /isn't the app's/);
+  assert.strictEqual((await render(Object.assign(s, { dtsxForeign: false }))).els.dtsx.disabled, false);
+});
+
+test("the C1's full-rate switch is disabled without the kernel module", async function () {
+  var s = fx("c1-03.53.45-hd44");
+  var page = (await render(Object.assign(s, { kmodLoaded: false }))).els;
+  assert.strictEqual(page.hbr.disabled, true);
+  assert.strictEqual(page.sHbr.textContent, "Needs the kernel module, which loads when DTS-HD is on.");
+  assert.strictEqual((await render(fx("c1-03.53.45-hd44"))).els.hbr.disabled, false);
+});
+
+test("the home card offers Send a report, not Turn on, on a TV that isn't on the tested list", async function () {
+  var s = Object.assign(fx("w25-c5"), { active: false, verified: false, verdict: "unverified", verdictReason: "No table match.", canForce: true });
+  var p = (await render(s)).els;
+  assert.deepStrictEqual([p.btnEnable.hidden, p.btnVerdict.hidden, p.verdictReason.hidden], [true, false, false]);
+  assert.strictEqual(p.btnForce.hidden, false);
+  var ok = (await render(Object.assign(fx("w25-c5"), { active: false }))).els;
+  assert.deepStrictEqual([ok.btnEnable.hidden, ok.btnVerdict.hidden], [false, true]);
+});

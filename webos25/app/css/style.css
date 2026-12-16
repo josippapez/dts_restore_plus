@@ -175,6 +175,7 @@ pre code { background: none; padding: 0; }
 .panel > * + * { margin-top: 16px; }
 /* The switch's reading would repeat the line under it, and the panel has little height. */
 .panel .sw__state { display: none; }
+.panel .sw__state--why { display: block; }
 .listen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .choice, .tile {
   appearance: none; text-align: left; cursor: pointer;

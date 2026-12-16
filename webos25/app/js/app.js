@@ -261,38 +261,45 @@
     // does not advertise a switch the C2/G2 path cannot honour.
     $("cardAppDts").hidden = !canW25Test;
     $("appDtsNote").hidden = !V.isWebos26(s);
-    setSwitch("appDts", s.appDtsActive === true, !canW25Test);
+    var appDts = V.appDtsView(s);
+    setSwitch("appDts", s.appDtsActive === true, !canW25Test || appDts.disabled);
     setVal("sEdidType", s.edidType || "None");
     var appDtsText = s.appDtsActive
       ? (s.appDtsRequested ? "On" : "Still on. Press the switch to turn it off again")
       : (s.appDtsRequested ? "Not applied. Press the switch to turn it on again" : "Off");
     setSwitchState("sAppDts", appDtsText,
       s.appDtsActive && s.appDtsRequested ? "ok"
-        : s.appDtsActive !== (s.appDtsRequested === true) ? "warn" : null);
+        : s.appDtsActive !== (s.appDtsRequested === true) ? "warn" : null, appDts.note);
     var last = s.appDtsLast;
     setVal("sAppDtsLast", last
       ? new Date(last.at * 1000).toLocaleString() + ": " + last.message
       : "None", last ? (last.result === "on" ? "ok" : last.result === "off" ? null : "warn") : null);
     // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
     $("cardDtsx").hidden = !s.dtsxAvailable;
-    setSwitch("dtsx", s.dtsxRequested === true, !s.dtsxAvailable);
+    setSwitch("dtsx", s.dtsxRequested === true, V.dtsxView(s).disabled);
     var dtsx = V.dtsxText(s);
     setSwitchState("sDtsx", dtsx[0], dtsx[1]);
     renderTested(s);
     renderReceiver(s);
     renderHome(s);
     // A/B compare renders through the patched dtsdec, so it needs the same profile.
-    $("btnAb").disabled = !canW25Test;
+    var vol = V.volumeView(s);
+    $("btnAb").disabled = vol.abDisabled;
+    $("abNote").textContent = vol.abNote;
+    $("abNote").hidden = !vol.abNote;
+    $("gainNote").textContent = vol.note;
+    $("gainNote").hidden = !vol.note;
     Array.prototype.slice.call(document.querySelectorAll("[data-gain], [data-preset], [data-center]"))
-      .forEach(function (el) { el.disabled = !canW25Test; });
+      .forEach(function (el) { el.disabled = vol.disabled; });
   }
 
   // A switch already shows on or off, so its line only appears when it says something more.
-  function setSwitchState(id, text, cls) {
+  function setSwitchState(id, text, cls, reason) {
     var el = $(id);
-    el.textContent = text;
-    el.className = "sw__state" + (cls ? " val--" + cls : "");
-    el.hidden = /^(On|Off)$/.test(text);
+    // A switch that can't be pressed says why, in place of its own state.
+    el.textContent = reason || text;
+    el.className = "sw__state" + (reason ? " sw__state--why val--warn" : cls ? " val--" + cls : "");
+    el.hidden = !reason && /^(On|Off)$/.test(text);
   }
 
   function show(id, on) { $(id).hidden = !on; }
@@ -732,18 +739,18 @@
     $("rxHowTo").hidden = !r.howTo;
     $("rxMultichRow").hidden = !r.multich.show;
     if (r.multich.show) {
-      setSwitch("multich", r.multich.checked, receiverBusy);
-      setSwitchState("sMultich", r.multich.text, r.multich.cls);
+      setSwitch("multich", r.multich.checked, r.multich.disabled || receiverBusy);
+      setSwitchState("sMultich", r.multich.text, r.multich.cls, r.multich.note);
     }
     $("rxPlaysDtshdRow").hidden = !r.rxPlaysDtshd.show;
     if (r.rxPlaysDtshd.show) {
-      setSwitch("rxPlaysDtshd", r.rxPlaysDtshd.checked, receiverBusy);
-      setSwitchState("sRxPlaysDtshd", r.rxPlaysDtshd.text, r.rxPlaysDtshd.cls);
+      setSwitch("rxPlaysDtshd", r.rxPlaysDtshd.checked, r.rxPlaysDtshd.disabled || receiverBusy);
+      setSwitchState("sRxPlaysDtshd", r.rxPlaysDtshd.text, r.rxPlaysDtshd.cls, r.rxPlaysDtshd.note);
     }
     $("rxHbrRow").hidden = !r.hbr.show;
     if (r.hbr.show) {
-      setSwitch("hbr", r.hbr.checked, receiverBusy);
-      setSwitchState("sHbr", r.hbr.text, r.hbr.cls);
+      setSwitch("hbr", r.hbr.checked, r.hbr.disabled || receiverBusy);
+      setSwitchState("sHbr", r.hbr.text, r.hbr.cls, r.hbr.note);
     }
     $("rxTrueHdRow").hidden = !r.c1TrueHd.show;
     if (r.c1TrueHd.show) {
@@ -1303,7 +1310,7 @@
       abSetPlayEnabled();
       toast("A/B failed: " + errText(e), "err");
     }).then(function () {
-      $("btnAb").disabled = false;
+      $("btnAb").disabled = V.volumeView(lastStatus).abDisabled;
     });
   }
 

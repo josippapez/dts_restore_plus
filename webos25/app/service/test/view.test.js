@@ -48,7 +48,7 @@ test("a C1 on 03.53.45 offers DTS-HD and shows it on", function () {
 
 test("the C1's full-rate DTS-HD switch shows only while DTS-HD is picked", function () {
   var s = fx("c1-03.53.45-hd44");
-  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, text: "Off", cls: null });
+  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, text: "Off", cls: null, disabled: false, note: "" });
   var on = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: true })).hbr;
   assert.deepStrictEqual([on.checked, on.text, on.cls], [true, "On", "ok"]);
   var waiting = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: false })).hbr;
@@ -303,4 +303,113 @@ test("the test pill says what the test checks", function () {
   assert.strictEqual(V.testingLabel(s), "Testing: the TV decodes it, so the receiver should show PCM");
   assert.strictEqual(V.testingLabel(with_(s, { passthroughRequested: true })), "Testing: DTS to the receiver");
   assert.strictEqual(V.testingLabel(fx("w25-g5-webos26")), "Testing: DTS-HD and TrueHD to the receiver, decoded sound as 5.1 PCM");
+});
+
+/* Prerequisite checks: a switch or tile is offered only where it can work, and says why when it can't. */
+var TURN_ON = "Turn on DTS first.";
+
+test("Turn on is offered only on a TV that is verified or opted in", function () {
+  var off = with_(fx("w25-c5"), { active: false });
+  assert.strictEqual(V.hero(off).state, "off");
+  ["unverified", "drift", "refused", "gated"].forEach(function (verdict) {
+    assert.strictEqual(V.hero(with_(off, { verdict: verdict })).state, "unsupported", verdict);
+  });
+  assert.strictEqual(V.hero(with_(off, { verdict: "forced" })).state, "off");
+  // The first C2 install is always unverified, and its Turn on is refused without the opt-in.
+  assert.strictEqual(V.hero(with_(fx("c2"), { active: false, verdict: "unverified" })).state, "unsupported");
+  assert.strictEqual(V.hero(with_(fx("c2"), { active: true, verdict: "forced" })).state, "on");
+  // Where it is already on, Turn off stays reachable. The C1 and CX have no verdict and keep Turn on.
+  assert.strictEqual(V.hero(fx("w25-kmod-untested")).state, "on");
+  assert.strictEqual(V.hero(with_(fx("c1-03.21.05"), { active: false })).state, "off");
+  assert.strictEqual(V.hero(with_(fx("cx"), { active: false })).state, "off");
+});
+
+test("with DTS off, the webOS 25 choices that send it, the volume and the app switches are greyed with the reason", function () {
+  var s = with_(fx("w25-g5-webos26"), { active: false, passthroughRequested: false, passthroughHdRequested: false,
+    multichRequested: false, rxPlaysDtshd: false, edidType: "TrueHD" });
+  var r = V.receiver(s);
+  ["dts", "dtshd"].forEach(function (id) {
+    assert.deepStrictEqual([tile(r, id).disabled, tile(r, id).note], [true, TURN_ON], id);
+  });
+  assert.strictEqual(tile(r, "off").disabled, false);
+  assert.deepStrictEqual([r.multich.disabled, r.multich.note], [true, TURN_ON]);
+  var vol = V.volumeView(s);
+  assert.deepStrictEqual([vol.disabled, vol.note], [true, TURN_ON]);
+  assert.deepStrictEqual([V.appDtsView(s).disabled, V.appDtsView(s).note], [true, TURN_ON]);
+  var rx = V.receiver(with_(s, { passthroughRequested: true, passthroughHdRequested: true })).rxPlaysDtshd;
+  assert.deepStrictEqual([rx.disabled, rx.note], [true, TURN_ON]);
+  // With DTS on nothing is greyed, and a switch that is already on can always be turned off.
+  var on = with_(s, { active: true });
+  assert.deepStrictEqual([tile(V.receiver(on), "dts").disabled, V.receiver(on).multich.disabled, V.volumeView(on).disabled, V.appDtsView(on).disabled],
+    [false, false, false, false]);
+  var stuck = V.receiver(with_(s, { multichRequested: true })).multich;
+  assert.deepStrictEqual([stuck.checked, stuck.disabled, stuck.note], [true, false, ""]);
+});
+
+test("DTS-HD is greyed when the sink build is untested, and the output read while the watcher is off applies", function () {
+  var base = with_(fx("w25-c5"), { passthroughRequested: false });
+  assert.strictEqual(tile(V.receiver(base), "dtshd").disabled, false);
+  var sink = tile(V.receiver(with_(base, { passthroughSinkOk: false })), "dtshd");
+  assert.deepStrictEqual([sink.disabled, sink.note], [true, "This TV's LG audio sink build is not on the tested list."]);
+  [["external_optical passThrough", "Needs eARC. Optical carries only the DTS core."],
+   ["external_arc auto", "Needs Digital Sound Output on Pass Through."],
+   ["tv_speaker passThrough", "Needs an eARC receiver as the sound output."]].forEach(function (c) {
+    var t = tile(V.receiver(with_(base, { soundOutputNow: c[0] })), "dtshd");
+    assert.deepStrictEqual([t.disabled, t.note], [true, c[1]], c[0]);
+  });
+  assert.strictEqual(tile(V.receiver(with_(base, { soundOutputNow: "external_arc passThrough", passthroughSinkOk: true })), "dtshd").disabled, false);
+});
+
+test("a C1 offers DTS and DTS-HD only once Enable has run, and DTS-HD only on analysed LG libraries", function () {
+  var s = fx("c1-03.53.45-hd44");
+  var fresh = with_(s, { hookInstalled: false, payloadStaged: false, passthroughRequested: false, hd44Requested: false });
+  var r = V.receiver(fresh);
+  [["dts"], ["dtshd"]].forEach(function (id) {
+    assert.deepStrictEqual([tile(r, id[0]).disabled, tile(r, id[0]).note], [true, TURN_ON], id[0]);
+  });
+  assert.strictEqual(tile(r, "off").disabled, false);
+  var staged = V.receiver(with_(fresh, { hookInstalled: true, payloadStaged: true }));
+  assert.deepStrictEqual([tile(staged, "dts").disabled, tile(staged, "dtshd").disabled], [false, false]);
+  var other = tile(V.receiver(with_(fresh, { hookInstalled: true, payloadStaged: true, hd44Match: false })), "dtshd");
+  assert.deepStrictEqual([other.disabled, other.note],
+    [true, "This TV's LG audio libraries are not on the tested list, so the receiver would get plain DTS."]);
+  assert.strictEqual(tile(V.receiver(with_(fresh, { hookInstalled: true, payloadStaged: true, hd44Match: false })), "dts").disabled, false);
+});
+
+test("full-rate DTS-HD needs the kernel module and a decoder build that gets DTS-HD", function () {
+  var s = fx("c1-03.53.45-hd44");
+  assert.strictEqual(V.receiver(s).hbr.disabled, false);
+  var noKmod = V.receiver(with_(s, { kmodLoaded: false })).hbr;
+  assert.deepStrictEqual([noKmod.disabled, noKmod.note], [true, "Needs the kernel module, which loads when DTS-HD is on."]);
+  var noDdp = V.receiver(with_(s, { hd44Ddp: false })).hbr;
+  assert.deepStrictEqual([noDdp.disabled, noDdp.note], [true, "This TV's LG decoder build is not on the tested list, so the receiver gets plain DTS."]);
+  // Already on: it can still be turned off.
+  assert.strictEqual(V.receiver(with_(s, { hd44Ddp: false, hd44HbrRequested: true })).hbr.disabled, false);
+});
+
+test("Show DTS tracks in apps is greyed on an edidType it has no DTS form for", function () {
+  var s = with_(fx("w25-c5"), { edidType: "TrueHD" });
+  assert.strictEqual(V.appDtsView(s).disabled, false);
+  assert.strictEqual(V.appDtsView(with_(s, { edidType: "ac3" })).disabled, false);
+  var odd = V.appDtsView(with_(s, { edidType: "dd" }));
+  assert.deepStrictEqual([odd.disabled, odd.note], [true, "This TV reports 'dd', which has no DTS form the app can add."]);
+  assert.match(V.appDtsView(with_(s, { edidType: "" })).note, /reports 'nothing'/);
+  // Already showing DTS: it can be turned off whatever the form.
+  assert.strictEqual(V.appDtsView(with_(s, { edidType: "dd+dts", appDtsActive: true })).disabled, false);
+});
+
+test("DTS:X to the receiver is greyed while another arccontroller.env is in place", function () {
+  var s = { dtsxAvailable: true };
+  assert.strictEqual(V.dtsxView(s).disabled, false);
+  assert.strictEqual(V.dtsxView({ dtsxAvailable: true, dtsxForeign: true }).disabled, true);
+  assert.strictEqual(V.dtsxView({ dtsxAvailable: false }).disabled, true);
+  assert.match(V.dtsxText({ dtsxForeign: true })[0], /isn't the app's/);
+});
+
+test("A/B Render needs the staged decoder", function () {
+  var s = with_(fx("w25-c5"), { dtsPayloadStaged: false });
+  var v = V.volumeView(s);
+  assert.deepStrictEqual([v.abDisabled, v.abNote], [true, TURN_ON]);
+  assert.strictEqual(V.volumeView(with_(s, { dtsPayloadStaged: true })).abDisabled, false);
+  assert.strictEqual(V.volumeView(fx("c2")).abDisabled, true);
 });
