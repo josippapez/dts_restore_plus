@@ -602,9 +602,17 @@ The boot-script side is `restore/init_dts25.sh`.
 
 - **Show DTS tracks in apps (experimental)**: sets `tv.model.edidType` to a value with
   `dts`, so Stremio and Kodi offer DTS tracks. HDMI inputs keep their stock audio list.
-  Off puts the factory value back.
+  Off puts the factory value back. Greyed out while DTS is off, and on a TV whose `edidType`
+  is not `TrueHD` or `ac3`, the two forms `restore/init_dts25.sh` can extend.
 - **Sound to your receiver**: one choice of **Off**, **DTS** or **DTS-HD**, shown on webOS 25,
   the C1, the C2 and the CX. A choice the TV can't do is greyed out with the reason.
+  Every switch and tile follows the same rule: if it has a prerequisite, it is greyed out
+  with a one-sentence reason until it holds (the view model in `js/view.js` decides, from
+  the status the probes print). The webOS 25 choices, **5.1 when the TV decodes**, **My
+  receiver plays DTS-HD anyway**, Volume and **Show DTS tracks in apps** need DTS on; the C1
+  choices need Enable, and C1 DTS-HD and **Full-rate DTS-HD** need LG's sink, decoder and
+  liblxa on the analysed list (`HD44_MATCH`, `HD44_DDP`) and the kernel module. A TV not on
+  the tested list gets Send a report instead of Turn on.
   - **DTS** writes the `passthrough` flag and starts the sound-output watcher. While the
     TV's output is ARC/eARC or optical with Digital Sound Out on Pass Through (or Auto on
     webOS 25), `dtsdec` sends the DTS core as IEC 61937 instead of decoding it. Videos only.
