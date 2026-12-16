@@ -1,0 +1,278 @@
+/* DTS Enabler - screen navigation, the test and report screens, self-test, play-by-ear.
+ * Part of the frontend controller (see core.js); plain script, shares globals with its siblings. */
+
+"use strict";
+
+/* ---------------------------------------------------------------------- */
+/* Test and report screens                                                */
+/* ---------------------------------------------------------------------- */
+
+var screen = "";            // "" (home), "sound", "test", "volume", "settings" or "report"
+var trail = [];             // where Back goes: [{screen, opener}], opener gets the focus back
+var currentFocus = null;
+var testRun = null;         // {step, codec, display, skip, where}
+var lastAnswers = {};       // the last finished test of each codec, for the report
+var jumpTimer = null;
+var SCREENS = { sound: "screenSound", test: "screenTest", volume: "screenVolume", settings: "screenSettings", report: "screenReport" };
+
+function showScreen(name) {
+  screen = name;
+  $("home").hidden = !!name;
+  Object.keys(SCREENS).forEach(function (n) { $(SCREENS[n]).hidden = n !== name; });
+  if (name !== "test") stopTestVideo();
+}
+
+// Opening a screen remembers the button that did it, so Back can put the focus there again.
+function openScreen(name, opener) {
+  if (screen !== name) trail.push({ screen: screen, opener: opener || currentFocus });
+  showScreen(name);
+}
+
+function goBack() {
+  var t = trail.pop();
+  if (!t) return;
+  showScreen(t.screen);
+  setFocus(t.opener || homeStart());
+}
+
+function goHome() {
+  var first = trail[0];
+  trail = [];
+  showScreen("");
+  setFocus(first && first.opener || homeStart());
+}
+
+// The first button the home card offers: what most people open the app for.
+function homeStart() {
+  var ids = ["btnCheck", "btnEnable", "btnVerdict", "btnForce", "tileSound", "tileVolume", "tileMore"];
+  for (var i = 0; i < ids.length; i++) {
+    var b = $(ids[i]);
+    if (!b.hidden && !b.disabled) return b;
+  }
+  return $("tileMore");
+}
+
+function titleIn(list, id) {
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].title;
+  return "";
+}
+
+function stopTestVideo() {
+  if (jumpTimer) { clearTimeout(jumpTimer); jumpTimer = null; }
+  var v = $("tVideo");
+  v.pause();
+  v.removeAttribute("src");
+  v.load();
+}
+
+// The guided test needs a way to send sound to a receiver. Every TV with a patch gets the self-test.
+// It asks about the receiver or the TV speakers, whichever Where do you listen picks.
+function openTest(opener) {
+  var k = V.kind(lastStatus);
+  var guided = k === "w25" || k === "c1";
+  var where = guided ? listenPick || V.receiver(lastStatus).listen : "";
+  var tv = where === "tv";
+  testRun = { step: 1, codec: "", display: "", skip: "", where: where };
+  var canTest = k === "w25" || k === "c2";
+  var entering = screen !== "test";
+  $("tTesting").hidden = !guided;
+  $("tTesting").textContent = V.testingLabel(lastStatus, where);
+  var both = V.codecsFor(lastStatus).length > 1;
+  $("btnTPlayThd").hidden = !both;
+  $("tPlayText").textContent = (both ? "A 4-second DTS-HD 5.1 or Dolby TrueHD 5.1 clip that repeats. Test one, then the other." +
+      " The TrueHD clip is a steady chord over a black picture."
+    : "A 4-second DTS-HD 5.1 clip that repeats.") + (tv ? " Keep the volume low." : " Turn the receiver on first, and keep the volume low.");
+  $("tStepText2").textContent = tv ? "Listen" : "Look at the receiver";
+  $("tAsk").textContent = tv ? "What do you hear?" : "What does your receiver show?";
+  $("tAskLead").textContent = tv ? "Listen to the TV speakers." : "Look at the receiver or soundbar, not the TV.";
+  $("tDispTitle-tv").textContent = tv ? "Clear sound" : "TV speakers";
+  $("tDispDesc-tv").textContent = tv ? "From the TV speakers" : "I hear it from the TV";
+  $("tDisp-tv").style.order = tv ? "-1" : "";
+  $("tAnsDisplayLabel").textContent = tv ? "You heard" : "Receiver showed";
+  $("tGuided").hidden = !guided;
+  $("tSteps").hidden = !guided;
+  $("tAnswers").hidden = !guided;
+  $("tNoReceiver").hidden = guided;
+  $("tAuto").hidden = !canTest;
+  openScreen("test", opener);
+  if (!canTest) { clipsOpen(true); }
+  renderTest();
+  setFocus(guided ? $("btnTPlay") : $("btnClips"));
+  // Checked automatically: the self-test runs when the screen opens, not again on Test again.
+  if (entering && canTest) runSelfTest(true);
+}
+
+function clipsOpen(on) {
+  $("clipsBody").hidden = !on;
+  $("btnClips").setAttribute("aria-expanded", on ? "true" : "false");
+}
+
+function renderTest() {
+  var step = testRun.step;
+  for (var i = 1; i <= 4; i++) {
+    $("tStep" + i).hidden = i !== step;
+    $("tStepItem" + i).className = i < step ? "is-done" : i === step ? "is-current" : "";
+  }
+  $("tVideo").hidden = step === 4 || step === 1;
+  $("tAnsDisplay").textContent = titleIn(V.DISPLAY, testRun.display) || "Not answered yet";
+  $("tAnsSkip").textContent = titleIn(V.SKIP, testRun.skip) || (step === 4 ? "Not tested" : "Not answered yet");
+  if (step === 4) {
+    var r = V.testVerdict(lastStatus, testRun.display, testRun.skip, testRun.codec, testRun.where);
+    $("tResultTitle").textContent = r.title;
+    $("tResultTitle").className = "question " + (r.ok ? "val--ok" : "val--warn");
+    $("tResultText").textContent = r.text;
+    // Nothing to report when it works: just Done.
+    $("btnTReport").hidden = r.ok;
+    $("btnTAgain").className = "btn focusable" + (r.ok ? "" : " btn--primary");
+    $("btnTHome").className = "btn focusable" + (r.ok ? " btn--primary" : "");
+    setFocus(r.ok ? $("btnTHome") : $("btnTAgain"));
+  }
+}
+
+// codec: "dts" or "truehd". The answers list only what that clip can show, and on the TV speakers only what you hear.
+function testPlay(codec) {
+  testRun.codec = codec;
+  var tv = testRun.where === "tv";
+  V.DISPLAY.forEach(function (d) {
+    $("tDisp-" + d.id).hidden = tv ? !/^(tv|silent|noise)$/.test(d.id)
+      : codec === "truehd" ? d.id === "dtshd" || d.id === "dts" : d.id === "truehd";
+  });
+  var v = $("tVideo");
+  v.src = codec === "truehd" ? TEST_FILES.truehd : TEST_FILES.mp4;
+  var p = v.play();
+  if (p && typeof p.catch === "function") {
+    p.catch(function () {
+      toast("The in-app player couldn't play the sample. Try a file from USB in the Media Player.", "err");
+    });
+  }
+  testRun.step = 2;
+  renderTest();
+  setFocus($(tv ? "tDisp-tv" : codec === "truehd" ? "tDisp-truehd" : "tDisp-dtshd"));
+}
+
+function finishTest() {
+  testRun.step = 4;
+  lastAnswers[testRun.codec] = { display: testRun.display, skip: testRun.skip, at: new Date().toLocaleString(),
+    ok: V.testVerdict(lastStatus, testRun.display, testRun.skip, testRun.codec, testRun.where).ok };
+  stopTestVideo();
+  renderTest();
+}
+
+function testAnswerDisplay(id) {
+  testRun.display = id;
+  // Skipping says nothing when there is no sound to lose, and noise should stop at once.
+  if (id === "silent" || id === "noise") { finishTest(); return; }
+  testRun.step = 3;
+  renderTest();
+  var n = 0;
+  $("tSkipAnswers").hidden = true;
+  $("tJump").textContent = "Listen. The video jumps back to the start 3 times.";
+  setFocus($("btnTestBack"));
+  function jump() {
+    n++;
+    if (n > 3) {
+      jumpTimer = null;
+      $("tJump").textContent = "That was the last jump.";
+      $("tSkipAnswers").hidden = false;
+      setFocus(document.querySelector("[data-skip]"));
+      return;
+    }
+    $("tVideo").currentTime = 0;
+    $("tJump").textContent = "Jump " + n + " of 3";
+    jumpTimer = setTimeout(jump, 3000);
+  }
+  jumpTimer = setTimeout(jump, 1500);
+}
+
+function testAnswerSkip(id) {
+  testRun.skip = id;
+  finishTest();
+}
+
+var lastReport = null;      // the rows on the Report screen, for the top of the full report
+function renderReport(kernel, appVersion, log) {
+  var rep = lastReport = V.reportRows(lastStatus, { kernel: kernel, appVersion: appVersion, log: log, tests: lastAnswers });
+  renderRows("repTv", rep.tv);
+  renderRows("repWhat", rep.what);
+  $("repLog").textContent = rep.log;
+}
+
+function openReport(opener) {
+  openScreen("report", opener);
+  renderReport("", "", "Reading…");
+  $("repQr").hidden = true;
+  $("repUrl").hidden = true;
+  $("btnRepShare").textContent = "Make the full report";
+  setFocus($("btnRepShare"));
+  callService("report", { profile: lastStatus.profile }).then(function (r) {
+    renderReport(r.kernel, r.appVersion, r.log);
+  }, function (e) {
+    renderReport("", "", "Could not read the log: " + errText(e));
+  });
+}
+
+// The TV runs the report script and serves the result on the local network; the phone fetches it.
+function doShare() {
+  toast("Making the full report. This takes a few seconds…", "busy");
+  callService("shareReport", { header: V.reportText(lastReport) }).then(function (r) {
+    var qr = qrcode(0, "M");
+    qr.addData(r.url);
+    qr.make();
+    $("repQr").src = qr.createDataURL(8, 16);
+    $("repQr").hidden = false;
+    $("repUrl").textContent = r.url;
+    $("repUrl").hidden = false;
+    $("repShareText").textContent = "Scan it with your phone on the same Wi-Fi as the TV. The link works for " +
+      r.minutes + " minutes.";
+    $("btnRepShare").textContent = "Make it again";
+    toast("The full report is ready", "ok");
+  }, function (e) {
+    toast("Couldn't make the full report: " + errText(e), "err");
+  });
+}
+
+// auto: the screen opened it, so the answer goes on the "Checked automatically" line, not in a toast.
+var selfTestBusy = false;
+function runSelfTest(auto) {
+  if (selfTestBusy) return;
+  selfTestBusy = true;
+  var what = V.kind(lastStatus) === "w25" ? "DTS and TrueHD play" : "DTS plays";
+  $("tAuto").textContent = "Checking that " + what + " on this TV. This takes a few seconds.";
+  if (!auto) toast("Running self-test (decoding samples)…", "busy");
+  ["tRmp4", "tRts", "tRm2ts", "tRtruehd"].forEach(function (id) { setVal(id, "testing…"); });
+  callService("test", {}).then(function (res) {
+    renderTestResults(res);
+    $("tAuto").textContent = res.pass ? "Checked automatically: " + what + " on this TV."
+      : "The automatic check found a problem. " + (res.summary || "") + " Open More test clips for the details.";
+    if (!res.pass) clipsOpen(true);
+    if (!auto) toast(res.summary || "Self-test done", res.pass ? "ok" : "err");
+  }).catch(function (e) {
+    ["tRmp4", "tRts", "tRm2ts", "tRtruehd"].forEach(function (id) { setVal(id, "Not run yet"); });
+    $("tAuto").textContent = "The automatic check could not run: " + errText(e);
+    toast("Self-test failed: " + errText(e), "err");
+  }).then(function () { selfTestBusy = false; });
+}
+
+// Play a bundled sample in-app (relative path resolves under the app root).
+var TEST_FILES = {
+  mp4:  "payload/testfiles/DTS-in-mp4.mp4",
+  ts:   "payload/testfiles/DTS-HD-MA-5.1.ts",
+  m2ts: "payload/testfiles/DTS-HD-MA-5.1.m2ts",
+  truehd: "payload/testfiles/TrueHD-5.1.mkv"
+};
+function doPlay(key) {
+  var v = $("testVideo");
+  var src = TEST_FILES[key];
+  if (!src) return;
+  v.hidden = false;
+  v.src = src;
+  v.setAttribute("data-nav", "");   // make it focusable/scrollable
+  toast("Playing " + key + " sample… (listen for audio)", "busy");
+  var p = v.play();
+  if (p && typeof p.catch === "function") {
+    p.catch(function () {
+      toast("In-app player couldn't play the " + key + " sample; try it from USB in Media Player.", "err");
+    });
+  }
+  v.scrollIntoView({ block: "nearest" });
+}

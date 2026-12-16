@@ -1,0 +1,194 @@
+/* DTS Enabler - actions: refresh status, update banner, enable/disable/uninstall/restart.
+ * Part of the frontend controller (see core.js); plain script, shares globals with its siblings. */
+
+"use strict";
+
+/* ---------------------------------------------------------------------- */
+/* Actions                                                                 */
+/* ---------------------------------------------------------------------- */
+
+// The live status takes seconds, so launch shows the last one this TV reported.
+// Presses wait for the live one: steps picked from an old status could be wrong.
+var STATUS_KEY = "dtsenabler.lastStatus";
+var statusLive = false;
+
+function cachedStatus() {
+  try {
+    var raw = window.localStorage && window.localStorage.getItem(STATUS_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+
+function holdUntilLive(e) {
+  if (statusLive) return;
+  var el = e.target && e.target.closest ? e.target.closest("[data-nav]") : null;
+  if (!el) return;
+  e.preventDefault();
+  e.stopPropagation();
+  toast("Checking this TV, one moment…", "busy");
+}
+
+// quiet keeps the toast of the change that asked for this refresh on screen.
+function refreshStatus(quiet) {
+  if (!quiet) toast("Detecting target…", "busy");
+  return callService("status", {}).then(function (res) {
+    statusLive = true;
+    try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(res)); } catch (e) {}
+    renderStatus(res);
+    if (!quiet) toast("Detected: " + (res.profile || "unknown"), res.supported ? "ok" : "err");
+    return res;   // callers poll on this (see doAppDts)
+  }).catch(function (err) {
+    statusLive = true;
+    toast("Status failed: " + errText(err), "err");
+    setVal("stActive", "Couldn't check", "warn");
+    $("heroTitle").textContent = "Couldn't check this TV";
+  });
+}
+
+/* Update banner. checkUpdate runs once after the first status load and fails quietly
+ * (offline, no release yet): the banner just stays hidden. Update now sends back exactly
+ * what checkUpdate answered, which is all the service accepts. The app is killed when
+ * the package is replaced, so the progress line only lives until then. */
+var offeredUpdate = null;
+var updatePoll = null;
+
+function checkUpdate() {
+  return callService("checkUpdate", {}).then(function (res) {
+    if (!res || !res.newer || !res.ipkUrl || !res.ipkHash) return;
+    offeredUpdate = res;
+    $("updateLatest").textContent = res.latest;
+    $("btnUpdate").hidden = false;
+  }).catch(function () {});
+}
+
+function pollUpdate() {
+  callService("updateStatus", {}).then(function (st) {
+    if (st.failed) {
+      stopUpdatePoll();
+      $("updateProgress").textContent = "The update failed: " + (st.errorText || "unknown error");
+      $("btnUpdate").disabled = false;
+      return;
+    }
+    var pct = typeof st.progress === "number" ? " " + Math.round(st.progress) + "%" : "";
+    $("updateProgress").textContent = (st.statusText || "Updating…") + pct;
+    if (st.finished) stopUpdatePoll();
+  }).catch(function () {});
+}
+
+function stopUpdatePoll() {
+  if (updatePoll) { clearInterval(updatePoll); updatePoll = null; }
+}
+
+function doUpdate() {
+  if (!offeredUpdate) return;
+  $("btnUpdate").disabled = true;
+  $("updateBanner").hidden = false;
+  $("updateProgress").hidden = false;
+  $("updateProgress").textContent = "Starting the update…";
+  callService("installUpdate", { ipkUrl: offeredUpdate.ipkUrl, ipkHash: offeredUpdate.ipkHash }).then(function () {
+    updatePoll = setInterval(pollUpdate, 2000);
+  }).catch(function (err) {
+    $("updateProgress").textContent = "The update could not start: " + errText(err);
+    $("btnUpdate").disabled = false;
+  });
+}
+
+function doEnable() {
+  if (!lastSupported) { toast("Enable refused: unsupported profile", "err"); return; }
+  toast("Enabling DTS…", "busy");
+  callService("enable", {}).then(function (r) {
+    toast("DTS enabled (" + (r.profile || "?") + ")", "ok");
+    return refreshStatus();
+  }).catch(function (e) { toast("Enable failed: " + errText(e), "err"); });
+}
+
+// Two-step "Try anyway (experimental)" force-enable: a remote misclick must
+// not apply it. First press only arms the button (label changes); the
+// second press actually calls enable with {force:true}. Arming is reset by
+// renderVerdict() on any re-detect, and by a blur listener below on focus
+// moving elsewhere (navigation away without a re-detect).
+function doForceEnable() {
+  if (!forcePending) {
+    forcePending = true;
+    $("btnForce").textContent = "Press again to apply on an unverified TV";
+    return;
+  }
+  forcePending = false;
+  $("btnForce").textContent = "Try anyway (risky)";
+  toast("Force-enabling on an unverified TV…", "busy");
+  callService("enable", { force: true }).then(function (r) {
+    toast("DTS force-enabled on an unverified TV: " + (r.profile || "?"), "ok");
+    return refreshStatus();
+  }).catch(function (e) { toast("Force-enable failed: " + errText(e), "err"); });
+}
+
+/* Disable/Uninstall can now succeed PARTIALLY, and saying so is the point.
+ *
+ * The service reports registryReverted:false when LG's plugin registry could not
+ * be rebuilt, uninstallDeferred:true when the staged files were kept on purpose
+ * because of that, and unmountWarning when an override could not be detached even
+ * lazily. Printing "registry restored to stock" over any of those would be exactly
+ * the silent-partial-success this whole change exists to remove -- so the happy
+ * text is only used when nothing was flagged, and r.warning carries the detail.
+ */
+function completionToast(r, okText, deferredText) {
+  if (r && r.warning) {
+    toast((r.uninstallDeferred ? deferredText : okText) + ". " + r.warning, "err");
+  } else {
+    toast(okText, "ok");
+  }
+}
+
+function doDisable() {
+  toast("Disabling DTS…", "busy");
+  callService("disable", {}).then(function (r) {
+    completionToast(r,
+      "DTS disabled. Reboot the TV so every app drops the patch",
+      "DTS disable incomplete");
+    return refreshStatus(true);
+  }).catch(function (e) { toast("Disable failed: " + errText(e), "err"); });
+}
+
+function doUninstall() {
+  toast("Uninstalling…", "busy");
+  callService("uninstall", {}).then(function (r) {
+    completionToast(r,
+      "Uninstalled. Reboot the TV so every app drops the patch",
+      "Uninstall deferred. Files kept on purpose; reboot and try again");
+    return refreshStatus(true);
+  }).catch(function (e) { toast("Uninstall failed: " + errText(e), "err"); });
+}
+
+// A real restart: with Quick Start+ on, the remote's power button is only standby.
+// Press twice, as it stops whatever is playing; moving away resets it.
+var restartPending = false;
+function restartButtonReset() {
+  restartPending = false;
+  $("btnRestart").textContent = "Restart TV";
+}
+function doRestart() {
+  if (!restartPending) {
+    restartPending = true;
+    $("btnRestart").textContent = "Press again to restart now";
+    return;
+  }
+  restartButtonReset();
+  toast("Restarting the TV…", "busy");
+  callService("rebootTv", {}).catch(function (e) { toast("Could not restart: " + errText(e), "err"); });
+}
+
+function doAppDts(on) {
+  toast(on ? "Turning on…" : "Turning off…", "busy");
+  callService("setAppDts", { enabled: on }).then(function (res) {
+    toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
+    return refreshStatus();
+  }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+}
+
+function doDtsx(on) {
+  toast(on ? "Turning on…" : "Turning off…", "busy");
+  callService("setDtsx", { enabled: on }).then(function (res) {
+    toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
+    return refreshStatus();
+  }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+}

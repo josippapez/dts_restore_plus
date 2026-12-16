@@ -9,6 +9,9 @@ var vm = require("node:vm");
 
 var APPDIR = path.join(__dirname, "..", "..");
 var HTML = fs.readFileSync(path.join(APPDIR, "index.html"), "utf8");
+// The scripts in index.html order: vendor + view model first, then the controller's files.
+var APP_FILES = ["vendor/qrcode.js", "view.js", "core.js", "render-status.js", "actions.js", "receiver.js",
+  "screens.js", "audio.js", "nav.js", "app.js"];
 
 function fx(name) {
   return JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name + ".json"), "utf8"));
@@ -110,7 +113,7 @@ async function render(status, homeNav, opts) {
     navEls.push(el);
   });
   vm.createContext(sandbox);
-  ["vendor/qrcode.js", "view.js", "app.js"].forEach(function (f) {
+  APP_FILES.forEach(function (f) {
     vm.runInContext(fs.readFileSync(path.join(APPDIR, "js", f), "utf8"), sandbox);
   });
   await settle();
@@ -133,7 +136,7 @@ async function press(page, id) {
 function serviceCalls(page) { return page.calls.filter(function (c) { return !/^(status|getMakeupGain|checkUpdate) /.test(c); }); }
 
 test("every id the app looks up is in the page", function () {
-  var src = fs.readFileSync(path.join(APPDIR, "js", "app.js"), "utf8");
+  var src = APP_FILES.slice(2).map(function (f) { return fs.readFileSync(path.join(APPDIR, "js", f), "utf8"); }).join("\n");
   var re = /\$\("([A-Za-z0-9_-]+)"\)/g, m, missing = [];
   while ((m = re.exec(src))) if (HTML.indexOf('id="' + m[1] + '"') === -1) missing.push(m[1]);
   ["off", "dts", "dtshd"].forEach(function (t) {
