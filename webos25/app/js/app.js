@@ -113,7 +113,7 @@ function init() {
   $("btnTHome").addEventListener("click", goHome);
   $("btnTReport").addEventListener("click", function () { openReport(this); });
   $("tVideo").addEventListener("error", function () {
-    if (screen === "test" && testRun.step < 4) {
+    if (currentScreen === "test" && testRun.step < 4) {
       toast("The in-app player couldn't play the sample. Try a file from USB in the Media Player.", "err");
     }
   });

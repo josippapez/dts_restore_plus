@@ -9,9 +9,8 @@ var vm = require("node:vm");
 
 var APPDIR = path.join(__dirname, "..", "..");
 var HTML = fs.readFileSync(path.join(APPDIR, "index.html"), "utf8");
-// The scripts in index.html order: vendor + view model first, then the controller's files.
-var APP_FILES = ["vendor/qrcode.js", "view.js", "core.js", "render-status.js", "actions.js", "receiver.js",
-  "screens.js", "audio.js", "nav.js", "app.js"];
+// The scripts index.html loads, in its order: vendor + view model first, then the controller's files.
+var APP_FILES = (HTML.match(/<script src="js\/[^"]+"/g) || []).map(function (s) { return s.slice(16, -1); });
 
 function fx(name) {
   return JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name + ".json"), "utf8"));
@@ -134,6 +133,31 @@ async function press(page, id) {
   await settle();
 }
 function serviceCalls(page) { return page.calls.filter(function (c) { return !/^(status|getMakeupGain|checkUpdate) /.test(c); }); }
+
+test("the page loads the view model first and the controller's bootstrap last", function () {
+  assert.deepStrictEqual(APP_FILES.slice(0, 2), ["vendor/qrcode.js", "view.js"]);
+  assert.strictEqual(APP_FILES[APP_FILES.length - 1], "app.js");
+});
+
+// The controller's files share one global scope, so a top-level name must not be one the
+// browser already defines on window: `var screen` would replace window.screen.
+test("no controller global shadows a window property", function () {
+  var WINDOW = ["screen", "status", "name", "length", "top", "parent", "self", "frames", "opener", "closed",
+    "origin", "event", "external", "history", "location", "navigator", "document", "window", "close", "stop",
+    "focus", "blur", "open", "alert", "confirm", "prompt", "print", "find", "scroll", "scrollTo", "scrollBy",
+    "moveTo", "moveBy", "resizeTo", "resizeBy", "postMessage", "getSelection", "performance", "crypto",
+    "localStorage", "sessionStorage", "indexedDB", "menubar", "toolbar", "statusbar", "scrollbars",
+    "personalbar", "locationbar", "devicePixelRatio", "innerWidth", "innerHeight", "outerWidth",
+    "outerHeight", "screenX", "screenY", "screenLeft", "screenTop", "pageXOffset", "pageYOffset",
+    "scrollX", "scrollY", "defaultStatus", "frameElement", "customElements", "visualViewport",
+    "PalmSystem", "PalmServiceBridge", "webOS", "webOSSystem"];
+  var clash = [];
+  APP_FILES.slice(2).forEach(function (f) {
+    var src = fs.readFileSync(path.join(APPDIR, "js", f), "utf8"), re = /^(?:var|function) ([A-Za-z_$][\w$]*)/gm, m;
+    while ((m = re.exec(src))) if (WINDOW.indexOf(m[1]) !== -1) clash.push(f + ": " + m[1]);
+  });
+  assert.deepStrictEqual(clash, []);
+});
 
 test("every id the app looks up is in the page", function () {
   var src = APP_FILES.slice(2).map(function (f) { return fs.readFileSync(path.join(APPDIR, "js", f), "utf8"); }).join("\n");

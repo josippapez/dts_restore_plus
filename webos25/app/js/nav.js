@@ -99,7 +99,7 @@ function onKey(e) {
     case KEY.ENTER: activate(cur);   e.preventDefault(); break;
     case KEY.BACK:
       // On any other screen BACK goes back; on home the platform closes the app.
-      if (screen) { goBack(); e.preventDefault(); }
+      if (currentScreen) { goBack(); e.preventDefault(); }
       break;
     default: break;
   }

@@ -7,7 +7,7 @@
 /* Test and report screens                                                */
 /* ---------------------------------------------------------------------- */
 
-var screen = "";            // "" (home), "sound", "test", "volume", "settings" or "report"
+var currentScreen = "";     // "" (home), "sound", "test", "volume", "settings" or "report"
 var trail = [];             // where Back goes: [{screen, opener}], opener gets the focus back
 var currentFocus = null;
 var testRun = null;         // {step, codec, display, skip, where}
@@ -16,7 +16,7 @@ var jumpTimer = null;
 var SCREENS = { sound: "screenSound", test: "screenTest", volume: "screenVolume", settings: "screenSettings", report: "screenReport" };
 
 function showScreen(name) {
-  screen = name;
+  currentScreen = name;
   $("home").hidden = !!name;
   Object.keys(SCREENS).forEach(function (n) { $(SCREENS[n]).hidden = n !== name; });
   if (name !== "test") stopTestVideo();
@@ -24,7 +24,7 @@ function showScreen(name) {
 
 // Opening a screen remembers the button that did it, so Back can put the focus there again.
 function openScreen(name, opener) {
-  if (screen !== name) trail.push({ screen: screen, opener: opener || currentFocus });
+  if (currentScreen !== name) trail.push({ screen: currentScreen, opener: opener || currentFocus });
   showScreen(name);
 }
 
@@ -74,7 +74,7 @@ function openTest(opener) {
   var tv = where === "tv";
   testRun = { step: 1, codec: "", display: "", skip: "", where: where };
   var canTest = k === "w25" || k === "c2";
-  var entering = screen !== "test";
+  var entering = currentScreen !== "test";
   $("tTesting").hidden = !guided;
   $("tTesting").textContent = V.testingLabel(lastStatus, where);
   var both = V.codecsFor(lastStatus).length > 1;
