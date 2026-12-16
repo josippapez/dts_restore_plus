@@ -524,6 +524,7 @@ test("init_4.4.sh on a CX: dtsddp with Try anyway, never the kernel module or Fu
     assert.strictEqual(res.status, 0, res.stderr);
     assert.ok(fs.existsSync(path.join(r, "run/dts25/ddp-ok")));
     assert.match(fs.readFileSync(gc, "utf8"), /^dtsddp=310$/m);
+    assert.doesNotMatch(fs.readFileSync(gc, "utf8"), /^truehdddp=/m, "no earc_route on CX -> no truehdddp rank");
     var text = fs.readFileSync(log, "utf8");
     assert.match(text, /DTS-HD tried anyway on untested LG libraries/);
     assert.doesNotMatch(text, /refused|earc_route/);
@@ -575,4 +576,47 @@ test("setHd44Passthrough passes the libraries opt-in to the steps", async functi
   await call({enabled: true});
   assert.ok(ran[0].includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
   assert.ok(!ran[1].includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
+});
+
+test("init_4.4.sh ranks truehdddp only on C1 with ddp-ok, ddp-test != 0 and hbr, and HD44=stop clears it", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var gc = path.join(r, "tmp/gstcool.conf");
+  var hbr = path.join(r, "var/lib/webosbrew/dts25/4.4/hbr");
+  var marker = path.join(r, "var/lib/webosbrew/dts25/4.4/ddp-test");
+  var GSTCOOL = "[buffering]\nlow=1\n\n[rank]\ndecproxy=300\n";
+  var libs = {
+    "gstreamer-1.0/libgstlxaudiosink.so": "9b1e153f36dcca8d5cb6630a479c6be2ee48deaa319f18b29c5920cde26d929d",
+    "gstreamer-1.0/libgstlxaudiodec.so": "d52533b5457d4e815e84ed13eb65e9862a9da81212a9b55230b35e8d7c64f02e",
+    "liblxa.so.2.0.0": "356c47d1567d3c0ebd7eabd9e9d6a8dcb4ba9c4679085d3cfc69c2f412ac737e",
+  };
+  var boot = function (env) {
+    var res = sh((env || "") + ' sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+  };
+  try {
+    exe(path.join(tv.bin, "sha256sum"), 'printf "%s  %s\\n" "$(cat "$1")" "$1"');
+    Object.keys(libs).forEach(function (name) { write(path.join(r, "usr/lib", name), libs[name]); });
+    write(gc, GSTCOOL);
+    boot();
+    assert.ok(!fs.readFileSync(gc, "utf8").includes("truehdddp="), "no hbr marker -> no truehdddp rank");
+    write(hbr, "");
+    boot();
+    var withThd = GSTCOOL.replace("[rank]\n", "[rank]\ntruehdddp=310\ndtsddp=310\ndtsdec=300\n");
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), withThd, "C1 + hbr + ddp-ok ranks truehdddp=310");
+    boot();
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), withThd, "ranked only once");
+    write(gc, GSTCOOL);
+    write(marker, "0\n");
+    boot();
+    assert.ok(!fs.readFileSync(gc, "utf8").includes("truehdddp="), "ddp-test=0 skips truehdddp");
+    write(gc, GSTCOOL);
+    write(marker, "2\n");
+    exe(path.join(tv.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
+    boot();
+    assert.ok(!fs.readFileSync(gc, "utf8").includes("truehdddp="), "CX kernel without earc_route skips truehdddp even with hbr");
+    assert.ok(fs.readFileSync(gc, "utf8").includes("dtsddp=310"), "CX still ranks dtsddp=310");
+    write(gc, withThd);
+    boot("HD44=stop");
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL, "HD44=stop removes truehdddp too");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });

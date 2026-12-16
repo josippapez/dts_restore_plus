@@ -86,7 +86,7 @@ hd44_stop() {
   [ -n "$P" ] && kill "$P" 2>/dev/null
   rm -f "$RUN/sound-output" "$RUN/watcher.pid" "$RUN/sink-ok" "$RUN/ddp-ok" /var/lib/webosbrew/dts25/passthrough \
     /var/lib/webosbrew/dts25/passthrough-hd
-  [ -f /tmp/gstcool.conf ] && sed '/^dtsdec=/d;/^dtsddp=/d' /tmp/gstcool.conf > "$RUN/gstcool.conf" \
+  [ -f /tmp/gstcool.conf ] && sed '/^dtsdec=/d;/^dtsddp=/d;/^truehdddp=/d' /tmp/gstcool.conf > "$RUN/gstcool.conf" \
     && cat "$RUN/gstcool.conf" > /tmp/gstcool.conf; rm -f "$RUN/gstcool.conf"
   hd44_hbr_reset
   # dtsdec stays registered until the next boot but decodes again: its markers are gone.
@@ -199,6 +199,13 @@ if [ -f "$RUN/ddp-ok" ] && [ "$(head -c 1 "$HD44_DIR/ddp-test")" != 0 ] && [ -f 
   rm -f "$RUN/gstcool.conf"
   grep -q '^dtsddp=310$' "$GC_TMP" && hd44_log "dtsddp ranked 310, above dtsdec" \
     || hd44_log "WARN could not rank dtsddp in $GC_TMP"
+fi
+# TrueHD MAT requires HBR (768 kHz) from earc_route, so truehdddp is ranked only with HD44_KMOD and the hbr marker.
+if [ -n "$HD44_KMOD" ] && [ -f "$RUN/ddp-ok" ] && [ -f "$HD44_DIR/hbr" ] && [ "$(head -c 1 "$HD44_DIR/ddp-test")" != 0 ] && [ -f "$GC_TMP" ] && ! grep -q '^truehdddp=' "$GC_TMP"; then
+  sed 's/^\[rank\]$/[rank]\ntruehdddp=310/' "$GC_TMP" > "$RUN/gstcool.conf" && cat "$RUN/gstcool.conf" > "$GC_TMP"
+  rm -f "$RUN/gstcool.conf"
+  grep -q '^truehdddp=310$' "$GC_TMP" && hd44_log "truehdddp ranked 310, above truehddec" \
+    || hd44_log "WARN could not rank truehdddp in $GC_TMP"
 fi
 
 P=$(cat "$RUN/watcher.pid" 2>/dev/null)

@@ -319,3 +319,18 @@ not install adecswitch); DTS-HD on a C1 needs a smoke test. NOT verified on a re
                   libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
                   libpthread.so.0 libc.so.6
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The 2026-12-17 4.4-out build adds TrueHD MAT 2.0 over the E-AC-3 HBR carrier (truehdddp,
+truehd2eac3, truehdsilence in src/gstdtsddp.c; PR #87) on top of 2.100.2. Only
+4.4-out/libgstdtsdec.so changes; out/libgstdtsdec.so, switch-out/libgstadecswitch.so and
+every other committed binary rebuild byte-identically to 2.100.2. Pending on-device
+re-verification on LG OLED55C1RLA (webOS 6.4.0) with TrueHD Atmos, seek, DTS-HD MA and
+startup with TV speakers selected.
+  4.4-out/libgstdtsdec.so
+    size        : 4088844 bytes
+    sha256      : 5f3e77cacbcc10b4d23893b01f1b9a969823d1994fc49131a7bc9b1684de78f2
+    max GLIBC   : GLIBC_2.28   [the webOS 6 cap]
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
+                  libpthread.so.0 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols

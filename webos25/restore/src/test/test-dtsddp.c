@@ -54,6 +54,7 @@ int main (int argc, char **argv)
     test_control ();
     test_async ();
     test_hbr ();
+    test_truehd (argv[1]);
   } else {
     test_cx_sink ();
   }
