@@ -1,6 +1,6 @@
 /* Host unit test for the MLP HOST BINDING of the webOS 25 DRC port.
  *
- * The shared DSP is already covered: run-tests.sh's 146 assertions run against
+ * The shared DSP is already covered: run-tests.sh's DRC checks run against
  * drc-core.inc, and this port embeds that core byte-for-byte. What is NOT
  * shared is the interleaved-integer detector input and the interleaved apply
  * loop, so those are what this file exercises. Both are extracted from the
@@ -371,7 +371,7 @@ test_makeup_gain_nan (void)
 int
 main (void)
 {
-  /* Core functions this file does not exercise (run-tests.sh's 146 assertions
+  /* Core functions this file does not exercise (run-tests.sh's DRC checks
    * cover them); referenced so -Werror=unused-function does not fire on the
    * verbatim core. */
   (void) dts_drc_mode_to_string;
