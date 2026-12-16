@@ -763,7 +763,10 @@ test("a switch that can't work is disabled and says why, in place of its state",
   assert.strictEqual(page.gainNote.hidden, false);
   assert.strictEqual(page.btnAb.disabled, true);
   assert.strictEqual(page.abNote.textContent, "Turn on DTS first.");
+  assert.strictEqual(page.btnRxTest.disabled, true);
+  assert.strictEqual(page.rxNow.textContent, "Right now: DTS and TrueHD sound is off.");
   var on = (await render(Object.assign(fx("w25-c5"), { edidType: "TrueHD", dtsPayloadStaged: true }))).els;
+  assert.strictEqual(on.btnRxTest.disabled, false);
   assert.deepStrictEqual([on.multich.disabled, on.appDts.disabled, on.btnAb.disabled, on.gainNote.hidden], [false, false, false, true]);
   assert.strictEqual(on.sMultich.hidden, true);
 });

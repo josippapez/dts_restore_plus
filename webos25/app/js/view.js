@@ -233,8 +233,14 @@
   }
 
   /** One sentence on what reaches the receiver right now. cls is ok, warn or null. */
+  /** Whether our DTS decoder is on, which a receiver test needs. The C1 counts Enable as on. */
+  function dtsOn(s) {
+    return kind(s) === "c1" ? !!s.hookInstalled && !!s.payloadStaged : !!s.active;
+  }
+
   function nowLine(s, ch) {
     var k = kind(s);
+    if (!dtsOn(s)) return { text: k === "w25" ? "DTS and TrueHD sound is off." : "DTS sound is off.", cls: "warn" };
     if (k === "w25") {
       if (!s.passthroughRequested) return { text: "The TV decodes DTS and TrueHD.", cls: null };
       if (s.passthroughToReceiver && s.passthroughHdRequested && s.decodeDtsRequested) {
@@ -449,7 +455,8 @@
       c1TrueHd: k === "c1" ? c1TrueHdView(s) : { show: false },
       routeLog: k === "w25",
       details: detailRows(s),
-      test: true,
+      // The test plays DTS and TrueHD clips, which nothing of ours decodes or sends while it is off.
+      test: { disabled: !dtsOn(s) },
       outputKnown: !!o.where
     };
   }

@@ -324,6 +324,18 @@ test("Turn on is offered only on a TV that is verified or opted in", function ()
   assert.strictEqual(V.hero(with_(fx("cx"), { active: false })).state, "off");
 });
 
+test("with DTS off, Sound says so and the receiver test is greyed", function () {
+  var w25 = V.receiver(with_(fx("w25-c5"), { active: false }));
+  assert.deepStrictEqual([w25.now.text, w25.now.cls, w25.test.disabled], ["DTS and TrueHD sound is off.", "warn", true]);
+  assert.strictEqual(V.soundSummary(with_(fx("w25-c5"), { active: false })), "DTS and TrueHD sound is off.");
+  // The C1 counts Enable as on.
+  var c1 = V.receiver(with_(fx("c1-03.21.05"), { hookInstalled: false }));
+  assert.deepStrictEqual([c1.now.text, c1.test.disabled], ["DTS sound is off.", true]);
+  ["w25-c5", "c1-03.21.05", "c2", "cx"].forEach(function (n) {
+    assert.strictEqual(V.receiver(fx(n)).test.disabled, false, n);
+  });
+});
+
 test("with DTS off, the webOS 25 choices that send it, the volume and the app switches are greyed with the reason", function () {
   var s = with_(fx("w25-g5-webos26"), { active: false, passthroughRequested: false, passthroughHdRequested: false,
     multichRequested: false, rxPlaysDtshd: false, edidType: "TrueHD" });

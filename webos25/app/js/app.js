@@ -726,6 +726,8 @@
     var now = $("rxNow");
     now.textContent = "Right now: " + r.now.text;
     now.className = "rx-now" + (r.now.cls ? " val--" + r.now.cls : "");
+    // The line above says why: DTS is off.
+    $("btnRxTest").disabled = r.test.disabled;
     $("rxChecks").hidden = !r.checks.length;
     for (var i = 1; i <= 3; i++) {
       var c = r.checks[i - 1];
