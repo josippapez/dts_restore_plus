@@ -64,7 +64,14 @@ RUN apt-get -o APT::Update::Error-Mode=any update && \
     rm -rf /var/lib/apt/lists/*
 DOCKERFILE_EOF
 
-  docker run --rm -i -v "$ROOT:/src:ro" -w /src -e LEGACY="$LEGACY" "$IMAGE" \
+  # In a git worktree, .git is a file naming the main repository's git directory
+  # by its host path: mount that directory at the same path so git works inside.
+  set -- -v "$ROOT:/src:ro"
+  if [ -f "$ROOT/.git" ]; then
+    COMMON="$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir)" && pwd -P)"
+    set -- "$@" -v "$COMMON:$COMMON:ro"
+  fi
+  docker run --rm -i "$@" -w /src -e LEGACY="$LEGACY" "$IMAGE" \
     bash -euo pipefail -s <<'CONTAINER_EOF'
 git config --global --add safe.directory /src
 echo "=== Dependency versions ==="
