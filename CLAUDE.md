@@ -33,7 +33,7 @@ Fork of [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore). T
    `git tag webos25-<X.Y.Z> && git push origin webos25-<X.Y.Z>` → the **Release (webOS 25)**
    Action packages the CLI tarball + builds the `.ipk` and publishes. Agents: use the
    `release-webos25` skill. Don't let the release drift behind the committed binaries.
-3. **Keep the app mechanism in sync with `install.sh`.** `webos25/app/service/service.js`
+3. **Keep the app mechanism in sync with `install.sh`.** `webos25/app/service/` (`service.js` and `lib/`)
    mirrors `webos25/restore/install.sh` + `init_dts25.sh`. Change both together.
 4. **Homebrew Channel exec bridge:** its `/exec` returns `stdoutString`/`stderrString`
    (not `stdout`/`stderr`). Read the `*String` fields. Run decode/inspect with

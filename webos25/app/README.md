@@ -502,7 +502,8 @@ webos25/app/
 ├── service/
 │   ├── package.json          # JS service manifest
 │   ├── services.json         # Luna service + method registration
-│   └── service.js            # detect + per-profile mechanism builders + exec
+│   ├── service.js            # entry point: requires lib/ (Luna methods register on load)
+│   └── lib/                  # one CommonJS module per area (detect, shell builders, Luna methods, ...)
 ├── payload/
 │   ├── webos25/              # <- drop libgstdtsdec.so + libgstadecswitch.so (see README)
 │   │   ├── .gitkeep

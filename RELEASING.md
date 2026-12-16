@@ -115,7 +115,7 @@ The DTS+TrueHD boot script exists in three places:
 1. `webos25/restore/init_dts25.sh` — canonical, and the **only** one a human edits.
 2. The base64 `INIT_B64` heredoc payload in `webos25/restore/install.sh` — generated.
 3. The `W25_INIT_HEAD`/`W25_COMPAT_SH`/`W25_INIT_MAIN` arrays that
-   `w25InitScriptBody()` renders in `webos25/app/service/service.js` — generated.
+   `w25InitScriptBody()` renders in `webos25/app/service/lib/boot-script.js` — generated.
 
 If they drift, the CLI installer, an already-installed TV and the Homebrew app end up
 running **different** boot scripts. See `CLAUDE.md` rule 3.
@@ -129,7 +129,7 @@ sh webos25/restore/sync-init.sh          # regenerate copies 2 and 3 from it
 sh webos25/restore/check-init-sync.sh    # verify, the same way CI does
 ```
 
-`sync-init.sh` rewrites the `install.sh` blob and the three `service.js` arrays from the
+`sync-init.sh` rewrites the `install.sh` blob and the three `lib/boot-script.js` arrays from the
 canonical file. It refuses to write anything unless it can locate every target precisely
 — it computes both files in memory first, so a failure on either blocks writes to both
 rather than half-writing one — and it is idempotent (a second run reports "already in
