@@ -7,7 +7,17 @@ stock GStreamer plugin registry if it was replaced. Unverified configurations
 require an explicit experimental opt-in. See the verified TV sets under
 [Compatibility gate, reversibility, and self-heal](#compatibility-gate-reversibility-and-self-heal).
 
-## Quick install (prebuilt — no build needed)
+## Contents
+
+- **Using it**: [Quick install](#quick-install-prebuilt--no-build-needed), [Install the app](#install-the-app-via-the-homebrew-channel-no-ssh), [Reporting a TV](#reporting-a-tv)
+- **How it works**: [Folder layout](#folder-layout), [Root cause](#root-cause-verified-on-device), [Target ABI](#target-abi-the-other-crux), [How the fix works](#how-the-fix-works), [Per-codec status](#per-codec-status), [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-and-mp4)
+- **Optional features**: [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in), [DTS:X to an eARC receiver](#dtsx-to-an-earc-receiver-opt-in-issue-51), [Send DTS to a receiver](#send-dts-to-a-receiver-passthrough-opt-in), [Make-up gain and DRC](#make-up-gain--drc-dtstruehd-quieter-and-less-dynamically-managed-than-native)
+- **Safety**: [Compatibility gate, reversibility, and self-heal](#compatibility-gate-reversibility-and-self-heal)
+- **Building and maintaining**: [Build](#build), [Install (on the TV, as root)](#install-on-the-tv-as-root)
+
+## Using it
+
+### Quick install (prebuilt — no build needed)
 
 The DTS and TrueHD decoders — plus the container demuxers — are **prebuilt and
 bundled** in `restore/` (`restore/out/` + `restore/truehd-out/` +
@@ -29,7 +39,7 @@ That one command stages both decoders, applies the routing overrides (all
 bind-mounts), installs the reboot-persistent boot hook, and activates it now —
 then play a DTS or TrueHD file. To revert: `sh uninstall.sh`.
 
-## Install the app via the Homebrew Channel (no SSH)
+### Install the app via the Homebrew Channel (no SSH)
 
 Prefer a GUI? Add this repository in the Homebrew Channel
 (**Settings → Add repository**):
@@ -52,7 +62,7 @@ TrueHD, gain controls, or A/B compare). The webOS-25 CLI does not install this
 profile. See [`app/README.md`](app/README.md#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified)
 and [`docs/FIRMWARE-COMPATIBILITY.md`](docs/FIRMWARE-COMPATIBILITY.md#implemented-c2-app-policy-version-260).
 
-## Reporting a TV
+### Reporting a TV
 
 To report an unsupported or refused TV, open **Report a problem** in the app, press
 **Make the full report** and scan the QR code with your phone. Without the app, run this
@@ -73,7 +83,9 @@ prints `KERNEL_RELEASE` (`uname -r`), which decides whether the kernel module in
 [`kmod/`](kmod/README.md) can support the TV. Run it right after the problem, before a
 restart: the route log and the kernel log start over at every boot.
 
-## Folder layout
+## How it works
+
+### Folder layout
 
 - `restore/` — the CLI tool: prebuilt decoders (`out/`, `truehd-out/`) + container
   demuxers (`demux-out/`) + `install.sh`/`uninstall.sh` + the `build*.sh` scripts to
@@ -83,27 +95,7 @@ restart: the route log and the kernel log start over at every boot.
   (`FIRMWARE-COMPATIBILITY.md`), the target-detection probe (`detect-target.sh`),
   background (`WEBOS25-DTS.md`), and `experimental/`.
 
-## Make-up gain + DRC (DTS/TrueHD quieter and less dynamically managed than native)
-
-Both custom decoders now apply a tunable make-up gain so DTS/TrueHD match LG's
-native AAC/AC-3/Atmos loudness, **plus** a dynamic range compressor (DRC
-presets Off/Light/Medium/Night) and a dialogue (centre-channel) boost that
-mirror LG's own Dolby DRC parameter model — LG's DSP applies Dolby Line-mode
-DRC to native content by default but none to DTS, which is the real reason
-dialogue is harder to follow on DTS/TrueHD than on native Atmos. All of it is
-tunable from the app, no rebuild needed — including an **in-app A/B compare**
-that renders the bundled DTS sample twice (DRC off vs. your saved settings)
-and reports a measured dB delta, so you don't have to trust your ears alone.
-See
-[`docs/WEBOS25-DTS.md#loudness--make-up-gain`](docs/WEBOS25-DTS.md#loudness--make-up-gain)
-for the mechanism (including the DRC model and the LG evidence behind it) and
-[`restore/TUNING-RUNBOOK.md`](restore/TUNING-RUNBOOK.md) for the by-ear tuning
-steps and the test/rebuild/verify/release loop.
-
-*(To rebuild the binaries instead of using the bundled ones, see
-`restore/build.sh` (DTS) and `restore/build-truehd.sh` (TrueHD) — requires Docker.)*
-
-## Root cause (verified on-device)
+### Root cause (verified on-device)
 
 LG ships webOS 25 with **no DTS decoder and no TrueHD decoder**, and:
 
@@ -122,7 +114,7 @@ LG ships webOS 25 with **no DTS decoder and no TrueHD decoder**, and:
   webos25-2.43 that decoder is ffmpeg's `dca`, linked in statically, not libdca.
 - `avdec_truehd` already emits native **S32** PCM, so it works as-is.
 
-## Target ABI (the other crux)
+### Target ABI (the other crux)
 
 - LG C5, OLED77C51LA, chassis o22n3, webOS 10.3.1 "Rockhopper".
 - Kernel is aarch64, but the **GStreamer userspace is 32-bit ARM, EABI5
@@ -132,7 +124,7 @@ LG ships webOS 25 with **no DTS decoder and no TrueHD decoder**, and:
   The legacy CX payload is also ELF32 ARM EABI5 soft-float, but targets GStreamer
   1.14 and is incompatible with this 1.24 runtime.
 
-## How the fix works
+### How the fix works
 
 Everything below is applied at boot by the canonical `init_dts25.sh` (installed
 verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
@@ -221,7 +213,122 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
    `/mnt/flash/data/gst_1_0_registry.arm.bin`. See "Compatibility gate,
    reversibility, and self-heal" below for exactly what gates that write.
 
-## Show DTS tracks in apps (separate opt-in)
+### Per-codec status
+
+| Codec        | Element        | Output | Status on LG C5                 |
+|--------------|----------------|--------|---------------------------------|
+| DTS / DTS-HD | `dtsdec` (patched) | S32LE (up to 7.1) | **Verified, persistent** |
+| TrueHD       | `avdec_truehd` | S32LE (up to 7.1) | **Verified, persistent** |
+| MLP          | `avdec_mlp`    | S32LE  | Enabled alongside TrueHD        |
+
+**Container support:** **MKV, `.mp4`, and `.ts`/`.m2ts` are all supported** for DTS. LG ships
+`qtdemux`/`tsdemux` with DTS demuxing compiled out *and* gated behind a runtime `dts_support`
+property that defaults FALSE — so stock mp4 DTS came out as untargetable `audio/x-gst-fourcc-dtsc`
+and `.ts` DTS didn't route. The fix rebuilds those two demuxers from LG's webOS-25 source with
+`dca=true` **and** a 2-line patch flipping `dts_support` to default TRUE
+(`qtdemux.c` / `tsdemux.c`), staged in `restore/demux-out/` and bind-mounted by the boot hook.
+Verified on the C5 against **real Blu-ray DTS-HD MA content**: a 5.1 `.ts` sample decodes to
+`audio/x-raw, S32LE, 6 channels (FL FR FC LFE RL RR), 48000 Hz`, an `.mp4` (dtsc) decodes to PCM,
+and normal AAC mp4 playback is unaffected. Since webos25-2.43 `tsdemux` also passes PES
+substream **0x72** (the DTS-HD extension) instead of only the 0x71 core, so DTS-HD MA in
+`.ts`/`.m2ts` decodes lossless: bit-exact against desktop ffmpeg on the C5.
+
+**TrueHD containers:** MKV, `.mp4`, `.ts` and `.m2ts`. TrueHD in
+MPEG-TS needed its own fix: separately from DTS, LG wraps the BluRay TrueHD stream-type case
+in `tsdemux.c` in `#if 0` and falls through to `goto done`, so stream_type `0x83`
+(`ST_BD_AUDIO_AC3_TRUE_HD`) was silently dropped and the pad never exposed. What actually
+decoded was the **AC-3 compatibility substream carried on the same BD PID** — which is why
+TrueHD in `.ts`/`.m2ts` "played fine" while not being TrueHD at all. LG's own comment gates it
+on *"until we have ability to decode this codec"*, and this payload ships `avdec_truehd`, so
+`build-demux.sh` un-`#if-0`s the case (the `target_pes_substream = 0x72` inside it is what
+selects the TrueHD substream over the AC-3 core). Verified on the C5: a real BD m2ts carrying
+TrueHD 5.1 + AC-3 previously exposed only the AC-3 tracks, and now reports
+`audio: Dolby TrueHD, Channels: 6 (FL FR FC LFE SL SR)` decoding to
+`audio/x-raw, S32LE, 6 channels, 48000 Hz` — the side-pair channel mask (`0x0c0f`) rather than
+AC-3's rear-pair (`0x003f`) proving it is the TrueHD substream. DTS in `.ts`/`.m2ts` re-checked
+unchanged.
+
+For MP4, the patched `qtdemux` exposes `mlpa` tracks as framed TrueHD. It accepts
+`moov` boxes up to 128 MiB and compacts compatible TrueHD sample tables within the
+existing sample-index memory limit while preserving declared sync points.
+
+**Caveats (honest):**
+- **Discrete 5.1 reaches LG's sink — confirmed in real playback, no downmix in the pipeline.**
+  Measured on a real C5: `dtsdec` emits native discrete 5.1 (6 channels of distinct content) as
+  S32LE/48 kHz — with libdca, within ~0.1–0.2 dB per channel of a reference core decoder; since
+  webos25-2.43 (ffmpeg `dca`), bit-exact against desktop ffmpeg. During actual
+  Media-Player playback the GStreamer debug log shows LG's `audiosink` negotiating
+  `audio/x-raw, S32LE, 48000, channels=6` (its sink pad advertises `channels=[1,10]`), so full 5.1
+  PCM is delivered end-to-end to LG's audio HAL — there is **no stereo downmix anywhere in the
+  GStreamer path** (unlike the CX/upstream tool, which force-downmixes to 2.0). A BD-LPCM re-frame is
+  therefore **not needed** to reach a multichannel sink. **The only remaining variable is the TV's
+  own output stage:** internal speakers fold 5.1 into the built-in array, while **HDMI eARC to an AVR**
+  carries the multichannel PCM subject to the "Digital Sound Output" setting. Optical/S-PDIF is a
+  two-channel PCM link, so it cannot carry 5.1 from a decode-to-PCM path at all — eARC is the only
+  multichannel PCM route out (over optical, the app's **DTS** choice sends the DTS 5.1 core as a
+  bitstream instead). Confirm 5.1 on an AVR's input display; this half is the TV's routing, not
+  something this project measures.
+- **DTS-HD:** since webos25-2.43 `dtsdec` uses ffmpeg's `dca` decoder, which decodes DTS-HD MA
+  **lossless** (XLL), DTS-HD HRA (XBR/X96), 7.1, 96/192 kHz and DTS Express, not just the 5.1
+  core. Verified on a C5: DTS-HD MA 5.1 in `.mp4`/`.ts`/`.m2ts` and a DTS-HD MA 7.1 MKV
+  (8 channels) decode bit-exact against desktop ffmpeg. DTS:X objects are not rendered (see
+  the badge caveat below). Before 2.43, libdca decoded the core only.
+- **TrueHD Atmos:** the **full base bed decodes** — measured on a C5, a real
+  `Dolby TrueHD + Dolby Atmos` 7.1 MKV yields `audio/x-raw, S32LE, 48000, channels=8`
+  (`channel-mask=0x0c3f`) with no substream or downmix warnings. Only the **object layer** is
+  dropped, which no open decoder renders.
+- **No object audio in software decode.** The decoded DTS or TrueHD bed does not
+  produce the Dolby Atmos or DTS:X badge. TrueHD passthrough can instead signal
+  Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. See
+  [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
+
+### Dolby Vision profile 7 (MKV and MP4)
+
+**Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
+in MKV and MP4. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
+library (`/usr/lib/librpu_m.so`) we have tested. Everywhere else, and on any TV with the app
+turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
+one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
+added, open an issue with the app's full report, which includes that library's hash.
+
+Stock LG `matroskademux` plays a Dolby Vision **profile 7** MKV (UHD Blu-ray) as plain
+HDR10: it returns early with *"Dolby Vision profile 7 is not supported, but can play as
+HDR10"*. `build-demux.sh` rebuilds `libgstmatroska.so` from LG's webOS-25 source with that
+gate folded into the profile ≤ 7 / `dvcC` branch, and with the `BlockAdditionMapping`
+parser reading the DOVI config only from a `dvcC`/`dvvC` mapping — UHD-BD remuxes carry a
+second `hvcE` mapping (the enhancement layer's HEVC config) whose bytes otherwise overwrite
+the profile and break playback.
+
+Verified on a C5 in LG's Media Player: P7 MEL and P7 FEL MKVs show the **Dolby Vision**
+badge with correct colours; P8.1 and P5 MKVs still play as Dolby Vision with Atmos; TrueHD
+and DTS in MKV are unaffected.
+
+- DV comes from the **base layer + RPU metadata**. On firmware with a supported native
+  RPU library, the HEVC parser disables the FEL residual request for this playback path
+  and keeps the profile 7 signalling.
+- **Only where that parser runs.** The boot script writes `/run/dts25/p7-dv` once the
+  parser is bound, and the three demuxers signal profile 7 as Dolby Vision only while that
+  file exists. Without it (an RPU library the parser was not tested with, such as a C3 on
+  43.21.71) profile 7 plays as HDR10, as on a stock TV, instead of washed out or with bars.
+- **MP4 too (since webos25-2.44):** `qtdemux.c` has the same gate, folded the same way in
+  `libgstisomp4.so`. It reads the DOVI config only from the `dvcC`/`dvvC` box, so the MKV
+  `hvcE` fix has no MP4 counterpart. Verified with P7 MEL/FEL MP4s (DV badge, sound), a P8.1
+  MP4 (still DV) and DTS in MP4 (still decodes).
+- With normalization active, each P7 stream starts with a full-frame active area and
+  applies its own RPU offsets. On an LG G3 (firmware 33.31.68), P7 FEL played after
+  a cold boot and after P5, P8 and P7 MEL titles. Tests covered single-layer MKV
+  and dual-layer MP4, along with Dolby Vision, HDR10 and SDR in the USB player and
+  web apps. Audio decoding and passthrough worked. The earlier parser also cleared
+  inherited letterbox offsets when switching to a full-frame P7 title. See the
+  [demux build report](restore/demux-out/BUILD-REPORT.txt) for the tested artifact.
+- **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
+  start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
+  This can still happen when normalization fails and the parser passes through the
+  original RPU.
+
+## Optional features
+
+### Show DTS tracks in apps (separate opt-in)
 
 Some apps decide whether to offer a DTS track from a capability string the TV
 reports, `tv.model.edidType`, rather than from what the pipeline can decode.
@@ -279,7 +386,7 @@ volume keys or Home and Mute buttons until the next restart (issue #5), and it n
 reboot to apply. After updating the app, press Turn on once so the TV gets the new boot
 script; the next restart clears what the old method left.
 
-## DTS:X to an eARC receiver (opt-in, issue #51)
+### DTS:X to an eARC receiver (opt-in, issue #51)
 
 Some receivers play DTS:X but list DTS-HD without the DTS:X bit. An LG SN8Y lists
 `5f5401`, so LG mixes DTS:X on its way to eARC (Sndout EARC Outputtype `2,10,0,0,1`)
@@ -307,7 +414,7 @@ The C1's arccontroller reads the receiver's capability data with the same contro
 (`0x0098B901`, 268 bytes, CDS at byte 8), so the hook applies there too. That the C1
 then passes DTS:X unmixed is not tested yet.
 
-## Send DTS to a receiver (passthrough, opt-in)
+### Send DTS to a receiver (passthrough, opt-in)
 
 LG sends any non-Dolby PCM to an ARC/eARC or optical receiver as a 2-channel 16-bit
 copy, so decoded DTS 5.1 reaches a receiver as stereo. Picking **DTS** in the app's
@@ -375,7 +482,29 @@ service reports Digital Sound Out as `auto` until playback starts even when Pass
 Through is selected, which is why Auto counts too. The bursts match
 `ffmpeg -c:a copy -f spdif` byte for byte (`src/test/test-iec61937.c`).
 
-## Compatibility gate, reversibility, and self-heal
+### Make-up gain + DRC (DTS/TrueHD quieter and less dynamically managed than native)
+
+Both custom decoders now apply a tunable make-up gain so DTS/TrueHD match LG's
+native AAC/AC-3/Atmos loudness, **plus** a dynamic range compressor (DRC
+presets Off/Light/Medium/Night) and a dialogue (centre-channel) boost that
+mirror LG's own Dolby DRC parameter model — LG's DSP applies Dolby Line-mode
+DRC to native content by default but none to DTS, which is the real reason
+dialogue is harder to follow on DTS/TrueHD than on native Atmos. All of it is
+tunable from the app, no rebuild needed — including an **in-app A/B compare**
+that renders the bundled DTS sample twice (DRC off vs. your saved settings)
+and reports a measured dB delta, so you don't have to trust your ears alone.
+See
+[`docs/WEBOS25-DTS.md#loudness--make-up-gain`](docs/WEBOS25-DTS.md#loudness--make-up-gain)
+for the mechanism (including the DRC model and the LG evidence behind it) and
+[`restore/TUNING-RUNBOOK.md`](restore/TUNING-RUNBOOK.md) for the by-ear tuning
+steps and the test/rebuild/verify/release loop.
+
+*(To rebuild the binaries instead of using the bundled ones, see
+`restore/build.sh` (DTS) and `restore/build-truehd.sh` (TrueHD) — requires Docker.)*
+
+## Safety
+
+### Compatibility gate, reversibility, and self-heal
 
 **Verified TV sets.** Before binding anything, both the boot hook and Enable check the
 live md5 of the three stock plugins we shadow (`libgstlibav.so`, `libgstisomp4.so`,
@@ -541,120 +670,9 @@ and `exit 0`s.
 **Config overrides are generated on the TV at install time** by editing the TV's
 own live `/etc` files (see below) — this package **ships no LG config file**.
 
-## Per-codec status
+## Building and maintaining
 
-| Codec        | Element        | Output | Status on LG C5                 |
-|--------------|----------------|--------|---------------------------------|
-| DTS / DTS-HD | `dtsdec` (patched) | S32LE (up to 7.1) | **Verified, persistent** |
-| TrueHD       | `avdec_truehd` | S32LE (up to 7.1) | **Verified, persistent** |
-| MLP          | `avdec_mlp`    | S32LE  | Enabled alongside TrueHD        |
-
-**Container support:** **MKV, `.mp4`, and `.ts`/`.m2ts` are all supported** for DTS. LG ships
-`qtdemux`/`tsdemux` with DTS demuxing compiled out *and* gated behind a runtime `dts_support`
-property that defaults FALSE — so stock mp4 DTS came out as untargetable `audio/x-gst-fourcc-dtsc`
-and `.ts` DTS didn't route. The fix rebuilds those two demuxers from LG's webOS-25 source with
-`dca=true` **and** a 2-line patch flipping `dts_support` to default TRUE
-(`qtdemux.c` / `tsdemux.c`), staged in `restore/demux-out/` and bind-mounted by the boot hook.
-Verified on the C5 against **real Blu-ray DTS-HD MA content**: a 5.1 `.ts` sample decodes to
-`audio/x-raw, S32LE, 6 channels (FL FR FC LFE RL RR), 48000 Hz`, an `.mp4` (dtsc) decodes to PCM,
-and normal AAC mp4 playback is unaffected. Since webos25-2.43 `tsdemux` also passes PES
-substream **0x72** (the DTS-HD extension) instead of only the 0x71 core, so DTS-HD MA in
-`.ts`/`.m2ts` decodes lossless: bit-exact against desktop ffmpeg on the C5.
-
-**TrueHD containers:** MKV, `.mp4`, `.ts` and `.m2ts`. TrueHD in
-MPEG-TS needed its own fix: separately from DTS, LG wraps the BluRay TrueHD stream-type case
-in `tsdemux.c` in `#if 0` and falls through to `goto done`, so stream_type `0x83`
-(`ST_BD_AUDIO_AC3_TRUE_HD`) was silently dropped and the pad never exposed. What actually
-decoded was the **AC-3 compatibility substream carried on the same BD PID** — which is why
-TrueHD in `.ts`/`.m2ts` "played fine" while not being TrueHD at all. LG's own comment gates it
-on *"until we have ability to decode this codec"*, and this payload ships `avdec_truehd`, so
-`build-demux.sh` un-`#if-0`s the case (the `target_pes_substream = 0x72` inside it is what
-selects the TrueHD substream over the AC-3 core). Verified on the C5: a real BD m2ts carrying
-TrueHD 5.1 + AC-3 previously exposed only the AC-3 tracks, and now reports
-`audio: Dolby TrueHD, Channels: 6 (FL FR FC LFE SL SR)` decoding to
-`audio/x-raw, S32LE, 6 channels, 48000 Hz` — the side-pair channel mask (`0x0c0f`) rather than
-AC-3's rear-pair (`0x003f`) proving it is the TrueHD substream. DTS in `.ts`/`.m2ts` re-checked
-unchanged.
-
-For MP4, the patched `qtdemux` exposes `mlpa` tracks as framed TrueHD. It accepts
-`moov` boxes up to 128 MiB and compacts compatible TrueHD sample tables within the
-existing sample-index memory limit while preserving declared sync points.
-
-**Caveats (honest):**
-- **Discrete 5.1 reaches LG's sink — confirmed in real playback, no downmix in the pipeline.**
-  Measured on a real C5: `dtsdec` emits native discrete 5.1 (6 channels of distinct content) as
-  S32LE/48 kHz — with libdca, within ~0.1–0.2 dB per channel of a reference core decoder; since
-  webos25-2.43 (ffmpeg `dca`), bit-exact against desktop ffmpeg. During actual
-  Media-Player playback the GStreamer debug log shows LG's `audiosink` negotiating
-  `audio/x-raw, S32LE, 48000, channels=6` (its sink pad advertises `channels=[1,10]`), so full 5.1
-  PCM is delivered end-to-end to LG's audio HAL — there is **no stereo downmix anywhere in the
-  GStreamer path** (unlike the CX/upstream tool, which force-downmixes to 2.0). A BD-LPCM re-frame is
-  therefore **not needed** to reach a multichannel sink. **The only remaining variable is the TV's
-  own output stage:** internal speakers fold 5.1 into the built-in array, while **HDMI eARC to an AVR**
-  carries the multichannel PCM subject to the "Digital Sound Output" setting. Optical/S-PDIF is a
-  two-channel PCM link, so it cannot carry 5.1 from a decode-to-PCM path at all — eARC is the only
-  multichannel PCM route out (over optical, the app's **DTS** choice sends the DTS 5.1 core as a
-  bitstream instead). Confirm 5.1 on an AVR's input display; this half is the TV's routing, not
-  something this project measures.
-- **DTS-HD:** since webos25-2.43 `dtsdec` uses ffmpeg's `dca` decoder, which decodes DTS-HD MA
-  **lossless** (XLL), DTS-HD HRA (XBR/X96), 7.1, 96/192 kHz and DTS Express, not just the 5.1
-  core. Verified on a C5: DTS-HD MA 5.1 in `.mp4`/`.ts`/`.m2ts` and a DTS-HD MA 7.1 MKV
-  (8 channels) decode bit-exact against desktop ffmpeg. DTS:X objects are not rendered (see
-  the badge caveat below). Before 2.43, libdca decoded the core only.
-- **TrueHD Atmos:** the **full base bed decodes** — measured on a C5, a real
-  `Dolby TrueHD + Dolby Atmos` 7.1 MKV yields `audio/x-raw, S32LE, 48000, channels=8`
-  (`channel-mask=0x0c3f`) with no substream or downmix warnings. Only the **object layer** is
-  dropped, which no open decoder renders.
-- **No object audio in software decode.** The decoded DTS or TrueHD bed does not
-  produce the Dolby Atmos or DTS:X badge. TrueHD passthrough can instead signal
-  Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. See
-  [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
-
-## Dolby Vision profile 7 (MKV and MP4)
-
-**Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
-in MKV and MP4. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
-library (`/usr/lib/librpu_m.so`) we have tested. Everywhere else, and on any TV with the app
-turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
-one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
-added, open an issue with the app's full report, which includes that library's hash.
-
-Stock LG `matroskademux` plays a Dolby Vision **profile 7** MKV (UHD Blu-ray) as plain
-HDR10: it returns early with *"Dolby Vision profile 7 is not supported, but can play as
-HDR10"*. `build-demux.sh` rebuilds `libgstmatroska.so` from LG's webOS-25 source with that
-gate folded into the profile ≤ 7 / `dvcC` branch, and with the `BlockAdditionMapping`
-parser reading the DOVI config only from a `dvcC`/`dvvC` mapping — UHD-BD remuxes carry a
-second `hvcE` mapping (the enhancement layer's HEVC config) whose bytes otherwise overwrite
-the profile and break playback.
-
-Verified on a C5 in LG's Media Player: P7 MEL and P7 FEL MKVs show the **Dolby Vision**
-badge with correct colours; P8.1 and P5 MKVs still play as Dolby Vision with Atmos; TrueHD
-and DTS in MKV are unaffected.
-
-- DV comes from the **base layer + RPU metadata**. On firmware with a supported native
-  RPU library, the HEVC parser disables the FEL residual request for this playback path
-  and keeps the profile 7 signalling.
-- **Only where that parser runs.** The boot script writes `/run/dts25/p7-dv` once the
-  parser is bound, and the three demuxers signal profile 7 as Dolby Vision only while that
-  file exists. Without it (an RPU library the parser was not tested with, such as a C3 on
-  43.21.71) profile 7 plays as HDR10, as on a stock TV, instead of washed out or with bars.
-- **MP4 too (since webos25-2.44):** `qtdemux.c` has the same gate, folded the same way in
-  `libgstisomp4.so`. It reads the DOVI config only from the `dvcC`/`dvvC` box, so the MKV
-  `hvcE` fix has no MP4 counterpart. Verified with P7 MEL/FEL MP4s (DV badge, sound), a P8.1
-  MP4 (still DV) and DTS in MP4 (still decodes).
-- With normalization active, each P7 stream starts with a full-frame active area and
-  applies its own RPU offsets. On an LG G3 (firmware 33.31.68), P7 FEL played after
-  a cold boot and after P5, P8 and P7 MEL titles. Tests covered single-layer MKV
-  and dual-layer MP4, along with Dolby Vision, HDR10 and SDR in the USB player and
-  web apps. Audio decoding and passthrough worked. The earlier parser also cleared
-  inherited letterbox offsets when switching to a full-frame P7 title. See the
-  [demux build report](restore/demux-out/BUILD-REPORT.txt) for the tested artifact.
-- **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
-  start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
-  This can still happen when normalization fails and the parser passes through the
-  original RPU.
-
-## Build
+### Build
 
 Both builds are reproducible Docker / cross-builds and print an ABI report
 (ELF class, `e_flags`, `NEEDED`/`RPATH`, max GLIBC symbol) so you can confirm
@@ -674,7 +692,7 @@ soft-float `0x05000200` before deploying.
 The built `.so` artifacts are committed under `restore/out/` and
 `restore/truehd-out/` so `install.sh` can deploy without a rebuild.
 
-## Install (on the TV, as root)
+### Install (on the TV, as root)
 
 Copy the `restore/` folder (with populated `out/` and `truehd-out/`) to
 the TV, then:
@@ -705,3 +723,4 @@ sh uninstall.sh     # unmounts all binds (capability, gstcool, libav, isomp4,
 ```
 
 A reboot after uninstall guarantees a fully clean state.
+

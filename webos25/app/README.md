@@ -15,9 +15,18 @@ webOS-25 TV — see MULTI-MODEL.md §3.1).
 > mechanism). Requires a **rooted** LG TV with the **Homebrew Channel**
 > installed. Not endorsed by LG.
 
----
+## Contents
 
-## The detect → branch model
+- **Overview**: [The detect and branch model](#the-detect--branch-model), [Architecture](#architecture)
+- **Mechanism per profile**: [webOS 25](#webos25-armel-gst124--decoder-inject--demux-enable-verified), [C2/G2](#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified), [CX](#cx-armv7-gst114--demuxer-override-unverified)
+- **Features and opt-ins (webOS 25)**: [Make-up gain and DRC](#make-up-gain--drc-control), [A/B compare](#ab-compare-hear-the-drc-on-the-same-clip), [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in-webos-25-only), [DTS:X](#dtsx-to-an-earc-receiver-separate-opt-in-any-profile), [Kernel module](#dts-hd-passthroughs-kernel-module)
+- **Reference**: [Diagnostic log](#diagnostic-log), [Security model](#security-model), [Repository layout](#repository-layout)
+- **Build and install**: [Build and package](#build--package), [Install](#install)
+- **Status and toggles**: [Status](#status-honest), [Experimental toggles](#experimental-toggles)
+
+## Overview
+
+### The detect → branch model
 
 The app never assumes a mechanism. On launch (and on every **Refresh**) the JS
 service runs a **read-only** detection probe (the logic of
@@ -58,9 +67,7 @@ unknown/unsupported profile is refused with a clear message — we never apply a
 ABI-mismatched mechanism (CX 1.14 libs on a 1.24 TV would break MKV/MP4). The
 diagnostic B2/C3/B3 profiles are deliberately non-forceable.
 
----
-
-## Architecture
+### Architecture
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -89,9 +96,7 @@ The app holds **no elevation of its own**. Every privileged action is a shell
 string sent to the Homebrew Channel (HBC) exec service via the hardened
 `rootExec()` wrapper carried over from the single-target app.
 
----
-
-## Per-profile mechanism
+## Mechanism per profile
 
 ### `webos25-armel-gst124` — decoder-inject + demux-enable (VERIFIED)
 
@@ -178,6 +183,86 @@ staged at all is reported as neither — it was simply never enabled.
 Like the hook-version check this **only reports**. It deliberately does not re-stage on
 detect: doing so would re-apply a mechanism the user may have chosen to Disable, which is
 the same reason the gate-version nag never rewrites the script by itself.
+
+### `webos22-o22-gst118` — exact-firmware legacy override (EXPERIMENTAL; NOT HARDWARE VERIFIED)
+
+This is an **app-only tester profile** in version 2.6.0. It does not change the
+repo-root CX installer or the webOS-25 CLI. It reuses the four immutable legacy
+files packaged in `payload/cx/`, but has its own state, boot hook, ownership
+inspection, recovery path, and persisted baseline.
+
+Detection selects the profile only when every identity and ABI field matches:
+
+- hardware/OTA ID `HE_DTV_W22O_AFABATAA`;
+- an OLED product ID containing `C2` or `G2`, plus a known board type;
+- firmware `04.40.93` or `04.40.93.01`, webOS `7.4.0`;
+- GStreamer `1.18.2`; and
+- `/lib/ld-linux.so.3` with an ELF32 ARM EABI5 soft-float GStreamer userspace.
+
+The read-only verdict then requires SHA-256 support and exact pristine hashes:
+
+| Stock plugin | Required SHA-256 |
+|---|---|
+| `libgstlibav.so` | `6957fb676c11b3d6937b9c20cb8fb499167c233519b1881d03631c85fdedd2da` |
+| `libgstisomp4.so` | `163007136c14e5373f8b47c6bef530a6730b61d68a28213bf01feccb6d5dbff7` |
+| `libgstmatroska.so` | `83d2cd366abf264469406f4e5bc94d0f2544335c13ab9238ad7d6b9134ef4a18` |
+
+`sha256sum` is preferred, with `busybox sha256sum` as the only fallback. An
+unavailable tool, malformed digest, identity mismatch, other regional OTA ID,
+other firmware, or stock hash mismatch is a hard refusal and cannot be forced.
+Even an exact match reports **"firmware matched, hardware verification NO"** and
+requires the same two-step **Try anyway (experimental)** UI flow; the service
+accepts only the literal boolean `{force: true}` on the confirmed call.
+
+- **Enable:** require all four payload files (`libgstlibav.so`,
+  `libgstisomp4.so`, `libgstmatroska.so`, `libgstisomp4_1_8.so`), trace each
+  through `/lib/ld-linux.so.3` before mutation, persist the target identity,
+  stock hashes, `gstcool.conf`, registry path, and generated-file hashes, then
+  install an authenticated regular-file guard hook. The mechanism binds libav,
+  Matroska, and isomp4; `_1_8` is bound only if that stock target exists. It
+  raises `avdec_dca` from rank 0 to 290 and builds an app-owned registry with
+  `GST_REGISTRY_FORK=no`.
+- **Ownership and recovery:** mutable state is isolated at
+  `/var/lib/webosbrew/dtsenabler/c2`; the regular hook is
+  `/var/lib/webosbrew/init.d/restore_dts_c2`. First enable refuses the legacy CX
+  hook, any foreign C2 hook/state, or any managed target already mounted. Detect,
+  boot, Disable, and Uninstall inspect complete mount sources/layers and the
+  authenticated init/hook content. An interrupted transaction keeps coherent
+  owner/baseline/recovery state for guarded teardown instead of guessing.
+- **Disable/Uninstall:** owner-first routing remains available if the TV identity
+  changes after installation. Only exact app-owned mounts and files are removed;
+  foreign or stacked mounts are refused.
+- **Capability boundary:** the package has Matroska and MP4 demux paths but no
+  legacy MPEG-TS payload. C2/G2 therefore has MKV/MP4 DTS only, with no TS/M2TS,
+  TrueHD/MLP, make-up gain, DRC, or A/B compare.
+- **Self-test:** decodes only bundled `DTS-in-mp4.mp4` through `qtdemux !
+  avdec_dca` using the persisted app-owned registry with registry updates and
+  scanner forks disabled. A PASS proves userspace decode through the owned
+  mechanism; it does **not** prove LG Media Player playback, sink/HAL output,
+  reboot persistence, or audible hardware behavior.
+
+The status panel exposes the OTA ID and firmware, exact verdict/reason, measured
+hashes, owner/recovery state, and the permanent hardware-verification **NO** label.
+B2/W22H and B3/W23H get diagnostic-only refusal profiles. C3/G3/M3 and
+C4/G4/M4/T4 have LG's own DTS decoder, so the app reports native DTS and offers
+nothing (see the table below). Other C2/G2 firmware remains unsupported/unknown.
+
+### `cx-armv7-gst114` — demuxer-override (UNVERIFIED)
+
+Mirrors the repo-root `install.sh` / `init_dts.sh`. CX-era firmware strips the
+DTS pad from the demuxer, so the fix is library-override-centric.
+
+- **Enable:** stage the rebuilt LG `.so` set → `/var/lib/webosbrew/dtsenabler/cx/gst/`;
+  bake the GStreamer registry path from the exec session into `env.conf`; write
+  `init_dts.sh`; install the boot hook `/var/lib/webosbrew/init.d/restore_dts`;
+  apply now. The init script bind-mounts (read-only) the demuxer/libav libs over
+  `/usr/lib/gstreamer-1.0/`, refreshes the registry, and bumps `avdec_dca`
+  `0→290` with a `[downmix]` section in `gstcool.conf`.
+- **Disable:** remove the boot hook, best-effort unmount all overrides +
+  gstcool + registry bind. LG's own files were never modified.
+- **Uninstall:** disable + `rm -rf /var/lib/webosbrew/dtsenabler/cx`.
+
+## Features and opt-ins (webOS 25)
 
 ### Make-up gain & DRC control
 
@@ -325,87 +410,9 @@ stand-down and self-heal unload it.
   keeps the module loaded, with the loader's output in `/run/dts25/hdmi-watch.out`; it
   records 20 when the module would not unload, which the app reports as "restart the TV".
 
-### `webos22-o22-gst118` — exact-firmware legacy override (EXPERIMENTAL; NOT HARDWARE VERIFIED)
+## Reference
 
-This is an **app-only tester profile** in version 2.6.0. It does not change the
-repo-root CX installer or the webOS-25 CLI. It reuses the four immutable legacy
-files packaged in `payload/cx/`, but has its own state, boot hook, ownership
-inspection, recovery path, and persisted baseline.
-
-Detection selects the profile only when every identity and ABI field matches:
-
-- hardware/OTA ID `HE_DTV_W22O_AFABATAA`;
-- an OLED product ID containing `C2` or `G2`, plus a known board type;
-- firmware `04.40.93` or `04.40.93.01`, webOS `7.4.0`;
-- GStreamer `1.18.2`; and
-- `/lib/ld-linux.so.3` with an ELF32 ARM EABI5 soft-float GStreamer userspace.
-
-The read-only verdict then requires SHA-256 support and exact pristine hashes:
-
-| Stock plugin | Required SHA-256 |
-|---|---|
-| `libgstlibav.so` | `6957fb676c11b3d6937b9c20cb8fb499167c233519b1881d03631c85fdedd2da` |
-| `libgstisomp4.so` | `163007136c14e5373f8b47c6bef530a6730b61d68a28213bf01feccb6d5dbff7` |
-| `libgstmatroska.so` | `83d2cd366abf264469406f4e5bc94d0f2544335c13ab9238ad7d6b9134ef4a18` |
-
-`sha256sum` is preferred, with `busybox sha256sum` as the only fallback. An
-unavailable tool, malformed digest, identity mismatch, other regional OTA ID,
-other firmware, or stock hash mismatch is a hard refusal and cannot be forced.
-Even an exact match reports **"firmware matched, hardware verification NO"** and
-requires the same two-step **Try anyway (experimental)** UI flow; the service
-accepts only the literal boolean `{force: true}` on the confirmed call.
-
-- **Enable:** require all four payload files (`libgstlibav.so`,
-  `libgstisomp4.so`, `libgstmatroska.so`, `libgstisomp4_1_8.so`), trace each
-  through `/lib/ld-linux.so.3` before mutation, persist the target identity,
-  stock hashes, `gstcool.conf`, registry path, and generated-file hashes, then
-  install an authenticated regular-file guard hook. The mechanism binds libav,
-  Matroska, and isomp4; `_1_8` is bound only if that stock target exists. It
-  raises `avdec_dca` from rank 0 to 290 and builds an app-owned registry with
-  `GST_REGISTRY_FORK=no`.
-- **Ownership and recovery:** mutable state is isolated at
-  `/var/lib/webosbrew/dtsenabler/c2`; the regular hook is
-  `/var/lib/webosbrew/init.d/restore_dts_c2`. First enable refuses the legacy CX
-  hook, any foreign C2 hook/state, or any managed target already mounted. Detect,
-  boot, Disable, and Uninstall inspect complete mount sources/layers and the
-  authenticated init/hook content. An interrupted transaction keeps coherent
-  owner/baseline/recovery state for guarded teardown instead of guessing.
-- **Disable/Uninstall:** owner-first routing remains available if the TV identity
-  changes after installation. Only exact app-owned mounts and files are removed;
-  foreign or stacked mounts are refused.
-- **Capability boundary:** the package has Matroska and MP4 demux paths but no
-  legacy MPEG-TS payload. C2/G2 therefore has MKV/MP4 DTS only, with no TS/M2TS,
-  TrueHD/MLP, make-up gain, DRC, or A/B compare.
-- **Self-test:** decodes only bundled `DTS-in-mp4.mp4` through `qtdemux !
-  avdec_dca` using the persisted app-owned registry with registry updates and
-  scanner forks disabled. A PASS proves userspace decode through the owned
-  mechanism; it does **not** prove LG Media Player playback, sink/HAL output,
-  reboot persistence, or audible hardware behavior.
-
-The status panel exposes the OTA ID and firmware, exact verdict/reason, measured
-hashes, owner/recovery state, and the permanent hardware-verification **NO** label.
-B2/W22H and B3/W23H get diagnostic-only refusal profiles. C3/G3/M3 and
-C4/G4/M4/T4 have LG's own DTS decoder, so the app reports native DTS and offers
-nothing (see the table below). Other C2/G2 firmware remains unsupported/unknown.
-
-### `cx-armv7-gst114` — demuxer-override (UNVERIFIED)
-
-Mirrors the repo-root `install.sh` / `init_dts.sh`. CX-era firmware strips the
-DTS pad from the demuxer, so the fix is library-override-centric.
-
-- **Enable:** stage the rebuilt LG `.so` set → `/var/lib/webosbrew/dtsenabler/cx/gst/`;
-  bake the GStreamer registry path from the exec session into `env.conf`; write
-  `init_dts.sh`; install the boot hook `/var/lib/webosbrew/init.d/restore_dts`;
-  apply now. The init script bind-mounts (read-only) the demuxer/libav libs over
-  `/usr/lib/gstreamer-1.0/`, refreshes the registry, and bumps `avdec_dca`
-  `0→290` with a `[downmix]` section in `gstcool.conf`.
-- **Disable:** remove the boot hook, best-effort unmount all overrides +
-  gstcool + registry bind. LG's own files were never modified.
-- **Uninstall:** disable + `rm -rf /var/lib/webosbrew/dtsenabler/cx`.
-
----
-
-## Diagnostic log
+### Diagnostic log
 
 `detect`, `status`, and every `enable`/`disable`/`uninstall` attempt append to
 **`/var/lib/webosbrew/dtsenabler/dtsenabler.log`** — profile, verdict, `canForce`,
@@ -431,9 +438,9 @@ Three deliberate choices:
 The log deliberately survives Disable/Uninstall — it is the post-mortem record of
 what happened. Delete it by hand if you want it gone.
 
-## Security model
+### Security model
 
-### Exec-bridge permissions (why the service can reach hbchannel)
+#### Exec-bridge permissions (why the service can reach hbchannel)
 
 hbchannel's `/exec` is already a **public** method that accepts any caller (once the
 TV is rooted, hbchannel rewrites the device LS2 config to `allowedNames:["*"]` /
@@ -462,7 +469,7 @@ This is exactly the mechanism hbchannel uses for itself
 (`webos-homebrew-channel/services/elevate-service.ts`). **Status: shipped in the
 service dir; on-device auto-discovery vs. the fallback is still to be confirmed.**
 
-### Security model
+#### Rules for the service
 
 - **Everything handed to the exec service runs as root.**
 - This app takes **no caller-controlled shell text**. Paths, filenames, ranks,
@@ -478,9 +485,7 @@ service dir; on-device auto-discovery vs. the fallback is still to be confirmed.
 - The detection probe is strictly **read-only** — it inspects, it never mounts,
   copies, or modifies anything.
 
----
-
-## Repository layout
+### Repository layout
 
 ```
 webos25/app/
@@ -504,9 +509,9 @@ webos25/app/
 └── README.md
 ```
 
----
+## Build and install
 
-## Build / package
+### Build / package
 
 Prereqs: the [webOS CLI](https://github.com/webosose/ares-cli)
 (`npm i -g @webosose/ares-cli`), plus the vendored payload for each profile you
@@ -541,7 +546,7 @@ You can ship an `.ipk` with only one payload populated (e.g. webOS-25 only): the
 service just refuses to enable on a profile whose payload is absent, logging a
 clear WARN to `/tmp/dtsenabler.log`.
 
-## Install
+### Install
 
 **Via Homebrew Channel — add our repository (works now, everyone):**
 In the Homebrew Channel go to **Settings → Add repository** and paste:
@@ -568,9 +573,9 @@ ares-launch io.github.josippapez.dtsenabler
 The Homebrew Channel must be installed on the TV — the app calls its exec
 service for all root work.
 
----
+## Status and toggles
 
-## STATUS (honest)
+### STATUS (honest)
 
 Current app and service version: **2.6.0**.
 
@@ -656,7 +661,7 @@ The boot-script side is `restore/init_dts25.sh`.
   `enable` with `force: true`, which replaces system media plugins on a TV nobody has
   tested. **Disable** undoes it.
 
-## License
+## Licence
 
 App code: LGPL-2.1-or-later. The vendored `.so` payloads (not committed here) are
 LGPL-2.1-or-later too: ffmpeg is configured without `--enable-gpl`, and since
@@ -664,4 +669,5 @@ webos25-2.43 `libgstdtsdec.so` links ffmpeg's `dca` decoder statically instead o
 GPL libdca. A distributed `.ipk` must keep the corresponding-source offer in
 `licenses/NOTICE.md`; for that static ffmpeg, the source plus `restore/build.sh` are
 also what let anyone relink the plugin (LGPL-2.1 section 6). Full table in the
-[root README](../../README.md#license).
+[root README](../../README.md#licence).
+

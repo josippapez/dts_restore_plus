@@ -55,6 +55,8 @@ file with ffmpeg — see the warning in
 [`../../app/payload/testfiles/README`](../../app/payload/testfiles/README): on the
 C5, LG's demuxer exposes no audio stream at all from an ffmpeg-muxed TS.
 
+## TrueHD test vector
+
 The same holds for **TrueHD**, with a symptom that is easier to mistake for success:
 an ffmpeg-muxed BDAV m2ts carrying TrueHD Atmos 7.1 *is* recognised (LG's demuxer
 reports `audio: Dolby TrueHD`) but as **2 channels**, and it decodes to nothing —
@@ -62,7 +64,7 @@ ffmpeg does not write the BD PES substream framing the HDMV TrueHD path selects 
 `target_pes_substream = 0x72`. A TrueHD `.ts`/`.m2ts` test vector therefore has to be
 a genuine disc rip or tsMuxeR output; an ffmpeg mux will produce a false negative.
 
-  TrueHD-5.1.mkv      TrueHD 5.1 (side layout) -> matroskademux + avdec_truehd
+`TrueHD-5.1.mkv` (TrueHD 5.1, side layout) exercises `matroskademux` + `avdec_truehd`.
 
 The TrueHD sample is MKV on purpose. A BluRay TrueHD track carries an AC-3
 substream on the SAME PID, so a .ts case passes by decoding the AC-3 core even

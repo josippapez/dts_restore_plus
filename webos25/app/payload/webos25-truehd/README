@@ -20,10 +20,10 @@ chain libgstlibav -> libavcodec -> libavutil resolves by soname, and every real
 
 Where they come from
 --------------------
-    cd ../../../webos25
-    ./build-truehd.sh          # -> webos25/truehd-out/libgstlibav.so + libav*/libsw*
+    cd webos25/restore
+    ./build-truehd.sh          # -> truehd-out/libgstlibav.so + libav*/libsw*
     cp -P truehd-out/libgstlibav.so truehd-out/libav*.so* truehd-out/libsw*.so* \
-       ../dts-enabler-universal/payload/webos25-truehd/
+       ../app/payload/webos25-truehd/
 
 At enable time the JS service copies these to:
     /var/lib/webosbrew/truehd/libgstlibav.so

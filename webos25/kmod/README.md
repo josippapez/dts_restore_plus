@@ -22,9 +22,19 @@ available", never a refusal, so the eARC route still loads.
 [lg-g5-dts](https://github.com/dakenf/lg-g5-dts)'s `tools/dts-hd-route`
 (GPL-2.0-only) onto our derived addresses. It writes to kernel memory
 (break-hook list, kprobes, one patched instruction); every write is
-listed with its undo under [The session load](#the-session-load-mode7). It
+listed with its undo under [Kernel writes and their undo](#kernel-writes-and-their-undo). It
 handles either HDMI audio decoder, 0 or 1, and keeps an HDMI input on DTS by itself
 (see [HDMI input](#hdmi-input-mode7)).
+
+## Contents
+
+- **Overview**: what the module does, [status and test history](#status-and-test-history), [files](#files)
+- **Safety**: [kernel writes and their undo](#kernel-writes-and-their-undo)
+- **Using it**: [Load (on the TV, as root)](#load-on-the-tv-as-root), [In the app](#in-the-app)
+- **Design**: [What is derived](#what-is-derived-and-from-where), [HDMI passthrough audit](#hdmi-passthrough-audit-derived-read-only), [The session load](#the-session-load-mode7), [HDMI input](#hdmi-input-mode7), [Kernel 4.4](#kernel-44-webos-6)
+- **Building and testing**: [Build](#build), [Test](#test), [Adding a kernel](#adding-a-kernel)
+
+## Status and test history
 
 Status: both builds host-tested against the kernels listed under Test.
 Experimental. On kernels other than 5.4.268-329.ptl4tv.5 and 6.12.44-352 it loads only after a second press on the app's DTS-HD and TrueHD choice.
@@ -76,7 +86,105 @@ needed; both kernels have PAC on.
 | `test/legacy-audio/` | Shape check and derivation on the host, then the 4.4 module on every 4.4 capture in QEMU |
 | `test/loader/` | `earc-route-load.sh`'s kernel check with stand-in modules (`run.sh`), and on each capture (`captures.sh`) |
 
-## What is derived, and from where
+## Safety
+
+### Kernel writes and their undo
+
+This is the complete list for the aud-hal module (`earc_route.c` points here). Nothing else writes kernel memory. The 4.4 module has its own hook list under [Kernel 4.4](#kernel-44-webos-6) and the app-lease and HBR tables there.
+
+| Write | Made by | Undo |
+|---|---|---|
+| break-hook list: add our #4 and #6 nodes | stage a (only if not already present) | `unregister_kernel_break_hook` (#6 then #4) |
+| one kprobe on `_set_output` | `register_kprobe` | `unregister_kprobe` |
+| one kprobe on the `_cb_output_status` name load (before the gate is opened) | `register_kprobe` | `unregister_kprobe`, after the gate is restored |
+| one kprobe on the `_cb_output_status` compare (after the gate is opened) | `register_kprobe` | `unregister_kprobe`, before the gate is restored |
+| one kprobe on the self-test leaf (twice) | `register_kprobe` | `unregister_kprobe`, within init |
+| one instruction: DTS check word 0 `mov w0,#0` -> `mov w0,#1` (not when it is already `mov w0,#1`) | `aarch64_insn_patch_text` under `cpus_read_lock` | patch back to `mov w0,#0`, but only if the live word is still the one we wrote |
+
+**Failure paths** all go through `passthrough_cleanup`, which `cleanup_module` also runs. On a kernel that already has the change, it skips the gate patch or the two `_cb_output_status` probes (`hd_probes_registered=0`).
+
+## Using it
+
+### Load (on the TV, as root)
+
+```sh
+sh earc-route-load.sh                 # audit: decode, print to dmesg, unload
+sh earc-route-load.sh --dts-hd        # the session, until rmmod earc_route
+```
+
+`--dts-hd` refuses, before `insmod`, if another DTS tool is loaded
+(`dts_gate`, `dts_core_route`, `gh_dts_native`) or `/var/lib/lg-dts-core/enabled`
+exists; the audit only reports those. **No 6.12 TV has run it; no session has
+run on decoder 0.** Read-only parameters report the state: `gate_open`,
+`gate_opened_by_us`, `hooks_registered`, `probe_registered`, `selftest_passed`,
+`calls_seen`, `calls_matched`, `overrides`, `app_overrides`,
+`hd_probes_registered` (2 when both are in), `hd_status_seen`,
+`hd_status_accepts`, `hd_name_seen`, `hd_name_fixes`.
+
+`/dev/earc_route` is the app lease: an app opens it and writes its renderer
+index plus 1 (`1` or `2`) once. While that file is open, `_set_output` for that
+renderer on eARC is forced to LG's bypass; the kernel drops the lease when the
+file is closed, by the app or by its crash or kill. One holder at a time
+(`EBUSY`), and the module cannot be unloaded while it is held. Its handler table
+is laid out from the kernel's own calls (`misc_open`, `__fput`, and
+`__vfs_write` on 5.4 or `vfs_write` on 6.12), and the module refuses to load
+when they do not match. `app_route` (read-only) shows the current holder.
+
+In dmesg, the session prints `earc_route: pass nomatch ...` for the first 8 `_set_output` calls that miss the policy, with every input of the decision: `index`, `desc` (0 = null descriptor, `mask` then shown as 0), `mask`, that decoder's `adec<index>-codec`/`open`/`started` (`no-adec-slot` for an index above 1, which has no ADEC slot), and the call's `codec-arg`/`bypass-arg`.
+
+`earc_route-5.4.ko` and `earc_route-6.12.ko` sit next to the script. There is
+no release allowlist: the loader reads the running kernel's own modules under
+`/lib/modules/$(uname -r)` and `/usr/lib/modules/$(uname -r)` (sorted, until
+eight with an init have been read) and loads the one `earc_route-*.ko` whose
+vermagic and `struct module` layout (`.gnu.linkonce.this_module` size,
+`init_module`/`cleanup_module` offsets) equal theirs. A stock module without an
+init or exit (the C1's `atsc_dtv_soc_chip.ko` has neither) has no offset for it
+and only counts for the rest. The builds are:
+
+| module | vermagic | size/init/exit |
+|---|---|---|
+| `earc_route-5.4.ko` | `5.4.268 SMP preempt mod_unload aarch64` | 0x380/0x150/0x338 |
+| `earc_route-6.12.ko` | `6.12.44 SMP preempt mod_unload aarch64` | 0x4c0/0x138/0x480 |
+
+The loader refuses, before `insmod`, unless:
+
+- `/sys/module/module/parameters/sig_enforce` is not `Y`: our builds are
+  unsigned, and a kernel that enforces signatures (the C6 on 43.21.79, the G6 on
+  43.99.98) rejects them with "Key was rejected by service";
+- the kernel has stock modules, at least one has an init, and they all agree on
+  vermagic and layout;
+- exactly one `earc_route-*.ko` has that vermagic and layout;
+- every needed symbol is in `/proc/kallsyms` exactly once, in the core kernel,
+  with type T/t (`_etext`: T/t/D/d) and a non-zero address.
+
+The module then derives every LG address and offset from the kernel's code and
+refuses itself on any mismatch. What neither checks: `struct kprobe`'s size and
+`flags` offset are compiled per generation, measured on 5.4.268-329 and
+6.12.44-352; a kernel of the same vermagic with a different kprobe layout is not
+detected. The session's own kprobe self-tests run before it changes anything. `test/loader/run.sh` tests these rules with generated
+stand-in modules.
+
+The HDMI audit's symbols are optional: one that is missing is not passed and
+only that part of the audit says so. Before loading, the loader prints one
+`earc-route: other-tool:` line for each other DTS tool it sees, without
+refusing: `/var/lib/lg-dts-core` (and whether its `enabled` file exists),
+Glasshouse's `/var/lib/lg-dts-native`, and loaded modules `dts_gate`,
+`dts_core_route` and `gh_dts_native`.
+
+It then runs `insmod` once and prints one result line. The module re-checks
+every address against `[_stext, _etext)`, compares `fn_mutex_lock` and
+`fn_mutex_unlock` with the symbols the kernel resolved for it, and refuses a
+derived data address that is misaligned or not within 64 MiB after `_etext`.
+
+### In the app
+
+DTS Enabler uses a systemd oneshot to load the module while DTS-HD is on.
+Turning DTS-HD off, Disable and Uninstall unload it; busy unloads are reported.
+No app setting offers DTS to HDMI devices; see [`../app/README.md`](../app/README.md).
+
+## Design
+
+### What is derived, and from where
 
 Each analysed function is decoded whole, from its kallsyms address to the next
 symbol. A dataflow pass tracks what every register holds. Each value below must
@@ -114,7 +222,7 @@ derivable from the analysed functions. `aimc_send_command` and
 `aud_hal_set_arc_sample_rate` are trusted from kallsyms alone. The callback is
 only compared, so a wrong value refuses the route.
 
-## HDMI passthrough audit (derived, read-only)
+### HDMI passthrough audit (derived, read-only)
 
 `earc_hdmi.h` derives what an HDMI-input -> eARC passthrough feature would later
 need, for the audit to print. `_cb_output_status` goes through the engine above.
@@ -160,7 +268,7 @@ lg-g5-dts (G5 33.30.80) reads the non-PCM word at physical 0x264d5bc; on G5
 33.31.x it is 0x264d5c4. Its ADEC 1 addresses are 8 below ours as well: the
 data moved by 8 between those firmwares, it is the same word.
 
-## The session load (`mode=7`)
+### The session load (`mode=7`)
 
 A port of lg-g5-dts's DTS-from-HDMI path onto the addresses our decoders derive,
 so it needs no per-TV constants. lg-g5-dts is pinned to one G5 image; its
@@ -303,19 +411,6 @@ line has no such parameter), so every 5.4 TV lacks the two break hooks while
 registers the #4, #6 and #7 hooks, so stage a should find them already present
 (`already`); not confirmed on a TV.
 
-**Kernel writes and their undo.** Nothing else writes kernel memory.
-
-| Write | Made by | Undo |
-|---|---|---|
-| break-hook list: add our #4 and #6 nodes | stage a (only if not already present) | `unregister_kernel_break_hook` (#6 then #4) |
-| one kprobe on `_set_output` | `register_kprobe` | `unregister_kprobe` |
-| one kprobe on the `_cb_output_status` name load (before the gate is opened) | `register_kprobe` | `unregister_kprobe`, after the gate is restored |
-| one kprobe on the `_cb_output_status` compare (after the gate is opened) | `register_kprobe` | `unregister_kprobe`, before the gate is restored |
-| one kprobe on the self-test leaf (twice) | `register_kprobe` | `unregister_kprobe`, within init |
-| one instruction: DTS check word 0 `mov w0,#0` -> `mov w0,#1` (not when it is already `mov w0,#1`) | `aarch64_insn_patch_text` under `cpus_read_lock` | patch back to `mov w0,#0`, but only if the live word is still the one we wrote |
-
-**Failure paths** all go through `passthrough_cleanup`, which `cleanup_module` also runs. On a kernel that already has the change, it skips the gate patch or the two `_cb_output_status` probes (`hd_probes_registered=0`).
-
 **New imports** (called directly; build.py proves each is exported by every kernel
 of the generation): `register_kprobe`, `unregister_kprobe`, `cpus_read_lock`,
 `cpus_read_unlock`. `register_kernel_break_hook`,
@@ -361,7 +456,96 @@ has returned. We never probe a pre-handler itself (only `_set_output`, the two
 is possible; a `NOKPROBE_SYMBOL` marker,
 which lg-g5-dts uses, is unnecessary here and unavailable freestanding.
 
-## Build
+### HDMI input (`mode=7`)
+
+On C2/CS, C5 and G5, LG's `input_set_hdmi` sends every DTS type to the HDMI
+input's DSP instance as `codec=0` (PCM), and `alsa_decoder_start` then skips
+`input_start` and `input_drop_data(0)` for a DTS ADEC codec, so the instance stays
+dropped. C3/G3's kernel handles DTS there itself. Mode 7 makes the others do the same:
+
+| Probe | Site | Acts when | Does |
+|---|---|---|---|
+| start | the `cmp w0,#1` after `bl input_get_hdmi_codec` in `alsa_decoder_start` | that decoder's ADEC slot is open on 48 or 51 and the input reads PCM | `w0 = 0`: LG starts the input and clears its drop |
+| property | `aimc_set_property` entry | called from `input_set_hdmi` with `codec=%d` 0 or `mode=%d` 1, not forced PCM, for the input of a decoder open on 48 or 51 | sends C3/G3's values: type 4 codec 5 / mode 1, 202 codec 6 / mode 4, 203 codec 5 or 6 (by rate) / mode 5; the 1000+ types modes 6, 7, 8 |
+| format change | the DSP's `hdmi_dts_format_changed` event, subscribed per decoder after the start probe acted | a DTS sub-type change (the DSP drops the input) | under LG's decoder lock: `input_set_hdmi`, `start` 0 then 1, `input_drop_data(0)`, as C3/G3's `input_hdmi_dts_format_changed_cb` |
+
+Derived from LG's code: the start compare and its index register, the input
+table and the decoder lock (`alsa_decoder_start`), `input_set_hdmi`'s frame, its
+audio-info offset (`add x1,sp,#K` before `GetAudioInfo`), its input and forced-PCM
+registers and format strings (read back at load), and the input's uid offset
+(`input_drop_data`). LG's input-mute request layout is also derived: mode 7
+clears stale mute for the matched DTS decoder and reapplies LG's native mute
+setter after bypass routing, without changing output mute. Counter: `mute_fixes`.
+
+**Verified:** host-tested on C5 5.4, G3 5.4 and C5 6.12, with mutation refusals. On
+a C2 (33.31.68), PS5 DTS surround survives PCM-to-DTS transitions and TV
+mute/unmute. The removed userspace bypass unmute had left this path muted.
+**Not verified:** the format-change path and live HDMI DTS on other profiles.
+
+### Kernel 4.4 (webOS 6)
+
+`earc_route-4.4.ko` acts only while a process holds the `/dev/earc_route` lease
+(renderer index plus 1, as above) and `enabled` is 1. The app's `dtsdec` no longer takes it:
+its 8-channel PCM carrier was silent on a C1 and crashed audio DSP0. The load arms these hooks:
+
+| Hook | Does |
+|---|---|
+| `AUDIO_SetIecOutEncodedType` | eARC on, leased renderer is LG's main audio: encoded type MAT (6) |
+| `sndout_earc_output_type` | leased renderer is LG's main audio: clears LG's eARC mix flag |
+| `_AUDIO_SetSRCFormat+0x6c` | leased renderer: keeps its converter at 192 kHz, 8 channels, 16 bit |
+
+**HBR (off by default).** LG sets eARC up as 2 channels for an app's ES renderer; TrueHD
+(as MAT) and full-rate DTS-HD MA or DTS:X need 8 channels at 192 kHz. HBR is configured while
+`es_out`, `es_ch` or `es_rate` is not 0, and only then are these hooks armed:
+
+| Hook | Does |
+|---|---|
+| `sndout_connect_output+0x94` | takes LG's own bypass branch for the leased renderer's ES device, whatever LG's main audio is |
+| `_AUDIO_ConnectOutput_FindOutCtrlModule+0x22c` | `es_rate` instead of LG's 48 kHz default |
+| `_AUDIO_ConnectOutput_FindOutModule+0xc4` | `es_out` (1: ES) and `es_ch` instead of LG's PCM and 2 channels |
+
+With HBR the encoded type follows any lease, not only the main audio's. The first
+non-zero `es_*` checks `_AUDIO_ConnectOutput_FindOutModule`, which the load does not
+need, and is refused (`ENODEV`) on code that is not the analysed one; setting all three
+back to 0 restores LG's code at the three sites. Set them after the load: as load
+parameters they are refused (`EBUSY`). A change applies from LG's next eARC connect, which
+a starting stream makes.
+
+```sh
+cd /sys/module/earc_route/parameters
+echo 8 > es_ch; echo 192000 > es_rate; echo 1 > es_out   # the tested configuration
+echo 0 > es_ch; echo 0 > es_rate; echo 0 > es_out        # off
+```
+
+Read-only: `lease` (holder), `hits` (hook calls), `overrides`, `mix_clears`,
+`src_fixes`. The module has no exit: it stays loaded until the next reboot.
+
+Status: the author of the HBR hooks ran them, armed unconditionally, on a C1 (03.53.45)
+with an LG soundbar and a Sony STR-DN1080: DTS-HD MA, DTS:X and TrueHD Atmos lock, played
+by apps that write to LG's ES renderer. This build, with its hooks armed only by `es_*`,
+then ran on a C1 (OLED65C1PTB, webOS 6.5.3, 4.4.84-229.kcl4tv.6) with an LG S95QR on eARC,
+set to the tested configuration above, with Native Jelly 0.12.0 sending TrueHD as MAT and
+DTS-HD as IEC 61937 inside LG's DD+ passthrough:
+
+| Track | Soundbar | During play |
+|---|---|---|
+| TrueHD Atmos 7.1 (48/24) | Dolby Atmos | `Pass-Through`, `Mix_option=0` |
+| DTS-HD MA 5.1 (48/24) and 7.1 (48/16) | clean (labelled E-ARC) | `Pass-Through`, `Mix_option=0` |
+| DTS-HD MA + DTS:X 7.1 (48/24) | clean (labelled E-ARC) | `Pass-Through`, `Mix_option=0` |
+| DTS-HD High Resolution 7.1, 96 kHz | clean (labelled E-ARC) | played to its end |
+
+`lease` went back to 0 after each stop, `mix_clears` stayed 1 and `src_fixes` 0, and no
+burst was dropped. A 96/24 Master Audio track was not tried.
+
+With the app's **Full-rate DTS-HD** switch (app 2.92.2), HBR ran on an OLED77C1PUB (03.53.45)
+with a Denon: the receiver showed DTS-HD MSTR on over a dozen DTS-HD MA films, and the route
+log counted no bad, dropped or lost frames. 96/24 Master Audio tracks played fine too.
+An OLED55C1RLA on firmware 03.41.05 (webOS 6.4.0, kernel built Nov 20 2024) played DTS-HD MA
+and DTS:X at full rate over eARC to a soundbar, switching from and back to AC-3 included (#72).
+
+## Building and testing
+
+### Build
 
 ```sh
 webos25/kmod/build.sh CAPTURE_DIR...           # debian:12-slim, GCC 12.2
@@ -401,7 +585,7 @@ refuses unless, per generation:
   `(_stext & ~0xfffff) + text_offset` from the Image header:
   `0xffffffc010088000` on 5.4, `0xffffffc080000000` on 6.12.
 
-## Test
+### Test
 
 ```sh
 sh webos25/kmod/test/captures/fetch.sh   # once: firmwares in kernels.tsv -> test/captures/NAME/ (git-ignored)
@@ -490,7 +674,7 @@ the compare and at the name load, a table of 4 entries or none), and on the firs
 mutations of the real function (breakpoints at both sites, the name load
 removed, `mov x19,x2` changed so the store's base is not argument 2).
 
-## Adding a kernel
+### Adding a kernel
 
 The loader does not list releases: it checks the running kernel (see Load), so
 a new release of a known generation needs no change to load. These steps add
@@ -515,166 +699,3 @@ it to the host test, which is what qualifies a kernel before a TV run:
 Host tests passing is not a TV run. Say so in the Status paragraph until someone
 has loaded the module on that kernel.
 
-## Load (on the TV, as root)
-
-```sh
-sh earc-route-load.sh                 # audit: decode, print to dmesg, unload
-sh earc-route-load.sh --dts-hd        # the session, until rmmod earc_route
-```
-
-`--dts-hd` refuses, before `insmod`, if another DTS tool is loaded
-(`dts_gate`, `dts_core_route`, `gh_dts_native`) or `/var/lib/lg-dts-core/enabled`
-exists; the audit only reports those. **No 6.12 TV has run it; no session has
-run on decoder 0.** Read-only parameters report the state: `gate_open`,
-`gate_opened_by_us`, `hooks_registered`, `probe_registered`, `selftest_passed`,
-`calls_seen`, `calls_matched`, `overrides`, `app_overrides`,
-`hd_probes_registered` (2 when both are in), `hd_status_seen`,
-`hd_status_accepts`, `hd_name_seen`, `hd_name_fixes`.
-
-`/dev/earc_route` is the app lease: an app opens it and writes its renderer
-index plus 1 (`1` or `2`) once. While that file is open, `_set_output` for that
-renderer on eARC is forced to LG's bypass; the kernel drops the lease when the
-file is closed, by the app or by its crash or kill. One holder at a time
-(`EBUSY`), and the module cannot be unloaded while it is held. Its handler table
-is laid out from the kernel's own calls (`misc_open`, `__fput`, and
-`__vfs_write` on 5.4 or `vfs_write` on 6.12), and the module refuses to load
-when they do not match. `app_route` (read-only) shows the current holder.
-
-In dmesg, the session prints `earc_route: pass nomatch ...` for the first 8 `_set_output` calls that miss the policy, with every input of the decision: `index`, `desc` (0 = null descriptor, `mask` then shown as 0), `mask`, that decoder's `adec<index>-codec`/`open`/`started` (`no-adec-slot` for an index above 1, which has no ADEC slot), and the call's `codec-arg`/`bypass-arg`.
-
-`earc_route-5.4.ko` and `earc_route-6.12.ko` sit next to the script. There is
-no release allowlist: the loader reads the running kernel's own modules under
-`/lib/modules/$(uname -r)` and `/usr/lib/modules/$(uname -r)` (sorted, until
-eight with an init have been read) and loads the one `earc_route-*.ko` whose
-vermagic and `struct module` layout (`.gnu.linkonce.this_module` size,
-`init_module`/`cleanup_module` offsets) equal theirs. A stock module without an
-init or exit (the C1's `atsc_dtv_soc_chip.ko` has neither) has no offset for it
-and only counts for the rest. The builds are:
-
-| module | vermagic | size/init/exit |
-|---|---|---|
-| `earc_route-5.4.ko` | `5.4.268 SMP preempt mod_unload aarch64` | 0x380/0x150/0x338 |
-| `earc_route-6.12.ko` | `6.12.44 SMP preempt mod_unload aarch64` | 0x4c0/0x138/0x480 |
-
-The loader refuses, before `insmod`, unless:
-
-- `/sys/module/module/parameters/sig_enforce` is not `Y`: our builds are
-  unsigned, and a kernel that enforces signatures (the C6 on 43.21.79, the G6 on
-  43.99.98) rejects them with "Key was rejected by service";
-- the kernel has stock modules, at least one has an init, and they all agree on
-  vermagic and layout;
-- exactly one `earc_route-*.ko` has that vermagic and layout;
-- every needed symbol is in `/proc/kallsyms` exactly once, in the core kernel,
-  with type T/t (`_etext`: T/t/D/d) and a non-zero address.
-
-The module then derives every LG address and offset from the kernel's code and
-refuses itself on any mismatch. What neither checks: `struct kprobe`'s size and
-`flags` offset are compiled per generation, measured on 5.4.268-329 and
-6.12.44-352; a kernel of the same vermagic with a different kprobe layout is not
-detected. The session's own kprobe self-tests run before it changes anything. `test/loader/run.sh` tests these rules with generated
-stand-in modules.
-
-The HDMI audit's symbols are optional: one that is missing is not passed and
-only that part of the audit says so. Before loading, the loader prints one
-`earc-route: other-tool:` line for each other DTS tool it sees, without
-refusing: `/var/lib/lg-dts-core` (and whether its `enabled` file exists),
-Glasshouse's `/var/lib/lg-dts-native`, and loaded modules `dts_gate`,
-`dts_core_route` and `gh_dts_native`.
-
-It then runs `insmod` once and prints one result line. The module re-checks
-every address against `[_stext, _etext)`, compares `fn_mutex_lock` and
-`fn_mutex_unlock` with the symbols the kernel resolved for it, and refuses a
-derived data address that is misaligned or not within 64 MiB after `_etext`.
-
-## HDMI input (`mode=7`)
-
-On C2/CS, C5 and G5, LG's `input_set_hdmi` sends every DTS type to the HDMI
-input's DSP instance as `codec=0` (PCM), and `alsa_decoder_start` then skips
-`input_start` and `input_drop_data(0)` for a DTS ADEC codec, so the instance stays
-dropped. C3/G3's kernel handles DTS there itself. Mode 7 makes the others do the same:
-
-| Probe | Site | Acts when | Does |
-|---|---|---|---|
-| start | the `cmp w0,#1` after `bl input_get_hdmi_codec` in `alsa_decoder_start` | that decoder's ADEC slot is open on 48 or 51 and the input reads PCM | `w0 = 0`: LG starts the input and clears its drop |
-| property | `aimc_set_property` entry | called from `input_set_hdmi` with `codec=%d` 0 or `mode=%d` 1, not forced PCM, for the input of a decoder open on 48 or 51 | sends C3/G3's values: type 4 codec 5 / mode 1, 202 codec 6 / mode 4, 203 codec 5 or 6 (by rate) / mode 5; the 1000+ types modes 6, 7, 8 |
-| format change | the DSP's `hdmi_dts_format_changed` event, subscribed per decoder after the start probe acted | a DTS sub-type change (the DSP drops the input) | under LG's decoder lock: `input_set_hdmi`, `start` 0 then 1, `input_drop_data(0)`, as C3/G3's `input_hdmi_dts_format_changed_cb` |
-
-Derived from LG's code: the start compare and its index register, the input
-table and the decoder lock (`alsa_decoder_start`), `input_set_hdmi`'s frame, its
-audio-info offset (`add x1,sp,#K` before `GetAudioInfo`), its input and forced-PCM
-registers and format strings (read back at load), and the input's uid offset
-(`input_drop_data`). LG's input-mute request layout is also derived: mode 7
-clears stale mute for the matched DTS decoder and reapplies LG's native mute
-setter after bypass routing, without changing output mute. Counter: `mute_fixes`.
-
-**Verified:** host-tested on C5 5.4, G3 5.4 and C5 6.12, with mutation refusals. On
-a C2 (33.31.68), PS5 DTS surround survives PCM-to-DTS transitions and TV
-mute/unmute. The removed userspace bypass unmute had left this path muted.
-**Not verified:** the format-change path and live HDMI DTS on other profiles.
-
-## Kernel 4.4 (webOS 6)
-
-`earc_route-4.4.ko` acts only while a process holds the `/dev/earc_route` lease
-(renderer index plus 1, as above) and `enabled` is 1. The app's `dtsdec` no longer takes it:
-its 8-channel PCM carrier was silent on a C1 and crashed audio DSP0. The load arms these hooks:
-
-| Hook | Does |
-|---|---|
-| `AUDIO_SetIecOutEncodedType` | eARC on, leased renderer is LG's main audio: encoded type MAT (6) |
-| `sndout_earc_output_type` | leased renderer is LG's main audio: clears LG's eARC mix flag |
-| `_AUDIO_SetSRCFormat+0x6c` | leased renderer: keeps its converter at 192 kHz, 8 channels, 16 bit |
-
-**HBR (off by default).** LG sets eARC up as 2 channels for an app's ES renderer; TrueHD
-(as MAT) and full-rate DTS-HD MA or DTS:X need 8 channels at 192 kHz. HBR is configured while
-`es_out`, `es_ch` or `es_rate` is not 0, and only then are these hooks armed:
-
-| Hook | Does |
-|---|---|
-| `sndout_connect_output+0x94` | takes LG's own bypass branch for the leased renderer's ES device, whatever LG's main audio is |
-| `_AUDIO_ConnectOutput_FindOutCtrlModule+0x22c` | `es_rate` instead of LG's 48 kHz default |
-| `_AUDIO_ConnectOutput_FindOutModule+0xc4` | `es_out` (1: ES) and `es_ch` instead of LG's PCM and 2 channels |
-
-With HBR the encoded type follows any lease, not only the main audio's. The first
-non-zero `es_*` checks `_AUDIO_ConnectOutput_FindOutModule`, which the load does not
-need, and is refused (`ENODEV`) on code that is not the analysed one; setting all three
-back to 0 restores LG's code at the three sites. Set them after the load: as load
-parameters they are refused (`EBUSY`). A change applies from LG's next eARC connect, which
-a starting stream makes.
-
-```sh
-cd /sys/module/earc_route/parameters
-echo 8 > es_ch; echo 192000 > es_rate; echo 1 > es_out   # the tested configuration
-echo 0 > es_ch; echo 0 > es_rate; echo 0 > es_out        # off
-```
-
-Read-only: `lease` (holder), `hits` (hook calls), `overrides`, `mix_clears`,
-`src_fixes`. The module has no exit: it stays loaded until the next reboot.
-
-Status: the author of the HBR hooks ran them, armed unconditionally, on a C1 (03.53.45)
-with an LG soundbar and a Sony STR-DN1080: DTS-HD MA, DTS:X and TrueHD Atmos lock, played
-by apps that write to LG's ES renderer. This build, with its hooks armed only by `es_*`,
-then ran on a C1 (OLED65C1PTB, webOS 6.5.3, 4.4.84-229.kcl4tv.6) with an LG S95QR on eARC,
-set to the tested configuration above, with Native Jelly 0.12.0 sending TrueHD as MAT and
-DTS-HD as IEC 61937 inside LG's DD+ passthrough:
-
-| Track | Soundbar | During play |
-|---|---|---|
-| TrueHD Atmos 7.1 (48/24) | Dolby Atmos | `Pass-Through`, `Mix_option=0` |
-| DTS-HD MA 5.1 (48/24) and 7.1 (48/16) | clean (labelled E-ARC) | `Pass-Through`, `Mix_option=0` |
-| DTS-HD MA + DTS:X 7.1 (48/24) | clean (labelled E-ARC) | `Pass-Through`, `Mix_option=0` |
-| DTS-HD High Resolution 7.1, 96 kHz | clean (labelled E-ARC) | played to its end |
-
-`lease` went back to 0 after each stop, `mix_clears` stayed 1 and `src_fixes` 0, and no
-burst was dropped. A 96/24 Master Audio track was not tried.
-
-With the app's **Full-rate DTS-HD** switch (app 2.92.2), HBR ran on an OLED77C1PUB (03.53.45)
-with a Denon: the receiver showed DTS-HD MSTR on over a dozen DTS-HD MA films, and the route
-log counted no bad, dropped or lost frames. 96/24 Master Audio tracks played fine too.
-An OLED55C1RLA on firmware 03.41.05 (webOS 6.4.0, kernel built Nov 20 2024) played DTS-HD MA
-and DTS:X at full rate over eARC to a soundbar, switching from and back to AC-3 included (#72).
-
-## In the app
-
-DTS Enabler uses a systemd oneshot to load the module while DTS-HD is on.
-Turning DTS-HD off, Disable and Uninstall unload it; busy unloads are reported.
-No app setting offers DTS to HDMI devices; see [`../app/README.md`](../app/README.md).
