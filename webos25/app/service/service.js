@@ -464,7 +464,9 @@ var W25_COMPAT_SH = [
   "#   79 verified sets for the C4, G3 and C2 on webOS 26 (43.21.96, 43.22.04, 43.22.27) and",
   "#      the B3 OLED55B33LA on 33.31.75; the P7 parser accepts their librpu_m.so.",
   "#   80 verified set for the C4 OLED77C4PUA on 33.31.69.",
-  "W25_GATE_VERSION=80",
+  "#   81 w25_pt_sink_verified moved into the compat block, so the app can tell an untested",
+  "#      LG audio sink before DTS-HD is pressed.",
+  "W25_GATE_VERSION=81",
   "FP=/var/lib/webosbrew/dts25/stock.fp",
   "# Where the installed copy of THIS script lives, and the boot hook that symlinks",
   "# to it. Named here, in the shared block, so the read-only probe can fingerprint",
@@ -1214,6 +1216,28 @@ var W25_COMPAT_SH = [
   "    && w25_log \"wrote $FP (verified=$1 forced=$2)\" || w25_log \"WARN could not write $FP\"",
   "  return 0",
   "}",
+  "# The LG audio sinks verified for DTS-HD passthrough; the app's status probe asks it too.",
+  "w25_pt_sink_verified() {",
+  "  case \"$1\" in",
+  "    90dba3ef32704ce4096bf1e6045d2879d0c2192d507bc04d1e8e98437f420a43) return 0 ;;",
+  "    # G2 OLED55G26LA, firmware 33.22.95 (webOS 10.2.2), Denon AVR-S770H: tester",
+  "    # confirmed DTS-HD and TrueHD 7.1 bitstream on the receiver (discussion #17).",
+  "    792caa7e048a8550ec3c67e0fd4c9d94684d0633e0ff250a2bcbd0e29d538fe9) return 0 ;;",
+  "    # G3 OLED77G36LA, firmware 33.31.68 (webOS 10.3.1), Marantz receiver: the",
+  "    # tester's route log shows the carrier passing on every fresh play and the",
+  "    # tester reported TrueHD Atmos on the receiver (Discord, 2026-11-10).",
+  "    21ad477c010fc6cb2e6989ff263892981b9d26d28cd83d1736edc3331bf80745) return 0 ;;",
+  "    # C3 OLED55C32LA, firmware 43.21.71 (webOS 26), Denon DHT-S517: TrueHD Atmos",
+  "    # bitstream on the soundbar in LG's USB player, seeking included (Discord,",
+  "    # 2026-11-27).",
+  "    0180ba9fc389b7a9cf9a417adf1f2a576144d24b5b7aeefdf81adae53d83cbf2) return 0 ;;",
+  "    # G5 OLED65G56LS, firmware 43.21.77 (webOS 26), Sonos Beam Gen 2: TrueHD 5.1, 7.1 and",
+  "    # Atmos bitstream on the soundbar (Discord, 2026-11-30). Firmware 43.21.7x of the C5,",
+  "    # C2 and G2 ships the same build.",
+  "    8dff6d1b17f0d451e9965247ee1741fbb9f7081e1c4e818db05db9f30d225d35) return 0 ;;",
+  "  esac",
+  "  return 1",
+  "}",
   "# <<< W25-COMPAT-END"
 ];
 
@@ -1368,27 +1392,6 @@ var W25_INIT_MAIN = [
   "    sleep 5",
   "  done",
   "  rm -f \"$PT_OUT\" \"$PT_PID\"",
-  "}",
-  "w25_pt_sink_verified() {",
-  "  case \"$1\" in",
-  "    90dba3ef32704ce4096bf1e6045d2879d0c2192d507bc04d1e8e98437f420a43) return 0 ;;",
-  "    # G2 OLED55G26LA, firmware 33.22.95 (webOS 10.2.2), Denon AVR-S770H: tester",
-  "    # confirmed DTS-HD and TrueHD 7.1 bitstream on the receiver (discussion #17).",
-  "    792caa7e048a8550ec3c67e0fd4c9d94684d0633e0ff250a2bcbd0e29d538fe9) return 0 ;;",
-  "    # G3 OLED77G36LA, firmware 33.31.68 (webOS 10.3.1), Marantz receiver: the",
-  "    # tester's route log shows the carrier passing on every fresh play and the",
-  "    # tester reported TrueHD Atmos on the receiver (Discord, 2026-11-10).",
-  "    21ad477c010fc6cb2e6989ff263892981b9d26d28cd83d1736edc3331bf80745) return 0 ;;",
-  "    # C3 OLED55C32LA, firmware 43.21.71 (webOS 26), Denon DHT-S517: TrueHD Atmos",
-  "    # bitstream on the soundbar in LG's USB player, seeking included (Discord,",
-  "    # 2026-11-27).",
-  "    0180ba9fc389b7a9cf9a417adf1f2a576144d24b5b7aeefdf81adae53d83cbf2) return 0 ;;",
-  "    # G5 OLED65G56LS, firmware 43.21.77 (webOS 26), Sonos Beam Gen 2: TrueHD 5.1, 7.1 and",
-  "    # Atmos bitstream on the soundbar (Discord, 2026-11-30). Firmware 43.21.7x of the C5,",
-  "    # C2 and G2 ships the same build.",
-  "    8dff6d1b17f0d451e9965247ee1741fbb9f7081e1c4e818db05db9f30d225d35) return 0 ;;",
-  "  esac",
-  "  return 1",
   "}",
   "w25_native_es() {",
   "  [ \"$1\" = 90dba3ef32704ce4096bf1e6045d2879d0c2192d507bc04d1e8e98437f420a43 ] &&",
@@ -4176,8 +4179,14 @@ function cxUninstall() {
 /* =======================================================================
  * Per-profile active-state probe (used by status)
  * ===================================================================== */
+/* The compat block's own w25_pt_sink_verified, so the probe and the boot watcher share one table. */
+function w25SinkVerifiedSh() {
+  var from = W25_COMPAT_SH.indexOf("w25_pt_sink_verified() {");
+  return W25_COMPAT_SH.slice(from, W25_COMPAT_SH.indexOf("}", from) + 1).join("\n");
+}
 function w25StatusProbe() {
   return [
+    w25SinkVerifiedSh(),
     'echo "HOOK=$([ -e ' + W25_HOOK + ' ] && echo 1 || echo 0)"',
     'echo "REGBIND=$(grep -c " ' + W25_REG_TARGET + ' " /proc/mounts 2>/dev/null)"',
     'echo "CFGBIND=$(grep -c " ' + W25_CFG_LIVE + ' " /proc/mounts 2>/dev/null)"',
@@ -4209,9 +4218,27 @@ function w25StatusProbe() {
     w25HdReadinessSteps(),
     // Only while the watcher is alive: dtsdec ignores the file otherwise too.
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
+    // PT_OUT is empty while the watcher is off: read the output once, as the watcher does but without subscribing.
+    'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); S=; [ -n "$P" ] && [ -d /proc/$P ] && S=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)',
+    'if [ -z "$S" ]; then R=$(timeout 3 luna-send -n 1 -w 3000 luna://com.webos.settingsservice/getSystemSettings \'{"category":"sound","keys":["soundOutput","soundOutputDigital"]}\' </dev/null 2>/dev/null); O=$(echo "$R" | sed -n \'s/.*"soundOutput" *: *"\\([^"]*\\)".*/\\1/p\'); D=$(echo "$R" | sed -n \'s/.*"soundOutputDigital" *: *"\\([^"]*\\)".*/\\1/p\'); [ -n "$O" ] && [ -n "$D" ] && S="$O $D"; fi; echo "SOUND_OUT=$S"',
+    // The same hash the watcher checks at start, which only runs while passthrough is on.
+    'SINK_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null)',
+    'echo "PT_SINK_OK=$(w25_pt_sink_verified "${SINK_SHA%% *}" && echo 1 || echo 0)"',
     // The boot hook's last apply outcome: "<epoch> <on|skipped|failed> <message>".
     'echo "APPDTS_LAST=$(head -n1 ' + W25_DEST + '/appdts.last 2>/dev/null)"',
     'echo "EDIDTYPE=$(script -q -e -c "luna-send -n 1 luna://com.webos.service.config/getConfigs \'{\\"configNames\\":[\\"tv.model.edidType\\"]}\'" /dev/null 2>/dev/null | sed -n \'s/.*"tv.model.edidType":"\\([^"]*\\)".*/\\1/p\' | head -n1)"'
+  ].join("\n");
+}
+function c1Hd44MatchSh() {
+  return [
+    'HD44_MATCH=0',
+    APPBASE_PRELUDE,
+    'if [ "$(uname -r)" = 4.4.84-229.kcl4tv.6 ] && [ -f "' + PAYLOAD_44 + '/init_4.4.sh" ]; then',
+    '  eval "$(grep -E \'^(SINK|ADEC|LXA)(_SHA256)?=\' "' + PAYLOAD_44 + '/init_4.4.sh")"',
+    '  hd44_sha() { h=$(sha256sum "$1" 2>/dev/null); h=${h%% *}; [ -n "$h" ] && case " $2 " in *" $h "*) return 0 ;; esac; return 1; }',
+    '  hd44_sha "$SINK" "$SINK_SHA256" && hd44_sha "$ADEC" "$ADEC_SHA256" && hd44_sha "$LXA" "$LXA_SHA256" && HD44_MATCH=1',
+    'fi',
+    'echo "HD44_MATCH=$HD44_MATCH"'
   ].join("\n");
 }
 function cxStatusProbe() {
@@ -4231,7 +4258,10 @@ function cxStatusProbe() {
     'P=$(cat /run/dts25/watcher.pid 2>/dev/null); echo "HD44_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- /run/dts25/sound-output 2>/dev/null)"',
     'echo "HD44_LAST=$(tail -n1 /var/lib/webosbrew/dtsenabler/hd-4.4.log 2>/dev/null | cut -c1-200)"',
     'echo "HD44_HBR=$([ -f ' + HD44_DIR + '/hbr ] && echo 1 || echo 0)"',
-    'echo "HD44_HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"'
+    'echo "HD44_HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"',
+    'echo "HD44_DDP=$([ -f /run/dts25/ddp-ok ] && echo 1 || echo 0)"',
+    // Are LG's sink, decoder and liblxa the builds init_4.4.sh analysed? Its own lists decide, as at boot.
+    c1Hd44MatchSh()
   ].join("\n");
 }
 
@@ -4507,6 +4537,8 @@ service.register("status", function (message) {
         // on a forced/unverified TV would contradict the verdict beside it.
         base.passthroughRequested = kv.PT_FLAG === "1";
         base.passthroughOutput = kv.PT_OUT || "";
+        base.soundOutputNow = kv.SOUND_OUT || "";
+        base.passthroughSinkOk = kv.PT_SINK_OK === "1";
         base.passthroughToReceiver = base.passthroughRequested && w25PtReceiver(kv.PT_OUT);
         base.passthroughHdRequested = kv.HD_FLAG === "1";
         base.decodeDtsRequested = kv.DECODE_DTS === "1";
@@ -4559,6 +4591,8 @@ service.register("status", function (message) {
         base.c1TrueHdRequested = kv.THD_FLAG === "1";
         base.c1TrueHdReady = kv.THD_REG === "1";
         base.hd44HbrReady = kv.HD44_HBR_SET === "1";
+        base.hd44Ddp = kv.HD44_DDP === "1";
+        base.hd44Match = kv.HD44_MATCH === "1";
         message.respond(base);
       });
     }
