@@ -3,18 +3,21 @@
 #
 # report-tv.sh duplicates the app's profile selection logic so it can run
 # standalone. Verify that critical detection rules remain synchronized
-# between service.js and report-tv.sh.
+# between the service (service.js and lib/*.js) and report-tv.sh.
 set -eu
 here=$(dirname "$0")
 SVC="$here/../app/service/service.js"
+SVC_LIB="$here/../app/service/lib"
 RPT="$here/report-tv.sh"
-[ -f "$SVC" ] || { echo "FAIL: cannot find $SVC"; exit 1; }
+for f in "$SVC" "$SVC_LIB"; do
+  [ -e "$f" ] || { echo "FAIL: cannot find $f"; exit 1; }
+done
 [ -f "$RPT" ] || { echo "FAIL: cannot find $RPT"; exit 1; }
 
 fails=0
 check() {
   # $1 = human name, $2 = literal shell fragment that must be in BOTH files
-  if ! grep -qF "$2" "$SVC"; then echo "FAIL: $1 not found in service.js"; fails=$((fails+1)); return; fi
+  if ! grep -rqF "$2" "$SVC" "$SVC_LIB"; then echo "FAIL: $1 not found in service.js"; fails=$((fails+1)); return; fi
   if ! grep -qF "$2" "$RPT"; then echo "FAIL: $1 not found in report-tv.sh"; fails=$((fails+1)); return; fi
   echo "ok - $1"
 }

@@ -4,7 +4,7 @@
 # file:
 #   1. webos25/restore/init_dts25.sh                     -- canonical (edit this)
 #   2. the base64 INIT_B64 heredoc payload in webos25/restore/install.sh
-#   3. W25_INIT_HEAD / W25_COMPAT_SH / W25_INIT_MAIN in webos25/app/service/service.js
+#   3. W25_INIT_HEAD / W25_COMPAT_SH / W25_INIT_MAIN in webos25/app/service/lib/boot-script.js
 #
 # Usage: sh webos25/restore/sync-init.sh
 #   (run from anywhere -- paths are resolved relative to this script's own
@@ -20,7 +20,7 @@
 # rewritten if it actually changed). Refuses -- exits non-zero, writes nothing
 # to either file -- if it cannot locate every target precisely (the INIT_B64
 # heredoc marker in install.sh; the W25-COMPAT-BEGIN/END markers and each of
-# the three "var NAME = [...];" declarations in service.js), rather than ever
+# the three "var NAME = [...];" declarations in lib/boot-script.js), rather than ever
 # half-writing a file.
 #
 # Also refuses (same "write nothing" guarantee) if the canonical script's body
@@ -43,7 +43,7 @@ REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
 
 CANONICAL="$REPO_ROOT/webos25/restore/init_dts25.sh"
 INSTALL_SH="$REPO_ROOT/webos25/restore/install.sh"
-SERVICE_JS="$REPO_ROOT/webos25/app/service/service.js"
+SERVICE_JS="$REPO_ROOT/webos25/app/service/lib/boot-script.js"
 
 for f in "$CANONICAL" "$INSTALL_SH" "$SERVICE_JS"; do
   if [ ! -f "$f" ]; then
@@ -171,7 +171,7 @@ node -e '
   newInstallLines[blobIdx] = newB64;
   var newInstallText = newInstallLines.join("\n");
 
-  // ---- service.js: locate + replace each of the three array literals ------
+  // ---- lib/boot-script.js: locate + replace each of the three array literals ------
   var serviceText = fs.readFileSync(servicePath, "utf8");
   var newServiceText = serviceText;
   ["W25_INIT_HEAD", "W25_COMPAT_SH", "W25_INIT_MAIN"].forEach(function (name) {
@@ -195,7 +195,7 @@ node -e '
   if (newServiceText !== serviceText) {
     writes.push({
       path: servicePath, text: newServiceText,
-      label: "service.js (W25_INIT_HEAD / W25_COMPAT_SH / W25_INIT_MAIN)"
+      label: "lib/boot-script.js (W25_INIT_HEAD / W25_COMPAT_SH / W25_INIT_MAIN)"
     });
   }
 

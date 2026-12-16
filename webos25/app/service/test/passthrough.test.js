@@ -190,7 +190,7 @@ test("HD readiness uses the read-only ALSA check, not a route daemon", function 
   assert.match(script, /timeout 5 .*lgroute-control --check/);
   assert.ok(!script.includes("hdroute.pid"));
   assert.ok(!script.includes("HD_RUNNING"));
-  var source = fs.readFileSync(SERVICE, "utf8");
+  var source = require("./helpers").serviceSource();
   assert.ok(source.includes('base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1"'));
   assert.ok(!source.includes("passthroughHdRunning"));
 });

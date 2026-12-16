@@ -354,7 +354,7 @@ test("Up picks the button just above over a farther one that lines up", async fu
 });
 
 test("profile 7 reads as Dolby Vision while our parser is on, and as LG plays it otherwise", async function () {
-  var src = fs.readFileSync(path.join(APPDIR, "service", "service.js"), "utf8");
+  var src = require("./helpers").serviceSource();
   assert.ok(src.includes('base.p7DolbyVision = kv.P7DV === "1"'));
   assert.ok(src.includes('echo "P7DV=$([ -f \' + W25_P7_DV + \' ] && echo 1 || echo 0)"'));
   assert.ok(src.includes('"P7_DV=/run/dts25/p7-dv"') && src.includes('var W25_P7_DV       = "/run/dts25/p7-dv"'));

@@ -1,0 +1,143 @@
+/* CX / C1 / C2 mechanism constants and the C2 verified-sets table. Split out of
+ * service.js; the code is moved as it was. */
+"use strict";
+
+/* =======================================================================
+ * CX mechanism constants  (mirror repo-root install.sh / init_dts.sh)
+ * ===================================================================== */
+var CX_STATE       = "/var/lib/webosbrew/dtsenabler/cx";
+var CX_GST         = CX_STATE + "/gst";
+var CX_INIT_SCRIPT = CX_STATE + "/init_dts.sh";
+var CX_ENV_CONF    = CX_STATE + "/env.conf";
+var CX_HOOK        = "/var/lib/webosbrew/init.d/restore_dts";
+var CX_GST_TARGET  = "/usr/lib/gstreamer-1.0";
+var GSTCOOL        = "/etc/gst/gstcool.conf";
+var GSTCOOL_TMP    = "/tmp/gstcool.conf";
+// The demuxer/libav .so set we bind-mount over LG's nerfed originals.
+// libgstmpegtsdemux.so is optional (not shipped in every release); the loop
+// silently skips any that are absent.
+var CX_GST_LIBS = [
+  "libgstisomp4.so",
+  "libgstisomp4_1_8.so",
+  "libgstmatroska.so",
+  "libgstlibav.so",
+  "libgstmpegtsdemux.so"
+];
+// Fixed stereo downmix coefficients (upstream dts_restore defaults). Author
+// constants only -- never caller-supplied.
+var CX_DOWNMIX = { front: "1.25", center: "0.75", lfe: "0.75", rear: "0.75", rear2: "0.70" };
+var CX_DCA_RANK = "290";
+/* C1/G1 (GStreamer 1.16) only: a dtsdec built for 1.16, staged beside the CX
+ * payload. It is compiled at rank 256, so gstcool.conf puts it above avdec_dca.
+ * The passthrough opt-in and the sound-output watcher's paths are compiled in. */
+var C1_GST          = CX_STATE + "/gst116";
+var C1_DTSDEC_RANK  = "300";
+/* C1/G1 only, an experimental opt-in: webOS 6 has no TrueHD decoder, so truehddec
+ * decodes TrueHD and MLP to stereo. Staged only while the marker is there. A directory
+ * of its own: init_4.4.sh adds it to its registry scan, which leaves gst116's dtsdec out. */
+var C1_THD          = CX_STATE + "/truehd116";
+var C1_THD_RANK     = "300";
+var C1_THD_FLAG     = "/var/lib/webosbrew/dtsc1/truehd";
+var C1_PT_FLAG      = "/var/lib/webosbrew/dtsc1/passthrough";
+var C1_PT_RUN       = "/run/dtsc1";
+var C2_STATE       = "/var/lib/webosbrew/dtsenabler/c2";
+var C2_GST         = C2_STATE + "/gst";
+var C2_OWNER       = C2_STATE + "/owner";
+var C2_BASELINE    = C2_STATE + "/baseline";
+var C2_RECOVERY    = C2_STATE + "/recovery";
+var C2_INIT_SCRIPT = C2_STATE + "/init_dts_c2.sh";
+var C2_ENV_CONF    = C2_STATE + "/env.conf";
+var C2_HOOK_SOURCE = C2_STATE + "/hook.sh";
+var C2_GSTCOOL_SRC = C2_STATE + "/gstcool.conf";
+var C2_REGISTRY_SRC = C2_STATE + "/registry.arm.bin";
+var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
+/* Accepted C2/G2 stock artifact SETS. Each entry is one exact firmware -- the gate
+ * stays exact-match; this is a list of known sets, NOT a loosened check.
+ *
+ * Set 1: the originally analyzed global 04.40.93 / webOS 7.4.0 image.
+ * Set 2: 23.25.55 / webOS 9.2.2 (GStreamer 1.18.5), extracted from
+ *   23.25.55.01-HE_DTV_W22O_AFABATPU after an OLED55CS6LA owner reported the app
+ *   refusing their TV. Both "23.25.55" and "23.25.55.01" are accepted as the
+ *   reported version string (as for 04.40.93) because the OTA image name carries
+ *   the sub-revision and DeviceInfo may report either; the exact hash triple below
+ *   is the real gate, so accepting both spellings widens nothing. Same board family, same payload target, one GStreamer point
+ *   release newer. Added so that owner can take the two-step experimental opt-in and
+ *   actually test the profile -- nobody has run it on any C2/G2 yet, so it stays
+ *   hardware-unverified either way.
+ *   The 23.25.55 set is also what a 75UR91006LA (HE_DTV_W23M_AFADATAA, issue #78) reports;
+ *   that board is admitted through the identity gate, still unverified.
+ * Set 3 (native): 13.30.56 / webOS 8.3.0 (GStreamer 1.18.5) on an OLED55CS9LA
+ *   (issue #37). An OLED77CSPSA on 13.30.50 reported the same three hashes (#61). Its libgstlibav and libgstmatroska are LG's webOS 23 C3 build, which
+ *   registers LG's own dts_audiodec but never hands it DTS. The owner got DTS playing
+ *   by binding only the demuxers, so this set takes DESIGN-C3-PROFILE.md's mechanism:
+ *   no libgstlibav, no gstcool.conf, no rank change. Which set matched is the only
+ *   record of that; no baseline key is added.
+ *
+ * Adding a set does NOT promote the profile to verified. It only makes the exact
+ * gate recognise one more firmware as opt-in-eligible. */
+var C2_EXPECTED_SETS = [
+  { libav: "6957fb676c11b3d6937b9c20cb8fb499167c233519b1881d03631c85fdedd2da",
+    iso:   "163007136c14e5373f8b47c6bef530a6730b61d68a28213bf01feccb6d5dbff7",
+    mkv:   "83d2cd366abf264469406f4e5bc94d0f2544335c13ab9238ad7d6b9134ef4a18",
+    label: "global C2/G2 04.40.93 (webOS 7.4.0, GStreamer 1.18.2)" },
+  { libav: "499d56a598bd800a4116c93c179074015c46191fecbf58c39dc831cce172ad5c",
+    iso:   "f84fd5b7af3e84aae28262ab57b606b8a8d1bfb42287ff7d62c79a61496bbbc3",
+    mkv:   "07cfe1ee022bc2b1521b0f57139d896724394dd6d19d2e2ef1a85173f51c19fc",
+    label: "global C2/G2 23.25.55 (webOS 9.2.2, GStreamer 1.18.5)" },
+  { libav: "99156a09fec83e869533f3e1359732fed8f83b4f70dcca44871fd5facadea2df",
+    iso:   "ddd4ee8af9181f74dc93c2bc5de9c053fd114bcf387f742ae153f56024ac023d",
+    mkv:   "d07223a1cf35739690df9cc35f1a3303e3251b303085550816fbe67e8e879f6c",
+    label: "CS9 13.30.56 (webOS 8.3.0, GStreamer 1.18.5, LG dts_audiodec)", native: true }
+];
+var C2_NATIVE_SETS = C2_EXPECTED_SETS.filter(function (t) { return t.native; });
+/* Does this measured triple match ONE accepted set exactly? Returns the set (so the
+ * label is available) or null. Deliberately all-three-from-one-set: comparing each
+ * hash against "any set" independently would let a chimera of two firmwares pass. */
+function c2MatchSet(libav, iso, mkv) {
+  for (var i = 0; i < C2_EXPECTED_SETS.length; i++) {
+    var t = C2_EXPECTED_SETS[i];
+    if (libav === t.libav && iso === t.iso && mkv === t.mkv) return t;
+  }
+  return null;
+}
+/* A native install leaves the stock libgstlibav in place, so its baseline libav hash
+ * alone names the mode once installed. */
+function c2IsNativeLibav(libav) {
+  return C2_NATIVE_SETS.some(function (t) { return libav === t.libav; });
+}
+
+module.exports = {
+  CX_STATE: CX_STATE,
+  CX_GST: CX_GST,
+  CX_INIT_SCRIPT: CX_INIT_SCRIPT,
+  CX_ENV_CONF: CX_ENV_CONF,
+  CX_HOOK: CX_HOOK,
+  CX_GST_TARGET: CX_GST_TARGET,
+  GSTCOOL: GSTCOOL,
+  GSTCOOL_TMP: GSTCOOL_TMP,
+  CX_GST_LIBS: CX_GST_LIBS,
+  CX_DOWNMIX: CX_DOWNMIX,
+  CX_DCA_RANK: CX_DCA_RANK,
+  C1_GST: C1_GST,
+  C1_DTSDEC_RANK: C1_DTSDEC_RANK,
+  C1_THD: C1_THD,
+  C1_THD_RANK: C1_THD_RANK,
+  C1_THD_FLAG: C1_THD_FLAG,
+  C1_PT_FLAG: C1_PT_FLAG,
+  C1_PT_RUN: C1_PT_RUN,
+  C2_STATE: C2_STATE,
+  C2_GST: C2_GST,
+  C2_OWNER: C2_OWNER,
+  C2_BASELINE: C2_BASELINE,
+  C2_RECOVERY: C2_RECOVERY,
+  C2_INIT_SCRIPT: C2_INIT_SCRIPT,
+  C2_ENV_CONF: C2_ENV_CONF,
+  C2_HOOK_SOURCE: C2_HOOK_SOURCE,
+  C2_GSTCOOL_SRC: C2_GSTCOOL_SRC,
+  C2_REGISTRY_SRC: C2_REGISTRY_SRC,
+  C2_HOOK: C2_HOOK,
+  C2_EXPECTED_SETS: C2_EXPECTED_SETS,
+  C2_NATIVE_SETS: C2_NATIVE_SETS,
+  c2MatchSet: c2MatchSet,
+  c2IsNativeLibav: c2IsNativeLibav
+};

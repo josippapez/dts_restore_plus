@@ -830,7 +830,7 @@ test("the C2 self-test handler maps every case its shell can emit", function () 
 
   // The handler's file map is the consumer. Read it out of the source rather than
   // duplicating the list here, so the test tracks the real mapping.
-  var src = fs.readFileSync(SERVICE, "utf8");
+  var src = require("./helpers").serviceSource();
   var mapLine = src.match(/var files = \{([^}]*)\};/);
   assert.ok(mapLine, "could not find the self-test file map in the handler");
   var mapped = {};

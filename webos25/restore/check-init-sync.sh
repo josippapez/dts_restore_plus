@@ -6,7 +6,7 @@
 # exists in three places that must be kept in lockstep by hand:
 #   1. webos25/restore/init_dts25.sh                     -- canonical
 #   2. the base64 INIT_B64 heredoc payload in webos25/restore/install.sh
-#   3. the string built by w25InitScriptBody() in webos25/app/service/service.js
+#   3. the string built by w25InitScriptBody() in webos25/app/service/lib/boot-script.js
 #
 # If they drift, the CLI installer, the TV's already-installed hook, and the
 # Homebrew app would each be running a DIFFERENT boot script. This guard
@@ -28,7 +28,7 @@ REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
 
 CANONICAL="$REPO_ROOT/webos25/restore/init_dts25.sh"
 INSTALL_SH="$REPO_ROOT/webos25/restore/install.sh"
-SERVICE_JS="$REPO_ROOT/webos25/app/service/service.js"
+SERVICE_JS="$REPO_ROOT/webos25/app/service/lib/boot-script.js"
 
 for f in "$CANONICAL" "$INSTALL_SH" "$SERVICE_JS"; do
   if [ ! -f "$f" ]; then
@@ -57,7 +57,8 @@ fi
 
 # --- copy 3: evaluate w25InitScriptBody() in isolation ---------------------
 # service.js requires("webos-service"), which is not installed in CI, so we
-# never load the module -- read the file as text, slice out just the
+# never load the service (lib/boot-script.js itself has no requires, but its
+# function is isolated the same way) -- read the file as text, slice out just the
 # function's source, and evaluate that in isolation. The function composes
 # its result from module-level `var NAME = [...]` array literals (as of this
 # writing: W25_INIT_HEAD, W25_COMPAT_SH, W25_INIT_MAIN) -- discover which such
@@ -129,7 +130,7 @@ if ! node -e '
       "check-init-sync: w25InitScriptBody() references " + missing.join(", ") +
       " but no top-level \"var NAME = [ ...array... ];\" declaration for " +
       (missing.length === 1 ? "it" : "them") + " was found in " + path +
-      ". service.js was refactored -- update check-init-sync.sh to match."
+      ". boot-script.js was refactored -- update check-init-sync.sh to match."
     );
     process.exit(2);
   }
@@ -154,7 +155,7 @@ fi
 
 if ! diff -u "$CANONICAL" "$FROM_SERVICE"; then
   echo ""
-  echo "DRIFT: webos25/app/service/service.js (w25InitScriptBody) no longer matches init_dts25.sh"
+  echo "DRIFT: webos25/app/service/lib/boot-script.js (w25InitScriptBody) no longer matches init_dts25.sh"
   status=1
 fi
 

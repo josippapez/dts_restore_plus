@@ -1,0 +1,240 @@
+/* webOS 25 opt-in shell builders: App-DTS (edidType), passthrough, multichannel and
+ * receiver switches, and their state flags. Split out of service.js; the code is moved
+ * as it was. */
+"use strict";
+
+var W25_COMPAT_SH = require("./boot-script").W25_COMPAT_SH;
+var w25InitScriptBody = require("./boot-script").w25InitScriptBody;
+var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
+var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
+var W25_DEST = require("./constants").W25_DEST;
+var W25_INIT_SCRIPT = require("./constants").W25_INIT_SCRIPT;
+var W25_KMOD_DEST = require("./constants").W25_KMOD_DEST;
+
+/* setMakeupGain: write BOTH gain.conf files (DTS + TrueHD/MLP) via rootExec --
+ * now the full per-codec config: the bare-float gain line PLUS the DRC
+ * preset (drc/drc_boost/drc_cut) and center-boost, per the EPIC config
+ * contract. Only meaningful on the webOS 25 profile (the only profile with
+ * a make-up-gain-aware decoder); refuse cleanly elsewhere. Clamps gain and
+ * center to their contract ranges and validates the preset against the
+ * fixed enum before ANY of it touches rootExec -- so only our own
+ * server-clamped numbers and one of the fixed PRESET_MAP mode strings ever
+ * reach the shell. presetDts/presetThd/centerDts/centerThd default to
+ * "off"/0 when omitted (older callers sending only {dts,truehd} still
+ * work); when present they must be valid or the whole call is rejected,
+ * same as the existing gain check. No registry re-init needed -- applies
+ * on the next playback. */
+/* =======================================================================
+ * App-DTS opt-in (tv.model.edidType)
+ * ---------------------------------------------------------------------
+ * Apps that gate on the TV's declared capability -- Stremio and Kodi both
+ * read `tv.model.edidType` -- hide DTS tracks outright when it does not
+ * mention dts. This flips it to "TrueHD+dts" (or "ac3+dts") so those tracks are offered.
+ *
+ * Deliberately NOT part of Enable. edidType also feeds the EDID SADs the TV
+ * advertises over eARC (arccontroller) and gates HDMI-input DTS (extinput),
+ * so it changes what a connected AVR is told about this TV. That is a
+ * broader claim than "decode DTS in our own pipeline" and gets its own
+ * consent. The boot script sets the value live as root (W25_APPDTS=on|off,
+ * see "App DTS opt-in" there); the marker makes its boot hook set it again
+ * after every restart, because the live value is not saved.
+ * ===================================================================== */
+var W25_APPDTS_FLAG = W25_DEST + "/appdts.enabled";
+
+function w25AppDtsSteps(on) {
+  var lines = ["set -u", APPBASE_PRELUDE, 'FLAG=' + W25_APPDTS_FLAG, 'mkdir -p "$(dirname "$FLAG")" 2>/dev/null'];
+  lines.push(on ? ': > "$FLAG"' : 'rm -f "$FLAG"');
+  // The mode lives in the boot script, so install the CURRENT one first: a TV
+  // enabled by an older app still runs that app's script, which would not know
+  // the mode and would run its whole apply instead.
+  lines.push('base64 -d > "' + W25_INIT_SCRIPT + '" <<\'B64EOF\'');
+  lines.push(Buffer.from(w25InitScriptBody(), "utf8").toString("base64"));
+  lines.push('B64EOF');
+  lines.push('chmod 0755 "' + W25_INIT_SCRIPT + '"');
+  // Its HDMI EDID hook too, which an app update ships before the next Enable.
+  // Through a rename: eim may have the old one mapped, and `cp -f` over it crashed eim on a C5.
+  if (on) lines.push('[ -f "' + PAYLOAD_W25 + '/libedidaudio.so" ] && { cp -f "' + PAYLOAD_W25 + '/libedidaudio.so" "' + W25_DEST + '/libedidaudio.so.new" && mv -f "' + W25_DEST + '/libedidaudio.so.new" "' + W25_DEST + '/libedidaudio.so" || rm -f "' + W25_DEST + '/libedidaudio.so.new"; }');
+  lines.push('W25_APPDTS=' + (on ? "on" : "off") + ' sh "' + W25_INIT_SCRIPT + '"');
+  lines.push('echo "APPDTS_LAST=$(head -n1 ' + W25_DEST + '/appdts.last 2>/dev/null)"');
+  lines.push('echo OK');
+  lines.push("exit 0");
+  return lines.join("\n");
+}
+
+/* Passthrough opt-in. The boot watcher tracks receiver selection; HD also
+ * requires a verified LG sink and eARC controls. Speakers use software decode. */
+var W25_PT_FLAG = W25_DEST + "/passthrough";
+var W25_PT_RUN = "/run/dts25";
+var W25_HD_FLAG = W25_DEST + "/passthrough-hd";
+/* DTS-HD's Try anyway on an LG sink build that is not on the tested list: the boot script
+ * writes sink-ok for it (init_dts25.sh, w25_pt_start). DTS-HD off and Remove drop it. */
+var W25_SINK_TRY_FLAG = W25_DEST + "/try-untested-sink";
+/* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. The boot
+ * watcher writes it when the eARC receiver lists no DTS-HD (init_dts25.sh, w25_rx_follow). */
+var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
+/* "My receiver plays DTS-HD anyway" (issue #71): while this exists the watcher never writes
+ * decode-dts and removes it (init_dts25.sh, w25_rx_apply). */
+var W25_RX_PLAYS_DTSHD_FLAG = W25_DEST + "/rx-plays-dtshd";
+/* adecswitch sends decoded 5.1/7.1 to an ARC/eARC receiver as multichannel PCM while this exists. */
+var W25_MULTICH_FLAG = W25_DEST + "/multich";
+
+/* The newest route log lines, for testers without SSH to photograph. */
+function w25RouteLogSteps() {
+  return 'tail -n 80 ' + W25_PT_RUN + '/lgroute.log 2>/dev/null; exit 0';
+}
+
+function w25HdReadinessSteps() {
+  return [
+    'HD_REASON=ready',
+    'if [ ! -e ' + W25_PT_RUN + '/sink-ok ]; then HD_REASON=untested-sink',
+    'elif [ ! -x ' + W25_DEST + '/lgroute-control ]; then HD_REASON=missing-helper',
+    'elif ! timeout 5 ' + W25_DEST + '/lgroute-control --check >/dev/null 2>&1; then HD_REASON=earc-unavailable',
+    'elif [ ! -d /sys/module/earc_route ]; then HD_REASON=no-module; fi',
+    'echo "HD_REASON=$HD_REASON"',
+    'echo "HD_READY=$([ "$HD_REASON" = ready ] && echo 1 || echo 0)"'
+  ].join("\n");
+}
+
+function w25HdReason(reason, output) {
+  // Optical can never carry HD, so say that before any eARC readiness detail.
+  if (/^external_optical /.test(output || "")) return "DTS-HD needs eARC. Optical carries only the DTS core.";
+  if (reason === "untested-sink") return "This TV's LG audio sink build is not on the tested list.";
+  if (reason === "missing-helper") return "The eARC helper is missing. Enable DTS again to install it.";
+  if (reason === "earc-unavailable") return "eARC is unavailable or its audio controls could not be verified.";
+  if (reason === "no-module") return "The DTS-HD kernel module is not loaded. Open the receiver log.";
+  if (!w25HdOutput(output)) return "Set Sound > Advanced Settings > Digital Sound Output to Pass Through.";
+  return reason === "ready" ? "" : "HD readiness could not be verified.";
+}
+
+/** Only Pass Through keeps LG from mixing TV sounds into the HD carrier. */
+function w25HdOutput(out) {
+  return out === "external_arc passThrough";
+}
+
+/* The current boot script carries the W25_PT mode; an older installed one
+ * would ignore W25_PT and run a full apply instead. */
+function w25InitInstall() {
+  // Gzipped like Enable's copy: as plain base64 the passthrough toggle crossed the
+  // 110 KiB test margin under the hub's 128 KiB limit once the B5 row went in.
+  return ['base64 -d <<\'B64EOF\' | gzip -dc > "' + W25_INIT_SCRIPT + '"',
+    require("zlib").gzipSync(Buffer.from(w25InitScriptBody(), "utf8")).toString("base64"),
+    'B64EOF',
+    'chmod 0755 "' + W25_INIT_SCRIPT + '"'].join("\n");
+}
+
+/* setsid + no stdio: the watcher outlives this exec call, and the bridge must not
+ * wait on its pipes. No &: the module start returns once it loaded or failed. */
+var W25_PT_START = [
+  'setsid sh -c \'W25_PT=start sh "' + W25_INIT_SCRIPT + '"\' </dev/null >/dev/null 2>&1',
+  'i=0; while [ "$i" -lt 10 ]; do [ -s ' + W25_PT_RUN + '/sound-output ] && break; sleep 1; i=$((i + 1)); done'
+].join("\n");
+
+function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink) {
+  var lines = ["set -u", 'FLAG=' + W25_PT_FLAG];
+  if (hd === true) {
+    lines.push('[ -x ' + W25_DEST + '/lgroute-control ] || { echo "ERROR=The eARC helper is not installed. Enable DTS again to install it."; exit 1; }');
+    lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_arc passThrough") ;; "external_optical "*) echo "ERROR=DTS-HD needs eARC. Optical carries only the DTS core."; exit 1 ;; *) echo "ERROR=Turn passthrough on and set Sound > Advanced Settings > Digital Sound Output to Pass Through first."; exit 1 ;; esac');
+  }
+  if (hd === true) {
+    var fn = W25_COMPAT_SH.indexOf("w25_kmod_refusal() {");
+    lines.push('KMOD_DIR=' + W25_KMOD_DEST);
+    // Turning DTS-HD on again is the user's explicit retry after a crashed load.
+    lines.push('rm -f "$KMOD_DIR/loading"');
+    if (tryUnverified) lines.push(': > "$KMOD_DIR/try-unverified"');
+    lines.push(W25_COMPAT_SH.slice(fn, W25_COMPAT_SH.indexOf("}", fn) + 1).join("\n"));
+  }
+  if (hd === true) lines.push('R=$(w25_kmod_refusal); [ -z "$R" ] || { echo "KMOD_REFUSED=$R"; echo "KMOD_KERNEL=$(uname -r)"; exit 1; }');
+  lines.push(w25InitInstall());
+  lines.push('W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1');
+  if (typeof hd === "boolean") {
+    lines.push(hd ? ': > "' + W25_HD_FLAG + '"' : 'rm -f "' + W25_HD_FLAG + '" "' + W25_KMOD_DEST + '/try-unverified" "' + W25_SINK_TRY_FLAG + '"');
+    // The press that turns DTS-HD on decides it, before the watcher starts below and reads it.
+    if (hd) lines.push(tryUntestedSink ? ': > "' + W25_SINK_TRY_FLAG + '"' : 'rm -f "' + W25_SINK_TRY_FLAG + '"');
+    // "My receiver plays DTS-HD anyway" is hidden while DTS-HD is off, so a marker left
+    // here would come back on, unasked, the next time DTS-HD is picked.
+    if (!hd) lines.push('rm -f "' + W25_RX_PLAYS_DTSHD_FLAG + '"');
+  }
+  if (on) {
+    lines.push('mkdir -p "$(dirname "$FLAG")" 2>/dev/null');
+    lines.push(': > "$FLAG"');
+    lines.push(W25_PT_START);
+  } else {
+    lines.push('rm -f "$FLAG"');
+    lines.push('[ ! -f ' + W25_MULTICH_FLAG + ' ] || { ' + W25_PT_START.replace(/\n/g, "; ") + '; }');
+  }
+  lines.push(w25HdReadinessSteps());
+  lines.push('echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"');
+  lines.push('echo OK');
+  lines.push("exit 0");
+  return lines.join("\n");
+}
+
+/* The watcher runs for this marker too. Off stops it only when passthrough does not need it. */
+function w25MultichSteps(on) {
+  return ["set -u", w25InitInstall(),
+    on ? ': > ' + W25_MULTICH_FLAG + '\n' + W25_PT_START
+      : 'rm -f ' + W25_MULTICH_FLAG + '\n[ -f ' + W25_PT_FLAG + ' ] || W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1',
+    'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
+    "exit 0"
+  ].join("\n");
+}
+
+/* On: the marker goes in and decode-dts goes out now. Off: the marker goes and a running
+ * watcher restarts, so its follower reads the receiver's list again and applies it. */
+function w25RxPlaysDtshdSteps(on) {
+  return ["set -u", w25InitInstall(),
+    on ? ': > ' + W25_RX_PLAYS_DTSHD_FLAG + '\nrm -f ' + W25_DECODE_DTS_FLAG
+      : 'rm -f ' + W25_RX_PLAYS_DTSHD_FLAG + '\nif [ -f ' + W25_PT_FLAG + ' ] || [ -f ' + W25_MULTICH_FLAG + ' ]; then\nW25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1\n' + W25_PT_START + '\nfi',
+    'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
+    "exit 0"
+  ].join("\n");
+}
+
+/** Mirrors gst_adecswitch_multich_receiver(): ARC/eARC, and not forced to stereo PCM. */
+function w25MultichOutput(out) {
+  return /^external_arc (passThrough|auto)$/.test(out || "");
+}
+
+/** "external_arc auto" -> true: an output dtsdec passes the DTS core through to.
+ * Mirrors lgroute_core_output(): ARC/eARC or optical. HD stays eARC-only (w25HdOutput). */
+function w25PtReceiver(out) {
+  return /^external_(arc|optical) (passThrough|auto)$/.test(out || "");
+}
+
+/** Why earc_route cannot run here (w25_kmod_refusal), as a sentence; DTS-HD needs it. */
+function w25KmodReason(code, kernel) {
+  switch (code) {
+    case "unverified": return "The DTS-HD kernel module fits this TV's kernel (" + (kernel || "unknown") + ") but has not been tested on it yet, so it stays off until you try it: on the Sound screen, press DTS-HD and TrueHD twice.";
+    case "signed": return "This TV only loads kernel modules signed by LG, so the DTS-HD kernel module cannot run here. Receivers get the DTS core.";
+    case "kernel": return "The DTS-HD kernel module does not fit this TV's kernel (" + (kernel || "unknown") + ").";
+    case "crashed": return "The TV restarted while the DTS-HD kernel module was loading, so it is not loaded again. Turn DTS-HD off and on to retry.";
+    case "lg-dts-core": return "lg-dts-core is enabled on this TV. Disable it first: its kernel hooks would collide.";
+    case "glasshouse": return "Glasshouse DTS forwarding is enabled on this TV. Disable it first: its kernel hooks would collide.";
+    case "payload": return "The DTS-HD kernel module is not installed. Press Enable to install it.";
+  }
+  return "";
+}
+
+module.exports = {
+  W25_APPDTS_FLAG: W25_APPDTS_FLAG,
+  w25AppDtsSteps: w25AppDtsSteps,
+  W25_PT_FLAG: W25_PT_FLAG,
+  W25_PT_RUN: W25_PT_RUN,
+  W25_HD_FLAG: W25_HD_FLAG,
+  W25_SINK_TRY_FLAG: W25_SINK_TRY_FLAG,
+  W25_DECODE_DTS_FLAG: W25_DECODE_DTS_FLAG,
+  W25_RX_PLAYS_DTSHD_FLAG: W25_RX_PLAYS_DTSHD_FLAG,
+  W25_MULTICH_FLAG: W25_MULTICH_FLAG,
+  w25RouteLogSteps: w25RouteLogSteps,
+  w25HdReadinessSteps: w25HdReadinessSteps,
+  w25HdReason: w25HdReason,
+  w25HdOutput: w25HdOutput,
+  w25PassthroughSteps: w25PassthroughSteps,
+  w25MultichSteps: w25MultichSteps,
+  w25RxPlaysDtshdSteps: w25RxPlaysDtshdSteps,
+  w25MultichOutput: w25MultichOutput,
+  w25PtReceiver: w25PtReceiver,
+  w25KmodReason: w25KmodReason
+};

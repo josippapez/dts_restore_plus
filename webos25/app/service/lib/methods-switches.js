@@ -1,0 +1,293 @@
+/* Luna methods for the opt-in switches: HD 4.4 passthrough, C1 TrueHD, passthrough,
+ * multichannel, receiver, App-DTS and DTS:X. Split out of service.js; the code is
+ * moved as it was. */
+"use strict";
+
+var HBC_REBOOT = require("./constants").HBC_REBOOT;
+var PROFILE_C1 = require("./constants").PROFILE_C1;
+var PROFILE_CX = require("./constants").PROFILE_CX;
+var PROFILE_W25 = require("./constants").PROFILE_W25;
+var c1PassthroughSteps = require("./cx-shell").c1PassthroughSteps;
+var c1PtReceiver = require("./cx-shell").c1PtReceiver;
+var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
+var detectProfile = require("./detect").detectProfile;
+var addDtsxFields = require("./dtsx").addDtsxFields;
+var dtsxSteps = require("./dtsx").dtsxSteps;
+var dtsxSummary = require("./dtsx").dtsxSummary;
+var hd44HbrSteps = require("./hd44").hd44HbrSteps;
+var hd44Steps = require("./hd44").hd44Steps;
+var logActionResult = require("./logging").logActionResult;
+var parseKv = require("./parse-kv").parseKv;
+var rootExec = require("./root-exec").rootExec;
+var service = require("./runtime").service;
+var w25AppDtsSteps = require("./w25-optin").w25AppDtsSteps;
+var w25HdOutput = require("./w25-optin").w25HdOutput;
+var w25HdReason = require("./w25-optin").w25HdReason;
+var w25KmodReason = require("./w25-optin").w25KmodReason;
+var w25MultichOutput = require("./w25-optin").w25MultichOutput;
+var w25MultichSteps = require("./w25-optin").w25MultichSteps;
+var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
+var w25PtReceiver = require("./w25-optin").w25PtReceiver;
+var w25RxPlaysDtshdSteps = require("./w25-optin").w25RxPlaysDtshdSteps;
+
+/* setHd44Passthrough: {enabled:boolean}. Kernel 4.4 (C1, CX) only, experimental and off by default. */
+service.register("setHd44Passthrough", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  var tryUntested = !!(message.payload && message.payload.tryUntested);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_C1 && d.profile !== PROFILE_CX) {
+      message.respond({ returnValue: false, profile: d.profile,
+        errorText: "DTS-HD on kernel 4.4 is only available on the C1 and CX profiles (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(hd44Steps(want, tryUntested)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "DTS-HD could not be changed." });
+        return;
+      }
+      logActionResult("hd-4.4", d.profile, want ? "on" : "off", kv.LAST || "");
+      message.respond({
+        returnValue: true, profile: d.profile, enabled: want,
+        summary: want
+          ? (kv.DDP === "1" ? "DTS-HD on (experimental): DTS-HD tracks go to the eARC receiver from the next video."
+            : "DTS-HD is not tested on this TV's LG audio build, so the receiver gets plain DTS.")
+          : "DTS-HD off: DTS is decoded again." + (d.profile === PROFILE_C1
+            ? " The kernel module stays loaded, idle, until the TV restarts." : "")
+      });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setHd44Hbr: {enabled:boolean}. C1 DTS-HD at eARC's full rate, experimental. */
+service.register("setHd44Hbr", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_C1) {
+      message.respond({ returnValue: false, profile: d.profile,
+        errorText: "Full-rate DTS-HD is only available on the C1 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(hd44HbrSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "Full-rate DTS-HD could not be changed." });
+        return;
+      }
+      logActionResult("hd-4.4-hbr", d.profile, want ? "on" : "off", want ? "es_out=" + (kv.HBR_SET || "") : "");
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "Full-rate DTS-HD off, from the next video."
+          : kv.HBR_SET === "1" ? "Full-rate DTS-HD on (experimental), from the next video."
+          : "Full-rate DTS-HD is on, but the kernel module didn't take it. Restart the TV." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* rebootTv: a real restart, through the Homebrew Channel. With Quick Start+ on, the remote's
+ * power button only puts the TV in standby, which keeps what a switch left behind. */
+service.register("rebootTv", function (message) {
+  logActionResult("reboot", "", "ok", "").then(function () {
+    service.call(HBC_REBOOT, {}, function (msg) {
+      var p = (msg && msg.payload) || {};
+      message.respond(p.returnValue === false
+        ? { returnValue: false, errorText: p.errorText || "The Homebrew Channel could not restart the TV." }
+        : { returnValue: true });
+    });
+  });
+});
+
+/* setC1TrueHd: {enabled:boolean}. TrueHD decoded on a C1, experimental. */
+service.register("setC1TrueHd", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_C1) {
+      message.respond({ returnValue: false, profile: d.profile,
+        errorText: "TrueHD decoding is only available on the C1 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(c1TrueHdSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "TrueHD decoding could not be changed." });
+        return;
+      }
+      logActionResult("c1-truehd", d.profile, want ? "on" : "off", "registry=" + (kv.THD_REG || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "TrueHD decoding off. Restart the TV to finish."
+          : kv.THD_REG === "1" ? "TrueHD decoding on (experimental). Restart the TV, then play a TrueHD video."
+          : "TrueHD decoding is on, but the decoder did not register. Restart the TV and check again." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+service.register("setPassthrough", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  var hd = message.payload && message.payload.hd;
+  var tryUnverified = !!(message.payload && message.payload.tryUnverified);
+  var tryUntestedSink = !!(message.payload && message.payload.tryUntestedSink);
+  detectProfile().then(function (d) {
+    if (d.profile === PROFILE_C1) {
+      return rootExec(c1PassthroughSteps(want)).then(function (r) {
+        var kv = parseKv(r.stdout);
+        var out = kv.PT_OUT || "";
+        if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+          message.respond({ returnValue: false, errorText: kv.ERROR || "Passthrough settings could not be changed." });
+          return;
+        }
+        logActionResult("passthrough", d.profile, want ? "on" : "off", "soundOutput=" + out);
+        message.respond({
+          returnValue: true,
+          profile: d.profile,
+          enabled: want,
+          soundOutput: out,
+          receiver: c1PtReceiver(out),
+          summary: !want ? "Passthrough off: DTS is decoded again."
+            : c1PtReceiver(out) ? "Passthrough on: DTS goes to your receiver from the next video."
+            : "Passthrough on. It starts once the TV sends sound to an optical or ARC receiver with Digital Sound Output on Pass Through."
+        });
+      });
+    }
+    if (d.profile !== PROFILE_W25) {
+      message.respond({
+        returnValue: false, profile: d.profile, supported: false,
+        errorText: "DTS passthrough is only available on the webOS 25 and C1/G1 profiles (found '" + d.profile + "')."
+      });
+      return;
+    }
+    return rootExec(w25PassthroughSteps(want, hd, tryUnverified, tryUntestedSink)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      var out = kv.PT_OUT || "";
+      var refused = w25KmodReason(kv.KMOD_REFUSED, kv.KMOD_KERNEL);
+      if (refused || kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: refused || kv.ERROR || "Passthrough settings could not be changed." });
+        return;
+      }
+      logActionResult("passthrough", d.profile, want ? "on" : "off", "soundOutput=" + out);
+      message.respond({
+        returnValue: true,
+        profile: d.profile,
+        enabled: want,
+        soundOutput: out,
+        receiver: w25PtReceiver(out),
+        warning: kv.WARN_KMOD || "",
+        summary: kv.WARN_KMOD || (!want ? "Passthrough off: DTS is decoded again."
+          : hd === true ? (kv.HD_READY === "1" && w25HdOutput(out)
+            ? "DTS-HD ready: whole DTS tracks go to your eARC receiver from the next video."
+            : "DTS-HD requested. " + w25HdReason(kv.HD_REASON, out))
+          : hd === false ? "DTS-HD off: the receiver gets only the DTS core again."
+          : w25PtReceiver(out) ? "Passthrough on: DTS goes to your receiver from the next video."
+          : "Passthrough on. It starts once the TV sends sound to an ARC/eARC or optical receiver.")
+      });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setMultich: {enabled:boolean}. webOS 25 only: adecswitch is in no other payload. */
+service.register("setMultich", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "5.1 PCM is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25MultichSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.MULTICH !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("multich", d.profile, want ? "on" : "off", "soundOutput=" + (kv.PT_OUT || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "5.1 PCM off: decoded sound reaches the receiver as before, from the next video."
+          : w25MultichOutput(kv.PT_OUT) ? "5.1 PCM on, from the next video."
+          : "5.1 PCM on. It starts once the TV sends sound to an eARC receiver with Digital Sound Output on Auto or Pass Through." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setRxPlaysDtshd: {enabled:boolean}. webOS 25 only: the watcher that follows the receiver is there. */
+service.register("setRxPlaysDtshd", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "This switch is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25RxPlaysDtshdSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.RX_PLAYS_DTSHD !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("rx-plays-dtshd", d.profile, want ? "on" : "off", "");
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: want ? "On: DTS-HD goes to the receiver whatever its list says, from the next video."
+          : "Off: DTS is decoded on the TV again when the receiver lists no DTS-HD." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setAppDts: {enabled:boolean}. webOS 25 only -- the C2/G2 payload has no
+ * TrueHD decoder and its own gate is a different mechanism entirely. */
+service.register("setAppDts", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({
+        returnValue: false, profile: d.profile, supported: false,
+        errorText: "Showing DTS tracks in apps is only available on the webOS 25 profile (found '" + d.profile + "')."
+      });
+      return;
+    }
+    return rootExec(w25AppDtsSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      var edid = kv.EDIDTYPE || "";
+      // The value apps read decides it, not the marker.
+      var live = (edid.toLowerCase().indexOf("dts") !== -1) === want;
+      var last = /^\d+ \S+ (.*)$/.exec(kv.APPDTS_LAST || "");
+      logActionResult("app-dts", d.profile, live ? "live" : "failed",
+                      "want=" + (want ? "on" : "off") + "\nedidType=" + (edid || "unread"));
+      message.respond({
+        returnValue: live,
+        profile: d.profile,
+        enabled: want,
+        edidType: edid,
+        summary: live
+          ? (want ? "Apps will now be offered DTS tracks. Reopen Stremio or Kodi if it was open."
+                  : "Back to stock: apps hide DTS tracks again.")
+          : (want ? (last ? last[1] : "Could not turn it on.")
+                  : "Could not turn it off. Press Turn off again.")
+      });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setDtsx: {enabled:boolean}. Any profile; the shell refuses where arccontroller
+ * reads no env file. */
+service.register("setDtsx", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  rootExec(dtsxSteps(want)).then(function (r) {
+    var kv = parseKv(r.stdout);
+    var ok = !kv.ERROR && (kv.DTSX_ENV === "ours") === want && (kv.DTSX_HOOKED === "1") === want;
+    logActionResult("dtsx", "", ok ? "ok" : "failed", r.stdout);
+    message.respond(addDtsxFields({ returnValue: ok, enabled: want, summary: dtsxSummary(want, kv) }, kv));
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});

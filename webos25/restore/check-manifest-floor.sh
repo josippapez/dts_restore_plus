@@ -24,8 +24,9 @@ root=$(cd "$here/../.." 2>/dev/null && pwd) || { echo "check-manifest-floor: can
 
 manifest="$root/packaging/homebrew/io.github.josippapez.dtsenabler.yml"
 service="$root/webos25/app/service/service.js"
+service_lib="$root/webos25/app/service/lib"
 
-for f in "$manifest" "$service"; do
+for f in "$manifest" "$service" "$service_lib"; do
   [ -r "$f" ] || { echo "check-manifest-floor: cannot read $f" >&2; exit 1; }
 done
 
@@ -44,7 +45,7 @@ fi
 
 # Releases the service gates a profile on. Today that is the C2 gate's literal
 # WEBOS_RELEASE comparison; grep is enough because the value is an author constant.
-gated=$(grep -oE '\$WEBOS_RELEASE" = "[0-9][0-9.]*"' "$service" | grep -oE '[0-9][0-9.]+' | sort -u)
+gated=$(grep -rhoE '\$WEBOS_RELEASE" = "[0-9][0-9.]*"' "$service" "$service_lib" | grep -oE '[0-9][0-9.]+' | sort -u)
 
 # Compare as dotted numbers: pad each component so 7.4 < 10.0 rather than sorting
 # lexically, which is the mistake that makes "10.0" look smaller than "7.4".
@@ -53,7 +54,7 @@ floor_n=$(printf '%s\n' "$floor_raw" | norm)
 
 status=0
 if [ -z "$gated" ]; then
-  echo "check-manifest-floor: note -- no literal WEBOS_RELEASE profile gate found in service.js; only the floor ($floor_raw) was checked."
+  echo "check-manifest-floor: note -- no literal WEBOS_RELEASE profile gate found in the service; only the floor ($floor_raw) was checked."
 else
   for rel in $gated; do
     rel_n=$(printf '%s\n' "$rel" | norm)

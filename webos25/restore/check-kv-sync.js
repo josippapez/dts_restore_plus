@@ -29,10 +29,9 @@
  * app/service/test/profile.test.js instead.
  */
 "use strict";
-var fs = require("fs"), vm = require("vm"), path = require("path");
+var fs = require("fs"), path = require("path");
 
 var ROOT = path.resolve(__dirname, "..");
-var SERVICE = path.join(ROOT, "app/service/service.js");
 var UI = path.join(ROOT, "app/js/app.js");
 
 /* Keys that are deliberately write-only. Keep this list SHORT and justified; an
@@ -45,22 +44,17 @@ var LOG_ONLY = {
   GST_MAJMIN: "human-facing field mirroring docs/detect-target.sh:109; GST_MM is the gated one"
 };
 
+/* The service is several CommonJS files now (service.js and lib/*.js); the test loader
+ * runs them in a vm with a stand-in for the TV-only webos-service module. */
+var serviceLoader = require("../app/service/test/service-loader");
 function loadService() {
-  var src = fs.readFileSync(SERVICE, "utf8") +
-    "\nmodule.exports={DETECT_PROBE:DETECT_PROBE,c2StatusProbe:c2StatusProbe," +
-    "c2SelfTest:c2SelfTest,w25SelfTest:w25SelfTest,w25StatusProbe:w25StatusProbe," +
-    "c2Enable:c2Enable,c2Disable:c2Disable,c2InitScriptBody:c2InitScriptBody," +
-    "w25Enable:w25Enable,w25Disable:w25Disable,w25Uninstall:w25Uninstall," +
-    "cxEnable:cxEnable,cxDisable:cxDisable,cxUninstall:cxUninstall};";
   var FakeService = function () { this.register = function () {}; };
-  var ctx = {
-    require: function (n) { return n === "webos-service" ? FakeService : require(n); },
-    module: {exports: {}}, exports: {}, Buffer: Buffer, console: console,
-    setTimeout: function (fn, ms) { var t = setTimeout(fn, ms); t.unref(); return t; },
-    clearTimeout: clearTimeout, Promise: Promise
-  };
-  vm.runInNewContext(src, ctx, {filename: SERVICE});
-  return ctx.module.exports;
+  var loaded = serviceLoader.loadService(FakeService, {Promise: Promise});
+  var out = {};
+  ["DETECT_PROBE", "c2StatusProbe", "c2SelfTest", "w25SelfTest", "w25StatusProbe",
+   "c2Enable", "c2Disable", "c2InitScriptBody", "w25Enable", "w25Disable", "w25Uninstall",
+   "cxEnable", "cxDisable", "cxUninstall"].forEach(function (n) { out[n] = loaded.get(n); });
+  return out;
 }
 
 var svc = loadService();
@@ -84,7 +78,7 @@ var scripts = {
   cxUninstall:       svc.cxUninstall()
 };
 
-var serviceSrc = fs.readFileSync(SERVICE, "utf8");
+var serviceSrc = serviceLoader.serviceSource();
 var uiSrc = fs.readFileSync(UI, "utf8");
 
 function emittedKeys(text) {

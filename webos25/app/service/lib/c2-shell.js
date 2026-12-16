@@ -1,0 +1,332 @@
+/* C2 shell builders: config, init script, enable, disable, status probe and self-test.
+ * Split out of service.js; the code is moved as it was. */
+"use strict";
+
+var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
+var PAYLOAD_C2_TS = require("./constants").PAYLOAD_C2_TS;
+var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
+var PAYLOAD_TESTS = require("./constants").PAYLOAD_TESTS;
+var C2_BASELINE = require("./cx-constants").C2_BASELINE;
+var C2_ENV_CONF = require("./cx-constants").C2_ENV_CONF;
+var C2_EXPECTED_SETS = require("./cx-constants").C2_EXPECTED_SETS;
+var C2_GST = require("./cx-constants").C2_GST;
+var C2_GSTCOOL_SRC = require("./cx-constants").C2_GSTCOOL_SRC;
+var C2_HOOK = require("./cx-constants").C2_HOOK;
+var C2_HOOK_SOURCE = require("./cx-constants").C2_HOOK_SOURCE;
+var C2_INIT_SCRIPT = require("./cx-constants").C2_INIT_SCRIPT;
+var C2_NATIVE_SETS = require("./cx-constants").C2_NATIVE_SETS;
+var C2_OWNER = require("./cx-constants").C2_OWNER;
+var C2_RECOVERY = require("./cx-constants").C2_RECOVERY;
+var C2_REGISTRY_SRC = require("./cx-constants").C2_REGISTRY_SRC;
+var C2_STATE = require("./cx-constants").C2_STATE;
+var CX_DCA_RANK = require("./cx-constants").CX_DCA_RANK;
+var CX_GST_TARGET = require("./cx-constants").CX_GST_TARGET;
+var CX_HOOK = require("./cx-constants").CX_HOOK;
+var GSTCOOL = require("./cx-constants").GSTCOOL;
+var dtsxOffLines = require("./dtsx").dtsxOffLines;
+var sha256hex = require("./runtime").sha256hex;
+var TEST_WAV_MIN = require("./self-test").TEST_WAV_MIN;
+
+/* Dedicated C2 ownership and transaction engine. Production callers always use
+ * the closed author table below; tests may inject temporary paths/commands by
+ * calling the exported internal builder, never through a Luna payload. */
+function c2Config(testOverrides) {
+  var c = {
+    state: C2_STATE, gst: C2_GST, owner: C2_OWNER, baseline: C2_BASELINE,
+    recovery: C2_RECOVERY, init: C2_INIT_SCRIPT, env: C2_ENV_CONF,
+    hookSource: C2_HOOK_SOURCE,
+    configSource: C2_GSTCOOL_SRC, registrySource: C2_REGISTRY_SRC,
+    hook: C2_HOOK, legacyHook: CX_HOOK, payload: PAYLOAD_CX, payloadts: PAYLOAD_C2_TS,
+    mountinfo: "/proc/self/mountinfo", gstTarget: CX_GST_TARGET,
+    gstcool: GSTCOOL, core: CX_GST_TARGET + "/libgstcoreelements.so",
+    loader: "/lib/ld-linux.so.3", inspect: "/usr/bin/gst-inspect-1.0",
+    mount: "mount", umount: "umount", cp: "cp", rm: "rm", rmdir: "rmdir", mkdir: "mkdir",
+    mv: "mv", chmod: "chmod", ln: "ln", readlink: "readlink", sed: "sed"
+  };
+  if (testOverrides) Object.keys(testOverrides).forEach(function (k) { c[k] = testOverrides[k]; });
+  return c;
+}
+
+function c2Q(value) { return "'" + String(value).replace(/'/g, "'\\''") + "'"; }
+function c2Vars(c) {
+  var lines = [];
+  // Define $APPBASE here rather than trusting each caller to prepend the prelude.
+  // Only two of the six scripts that embed these vars actually did, and every C2
+  // script runs under `set -u` -- so the moment C2_PAYLOAD started expanding
+  // $APPBASE (2.7.7), the probe and the BOOT HOOK both died on the assignment line
+  // and everything after it silently never ran. Emitting it with the vars makes the
+  // block self-contained; a duplicate definition in the callers that already have
+  // one is harmless.
+  if (Object.keys(c).some(function (k) {
+    return typeof c[k] === "string" && c[k].indexOf("$APPBASE") === 0;
+  })) {
+    lines.push(APPBASE_PRELUDE);
+  }
+  Object.keys(c).forEach(function (k) {
+    // c2Q() single-quotes everything, which is right for every value EXCEPT the
+    // payload path: it is the one config value that deliberately contains a shell
+    // variable ($APPBASE, resolved by APPBASE_PRELUDE at the top of the script).
+    // Single-quoting it emitted C2_PAYLOAD='$APPBASE/payload/cx' literally, so the
+    // existence check tested a path containing a dollar sign, always failed, and
+    // every C2 enable died as "payload file absent" then rolled back -- which is
+    // why no C2/G2 TV had ever completed one (issue #1). Double-quote just this
+    // shape so $APPBASE expands; the suffix is our own literal, never user input.
+    var v = c[k];
+    var quoted = (typeof v === "string" && v.indexOf("$APPBASE") === 0 && !/['"`\\$;|&<>()]/.test(v.slice(8)))
+      ? '"' + v + '"'
+      : c2Q(v);
+    lines.push("C2_" + k.toUpperCase() + "=" + quoted);
+  });
+  return lines;
+}
+
+function c2InspectorLines(c) {
+  var targets = [
+    ["LIBAV", c.gstTarget + "/libgstlibav.so", c.gst + "/libgstlibav.so"],
+    ["ISO", c.gstTarget + "/libgstisomp4.so", c.gst + "/libgstisomp4.so"],
+    ["MKV", c.gstTarget + "/libgstmatroska.so", c.gst + "/libgstmatroska.so"],
+    ["ISO18", c.gstTarget + "/libgstisomp4_1_8.so", c.gst + "/libgstisomp4_1_8.so"],
+    // Optional, like ISO18: `none` is a valid state when the TS demuxer was not
+    // shipped, could not stage, or failed its loader trace on this TV.
+    ["TS", c.gstTarget + "/libgstmpegtsdemux.so", c.gst + "/libgstmpegtsdemux.so"],
+    ["CONFIG", c.gstcool, c.configSource]
+  ];
+  var lines = c2Vars(c).concat([
+    'c2_fp() { sed -n "s/^$1=//p" "$C2_BASELINE" 2>/dev/null | head -n1; }',
+    'c2_file_hash() { h=$(sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ -n "$h" ] || h=$(busybox sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ "${#h}" -eq 64 ] && case "$h" in *[!0-9a-f]*) return 1;; *) printf "%s" "$h";; esac; }',
+    'c2_registry_valid() { case "$1" in /*) case "$1" in *[!A-Za-z0-9_./-]*) return 1;; esac; [ -f "$1" ];; *) return 1;; esac; }',
+    'c2_init_kind() { if [ -f "$C2_INIT" ] && [ ! -L "$C2_INIT" ]; then expected=$(c2_fp init_sha256); actual=$(c2_file_hash "$C2_INIT"); [ -n "$expected" ] && [ "$actual" = "$expected" ] && echo exact || echo foreign; elif [ -e "$C2_INIT" ] || [ -L "$C2_INIT" ]; then echo foreign; else echo absent; fi; }',
+    'c2_hook_kind() { if [ -f "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ]; then expected=$(c2_fp hook_sha256); actual=$(c2_file_hash "$C2_HOOK"); [ -n "$expected" ] && [ "$actual" = "$expected" ] && echo exact || echo foreign; elif [ -e "$C2_HOOK" ] || [ -L "$C2_HOOK" ]; then echo foreign; else echo absent; fi; }',
+    // Every plausible (dev|root) for this source, longest mountpoint first -- not
+    // just the longest. Taking only the longest assumes the file lives on the
+    // filesystem mounted there, which is false when the path crosses further
+    // mounts: on the C2/CS in issue #1 /var is its own tmpfs (0:49), so the source
+    // under /var/lib/webosbrew resolved to 0:49|/lib/webosbrew/... while the real
+    // bind reported 179:55|/var/lib/webosbrew/..., and our own mount read foreign.
+    // Every plausible (dev|root) for this source, longest mountpoint first -- not just
+    // the longest. Taking only the longest assumes the file lives on the filesystem
+    // mounted there, which is false when the path crosses further mounts: on the C2/CS
+    // in issue #1 /var is its own tmpfs (0:49), so the source under /var/lib/webosbrew
+    // derived 0:49|/lib/webosbrew/... while the real bind reported
+    // 179:55|/var/lib/webosbrew/..., and the app read its own mount as foreign.
+    "c2_expected_sources() { awk -v s=\"$1\" '{ mp=$5; if (s == mp || index(s, mp \"/\") == 1 || mp == \"/\") { rel=(mp == \"/\" ? s : substr(s, length(mp)+1)); e=$4 rel; gsub(\"//+\", \"/\", e); print length(mp) \"\\t\" $3 \"|\" e } }' \"$C2_MOUNTINFO\" 2>/dev/null | sort -rn | cut -f2-; }",
+    // `mount` resolves symlinks, so a bind is recorded under the real path. On the
+    // C2/CS in issue #1 the registry bind landed on /mnt/lg/flash/data/... while this
+    // compared the configured /mnt/flash/data/..., read `none`, and could not see its
+    // own mount. Canonicalise both sides before matching.
+    'c2_canon() { p=$(readlink -f "$1" 2>/dev/null); [ -n "$p" ] && printf "%s" "$p" || printf "%s" "$1"; }',
+    // C2_MOUNT_DEBUG carries the raw records for anything not `owned`: the classifier
+    // is correct against that TV's root-namespace mountinfo, so a `foreign` verdict
+    // means the service's namespace differs, and only the records it matched can show how.
+    'c2_mount_one() { id=$1; target=$2; source=$3; ct=$(c2_canon "$2"); cs=$(c2_canon "$3"); records=$(awk -v t="$target" -v c="$ct" \'$5 == t || $5 == c { print $3 "|" $4 }\' "$C2_MOUNTINFO" 2>/dev/null); count=$(printf "%s\\n" "$records" | sed \'/^$/d\' | wc -l | tr -d " "); state=none; if [ "$count" -eq 1 ]; then state=foreign; for e in $(c2_expected_sources "$source"; c2_expected_sources "$cs"); do [ "$records" = "$e" ] && { state=owned; break; }; done; elif [ "$count" -gt 1 ]; then state=foreign; fi; eval "C2_MOUNT_${id}=\\$state"; [ "$state" = owned ] || C2_MOUNT_DEBUG="$C2_MOUNT_DEBUG ${id}[$state,n=$count,t=$target,got=$(echo $records)|want=$(c2_expected_sources "$source" | tr \'\\n\' \' \')]"; [ "$state" != foreign ] || { [ -n "$C2_INSPECT_REASON" ] || C2_INSPECT_REASON="foreign, stacked, duplicate, or ambiguous mount at $target"; return 1; }; }',
+    'c2_baseline_complete() { [ -f "$C2_BASELINE" ] || return 1; for k in hardware_id product_id board_type firmware webos gstreamer libgstlibav libgstisomp4 libgstmatroska gstcool registry init_sha256 hook_sha256; do v=$(c2_fp "$k"); [ -n "$v" ] || return 1; done; reg=$(c2_fp registry); c2_registry_valid "$reg"; }',
+    'c2_baseline_native() { ' + C2_NATIVE_SETS.map(function (t) {
+      return '[ "$(c2_fp libgstlibav)" = "' + t.libav + '" ]';
+    }).join(' || ') + '; }',
+    'c2_inspect() { C2_INSPECT_REASON=; C2_MOUNT_DEBUG=; rc=0; C2_INIT_KIND=$(c2_init_kind); C2_HOOK_KIND=$(c2_hook_kind); C2_REGISTRY=$(c2_fp registry); [ -n "$C2_REGISTRY" ] || C2_REGISTRY=${GST_REGISTRY_1_0:-};'
+  ]);
+  targets.forEach(function (t) { lines.push('  c2_mount_one ' + t.map(c2Q).join(" ") + ' || rc=1;'); });
+  lines.push('  if [ -n "$C2_REGISTRY" ]; then c2_registry_valid "$C2_REGISTRY" || { [ -n "$C2_INSPECT_REASON" ] || C2_INSPECT_REASON="invalid persisted registry target"; rc=1; }; if c2_registry_valid "$C2_REGISTRY"; then c2_mount_one REGISTRY "$C2_REGISTRY" "$C2_REGISTRYSOURCE" || rc=1; else C2_MOUNT_REGISTRY=none; fi; else C2_MOUNT_REGISTRY=none; fi');
+  lines.push('  return "$rc"; }');
+  lines.push('c2_any_mount() { for s in "$C2_MOUNT_LIBAV" "$C2_MOUNT_ISO" "$C2_MOUNT_MKV" "$C2_MOUNT_ISO18" "$C2_MOUNT_CONFIG" "$C2_MOUNT_REGISTRY"; do [ "$s" = none ] || return 0; done; return 1; }');
+  return lines;
+}
+
+function c2SetTest(t) {
+  return '{ [ "$H_LIBAV" = "' + t.libav + '" ] && [ "$H_ISO" = "' + t.iso + '" ] && [ "$H_MKV" = "' + t.mkv + '" ]; }';
+}
+
+function c2EngineLines(c) {
+  var lines = c2InspectorLines(c).concat([
+    'c2_refuse() { echo "REFUSED=$1"; echo "REASON=$2"; exit 0; }',
+    'c2_hash() { h=$(sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ -n "$h" ] || h=$(busybox sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ "${#h}" -eq 64 ] && case "$h" in *[!0-9a-f]*) return 1;; *) printf "%s" "$h";; esac; }',
+    'c2_value() { nyx-cmd "$1" query "$2" 2>/dev/null | head -n1; }',
+    'c2_identity() { HW=$(c2_value DeviceInfo hardware_id); PID=$(c2_value DeviceInfo product_id); BT=$(c2_value DeviceInfo board_type); FW=$(c2_value OSInfo webos_manufacturing_version); WOS=$(c2_value OSInfo webos_release); GST=$(GST_REGISTRY_FORK=no "$C2_INSPECT" --version 2>/dev/null | grep -i GStreamer | head -n1 | awk \'{print $2}\'); { [ "$HW" = HE_DTV_W22O_AFABATAA ] || [ "$HW" = HE_DTV_W22O_AFABATPU ] || [ "$HW" = HE_DTV_W23M_AFADATAA ]; } || return 1; case "$PID" in OLED*C2*|OLED*G2*|OLED*CS*|[0-9][0-9]UR91*) :;; *) return 1;; esac; C2_FWOK=0; { [ "$FW" = 04.40.93 ] || [ "$FW" = 04.40.93.01 ]; } && [ "$WOS" = 7.4.0 ] && [ "$GST" = 1.18.2 ] && C2_FWOK=1; { [ "$FW" = 23.25.55 ] || [ "$FW" = 23.25.55.01 ]; } && [ "$WOS" = 9.2.2 ] && [ "$GST" = 1.18.5 ] && C2_FWOK=1; { [ "$FW" = 13.30.56 ] || [ "$FW" = 13.30.50 ]; } && [ "$WOS" = 8.3.0 ] && [ "$GST" = 1.18.5 ] && C2_FWOK=1; [ -n "$BT" ] && [ "$BT" != unknown ] && [ "$C2_FWOK" = 1 ] && [ -x "$C2_LOADER" ] || return 1; bytes=$(od -An -t x1 -j 36 -N 4 "$C2_CORE" 2>/dev/null | tr -d " \\n"); [ "${#bytes}" -eq 8 ] || return 1; b0=$(printf "%s" "$bytes"|cut -c1-2); b1=$(printf "%s" "$bytes"|cut -c3-4); b2=$(printf "%s" "$bytes"|cut -c5-6); b3=$(printf "%s" "$bytes"|cut -c7-8); val=$(printf "%d" "0x$b3$b2$b1$b0" 2>/dev/null || echo 0); [ "$((val & 0x200))" -ne 0 ] && [ "$((val & 0x400))" -eq 0 ]; }',
+    'c2_stock_hashes() { H_LIBAV=$(c2_hash "$C2_GSTTARGET/libgstlibav.so") && H_ISO=$(c2_hash "$C2_GSTTARGET/libgstisomp4.so") && H_MKV=$(c2_hash "$C2_GSTTARGET/libgstmatroska.so") && H_GC=$(c2_hash "$C2_GSTCOOL"); }',
+    // One clause per accepted set; still an exact triple match, just more than one
+    // known firmware. Generated from C2_EXPECTED_SETS so the JS and shell sides
+    // cannot drift.
+    'c2_expected() { ' + C2_EXPECTED_SETS.map(c2SetTest).join(' || ') + '; }',
+    'c2_expected_native() { ' + C2_NATIVE_SETS.map(c2SetTest).join(' || ') + '; }',
+    'c2_baseline_matches() { c2_baseline_complete && [ "$(c2_fp hardware_id)" = "$HW" ] && [ "$(c2_fp product_id)" = "$PID" ] && [ "$(c2_fp board_type)" = "$BT" ] && [ "$(c2_fp firmware)" = "$FW" ] && [ "$(c2_fp webos)" = "$WOS" ] && [ "$(c2_fp gstreamer)" = "$GST" ] && [ "$(c2_fp libgstlibav)" = "$H_LIBAV" ] && [ "$(c2_fp libgstisomp4)" = "$H_ISO" ] && [ "$(c2_fp libgstmatroska)" = "$H_MKV" ] && [ "$(c2_fp gstcool)" = "$H_GC" ]; }',
+    // Report WHICH file failed and WHICH library is missing. "one of four payload
+    // copies or loader traces failed" is unactionable: it cannot distinguish a
+    // missing payload from an unresolved dependency, and the trace files it wrote
+    // are deleted by the rollback that follows. The owner in issue #1 hit exactly
+    // this and the reason told us nothing. C2_PAYLOAD_FAIL is a global on purpose
+    // (no subshell), so the caller can append it to its own reason.
+    'c2_payload() { C2_PAYLOAD_FAIL=; C2_TS_OK=0; C2_TS_SKIP=; "$C2_MKDIR" -p "$C2_GST" || { C2_PAYLOAD_FAIL="cannot create $C2_GST"; return 1; }; for f in libgstlibav.so libgstisomp4.so libgstmatroska.so libgstisomp4_1_8.so; do [ "$f" != libgstlibav.so ] || [ "$C2_NATIVE" != 1 ] || continue; [ -f "$C2_PAYLOAD/$f" ] || { C2_PAYLOAD_FAIL="payload file absent: $f"; return 1; }; { "$C2_CP" -f "$C2_PAYLOAD/$f" "$C2_GST/$f.new" && "$C2_MV" -f "$C2_GST/$f.new" "$C2_GST/$f"; } || { "$C2_RM" -f "$C2_GST/$f.new"; C2_PAYLOAD_FAIL="cannot copy $f"; return 1; }; [ -s "$C2_GST/$f" ] || { C2_PAYLOAD_FAIL="empty after copy: $f"; return 1; }; LD_TRACE_LOADED_OBJECTS=1 "$C2_LOADER" "$C2_GST/$f" > "$C2_STATE/trace.$f" 2>&1 || { C2_PAYLOAD_FAIL="loader could not trace $f"; return 1; }; miss=$(grep "not found" "$C2_STATE/trace.$f" | sed "s/^[[:space:]]*//;s/[[:space:]]*=>.*//" | tr "\n" " "); [ -z "$miss" ] || { C2_PAYLOAD_FAIL="$f is missing dependencies on this TV: $miss"; return 1; }; done; C2_TS_OK=0; tsf=libgstmpegtsdemux.so; if [ -f "$C2_PAYLOADTS/$tsf" ]; then if "$C2_CP" -f "$C2_PAYLOADTS/$tsf" "$C2_GST/$tsf.new" && "$C2_MV" -f "$C2_GST/$tsf.new" "$C2_GST/$tsf" && [ -s "$C2_GST/$tsf" ]; then if LD_TRACE_LOADED_OBJECTS=1 "$C2_LOADER" "$C2_GST/$tsf" > "$C2_STATE/trace.$tsf" 2>&1 && ! grep -q "not found" "$C2_STATE/trace.$tsf"; then C2_TS_OK=1; else C2_TS_SKIP="unresolved dependencies on this TV"; "$C2_RM" -f "$C2_GST/$tsf"; fi; else C2_TS_SKIP="could not stage"; "$C2_RM" -f "$C2_GST/$tsf" "$C2_GST/$tsf.new"; fi; else C2_TS_SKIP="not shipped in this app build"; fi; return 0; }',
+    'c2_regular_or_absent() { { [ ! -e "$1" ] && [ ! -L "$1" ]; } || { [ -f "$1" ] && [ ! -L "$1" ]; }; }',
+    'c2_state_known() { [ -d "$C2_STATE" ] && [ ! -L "$C2_STATE" ] || return 1; for p in "$C2_OWNER" "$C2_BASELINE" "$C2_BASELINE.tmp" "$C2_RECOVERY" "$C2_INIT" "$C2_INIT.tmp" "$C2_ENV" "$C2_HOOKSOURCE" "$C2_CONFIGSOURCE" "$C2_REGISTRYSOURCE" "$C2_STATE/trace.libgstlibav.so" "$C2_STATE/trace.libgstisomp4.so" "$C2_STATE/trace.libgstmatroska.so" "$C2_STATE/trace.libgstisomp4_1_8.so" "$C2_STATE/trace.libgstmpegtsdemux.so"; do c2_regular_or_absent "$p" || return 1; done; if [ -e "$C2_GST" ] || [ -L "$C2_GST" ]; then [ -d "$C2_GST" ] && [ ! -L "$C2_GST" ] || return 1; for p in "$C2_GST"/* "$C2_GST"/.[!.]* "$C2_GST"/..?*; do { [ -e "$p" ] || [ -L "$p" ]; } || continue; case "$p" in "$C2_GST/libgstlibav.so"|"$C2_GST/libgstisomp4.so"|"$C2_GST/libgstmatroska.so"|"$C2_GST/libgstisomp4_1_8.so"|"$C2_GST/libgstmpegtsdemux.so") c2_regular_or_absent "$p" || return 1;; *) return 1;; esac; done; fi; for p in "$C2_STATE"/* "$C2_STATE"/.[!.]* "$C2_STATE"/..?*; do { [ -e "$p" ] || [ -L "$p" ]; } || continue; case "$p" in "$C2_GST"|"$C2_OWNER"|"$C2_BASELINE"|"$C2_BASELINE.tmp"|"$C2_RECOVERY"|"$C2_INIT"|"$C2_INIT.tmp"|"$C2_ENV"|"$C2_HOOKSOURCE"|"$C2_CONFIGSOURCE"|"$C2_REGISTRYSOURCE"|"$C2_STATE/trace.libgstlibav.so"|"$C2_STATE/trace.libgstisomp4.so"|"$C2_STATE/trace.libgstmatroska.so"|"$C2_STATE/trace.libgstisomp4_1_8.so"|"$C2_STATE/trace.libgstmpegtsdemux.so") :;; *) return 1;; esac; done; }',
+    'c2_snapshot_state() { c2_state_known && c2_baseline_complete && [ -f "$C2_OWNER" ] && [ -f "$C2_INIT" ] && [ ! -L "$C2_INIT" ] && [ -f "$C2_ENV" ] && [ ! -L "$C2_ENV" ] || return 1; C2_KEEP_BASELINE=$(cat "$C2_BASELINE") || return 1; C2_KEEP_INIT=$(cat "$C2_INIT") || return 1; C2_KEEP_ENV=$(cat "$C2_ENV") || return 1; C2_KEEP_HOOK_KIND=$(c2_hook_kind); [ "$C2_KEEP_HOOK_KIND" != foreign ] || return 1; C2_KEEP_HOOK=; if [ "$C2_KEEP_HOOK_KIND" = exact ]; then C2_KEEP_HOOK=$(cat "$C2_HOOK") || return 1; fi; }',
+    'c2_restore_snapshot() { "$C2_MKDIR" -p "$C2_STATE" || return 1; printf "%s\n" "$C2_KEEP_BASELINE" > "$C2_BASELINE" || return 1; printf "%s\n" "$C2_KEEP_INIT" > "$C2_INIT" || return 1; "$C2_CHMOD" 0755 "$C2_INIT" || return 1; printf "%s\n" "$C2_KEEP_ENV" > "$C2_ENV" || return 1; true > "$C2_OWNER" || return 1; true > "$C2_RECOVERY" || return 1; if [ "$C2_KEEP_HOOK_KIND" = exact ]; then printf "%s\n" "$C2_KEEP_HOOK" > "$C2_HOOK" && "$C2_CHMOD" 0755 "$C2_HOOK" || return 1; else [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ] || return 1; fi; c2_state_known && c2_baseline_complete && [ "$(c2_init_kind)" = exact ] && { [ "$C2_KEEP_HOOK_KIND" != exact ] || [ "$(c2_hook_kind)" = exact ]; }; }',
+    'c2_remove_files() { "$C2_RM" -f "$@" || return 1; for p in "$@"; do [ ! -e "$p" ] && [ ! -L "$p" ] || return 1; done; }',
+    'c2_cleanup_state() { c2_state_known || return 1; c2_remove_files "$C2_GST/libgstlibav.so" "$C2_GST/libgstisomp4.so" "$C2_GST/libgstmatroska.so" "$C2_GST/libgstisomp4_1_8.so" "$C2_GST/libgstmpegtsdemux.so" || return 1; if [ -d "$C2_GST" ]; then "$C2_RMDIR" "$C2_GST" || return 1; fi; c2_remove_files "$C2_STATE/trace.libgstlibav.so" "$C2_STATE/trace.libgstisomp4.so" "$C2_STATE/trace.libgstmatroska.so" "$C2_STATE/trace.libgstisomp4_1_8.so" "$C2_STATE/trace.libgstmpegtsdemux.so" "$C2_BASELINE.tmp" "$C2_INIT.tmp" "$C2_HOOKSOURCE" "$C2_CONFIGSOURCE" "$C2_REGISTRYSOURCE" || return 1; c2_remove_files "$C2_INIT" "$C2_ENV" "$C2_BASELINE" "$C2_RECOVERY" "$C2_OWNER" || return 1; "$C2_RMDIR" "$C2_STATE" && [ ! -e "$C2_STATE" ] && [ ! -L "$C2_STATE" ]; }',
+    'c2_detach_one() { state=$1; target=$2; [ "$state" = owned ] || return 0; "$C2_UMOUNT" "$target" 2>/dev/null || "$C2_UMOUNT" -l "$target" 2>/dev/null; }',
+    'c2_detach() { c2_inspect || return 1; c2_detach_one "$C2_MOUNT_REGISTRY" "$C2_REGISTRY" && c2_detach_one "$C2_MOUNT_CONFIG" "$C2_GSTCOOL" && c2_detach_one "$C2_MOUNT_TS" "$C2_GSTTARGET/libgstmpegtsdemux.so" && c2_detach_one "$C2_MOUNT_ISO18" "$C2_GSTTARGET/libgstisomp4_1_8.so" && c2_detach_one "$C2_MOUNT_MKV" "$C2_GSTTARGET/libgstmatroska.so" && c2_detach_one "$C2_MOUNT_ISO" "$C2_GSTTARGET/libgstisomp4.so" && c2_detach_one "$C2_MOUNT_LIBAV" "$C2_GSTTARGET/libgstlibav.so"; }',
+    'c2_recovery_fail() { why=$1; if [ ! -f "$C2_RECOVERY" ]; then true > "$C2_RECOVERY" 2>/dev/null || { echo "REFUSED=recovery"; echo "REASON=$why; recovery marker could not be written, so no further cleanup mutation was attempted"; exit 0; }; fi; c2_state_known || { echo "REFUSED=recovery"; echo "REASON=$why; unexpected C2 state was retained before detach"; exit 0; }; C2_SNAPSHOT=0; if [ "${WAS_OWNED:-1}" = 0 ] && c2_snapshot_state; then C2_SNAPSHOT=1; fi; c2_inspect && c2_detach || { echo "REFUSED=recovery"; echo "REASON=$why; detach incomplete, so C2 ownership, baseline, hook, and recovery state were retained"; exit 0; }; if [ "${WAS_OWNED:-1}" = 0 ]; then hook_kind=$(c2_hook_kind); [ "$hook_kind" != foreign ] || { echo "REFUSED=recovery"; echo "REASON=$why; hook ownership is ambiguous, so recovery state was retained"; exit 0; }; [ "$hook_kind" != exact ] || { echo "REFUSED=recovery"; echo "REASON=$why; exact hook and dedicated state were retained together for guarded Disable or Uninstall"; exit 0; }; if c2_cleanup_state; then echo "REFUSED=rollback"; echo "REASON=$why; first-install rollback completed"; exit 0; fi; if [ "$C2_SNAPSHOT" = 1 ]; then c2_restore_snapshot || { echo "REFUSED=recovery"; echo "REASON=$why; checked rollback failed and recovery snapshot restoration failed"; exit 0; }; fi; fi; echo "REFUSED=recovery"; echo "REASON=$why; C2 ownership, baseline, exact hook when installed, and recovery marker retained"; exit 0; }',
+    'c2_bind() { "$C2_MOUNT" -n --bind -o ro "$1" "$2" || c2_recovery_fail "bind failed for $2"; }',
+    // C2_NATIVE=1 (a native set): LG's dts_audiodec must stay the only DTS decoder,
+    // so libgstlibav and the avdec_dca rank stay stock and the proof names LG's.
+    'c2_apply() { [ "$C2_NATIVE" = 1 ] || c2_bind "$C2_GST/libgstlibav.so" "$C2_GSTTARGET/libgstlibav.so"; c2_bind "$C2_GST/libgstisomp4.so" "$C2_GSTTARGET/libgstisomp4.so"; c2_bind "$C2_GST/libgstmatroska.so" "$C2_GSTTARGET/libgstmatroska.so"; if [ -f "$C2_GSTTARGET/libgstisomp4_1_8.so" ]; then c2_bind "$C2_GST/libgstisomp4_1_8.so" "$C2_GSTTARGET/libgstisomp4_1_8.so"; fi; C2_TS_BOUND=0; if [ "$C2_TS_OK" = 1 ] && [ -f "$C2_GSTTARGET/libgstmpegtsdemux.so" ]; then c2_bind "$C2_GST/libgstmpegtsdemux.so" "$C2_GSTTARGET/libgstmpegtsdemux.so"; C2_TS_BOUND=1; fi; if [ "$C2_NATIVE" != 1 ]; then "$C2_SED" "s/avdec_dca=0/avdec_dca=' + CX_DCA_RANK + '/" "$C2_GSTCOOL" > "$C2_CONFIGSOURCE" || c2_recovery_fail "config generation failed"; c2_bind "$C2_CONFIGSOURCE" "$C2_GSTCOOL"; fi; GST_REGISTRY_1_0="$C2_REGISTRYSOURCE" GST_REGISTRY_UPDATE=yes GST_REGISTRY_FORK=no "$C2_INSPECT" >/dev/null 2>&1 || c2_recovery_fail "registry generation failed"; C2_PROVE="avdec_dca qtdemux matroskademux"; [ "$C2_NATIVE" = 1 ] && C2_PROVE="dts_audiodec qtdemux matroskademux"; [ "$C2_TS_BOUND" = 1 ] && C2_PROVE="$C2_PROVE tsdemux"; for e in $C2_PROVE; do GST_REGISTRY_1_0="$C2_REGISTRYSOURCE" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no "$C2_INSPECT" "$e" >/dev/null 2>&1 || c2_recovery_fail "registry proof missing $e"; done; c2_bind "$C2_REGISTRYSOURCE" "$C2_REGISTRY"; "$C2_RM" -f "$C2_RECOVERY" || c2_recovery_fail "cannot clear recovery marker"; echo "TS_BOUND=$C2_TS_BOUND"; [ "$C2_TS_BOUND" = 1 ] || echo "TS_SKIP=${C2_TS_SKIP:-stock target absent}"; echo VERDICT=forced; echo OK; }'
+  ]);
+  return lines;
+}
+
+function c2HookScriptBody(testOverrides, initHash) {
+  var c = c2Config(testOverrides);
+  return [
+    "#!/bin/sh",
+    'c2_hash() { h=$(sha256sum ' + c2Q(c.init) + ' 2>/dev/null | awk \'{print $1}\'); [ -n "$h" ] || h=$(busybox sha256sum ' + c2Q(c.init) + ' 2>/dev/null | awk \'{print $1}\'); printf "%s" "$h"; }',
+    '[ "$(c2_hash)" = ' + c2Q(initHash) + ' ] || exit 0',
+    'exec ' + c2Q(c.init)
+  ].join("\n") + "\n";
+}
+
+function c2InitScriptBody(testOverrides) {
+  var c = c2Config(testOverrides);
+  return ['#!/bin/sh', 'set -u'].concat(c2EngineLines(c), [
+    '[ -f "$C2_OWNER" ] || c2_refuse drift "owner marker missing"',
+    'c2_baseline_complete || c2_refuse drift "owner exists without complete baseline"',
+    '[ "$(c2_init_kind)" = exact ] || c2_refuse drift "C2 init content is not exact"',
+    '[ "$(c2_hook_kind)" = exact ] || c2_refuse drift "C2 hook content is not exact"',
+    'c2_inspect || c2_refuse foreign "$C2_INSPECT_REASON"',
+    'if [ -f "$C2_RECOVERY" ]; then c2_detach || c2_refuse recovery "recovery detach incomplete"; echo "REFUSED=recovery"; echo "REASON=recovery mode detached owned mounts and retained coherent state"; exit 0; fi',
+    'true > "$C2_RECOVERY" || c2_refuse recovery "cannot write recovery marker"',
+    'c2_detach || c2_recovery_fail "pre-apply detach incomplete"',
+    'c2_identity && c2_stock_hashes && c2_baseline_matches || c2_recovery_fail "persisted identity or hashes drifted"',
+    'C2_NATIVE=0; c2_baseline_native && C2_NATIVE=1',
+    'c2_payload || c2_recovery_fail "payload or dynamic-loader trace failed: ${C2_PAYLOAD_FAIL:-no detail}"',
+    'c2_apply', 'exit 0'
+  ]).join("\n") + "\n";
+}
+
+function c2Enable(firstForce, testOverrides) {
+  var c = c2Config(testOverrides);
+  var initBody = c2InitScriptBody(testOverrides);
+  var initHash = sha256hex ? sha256hex(initBody) : null;
+  var hookBody = initHash ? c2HookScriptBody(testOverrides, initHash) : "";
+  var hookHash = sha256hex ? sha256hex(hookBody) : null;
+  if (!initHash || !hookHash) {
+    return 'echo "REFUSED=state"\necho "REASON=SHA-256 support is unavailable in the app service"\nexit 0';
+  }
+  var b64 = Buffer.from(initBody, "utf8").toString("base64");
+  var hookB64 = Buffer.from(hookBody, "utf8").toString("base64");
+  return ['set -u', APPBASE_PRELUDE].concat(c2EngineLines(c), [
+    'OWNED=0; [ -f "$C2_OWNER" ] && OWNED=1; WAS_OWNED=$OWNED',
+    'c2_tx_fail() { why=$1; verdict=$2; if [ "$WAS_OWNED" = 1 ]; then c2_recovery_fail "$why"; fi; [ -d "$C2_STATE" ] && [ ! -L "$C2_STATE" ] || c2_refuse "$verdict" "$why; no transaction-owned state required cleanup"; true > "$C2_RECOVERY" 2>/dev/null || c2_refuse recovery "$why; recovery marker could not be written, so partial first-install state was retained"; c2_recovery_fail "$why"; }',
+    '[ "$OWNED" = 0 ] || { c2_baseline_complete || c2_refuse drift "owner exists without complete baseline"; [ ! -f "$C2_RECOVERY" ] || c2_refuse recovery "recovery state is never forceable"; }',
+    (firstForce ? ':' : '[ "$OWNED" = 1 ] || c2_refuse unverified "first C2/G2 enable requires literal force:true after canForce"'),
+    'c2_inspect || c2_refuse foreign "$C2_INSPECT_REASON"',
+    'if [ "$OWNED" = 0 ]; then [ "$C2_HOOK_KIND" = absent ] || c2_refuse foreign "C2 hook already exists"; { [ ! -e "$C2_LEGACYHOOK" ] && [ ! -L "$C2_LEGACYHOOK" ]; } || c2_refuse foreign "legacy hook exists"; c2_any_mount && c2_refuse foreign "managed target is already mounted"; { [ ! -e "$C2_STATE" ] && [ ! -L "$C2_STATE" ]; } || c2_refuse foreign "unowned C2 state exists"; else [ "$C2_INIT_KIND" = exact ] || c2_refuse drift "C2 init content is foreign"; [ "$C2_HOOK_KIND" != foreign ] || c2_refuse drift "C2 hook is foreign"; fi',
+    'if [ "$OWNED" = 1 ]; then true > "$C2_RECOVERY" || c2_refuse recovery "cannot write recovery marker"; c2_detach || c2_recovery_fail "refresh detach incomplete"; fi',
+    'c2_identity && c2_stock_hashes && c2_expected || c2_refuse drift "exact C2 identity or hashes do not match"',
+    'C2_NATIVE=0; c2_expected_native && C2_NATIVE=1',
+    'if [ "$OWNED" = 1 ]; then c2_baseline_matches || c2_recovery_fail "persisted baseline drifted"; fi',
+    'if [ "$OWNED" = 1 ]; then reg=$(c2_fp registry); else reg=${GST_REGISTRY_1_0:-}; fi; c2_registry_valid "$reg" || c2_refuse registry "GST_REGISTRY_1_0 must be an existing safe absolute path"; C2_REGISTRY=$reg',
+    'c2_payload || c2_tx_fail "payload: ${C2_PAYLOAD_FAIL:-one of four copies or loader traces failed}" payload',
+    'if [ "$OWNED" = 0 ]; then { echo "hardware_id=$HW"; echo "product_id=$PID"; echo "board_type=$BT"; echo "firmware=$FW"; echo "webos=$WOS"; echo "gstreamer=$GST"; echo "libgstlibav=$H_LIBAV"; echo "libgstisomp4=$H_ISO"; echo "libgstmatroska=$H_MKV"; echo "gstcool=$H_GC"; echo "registry=$reg"; echo "init_sha256=' + initHash + '"; echo "hook_sha256=' + hookHash + '"; } > "$C2_BASELINE.tmp" || c2_tx_fail "cannot write baseline" state; else "$C2_SED" "s/^init_sha256=.*/init_sha256=' + initHash + '/;s/^hook_sha256=.*/hook_sha256=' + hookHash + '/" "$C2_BASELINE" > "$C2_BASELINE.tmp" || c2_recovery_fail "cannot refresh generated-file baseline"; fi',
+    'base64 -d > "$C2_INIT.tmp" <<\'C2INIT\'', b64, 'C2INIT',
+    '[ "$?" -eq 0 ] && "$C2_CHMOD" 0755 "$C2_INIT.tmp" && [ "$(c2_file_hash "$C2_INIT.tmp")" = ' + c2Q(initHash) + ' ] || c2_tx_fail "cannot write exact init script" state',
+    'base64 -d > "$C2_HOOKSOURCE" <<\'C2HOOK\'', hookB64, 'C2HOOK',
+    '[ "$?" -eq 0 ] && "$C2_CHMOD" 0755 "$C2_HOOKSOURCE" && [ "$(c2_file_hash "$C2_HOOKSOURCE")" = ' + c2Q(hookHash) + ' ] || c2_tx_fail "cannot write exact hook guard" state',
+    '"$C2_MV" -f "$C2_INIT.tmp" "$C2_INIT" && "$C2_MV" -f "$C2_BASELINE.tmp" "$C2_BASELINE" || c2_tx_fail "cannot commit init or baseline" state',
+    'if [ "$OWNED" = 0 ]; then true > "$C2_OWNER" || c2_tx_fail "cannot write owner" state; printf "GST_REGISTRY_1_0=%s\\n" "$reg" > "$C2_ENV" || c2_tx_fail "cannot write registry config" state; fi',
+    '"$C2_MV" -f "$C2_HOOKSOURCE" "$C2_HOOK" && [ "$(c2_hook_kind)" = exact ] || c2_recovery_fail "cannot install exact hook guard"',
+    'true > "$C2_RECOVERY" || c2_recovery_fail "cannot write recovery marker"',
+    'c2_apply', 'killall starfish-media-pipeline 2>/dev/null || :', 'exit 0'
+  ]).join("\n");
+}
+
+function c2Disable(removeState, testOverrides) {
+  var c = c2Config(testOverrides);
+  return ['set -u'].concat(c2EngineLines(c), [
+    '[ -f "$C2_OWNER" ] || c2_refuse foreign "no app-owned C2 install"',
+    'c2_baseline_complete || c2_refuse drift "owner exists without complete baseline"',
+    'INIT_KIND=$(c2_init_kind); [ "$INIT_KIND" = exact ] || c2_refuse drift "C2 init content is foreign"',
+    'HOOK_KIND=$(c2_hook_kind); [ "$HOOK_KIND" != foreign ] || c2_refuse drift "C2 hook is foreign"',
+    'c2_inspect || c2_refuse foreign "$C2_INSPECT_REASON"',
+    (removeState ? 'c2_snapshot_state || c2_refuse foreign "dedicated C2 state is incomplete or contains unexpected entries or symlinks"' : ':'),
+    'true > "$C2_RECOVERY" || c2_refuse recovery "cannot write recovery marker"',
+    'c2_detach || c2_recovery_fail "detach incomplete"',
+    (removeState ? ':' : 'if [ "$HOOK_KIND" = exact ]; then "$C2_RM" -f "$C2_HOOK" && { [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ]; } || c2_recovery_fail "cannot remove exact hook"; fi'),
+    (removeState ? 'if ! c2_cleanup_state; then if c2_restore_snapshot; then c2_refuse recovery "checked C2 cleanup failed; exact ownership snapshot and hook were retained"; else c2_refuse recovery "checked C2 cleanup failed and ownership snapshot restoration failed"; fi; fi; if [ "$HOOK_KIND" = exact ]; then if ! { "$C2_RM" -f "$C2_HOOK" && [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ]; }; then if c2_restore_snapshot; then c2_refuse recovery "exact hook removal failed; ownership snapshot and hook were restored"; else c2_refuse recovery "exact hook removal and ownership snapshot restoration failed"; fi; fi; fi' : '"$C2_RM" -f "$C2_RECOVERY" || c2_refuse cleanup "cannot clear recovery marker"'),
+    // Remove takes the DTS:X switch's env file and library with it; Disable keeps them.
+    (removeState ? dtsxOffLines().join("\n") : ':'),
+    'killall starfish-media-pipeline 2>/dev/null || :', 'echo OK', 'exit 0'
+  ]).join("\n");
+}
+
+function c2StatusProbe(testOverrides) {
+  var c = c2Config(testOverrides);
+  return ['set -u'].concat(c2InspectorLines(c), [
+    'OWNER=0; [ -f "$C2_OWNER" ] && OWNER=1; BASELINE=0; c2_baseline_complete && BASELINE=1; RECOVERY=0; [ -f "$C2_RECOVERY" ] && RECOVERY=1',
+    'INSPECT=1; c2_inspect || INSPECT=0',
+    'ISO18_TARGET=0; [ -f "$C2_GSTTARGET/libgstisomp4_1_8.so" ] && ISO18_TARGET=1',
+    'NATIVE=0; c2_baseline_native && NATIVE=1',
+    'echo "OWNER=$OWNER"; echo "BASELINE=$BASELINE"; echo "RECOVERY=$RECOVERY"; echo "INIT=$C2_INIT_KIND"; echo "HOOK=$C2_HOOK_KIND"; echo "INSPECT=$INSPECT"; echo "REASON=$C2_INSPECT_REASON"; echo "NATIVE=$NATIVE"',
+    'echo "LIBAV=$C2_MOUNT_LIBAV"; echo "ISO=$C2_MOUNT_ISO"; echo "MKV=$C2_MOUNT_MKV"; echo "ISO18=$C2_MOUNT_ISO18"; echo "ISO18_TARGET=$ISO18_TARGET"; echo "TS=$C2_MOUNT_TS"; echo "CONFIG=$C2_MOUNT_CONFIG"; echo "REGISTRY=$C2_MOUNT_REGISTRY"'
+  ]).join("\n");
+}
+
+function c2StatusBindsComplete(kv) {
+  var iso18Complete = kv.ISO18_TARGET === "0" ? kv.ISO18 === "none" :
+    kv.ISO18_TARGET === "1" && kv.ISO18 === "owned";
+  var libavConfig = kv.NATIVE === "1" ? "none" : "owned";
+  return kv.LIBAV === libavConfig && kv.ISO === "owned" && kv.MKV === "owned" &&
+    iso18Complete && kv.CONFIG === libavConfig && kv.REGISTRY === "owned";
+}
+
+function c2SelfTest(testOverrides) {
+  var c = c2Config(testOverrides);
+  return ['set -u', APPBASE_PRELUDE].concat(c2InspectorLines(c), [
+    '[ -f "$C2_OWNER" ] && c2_baseline_complete || { echo "REFUSED=state"; echo "REASON=C2 self-test requires a complete app-owned baseline"; exit 0; }',
+    '[ ! -f "$C2_RECOVERY" ] || { echo "REFUSED=recovery"; echo "REASON=C2 recovery state is active"; exit 0; }',
+    '[ "$(c2_init_kind)" = exact ] && [ "$(c2_hook_kind)" = exact ] || { echo "REFUSED=drift"; echo "REASON=C2 init or hook content is not exact"; exit 0; }',
+    'c2_inspect || { echo "REFUSED=foreign"; echo "REASON=$C2_INSPECT_REASON"; exit 0; }',
+    'C2_WANT=owned; c2_baseline_native && C2_WANT=none',
+    '[ "$C2_MOUNT_LIBAV" = "$C2_WANT" ] && [ "$C2_MOUNT_ISO" = owned ] && [ "$C2_MOUNT_MKV" = owned ] && { [ ! -f "$C2_GSTTARGET/libgstisomp4_1_8.so" ] || [ "$C2_MOUNT_ISO18" = owned ]; } && [ "$C2_MOUNT_CONFIG" = "$C2_WANT" ] && [ "$C2_MOUNT_REGISTRY" = owned ] || { echo "REFUSED=inactive"; echo "REASON=C2 app-owned overrides are not fully active"; exit 0; }',
+    'OUT=/tmp/dtsenabler_c2.wav; F="' + PAYLOAD_TESTS + '/DTS-in-mp4.mp4"',
+    'export GST_REGISTRY_1_0="$C2_REGISTRY" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no',
+    // Native: LG's DSP decoders hang in a plain gst-launch pipeline (measured on a C5),
+    // so this proves only that the bound demuxers hand out DTS. "demux" in place of a
+    // byte count, because no audio was decoded.
+    'if [ "$C2_WANT" = none ]; then',
+    '  if timeout 60 gst-launch-1.0 -q filesrc location="$F" ! qtdemux ! audio/x-dts ! fakesink >/dev/null 2>&1; then echo "mp4=PASS:demux"; else echo "mp4=FAIL:demux"; fi',
+    '  if [ "$C2_MOUNT_TS" = owned ]; then',
+    '    for c in ts m2ts; do',
+    '      F="' + PAYLOAD_TESTS + '/DTS-HD-MA-5.1.$c"',
+    '      if timeout 60 gst-launch-1.0 -q filesrc location="$F" ! tsdemux ! audio/x-dts ! fakesink >/dev/null 2>&1; then echo "$c=PASS:demux"; else echo "$c=FAIL:demux"; fi',
+    '    done',
+    '  fi',
+    '  exit 0',
+    'fi',
+    'rm -f "$OUT"',
+    'timeout 60 gst-launch-1.0 -q filesrc location="$F" ! qtdemux name=d d. ! queue ! avdec_dca ! audioconvert ! wavenc ! filesink location="$OUT" >/dev/null 2>&1',
+    'SZ=$(stat -c%s "$OUT" 2>/dev/null || echo 0); rm -f "$OUT"; if [ "$SZ" -ge ' + TEST_WAV_MIN + ' ]; then echo "mp4=PASS:$SZ"; else echo "mp4=FAIL:$SZ"; fi',
+    // TS/M2TS only when our TS demuxer is actually bound; otherwise stay silent so
+    // the UI keeps showing "-" rather than a FAIL for a container this TV was never
+    // given. Same 5.1 DTS-HD MA samples the webOS-25 self-test uses.
+    'if [ "$C2_MOUNT_TS" = owned ]; then',
+    '  for c in ts m2ts; do',
+    '    F="' + PAYLOAD_TESTS + '/DTS-HD-MA-5.1.$c"',
+    '    rm -f "$OUT"',
+    '    timeout 60 gst-launch-1.0 -q filesrc location="$F" ! tsdemux name=d d. ! queue ! avdec_dca ! audioconvert ! wavenc ! filesink location="$OUT" >/dev/null 2>&1',
+    '    SZ=$(stat -c%s "$OUT" 2>/dev/null || echo 0); rm -f "$OUT"',
+    '    if [ "$SZ" -ge ' + TEST_WAV_MIN + ' ]; then echo "$c=PASS:$SZ"; else echo "$c=FAIL:$SZ"; fi',
+    '  done',
+    'fi',
+    'exit 0'
+  ]).join("\n");
+}
+
+module.exports = {
+  c2Config: c2Config,
+  c2Q: c2Q,
+  c2InspectorLines: c2InspectorLines,
+  c2Enable: c2Enable,
+  c2Disable: c2Disable,
+  c2StatusProbe: c2StatusProbe,
+  c2StatusBindsComplete: c2StatusBindsComplete,
+  c2SelfTest: c2SelfTest
+};

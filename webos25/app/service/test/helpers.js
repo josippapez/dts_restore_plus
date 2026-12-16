@@ -6,30 +6,14 @@ var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var vm = require("node:vm");
 var spawnSync = require("node:child_process").spawnSync;
 
+var serviceLoader = require("./service-loader");
+
 var ROOT = path.resolve(__dirname, "..", "..", "..", "..");
-var SERVICE = path.join(ROOT, "webos25/app/service/service.js");
+var SERVICE = serviceLoader.SERVICE;
 
 function loadService(mocks) {
-  var source = fs.readFileSync(SERVICE, "utf8") + "\nmodule.exports = {" +
-    "compatVerdict: compatVerdict, isKnownProfile: isKnownProfile," +
-    "c2OwnerRoute: c2OwnerRoute," +
-    "c2Config: c2Config, c2InitScriptBody: c2InitScriptBody," +
-    "c2Enable: c2Enable, c2Disable: c2Disable, c2StatusProbe: c2StatusProbe," +
-    "c2StatusBindsComplete: c2StatusBindsComplete, c2SelfTest: c2SelfTest," +
-    "DETECT_PROBE: DETECT_PROBE, w25AppDtsSteps: w25AppDtsSteps, w25InitScriptBody: w25InitScriptBody," +
-    "w25PtReceiver: w25PtReceiver, w25HdOutput: w25HdOutput, w25PassthroughSteps: w25PassthroughSteps, w25MultichSteps: w25MultichSteps, w25RxPlaysDtshdSteps: w25RxPlaysDtshdSteps, w25Enable: w25Enable," +
-    "w25HdReadinessSteps: w25HdReadinessSteps, w25HdReason: w25HdReason, w25RouteLogSteps: w25RouteLogSteps, reportSteps: reportSteps, shareReportSteps: shareReportSteps," +
-    "w25Disable: w25Disable, w25Uninstall: w25Uninstall, dtsxSteps: dtsxSteps," +
-    "w25KmodReason: w25KmodReason, KeepAlive: KeepAlive, rootExec: rootExec," +
-    "compareVersions: compareVersions, w25StatusProbe: w25StatusProbe, cxStatusProbe: cxStatusProbe," +
-    "cxInitScriptBody: cxInitScriptBody, cxEnable: cxEnable, c1PtReceiver: c1PtReceiver, c1PassthroughSteps: c1PassthroughSteps, c1WatcherStop: c1WatcherStop," +
-    "c1TrueHdSteps: c1TrueHdSteps, hd44Steps: hd44Steps, hd44RefreshSteps: hd44RefreshSteps, hd44HbrSteps: hd44HbrSteps, cxDisable: cxDisable, cxUninstall: cxUninstall," +
-    "constants: {C2: PROFILE_C2," +
-    "sets: C2_EXPECTED_SETS, matchSet: c2MatchSet," +
-    "libav: C2_EXPECTED_SETS[0].libav, iso: C2_EXPECTED_SETS[0].iso, mkv: C2_EXPECTED_SETS[0].mkv}};";
   var handlers = {};
   // bus.replies: what the service's Luna calls get back, in order. bus.keepAlive: what the
   // service hands webos-service to count its calls.
@@ -42,18 +26,30 @@ function loadService(mocks) {
       callback({payload: bus.replies.shift() || {returnValue: true, stdoutString: "", stderrString: ""}});
     };
   };
-  var context = {
-    require: function (name) { return name === "webos-service" ? FakeService : require(name); },
-    module: {exports: {}}, exports: {}, Buffer: Buffer, console: console,
-    // The service's 30 s idle exit must neither hold a test file open nor end it.
-    setTimeout: function (fn, ms) { var t = setTimeout(fn, ms); t.unref(); return t; },
-    clearTimeout: clearTimeout, process: {exit: function () {}}
+  var loaded = serviceLoader.loadService(FakeService);
+  var get = loaded.get;
+  var exported = {
+    compatVerdict: get("compatVerdict"), isKnownProfile: get("isKnownProfile"),
+    c2OwnerRoute: get("c2OwnerRoute"),
+    c2Config: get("c2Config"), c2InitScriptBody: get("c2InitScriptBody"),
+    c2Enable: get("c2Enable"), c2Disable: get("c2Disable"), c2StatusProbe: get("c2StatusProbe"),
+    c2StatusBindsComplete: get("c2StatusBindsComplete"), c2SelfTest: get("c2SelfTest"),
+    DETECT_PROBE: get("DETECT_PROBE"), w25AppDtsSteps: get("w25AppDtsSteps"), w25InitScriptBody: get("w25InitScriptBody"),
+    w25PtReceiver: get("w25PtReceiver"), w25HdOutput: get("w25HdOutput"), w25PassthroughSteps: get("w25PassthroughSteps"), w25MultichSteps: get("w25MultichSteps"), w25RxPlaysDtshdSteps: get("w25RxPlaysDtshdSteps"), w25Enable: get("w25Enable"),
+    w25HdReadinessSteps: get("w25HdReadinessSteps"), w25HdReason: get("w25HdReason"), w25RouteLogSteps: get("w25RouteLogSteps"), reportSteps: get("reportSteps"), shareReportSteps: get("shareReportSteps"),
+    w25Disable: get("w25Disable"), w25Uninstall: get("w25Uninstall"), dtsxSteps: get("dtsxSteps"),
+    w25KmodReason: get("w25KmodReason"), KeepAlive: get("KeepAlive"), rootExec: get("rootExec"),
+    compareVersions: get("compareVersions"), w25StatusProbe: get("w25StatusProbe"), cxStatusProbe: get("cxStatusProbe"),
+    cxInitScriptBody: get("cxInitScriptBody"), cxEnable: get("cxEnable"), c1PtReceiver: get("c1PtReceiver"), c1PassthroughSteps: get("c1PassthroughSteps"), c1WatcherStop: get("c1WatcherStop"),
+    c1TrueHdSteps: get("c1TrueHdSteps"), hd44Steps: get("hd44Steps"), hd44RefreshSteps: get("hd44RefreshSteps"), hd44HbrSteps: get("hd44HbrSteps"), cxDisable: get("cxDisable"), cxUninstall: get("cxUninstall"),
+    constants: {C2: get("PROFILE_C2"),
+    sets: get("C2_EXPECTED_SETS"), matchSet: get("c2MatchSet"),
+    libav: get("C2_EXPECTED_SETS")[0].libav, iso: get("C2_EXPECTED_SETS")[0].iso, mkv: get("C2_EXPECTED_SETS")[0].mkv}
   };
-  vm.runInNewContext(source, context, {filename: SERVICE});
-  Object.keys(mocks || {}).forEach(function (name) { context[name] = mocks[name]; });
-  context.module.exports.handlers = handlers;
-  context.module.exports.bus = bus;
-  return context.module.exports;
+  Object.keys(mocks || {}).forEach(function (name) { loaded.mock(name, mocks[name]); });
+  exported.handlers = handlers;
+  exported.bus = bus;
+  return exported;
 }
 
 var service = loadService();
@@ -161,4 +157,4 @@ function initFn(name) {
   return fn.slice(0, fn.indexOf("}") + 1).join("\n");
 }
 
-module.exports = {ROOT, SERVICE, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};
+module.exports = {ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};
