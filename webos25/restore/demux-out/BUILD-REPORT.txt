@@ -347,9 +347,29 @@ earlier parser of this section had SHA-256
 7bd9362e534553f3576408e7dcf5814d479d97b5b58a512afdf1a5e046462f8c (286520 bytes);
 the four container demuxers rebuilt byte-identically with this change.
 
+On-device validation (LG C2 OLED48C24LA, firmware 43.22.27, app 2.99.5)
+-----------------------------------------------------------------------
+This parser, SHA-256 f53bbdf4f1388d57ebe527b03fd4ea75d0ed7fed063830fd4fd3ff4079bfb42d,
+replaced the app's own and was bound after a restart, with /run/dts25/p7-dv
+written. App 2.99.6 and 2.99.7 do not change the demuxers, the parser bind or
+p7-dv. LG's Media Player opens local files only from USB, so it was launched
+with each clip's URL, served from the TV's internal storage on 127.0.0.1. For
+every clip, and in Moonfin, the TV reported the expected dynamic range (Dolby
+Vision, HDR or SDR) and the playing pipeline had this parser mapped.
+
+  - P7 FEL first after a restart: the AVS Forum FEL test clip (MKV) played to
+    the end with no colour flashes. A slight colour shift remains at 0:26 and
+    about 0:42, also seen with our earlier local build of this change.
+  - P7 FEL after P5, P8.1 and P7 MEL, in MKV and in MP4 (base and enhancement
+    layer in one track); that full-frame MP4 right after a P7 title with
+    letterbox offsets; H.264 SDR, HEVC HDR10, Dolby Vision P5 (MP4) and P8.1
+    (MKV): each started in the expected mode.
+  - Moonfin (Jellyfin, direct play): a P8.1 HEVC episode in Dolby Vision and
+    an AV1 HDR10 film in HDR, both with sound. YouTube in 4K played normally.
+
 On-device validation (LG G3, firmware 33.31.68, local test IPK 2.7.80)
 -----------------------------------------------------------------
-The test IPK contained the exact rebuilt parser with the SHA-256 above.
+The test IPK contained the parser with SHA-256 7bd9362e534553f3576408e7dcf5814d479d97b5b58a512afdf1a5e046462f8c.
 The owner reported successful playback in the following cases:
 
   - P7 FEL after a cold boot.
