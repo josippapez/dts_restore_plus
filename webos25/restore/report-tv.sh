@@ -232,7 +232,7 @@ for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
-for f in passthrough passthrough-hd multich rx-plays-dtshd appdts.enabled; do
+for f in passthrough passthrough-hd try-untested-sink multich rx-plays-dtshd appdts.enabled; do
   [ -e "$D/$f" ] && echo "optin_$f=on" || echo "optin_$f=off"
 done
 sound_output() {
@@ -393,6 +393,7 @@ if [ -d "$D/4.4" ] || [ -f /var/lib/webosbrew/dtsenabler/hd-4.4.log ]; then
   echo
   echo "--- webOS 6 DTS-HD ---"
   echo "files: $(ls "$D/4.4" 2>/dev/null | tr '\n' ' ')"
+  [ -e "$D/4.4/try-untested-libs" ] && echo "optin_try-untested-libs=on" || echo "optin_try-untested-libs=off"
   tail -n 40 /var/lib/webosbrew/dtsenabler/hd-4.4.log 2>/dev/null
 fi
 

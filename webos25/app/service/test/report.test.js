@@ -137,3 +137,27 @@ test("the report server refuses to start without a proper token", function () {
     [path.join(SERVICE_DIR, "report-server.js"), os.tmpdir(), "short", "8799", "1000"], { encoding: "utf8" });
   assert.strictEqual(r.status, 2);
 });
+
+// A tester's report must show when DTS-HD ran past a tested list.
+test("the full report lists the Try anyway markers for an untested LG sink and untested C1 libraries", function () {
+  var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+  var from = src.indexOf("for f in passthrough passthrough-hd");
+  var loop = src.slice(from, src.indexOf("\ndone\n", from) + 6);
+  var c1 = src.split("\n").filter(function (l) { return l.indexOf('"$D/4.4/try-untested-libs"') !== -1; });
+  assert.ok(from !== -1 && c1.length === 1);
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-try-"));
+  try {
+    var script = ['D="' + dir + '"', loop, c1[0]].join("\n");
+    var r = h.sh(script);
+    assert.match(r.stdout, /^optin_try-untested-sink=off$/m);
+    assert.match(r.stdout, /^optin_try-untested-libs=off$/m);
+    h.write(path.join(dir, "try-untested-sink"), "");
+    h.write(path.join(dir, "4.4/try-untested-libs"), "");
+    r = h.sh(script);
+    assert.match(r.stdout, /^optin_try-untested-sink=on$/m);
+    assert.match(r.stdout, /^optin_try-untested-libs=on$/m);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+  // The same files the app writes.
+  assert.ok(h.service.w25PassthroughSteps(true, true, false, true).includes(': > "/var/lib/webosbrew/dts25/try-untested-sink"'));
+  assert.ok(h.service.hd44Steps(true, true).includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
+});

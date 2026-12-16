@@ -463,6 +463,35 @@ test("webOS 25 DTS-HD from Off turns passthrough on first", async function () {
   assert.strictEqual(page.els.toast.textContent, "ok");
 });
 
+test("webOS 25 DTS-HD on an untested LG sink: the note says why, two presses send the opt-in", async function () {
+  var page = await render(Object.assign(fx("w25-c5"), { passthroughSinkOk: false }));
+  assert.strictEqual(page.els["rxTile-dtshd"].disabled, false);
+  assert.strictEqual(page.els["rxNote-dtshd"].textContent, "This TV's LG audio sink build is not on the tested list. Press twice to try it at your own risk.");
+  assert.strictEqual(page.els["rxNote-dtshd"].className, "tile__note tile__note--warn");
+  await click(page, "rxTile-dtshd");
+  assert.deepStrictEqual(serviceCalls(page), []);
+  assert.strictEqual(page.els["rxNote-dtshd"].textContent, "Press again to try it on a TV nobody has tested");
+  await click(page, "rxTile-dtshd");
+  assert.deepStrictEqual(serviceCalls(page), [
+    'setPassthrough {"enabled":true}', 'setPassthrough {"enabled":true,"hd":true,"tryUntestedSink":true}']);
+  // While it is tried, the choice says so in the warning style.
+  var on = await render(Object.assign(fx("w25-c5"), { passthroughRequested: true, passthroughHdRequested: true,
+    passthroughOutput: "external_arc passThrough", passthroughHdReady: true, passthroughSinkOk: false, passthroughSinkForced: true }));
+  assert.strictEqual(on.els["rxTile-dtshd"].attrs["aria-checked"], "true");
+  assert.strictEqual(on.els["rxNote-dtshd"].textContent, "Trying it: not tested on this TV.");
+  assert.strictEqual(on.els["rxNote-dtshd"].className, "tile__note tile__note--warn");
+});
+
+test("C1 DTS-HD on untested LG libraries: two presses send the opt-in", async function () {
+  var page = await render(Object.assign(fx("c1-03.21.05"), { hd44Available: true, hd44Match: false }));
+  assert.strictEqual(page.els["rxTile-dtshd"].disabled, false);
+  assert.strictEqual(page.els["rxNote-dtshd"].textContent, "This TV's LG audio libraries are not on the tested list. Press twice to try it at your own risk.");
+  await click(page, "rxTile-dtshd");
+  assert.deepStrictEqual(serviceCalls(page), []);
+  await click(page, "rxTile-dtshd");
+  assert.deepStrictEqual(serviceCalls(page), ['setHd44Passthrough {"enabled":true,"tryUntested":true}']);
+});
+
 test("the report screen asks the service for this TV's profile and fills the rows", async function () {
   var page = await render(fx("c1-03.21.05"));
   await click(page, "btnRxReport");

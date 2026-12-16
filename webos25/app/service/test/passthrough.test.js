@@ -742,3 +742,103 @@ test("the receiver log shows the last 80 route log lines and nothing else", func
   assert.strictEqual(r.status, 0);
   assert.strictEqual(r.stdout, "");
 });
+
+/* Try anyway on an LG sink build that is not on the tested list: the boot script writes
+ * sink-ok for it while the user's marker is there, and nothing else reads the marker. */
+test("w25_pt_start takes an untested LG sink only with the Try anyway marker", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-sink-try-"));
+  try {
+    var runDir = path.join(dir, "run"), marker = path.join(dir, "try-untested-sink"), log = path.join(dir, "log");
+    var bin = path.join(dir, "bin");
+    exe(path.join(bin, "sha256sum"), '[ -n "$HASH" ] || exit 1; echo "$HASH  $1"');
+    exe(path.join(bin, "busybox"), "exit 1");
+    var script = [
+      'PT_RUN="' + runDir + '"', 'PT_PID="' + runDir + '/watcher.pid"', 'PT_SINK_TRY="' + marker + '"',
+      "w25_pt_wanted() { true; }", 'w25_log() { echo "$*" >> "' + log + '"; }',
+      // Native ES is the exact tested C2 build's: a forced sink must never reach it.
+      "w25_native_es() { true; }", "w25_pt_watch() { :; }",
+      initFn("w25_pt_sink_verified"), initFn("w25_pt_start"), "w25_pt_start"
+    ].join("\n");
+    function start(hash) {
+      fs.rmSync(log, {force: true});
+      var r = sh(script, {PATH: bin + ":" + process.env.PATH, HASH: hash});
+      assert.strictEqual(r.status, 0, r.stderr);
+      return [fs.existsSync(path.join(runDir, "sink-ok")), fs.existsSync(path.join(runDir, "native-es")),
+        fs.existsSync(log) ? fs.readFileSync(log, "utf8") : ""];
+    }
+    var untested = "a".repeat(64), tested = "90dba3ef32704ce4096bf1e6045d2879d0c2192d507bc04d1e8e98437f420a43";
+    var r = start(untested);
+    assert.deepStrictEqual(r.slice(0, 2), [false, false]);
+    assert.match(r[2], /HD refused: untested LG sink build/);
+    write(marker, "");
+    r = start(untested);
+    assert.deepStrictEqual(r.slice(0, 2), [true, false], "the user's Try anyway");
+    assert.match(r[2], /HD tried anyway: untested LG sink build \(a{64}\)/);
+    assert.deepStrictEqual(start("").slice(0, 2), [false, false], "no sink to hash: nothing to try");
+    assert.deepStrictEqual(start(tested).slice(0, 2), [true, true], "a tested sink is unchanged");
+    fs.unlinkSync(marker);
+    assert.deepStrictEqual(start(untested).slice(0, 2), [false, false], "marker gone: refused again");
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+  // Only the sink list reads it: the kernel module's refusal, the stand-down and the gate do not.
+  var body = service.w25InitScriptBody();
+  assert.strictEqual(body.split("$PT_SINK_TRY").length - 1, 1, "read in one place");
+  assert.ok(initFn("w25_pt_start").includes('[ -f "$PT_SINK_TRY" ]'));
+  assert.ok(body.includes("PT_SINK_TRY=/var/lib/webosbrew/dts25/try-untested-sink\n"));
+  assert.strictEqual(fs.readFileSync(path.join(ROOT, "webos25/restore/init_dts25.sh"), "utf8").split("$PT_SINK_TRY").length - 1, 1);
+});
+
+test("DTS-HD's second press writes the sink marker before the watcher starts; DTS-HD off removes it", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-sink-try-steps-"));
+  var marker = path.join(dir, "try-untested-sink");
+  try {
+    var bin = path.join(dir, "bin"), calls = path.join(dir, "calls");
+    exe(path.join(bin, "setsid"), '[ -f "' + marker + '" ] && echo "start with marker" >> "' + calls + '" || echo start >> "' + calls + '"\n' +
+      'echo "1 external_arc passThrough" > "' + dir + '/sound-output"');
+    exe(path.join(bin, "sh"), 'echo "${W25_PT:-other}" >> "' + calls + '"');
+    exe(path.join(bin, "base64"), "cat");
+    exe(path.join(bin, "uname"), "echo 5.4.268-329.ptl4tv.5");
+    exe(path.join(dir, "lgroute-control"), "exit 0");
+    write(path.join(dir, "hdmi/earc-route-load.sh"), "");
+    write(path.join(dir, "sound-output"), "1 external_arc passThrough\n");
+    var steps = function (on, hd, trySink) {
+      var r = spawnSync("/bin/sh", ["-c", service.w25PassthroughSteps(on, hd, false, trySink)
+        .split("/var/lib/webosbrew/dts25").join(dir).split("/run/dts25").join(dir)],
+        {encoding: "utf8", env: Object.assign({}, process.env, {PATH: bin + ":" + process.env.PATH})});
+      assert.match(r.stdout, /^OK$/m, r.stdout + r.stderr);
+      var l = fs.readFileSync(calls, "utf8").trim().split("\n");
+      fs.rmSync(calls);
+      return l;
+    };
+    assert.deepStrictEqual(steps(true, true, true), ["other", "stop", "start with marker"], "the watcher starts with it");
+    assert.ok(fs.existsSync(path.join(dir, "passthrough-hd")) && fs.existsSync(marker));
+    steps(true, undefined);
+    assert.ok(fs.existsSync(marker), "passthrough alone leaves DTS-HD's choice alone");
+    steps(true, false);
+    assert.ok(!fs.existsSync(marker), "DTS-HD off");
+    steps(true, true, true);
+    steps(false, false);
+    assert.ok(!fs.existsSync(marker), "Off");
+    steps(true, true, true);
+    assert.deepStrictEqual(steps(true, true), ["other", "stop", "start"], "a press without Try anyway drops an old one");
+    assert.ok(!fs.existsSync(marker));
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test("setPassthrough passes the sink opt-in to the steps, and status reports it in effect", async function () {
+  var ran = [];
+  var m = loadService({
+    detectProfile: function () { return Promise.resolve({profile: "webos25-armel-gst124", probes: {}}); },
+    rootExec: function (cmd) { ran.push(cmd); return Promise.resolve({stdout: "OK\n", stderr: ""}); },
+    logActionResult: function () {}
+  });
+  var call = function (payload) { return new Promise(function (resolve) { m.handlers.setPassthrough({payload: payload, respond: resolve}); }); };
+  await call({enabled: true, hd: true, tryUntestedSink: true});
+  await call({enabled: true, hd: true});
+  assert.ok(ran[0].includes(': > "/var/lib/webosbrew/dts25/try-untested-sink"'));
+  assert.ok(!ran[1].includes(': > "/var/lib/webosbrew/dts25/try-untested-sink"'));
+  assert.ok(ran[1].includes('rm -f "/var/lib/webosbrew/dts25/try-untested-sink"'));
+});

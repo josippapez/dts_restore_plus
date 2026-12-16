@@ -15,6 +15,8 @@
   var EARC_PT = "external_arc passThrough";
 
   var TURN_ON_FIRST = "Turn on DTS first.";
+  var TRY_RISK = " Press twice to try it at your own risk.";
+  var TRYING = "Trying it: not tested on this TV.";
 
   var HOW_TO = "On the remote: Settings > Sound > Advanced Settings > Digital Sound Output > " +
     "Pass Through. It is only listed while the receiver is the sound output.";
@@ -150,11 +152,11 @@
       if (!s.passthroughHdReady && s.passthroughHdReason) {
         hd.note = s.passthroughHdReason;
         hd.noteKind = "warn";
+      } else if (s.passthroughSinkForced) {
+        hd.note = TRYING; hd.noteKind = "warn";
       }
     } else if (s.kmodRefusal && !s.kmodCanTry) {
       hd.disabled = true; hd.note = s.kmodRefusal; hd.noteKind = "warn";
-    } else if (s.passthroughSinkOk === false) {
-      hd.disabled = true; hd.note = "This TV's LG audio sink build is not on the tested list."; hd.noteKind = "warn";
     } else if (!s.active) {
       hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
     } else if (o.where === "optical") {
@@ -163,9 +165,13 @@
       hd.disabled = true; hd.note = "Needs an eARC receiver as the sound output."; hd.noteKind = "warn";
     } else if (o.where === "arc" && o.mode !== "passThrough") {
       hd.disabled = true; hd.note = "Needs Digital Sound Output on Pass Through."; hd.noteKind = "warn";
+    } else if (s.passthroughSinkOk === false) {
+      // The settings above come first: an untested kernel or LG sink build is a blocker the user may accept.
+      hd.note = (s.kmodCanTry ? "This TV's kernel and LG audio sink build are not on the tested list."
+        : "This TV's LG audio sink build is not on the tested list.") + TRY_RISK;
+      hd.noteKind = "warn";
     } else if (s.kmodCanTry) {
-      // The settings above come first: an untested kernel is the one blocker the user may accept.
-      hd.note = "Not tested on this TV yet. Press twice to try it at your own risk."; hd.noteKind = "warn";
+      hd.note = "Not tested on this TV yet." + TRY_RISK; hd.noteKind = "warn";
     }
     return [off, dts, hd];
   }
@@ -186,9 +192,10 @@
     } else if (!enabled && ch !== "dtshd") {
       hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
     } else if (s.hd44Match === false && ch !== "dtshd") {
-      hd.disabled = true;
-      hd.note = "This TV's LG audio libraries are not on the tested list, so the receiver would get plain DTS.";
+      hd.note = "This TV's LG audio libraries are not on the tested list." + TRY_RISK;
       hd.noteKind = "warn";
+    } else if (ch === "dtshd" && s.hd44Forced) {
+      hd.note = TRYING; hd.noteKind = "warn";
     } else {
       hd.note = "Most 96/24 tracks go out as DTS. Loads a kernel module that stays until the TV restarts.";
     }
@@ -472,18 +479,22 @@
       if (to === "off") return { steps: [{ method: "setPassthrough", params: { enabled: false, hd: false } }], arm: "" };
       if (to === "dts") return { steps: [{ method: "setPassthrough", params: { enabled: true, hd: false } }], arm: "" };
       if (to === "dtshd") {
-        var hdOn = { method: "setPassthrough", params: s.kmodCanTry
-          ? { enabled: true, hd: true, tryUnverified: true } : { enabled: true, hd: true } };
+        var hdOn = { method: "setPassthrough", params: { enabled: true, hd: true } };
+        if (s.kmodCanTry) hdOn.params.tryUnverified = true;
+        if (s.passthroughSinkOk === false) hdOn.params.tryUntestedSink = true;
         // The DTS-HD call reads the sound output, which only the passthrough watcher writes.
         return { steps: s.passthroughRequested ? [hdOn] : [{ method: "setPassthrough", params: { enabled: true } }, hdOn],
-          arm: s.kmodCanTry ? "Press again to load it on a TV nobody has tested" : "" };
+          arm: s.kmodCanTry ? "Press again to load it on a TV nobody has tested"
+            : s.passthroughSinkOk === false ? "Press again to try it on a TV nobody has tested" : "" };
       }
     }
     if (k === "c1") {
       var steps = [];
       if (to === "dtshd") {
-        return { steps: [{ method: "setHd44Passthrough", params: { enabled: true } }],
-          arm: "Press again: the kernel module stays until restart" };
+        var untested = s.hd44Match === false;
+        return { steps: [{ method: "setHd44Passthrough", params: untested ? { enabled: true, tryUntested: true } : { enabled: true } }],
+          arm: untested ? "Press again to try it. The kernel module stays until restart"
+            : "Press again: the kernel module stays until restart" };
       }
       if (s.hd44Requested) steps.push({ method: "setHd44Passthrough", params: { enabled: false } });
       if (to === "dts" && !s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: true } });
@@ -633,6 +644,9 @@
       ["Sending", choiceLabel(s, choiceOf(s)), null],
       ["Sound output", outputLabel(outputOf(s)), null]
     ];
+    // Testers' reports must say when DTS-HD runs past a tested list.
+    if (s.passthroughSinkForced) rows.push(["Tried anyway", "DTS-HD on an untested LG audio sink build", "warn"]);
+    if (s.hd44Forced) rows.push(["Tried anyway", "DTS-HD on untested LG audio libraries", "warn"]);
     var at = "";
     codecsFor(s).forEach(function (c) {
       rows.push(testRow(s, c, tests[c.id]));

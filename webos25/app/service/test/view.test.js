@@ -358,11 +358,54 @@ test("with DTS off, the webOS 25 choices that send it, the volume and the app sw
   assert.deepStrictEqual([stuck.checked, stuck.disabled, stuck.note], [true, false, ""]);
 });
 
-test("DTS-HD is greyed when the sink build is untested, and the output read while the watcher is off applies", function () {
+var SINK_TRY = "This TV's LG audio sink build is not on the tested list. Press twice to try it at your own risk.";
+
+test("an untested LG sink build: DTS-HD takes two presses and says why, after the TV settings", function () {
   var base = with_(fx("w25-c5"), { passthroughRequested: false });
   assert.strictEqual(tile(V.receiver(base), "dtshd").disabled, false);
-  var sink = tile(V.receiver(with_(base, { passthroughSinkOk: false })), "dtshd");
-  assert.deepStrictEqual([sink.disabled, sink.note], [true, "This TV's LG audio sink build is not on the tested list."]);
+  var untested = with_(base, { passthroughSinkOk: false });
+  var sink = tile(V.receiver(untested), "dtshd");
+  assert.deepStrictEqual([sink.disabled, sink.note, sink.noteKind], [false, SINK_TRY, "warn"]);
+  // The second press carries the opt-in on the DTS-HD step only, and no kernel opt-in.
+  var plan = V.planChoice(untested, "dtshd");
+  assert.deepStrictEqual(plan.steps.map(function (st) { return st.params; }),
+    [{ enabled: true }, { enabled: true, hd: true, tryUntestedSink: true }]);
+  assert.strictEqual(plan.arm, "Press again to try it on a TV nobody has tested");
+  assert.deepStrictEqual(V.planChoice(base, "dtshd").steps[1].params, { enabled: true, hd: true }, "a tested sink: no opt-in");
+  // A TV setting or DTS being off is named first: those are not the user's to accept.
+  [[{ soundOutputNow: "external_optical passThrough" }, "Needs eARC. Optical carries only the DTS core."],
+   [{ soundOutputNow: "external_arc auto" }, "Needs Digital Sound Output on Pass Through."],
+   [{ active: false }, TURN_ON]].forEach(function (c) {
+    var t = tile(V.receiver(with_(untested, c[0])), "dtshd");
+    assert.deepStrictEqual([t.disabled, t.note], [true, c[1]], JSON.stringify(c[0]));
+  });
+  // A kernel the module refuses outright stays greyed whatever the sink.
+  var signed = tile(V.receiver(with_(untested, { kmodRefusal: "This TV only loads kernel modules signed by LG." })), "dtshd");
+  assert.deepStrictEqual([signed.disabled, signed.note], [true, "This TV only loads kernel modules signed by LG."]);
+  // An untested kernel too: one note for both, and both opt-ins on the second press.
+  var both = with_(fx("w25-kmod-untested"), { passthroughSinkOk: false });
+  assert.deepStrictEqual([tile(V.receiver(both), "dtshd").disabled, tile(V.receiver(both), "dtshd").note],
+    [false, "This TV's kernel and LG audio sink build are not on the tested list. Press twice to try it at your own risk."]);
+  assert.deepStrictEqual(V.planChoice(both, "dtshd").steps[0].params, { enabled: true, hd: true, tryUnverified: true, tryUntestedSink: true });
+});
+
+test("DTS-HD tried on an untested LG sink says so on the choice, and the report lists it", function () {
+  var on = with_(fx("w25-c5"), { passthroughRequested: true, passthroughHdRequested: true, passthroughOutput: "external_arc passThrough",
+    passthroughToReceiver: true, passthroughHdReady: true, passthroughSinkOk: false, passthroughSinkForced: true });
+  var t = tile(V.receiver(on), "dtshd");
+  assert.deepStrictEqual([V.receiver(on).choice, t.disabled, t.note, t.noteKind], ["dtshd", false, "Trying it: not tested on this TV.", "warn"]);
+  // Not ready yet: the reason it is not is the more useful note.
+  var waiting = tile(V.receiver(with_(on, { passthroughHdReady: false, passthroughHdReason: "The DTS-HD kernel module is not loaded. Open the receiver log." })), "dtshd");
+  assert.strictEqual(waiting.note, "The DTS-HD kernel module is not loaded. Open the receiver log.");
+  assert.strictEqual(tile(V.receiver(with_(on, { passthroughSinkForced: false })), "dtshd").note, "");
+  var row = V.reportRows(on, {}).what.filter(function (r) { return r[0] === "Tried anyway"; });
+  assert.deepStrictEqual(row, [["Tried anyway", "DTS-HD on an untested LG audio sink build", "warn"]]);
+  assert.match(V.reportText(V.reportRows(on, {})), /\nTried anyway: DTS-HD on an untested LG audio sink build\n/);
+  assert.strictEqual(V.reportRows(fx("w25-c5"), {}).what.filter(function (r) { return r[0] === "Tried anyway"; }).length, 0);
+});
+
+test("the output read while the watcher is off applies to DTS-HD", function () {
+  var base = with_(fx("w25-c5"), { passthroughRequested: false });
   [["external_optical passThrough", "Needs eARC. Optical carries only the DTS core."],
    ["external_arc auto", "Needs Digital Sound Output on Pass Through."],
    ["tv_speaker passThrough", "Needs an eARC receiver as the sound output."]].forEach(function (c) {
@@ -383,9 +426,25 @@ test("a C1 offers DTS and DTS-HD only once Enable has run, and DTS-HD only on an
   var staged = V.receiver(with_(fresh, { hookInstalled: true, payloadStaged: true }));
   assert.deepStrictEqual([tile(staged, "dts").disabled, tile(staged, "dtshd").disabled], [false, false]);
   var other = tile(V.receiver(with_(fresh, { hookInstalled: true, payloadStaged: true, hd44Match: false })), "dtshd");
-  assert.deepStrictEqual([other.disabled, other.note],
-    [true, "This TV's LG audio libraries are not on the tested list, so the receiver would get plain DTS."]);
+  assert.deepStrictEqual([other.disabled, other.note, other.noteKind],
+    [false, "This TV's LG audio libraries are not on the tested list. Press twice to try it at your own risk.", "warn"]);
   assert.strictEqual(tile(V.receiver(with_(fresh, { hookInstalled: true, payloadStaged: true, hd44Match: false })), "dts").disabled, false);
+});
+
+test("a C1 on untested LG libraries can try DTS-HD, and says so while it does", function () {
+  var dts = with_(fx("c1-03.53.45-hd44"), { hd44Requested: false, hd44Match: false, hd44Ddp: false });
+  var plan = V.planChoice(dts, "dtshd");
+  assert.deepStrictEqual(plan.steps, [{ method: "setHd44Passthrough", params: { enabled: true, tryUntested: true } }]);
+  assert.strictEqual(plan.arm, "Press again to try it. The kernel module stays until restart");
+  assert.deepStrictEqual(V.planChoice(with_(dts, { hd44Match: true }), "dtshd").steps[0].params, { enabled: true }, "analysed: no opt-in");
+  var on = with_(fx("c1-03.53.45-hd44"), { hd44Match: false, hd44Forced: true });
+  var t = tile(V.receiver(on), "dtshd");
+  assert.deepStrictEqual([t.disabled, t.note, t.noteKind], [false, "Trying it: not tested on this TV.", "warn"]);
+  assert.deepStrictEqual(V.reportRows(on, {}).what.filter(function (r) { return r[0] === "Tried anyway"; }),
+    [["Tried anyway", "DTS-HD on untested LG audio libraries", "warn"]]);
+  // An untested firmware is not the user's to accept: its kernel module patches LG's kernel code.
+  var fw = tile(V.receiver(with_(fx("c1-03.21.05"), { hd44Match: false })), "dtshd");
+  assert.deepStrictEqual([fw.disabled, fw.note], [true, "Not tested on firmware 03.21.05 yet."]);
 });
 
 test("full-rate DTS-HD needs the kernel module and a decoder build that gets DTS-HD", function () {

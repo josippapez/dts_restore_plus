@@ -153,7 +153,9 @@ EXPECT_GST=1.24
 #   80 verified set for the C4 OLED77C4PUA on 33.31.69.
 #   81 w25_pt_sink_verified moved into the compat block, so the app can tell an untested
 #      LG audio sink before DTS-HD is pressed.
-W25_GATE_VERSION=81
+#   82 try-untested-sink: the user's Try anyway writes sink-ok for an LG sink build
+#      that is not on the tested list.
+W25_GATE_VERSION=82
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -300,6 +302,9 @@ PT_FLAG=/var/lib/webosbrew/dts25/passthrough
 MC_FLAG=/var/lib/webosbrew/dts25/multich
 w25_pt_wanted() { [ -f "$PT_FLAG" ] || [ -f "$MC_FLAG" ]; }
 HD_FLAG=/var/lib/webosbrew/dts25/passthrough-hd
+# The app's Try anyway for DTS-HD on an LG sink build that is not on the tested list.
+# It lifts only that list, in w25_pt_start. The kernel module keeps its own checks.
+PT_SINK_TRY=/var/lib/webosbrew/dts25/try-untested-sink
 KMOD_DIR=/var/lib/webosbrew/dts25/hdmi
 KMOD_OUT=/run/dts25/hdmi-watch.out
 KMOD_MODULE=/sys/module/earc_route
@@ -1093,6 +1098,9 @@ w25_pt_start() {
   if w25_pt_sink_verified "${SINK_SHA%% *}"; then
     : > "$PT_RUN/sink-ok"
     if w25_native_es "${SINK_SHA%% *}"; then : > "$PT_RUN/native-es"; fi
+  elif [ -n "${SINK_SHA%% *}" ] && [ -f "$PT_SINK_TRY" ]; then
+    : > "$PT_RUN/sink-ok"
+    w25_log "HD tried anyway: untested LG sink build (${SINK_SHA%% *}), the user pressed Try anyway"
   else
     w25_log "HD refused: untested LG sink build (${SINK_SHA%% *}); DTS core/decode remains available"
   fi

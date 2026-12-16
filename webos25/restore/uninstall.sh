@@ -85,6 +85,9 @@ STOP_VERSION=$(sed -n 's/^W25_GATE_VERSION=//p' "$STOP_SCRIPT" 2>/dev/null | hea
 if [ "${STOP_VERSION:-0}" -ge 35 ] 2>/dev/null; then
   W25_PT=stop sh "$STOP_SCRIPT" || log "WARN passthrough stop failed; continuing (a reboot clears /run/dts25)"
 fi
+# The app's Try anyway on an untested LG sink must not outlive Remove, even when step 3
+# keeps $DTS_DEST.
+rm -f "$DTS_DEST/try-untested-sink"
 
 # --- 1. Remove boot hook ---------------------------------------------------
 if [ -L "$HOOK" ] || [ -e "$HOOK" ]; then

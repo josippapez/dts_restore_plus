@@ -448,9 +448,11 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   On any other sink build the boot script does not write `/run/dts25/sink-ok`, the app
   reports "This TV's LG audio sink build is not on the tested list", and HD is refused
   (core and decode still work). The only things that read `/run/dts25/sink-ok` are the app's readiness check and the
-  plugin, and they test only that the file exists, so creating it by hand lifts the
-  refusal until the boot script or the app's passthrough toggle runs again (both delete
-  it first). That is untested. Other TV/receiver combinations are unverified.
+  plugin, and they test only that the file exists. A second press on **DTS-HD and TrueHD**
+  writes `/var/lib/webosbrew/dts25/try-untested-sink`, and while it exists the boot script
+  writes `sink-ok` for any sink build it can hash. That is untested. It lifts only the sink
+  list: the kernel module keeps its own refusals. Picking DTS or Off, or Remove, deletes it.
+  Other TV/receiver combinations are unverified.
 - **Receivers without DTS-HD.** The boot script follows arccontroller's `getARCState` and
   writes the marker `/var/lib/webosbrew/dts25/decode-dts` when the receiver's audio
   descriptors have no DTS-HD (format code 11), and removes it when they do. An empty list

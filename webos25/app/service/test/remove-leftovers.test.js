@@ -114,3 +114,22 @@ test("uninstall.sh logs a leftover edidType instead of claiming it was restored"
   assert.equal(run("TrueHD", "TrueHD"), "LOG app-dts: factory edidType restored\nLEFT=\n");
   assert.equal(run("TrueHD+dts", "TrueHD+dts"), "LOG app-dts: factory edidType restored\nLEFT=\n");
 });
+
+// Try anyway on an untested LG sink overrides a tested list, so it must not survive Remove,
+// even a Remove that keeps the folder because LG's registry could not be rebuilt.
+test("Remove drops DTS-HD's Try anyway on an untested LG sink, deferred or not", function () {
+  var u = h.service.w25Uninstall();
+  var marker = u.indexOf('rm -f "/var/lib/webosbrew/dts25/try-untested-sink"');
+  assert.ok(marker !== -1 && marker < u.indexOf('if [ "$REG_REVERTED" = 1 ]; then'));
+  assert.doesNotMatch(h.service.w25Disable(), /rm -f[^\n]*try-untested-sink/, "Disable keeps it, like DTS-HD's own flag");
+  var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/uninstall.sh"), "utf8");
+  var line = 'rm -f "$DTS_DEST/try-untested-sink"';
+  assert.ok(src.indexOf(line) !== -1 && src.indexOf(line) < src.indexOf('if [ "$REG_OK" = 1 ]; then'), "before the deferral gate");
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-uninst-try-"));
+  try {
+    h.write(path.join(dir, "try-untested-sink"), "");
+    var r = h.sh(['DTS_DEST="' + dir + '"', line].join("\n"));
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.existsSync(path.join(dir, "try-untested-sink")), false);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});

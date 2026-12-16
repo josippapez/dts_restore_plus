@@ -614,18 +614,32 @@ The boot-script side is `restore/init_dts25.sh`.
   Every switch and tile follows the same rule: if it has a prerequisite, it is greyed out
   with a one-sentence reason until it holds (the view model in `js/view.js` decides, from
   the status the probes print). The webOS 25 choices, **5.1 when the TV decodes**, **My
-  receiver plays DTS-HD anyway**, Volume and **Show DTS tracks in apps** need DTS on; the C1
-  choices need Enable, and C1 DTS-HD and **Full-rate DTS-HD** need LG's sink, decoder and
-  liblxa on the analysed list (`HD44_MATCH`, `HD44_DDP`) and the kernel module. A TV not on
-  the tested list gets Send a report instead of Turn on.
+  receiver plays DTS-HD anyway**, Volume and **Show DTS tracks in apps** need DTS on. The C1
+  choices need Enable, and **Full-rate DTS-HD** needs `ddp-ok` (`HD44_DDP`: LG's decoder and
+  liblxa on the analysed list, or tried anyway) and the kernel module. A TV not on the tested list gets Send a report
+  instead of Turn on.
+  Two prerequisites are untested rather than impossible, so they take a second press instead
+  of greying the choice: webOS 25 DTS-HD on an LG sink build that is not on the tested list
+  (`PT_SINK_OK=0`), and C1 DTS-HD on LG libraries that are not the analysed builds
+  (`HD44_MATCH=0`). The second press writes `try-untested-sink` or `4.4/try-untested-libs`,
+  which lifts only that list on the TV, and the choice then says "Trying it: not tested on
+  this TV." Turning the choice off or Remove deletes it.
+  Nothing else can be pressed past: kernel module refusals, a C1 kernel other than
+  `4.4.84-229.kcl4tv.6`, firmware drift, DTS being off, the TV's output settings, another app's
+  `arccontroller.env` and an `edidType` without a DTS form stay greyed. An untested kernel the
+  module fits and a TV not on the tested list keep their own Try anyway.
   - **DTS** writes the `passthrough` flag and starts the sound-output watcher. While the
     TV's output is ARC/eARC or optical with Digital Sound Out on Pass Through (or Auto on
     webOS 25), `dtsdec` sends the DTS core as IEC 61937 instead of decoding it. Videos only.
   - **DTS-HD and TrueHD** (webOS 25) also writes the `passthrough-hd` flag. Needs eARC,
-    Digital Sound Output on Pass Through, and an LG audio sink build on the tested list.
+    Digital Sound Output on Pass Through, and an LG audio sink build on the tested list, or a
+    second press, which also writes `try-untested-sink`. `w25_pt_start` in
+    `restore/init_dts25.sh` then writes `/run/dts25/sink-ok` for the untested build.
     From Off the app turns passthrough on first, then HD.
   - **DTS-HD** (C1, firmware 03.53.45 or webOS 6.4.0's 03.41.05) calls `setHd44Passthrough`. It loads a kernel
-    module that stays until the TV restarts, so it takes a second press.
+    module that stays until the TV restarts, so it takes a second press. On LG libraries that
+    are not the analysed builds that press also writes `4.4/try-untested-libs`, and
+    `restore/init_4.4.sh` then writes `sink-ok` and `ddp-ok` for them.
   - **Full-rate DTS-HD (experimental)**, a switch shown while the C1 sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too

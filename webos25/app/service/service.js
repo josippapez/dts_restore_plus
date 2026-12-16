@@ -199,6 +199,8 @@ var PAYLOAD_TESTS   = APP_INSTALL + "/payload/testfiles";        // DTS containe
 var PAYLOAD_44      = APP_INSTALL + "/payload/4.4";
 var HD44_DIR          = "/var/lib/webosbrew/dts25/4.4";
 var HD44_INIT_SCRIPT  = HD44_DIR + "/init_4.4.sh";
+/* DTS-HD's Try anyway on LG libraries that are not the analysed builds (init_4.4.sh, TRY). */
+var HD44_TRY_FLAG     = HD44_DIR + "/try-untested-libs";
 var HD44_FILES        = "libgstdtsdec.so earc_route-4.4.ko earc-route-load.sh init_4.4.sh";
 
 var LOG = "/tmp/dtsenabler.log";
@@ -466,7 +468,9 @@ var W25_COMPAT_SH = [
   "#   80 verified set for the C4 OLED77C4PUA on 33.31.69.",
   "#   81 w25_pt_sink_verified moved into the compat block, so the app can tell an untested",
   "#      LG audio sink before DTS-HD is pressed.",
-  "W25_GATE_VERSION=81",
+  "#   82 try-untested-sink: the user's Try anyway writes sink-ok for an LG sink build",
+  "#      that is not on the tested list.",
+  "W25_GATE_VERSION=82",
   "FP=/var/lib/webosbrew/dts25/stock.fp",
   "# Where the installed copy of THIS script lives, and the boot hook that symlinks",
   "# to it. Named here, in the shared block, so the read-only probe can fingerprint",
@@ -613,6 +617,9 @@ var W25_COMPAT_SH = [
   "MC_FLAG=/var/lib/webosbrew/dts25/multich",
   "w25_pt_wanted() { [ -f \"$PT_FLAG\" ] || [ -f \"$MC_FLAG\" ]; }",
   "HD_FLAG=/var/lib/webosbrew/dts25/passthrough-hd",
+  "# The app's Try anyway for DTS-HD on an LG sink build that is not on the tested list.",
+  "# It lifts only that list, in w25_pt_start. The kernel module keeps its own checks.",
+  "PT_SINK_TRY=/var/lib/webosbrew/dts25/try-untested-sink",
   "KMOD_DIR=/var/lib/webosbrew/dts25/hdmi",
   "KMOD_OUT=/run/dts25/hdmi-watch.out",
   "KMOD_MODULE=/sys/module/earc_route",
@@ -1409,6 +1416,9 @@ var W25_INIT_MAIN = [
   "  if w25_pt_sink_verified \"${SINK_SHA%% *}\"; then",
   "    : > \"$PT_RUN/sink-ok\"",
   "    if w25_native_es \"${SINK_SHA%% *}\"; then : > \"$PT_RUN/native-es\"; fi",
+  "  elif [ -n \"${SINK_SHA%% *}\" ] && [ -f \"$PT_SINK_TRY\" ]; then",
+  "    : > \"$PT_RUN/sink-ok\"",
+  "    w25_log \"HD tried anyway: untested LG sink build (${SINK_SHA%% *}), the user pressed Try anyway\"",
   "  else",
   "    w25_log \"HD refused: untested LG sink build (${SINK_SHA%% *}); DTS core/decode remains available\"",
   "  fi",
@@ -3302,6 +3312,8 @@ function w25Disable() {
  *  shell's $FP. */
 function w25Uninstall() {
   return w25DisableSteps().concat(dtsxOffLines(), [
+    // A Try anyway must not outlive Remove, even when the deferral below keeps W25_DEST.
+    'rm -f "' + W25_SINK_TRY_FLAG + '"',
     // DELETION IS GATED ON THE REGEN, exactly as uninstall.sh gates step 3 on
     // REG_OK. Deleting the plugins while the live registry still names them is the
     // failure that broke other apps' audio on a real C5 (2026-07-23) and that LG's
@@ -4146,7 +4158,7 @@ function cxDisable() {
     '}',
     'log "=== disable (cx) start ==="',
     // 4.4 DTS-HD first: its watcher and markers go before the registry bind it relies on.
-    'if [ -f "' + HD44_INIT_SCRIPT + '" ]; then rm -f "' + HD44_DIR + '/enabled"; HD44=stop sh "' + HD44_INIT_SCRIPT + '" </dev/null; log "stopped 4.4 DTS-HD"; fi',
+    'if [ -f "' + HD44_INIT_SCRIPT + '" ]; then rm -f "' + HD44_DIR + '/enabled" "' + HD44_TRY_FLAG + '"; HD44=stop sh "' + HD44_INIT_SCRIPT + '" </dev/null; log "stopped 4.4 DTS-HD"; fi',
     'if [ -e "' + CX_HOOK + '" ] || [ -L "' + CX_HOOK + '" ]; then rm -f "' + CX_HOOK + '" && log "removed boot hook"; else log "boot hook not present"; fi',
     c1WatcherStop()
   ];
@@ -4224,6 +4236,7 @@ function w25StatusProbe() {
     // The same hash the watcher checks at start, which only runs while passthrough is on.
     'SINK_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null)',
     'echo "PT_SINK_OK=$(w25_pt_sink_verified "${SINK_SHA%% *}" && echo 1 || echo 0)"',
+    'echo "PT_SINK_TRY=$([ -f ' + W25_SINK_TRY_FLAG + ' ] && echo 1 || echo 0)"',
     // The boot hook's last apply outcome: "<epoch> <on|skipped|failed> <message>".
     'echo "APPDTS_LAST=$(head -n1 ' + W25_DEST + '/appdts.last 2>/dev/null)"',
     'echo "EDIDTYPE=$(script -q -e -c "luna-send -n 1 luna://com.webos.service.config/getConfigs \'{\\"configNames\\":[\\"tv.model.edidType\\"]}\'" /dev/null 2>/dev/null | sed -n \'s/.*"tv.model.edidType":"\\([^"]*\\)".*/\\1/p\' | head -n1)"'
@@ -4260,6 +4273,7 @@ function cxStatusProbe() {
     'echo "HD44_HBR=$([ -f ' + HD44_DIR + '/hbr ] && echo 1 || echo 0)"',
     'echo "HD44_HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"',
     'echo "HD44_DDP=$([ -f /run/dts25/ddp-ok ] && echo 1 || echo 0)"',
+    'echo "HD44_TRY=$([ -f ' + HD44_TRY_FLAG + ' ] && echo 1 || echo 0)"',
     // Are LG's sink, decoder and liblxa the builds init_4.4.sh analysed? Its own lists decide, as at boot.
     c1Hd44MatchSh()
   ].join("\n");
@@ -4297,10 +4311,10 @@ function hd44RefreshSteps() {
 
 /* 4.4 DTS-HD opt-in: stage the 4.4 payload, chain init_4.4.sh after the CX boot hook, apply.
  * Off stops the watcher; earc_route-4.4.ko has no exit and stays loaded until reboot. */
-function hd44Steps(on) {
+function hd44Steps(on, tryUntested) {
   if (!on) {
     return [
-      'rm -f "' + HD44_DIR + '/enabled"',
+      'rm -f "' + HD44_DIR + '/enabled" "' + HD44_TRY_FLAG + '"',
       '[ -f "' + HD44_INIT_SCRIPT + '" ] && HD44=stop sh "' + HD44_INIT_SCRIPT + '" </dev/null',
       // The Full-rate switch is hidden while DTS-HD is off, so a marker left here would
       // silently apply Full-rate again at the next turn-on (init_4.4.sh).
@@ -4322,6 +4336,8 @@ function hd44Steps(on) {
     'chmod 0755 "' + HD44_INIT_SCRIPT + '"',
     // The CX boot hook runs init_4.4.sh after init_dts.sh; it does nothing without the marker.
     'grep -q init_4.4.sh "' + CX_INIT_SCRIPT + '" 2>/dev/null || sed -i "s|^exit 0$|sh ' + HD44_INIT_SCRIPT + ' </dev/null; exit 0|" "' + CX_INIT_SCRIPT + '"',
+    // The press that turns DTS-HD on decides it.
+    tryUntested ? ': > "' + HD44_TRY_FLAG + '"' : 'rm -f "' + HD44_TRY_FLAG + '"',
     ': > "' + HD44_DIR + '/enabled"',
     'sh "' + HD44_INIT_SCRIPT + '" </dev/null',
     'echo "DDP=$([ -f /run/dts25/ddp-ok ] && echo 1 || echo 0)"',
@@ -4539,6 +4555,8 @@ service.register("status", function (message) {
         base.passthroughOutput = kv.PT_OUT || "";
         base.soundOutputNow = kv.SOUND_OUT || "";
         base.passthroughSinkOk = kv.PT_SINK_OK === "1";
+        // Try anyway is in effect only where the tested list does not already take the sink.
+        base.passthroughSinkForced = kv.PT_SINK_TRY === "1" && !base.passthroughSinkOk;
         base.passthroughToReceiver = base.passthroughRequested && w25PtReceiver(kv.PT_OUT);
         base.passthroughHdRequested = kv.HD_FLAG === "1";
         base.decodeDtsRequested = kv.DECODE_DTS === "1";
@@ -4593,6 +4611,8 @@ service.register("status", function (message) {
         base.hd44HbrReady = kv.HD44_HBR_SET === "1";
         base.hd44Ddp = kv.HD44_DDP === "1";
         base.hd44Match = kv.HD44_MATCH === "1";
+        // Try anyway is in effect only where the analysed lists do not already take the libraries.
+        base.hd44Forced = kv.HD44_TRY === "1" && !base.hd44Match;
         message.respond(base);
       });
     }
@@ -4778,6 +4798,9 @@ function w25AppDtsSteps(on) {
 var W25_PT_FLAG = W25_DEST + "/passthrough";
 var W25_PT_RUN = "/run/dts25";
 var W25_HD_FLAG = W25_DEST + "/passthrough-hd";
+/* DTS-HD's Try anyway on an LG sink build that is not on the tested list: the boot script
+ * writes sink-ok for it (init_dts25.sh, w25_pt_start). DTS-HD off and Remove drop it. */
+var W25_SINK_TRY_FLAG = W25_DEST + "/try-untested-sink";
 /* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. The boot
  * watcher writes it when the eARC receiver lists no DTS-HD (init_dts25.sh, w25_rx_follow). */
 var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
@@ -4838,7 +4861,7 @@ var W25_PT_START = [
   'i=0; while [ "$i" -lt 10 ]; do [ -s ' + W25_PT_RUN + '/sound-output ] && break; sleep 1; i=$((i + 1)); done'
 ].join("\n");
 
-function w25PassthroughSteps(on, hd, tryUnverified) {
+function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink) {
   var lines = ["set -u", 'FLAG=' + W25_PT_FLAG];
   if (hd === true) {
     lines.push('[ -x ' + W25_DEST + '/lgroute-control ] || { echo "ERROR=The eARC helper is not installed. Enable DTS again to install it."; exit 1; }');
@@ -4856,7 +4879,9 @@ function w25PassthroughSteps(on, hd, tryUnverified) {
   lines.push(w25InitInstall());
   lines.push('W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1');
   if (typeof hd === "boolean") {
-    lines.push(hd ? ': > "' + W25_HD_FLAG + '"' : 'rm -f "' + W25_HD_FLAG + '" "' + W25_KMOD_DEST + '/try-unverified"');
+    lines.push(hd ? ': > "' + W25_HD_FLAG + '"' : 'rm -f "' + W25_HD_FLAG + '" "' + W25_KMOD_DEST + '/try-unverified" "' + W25_SINK_TRY_FLAG + '"');
+    // The press that turns DTS-HD on decides it, before the watcher starts below and reads it.
+    if (hd) lines.push(tryUntestedSink ? ': > "' + W25_SINK_TRY_FLAG + '"' : 'rm -f "' + W25_SINK_TRY_FLAG + '"');
     // "My receiver plays DTS-HD anyway" is hidden while DTS-HD is off, so a marker left
     // here would come back on, unasked, the next time DTS-HD is picked.
     if (!hd) lines.push('rm -f "' + W25_RX_PLAYS_DTSHD_FLAG + '"');
@@ -4974,13 +4999,14 @@ function c1PassthroughSteps(on) {
 /* setHd44Passthrough: {enabled:boolean}. Kernel 4.4 (webOS 6) only, experimental and off by default. */
 service.register("setHd44Passthrough", function (message) {
   var want = !!(message.payload && message.payload.enabled);
+  var tryUntested = !!(message.payload && message.payload.tryUntested);
   detectProfile().then(function (d) {
     if (d.profile !== PROFILE_C1) {
       message.respond({ returnValue: false, profile: d.profile,
         errorText: "DTS-HD for webOS 6 is only available on the C1 profile (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(hd44Steps(want)).then(function (r) {
+    return rootExec(hd44Steps(want, tryUntested)).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
         message.respond({ returnValue: false, errorText: kv.ERROR || "DTS-HD could not be changed." });
@@ -5069,6 +5095,7 @@ service.register("setPassthrough", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   var hd = message.payload && message.payload.hd;
   var tryUnverified = !!(message.payload && message.payload.tryUnverified);
+  var tryUntestedSink = !!(message.payload && message.payload.tryUntestedSink);
   detectProfile().then(function (d) {
     if (d.profile === PROFILE_C1) {
       return rootExec(c1PassthroughSteps(want)).then(function (r) {
@@ -5098,7 +5125,7 @@ service.register("setPassthrough", function (message) {
       });
       return;
     }
-    return rootExec(w25PassthroughSteps(want, hd, tryUnverified)).then(function (r) {
+    return rootExec(w25PassthroughSteps(want, hd, tryUnverified, tryUntestedSink)).then(function (r) {
       var kv = parseKv(r.stdout);
       var out = kv.PT_OUT || "";
       var refused = w25KmodReason(kv.KMOD_REFUSED, kv.KMOD_KERNEL);

@@ -89,3 +89,33 @@ test("the C1 probe matches LG's sink, decoder and liblxa against init_4.4.sh's o
   assert.strictEqual(run("4.4.84-229.kcl4tv.6", "0".repeat(64)), "HD44_MATCH=0");
   assert.strictEqual(run("5.4.1", hashes.ADEC), "HD44_MATCH=0");
 });
+
+/* Try anyway: the marker is the user's opt-in; it is in effect only where the tested list
+ * does not already take what this TV has. */
+test("the webOS 25 status says when DTS-HD is tried on an untested LG sink", async function () {
+  var forced = function (stdout) { return statusOf("webos25-armel-gst124", stdout).then(function (s) { return s.passthroughSinkForced; }); };
+  assert.strictEqual(await forced("PT_SINK_OK=0\nPT_SINK_TRY=1\n"), true);
+  assert.strictEqual(await forced("PT_SINK_OK=1\nPT_SINK_TRY=1\n"), false, "a tested sink needs no opt-in");
+  assert.strictEqual(await forced("PT_SINK_OK=0\nPT_SINK_TRY=0\n"), false);
+  var line = lines(service.w25StatusProbe(), 'echo "PT_SINK_TRY=', 'echo "PT_SINK_TRY=');
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-sink-try-probe-"));
+  process.once("exit", function () { fs.rmSync(dir, {recursive: true, force: true}); });
+  var probe = line.split("/var/lib/webosbrew/dts25").join(dir);
+  assert.strictEqual(sh(probe).stdout, "PT_SINK_TRY=0\n");
+  write(path.join(dir, "try-untested-sink"), "");
+  assert.strictEqual(sh(probe).stdout, "PT_SINK_TRY=1\n");
+});
+
+test("the C1 status says when DTS-HD is tried on untested LG libraries", async function () {
+  var forced = function (stdout) { return statusOf("webos6-armel-gst116", stdout).then(function (s) { return s.hd44Forced; }); };
+  assert.strictEqual(await forced("HD44_MATCH=0\nHD44_TRY=1\n"), true);
+  assert.strictEqual(await forced("HD44_MATCH=1\nHD44_TRY=1\n"), false, "analysed libraries need no opt-in");
+  assert.strictEqual(await forced("HD44_MATCH=0\nHD44_TRY=0\n"), false);
+  var line = lines(service.cxStatusProbe(), 'echo "HD44_TRY=', 'echo "HD44_TRY=');
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-c1-try-probe-"));
+  process.once("exit", function () { fs.rmSync(dir, {recursive: true, force: true}); });
+  var probe = line.split("/var/lib/webosbrew/dts25/4.4").join(dir);
+  assert.strictEqual(sh(probe).stdout, "HD44_TRY=0\n");
+  write(path.join(dir, "try-untested-libs"), "");
+  assert.strictEqual(sh(probe).stdout, "HD44_TRY=1\n");
+});

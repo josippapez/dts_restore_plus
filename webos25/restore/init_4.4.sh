@@ -37,6 +37,10 @@ THD116=/var/lib/webosbrew/dtsenabler/cx/truehd116
 
 # hd44_known SHA LIST: SHA is one of the space-separated LIST.
 hd44_known() { [ -n "$1" ] && case " $2 " in *" $1 "*) true ;; *) false ;; esac; }
+# The app's Try anyway (a second press on DTS-HD): any build of these LG libraries that is
+# there passes the lists below. The kernel check stays.
+TRY=$HD44_DIR/try-untested-libs
+hd44_lib_ok() { hd44_known "$1" "$2" || { [ -n "$1" ] && [ -f "$TRY" ]; }; }
 hd44_log() { mkdir -p "$(dirname "$LOG")" && echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
 # Link count 0: the file a bind shows was replaced after it was bound.
 # shellcheck disable=SC2046 # split ls -ld into its fields
@@ -128,11 +132,14 @@ mkdir -p "$RUN" && rm -f "$RUN/stopping"
 : > /var/lib/webosbrew/dts25/passthrough
 : > /var/lib/webosbrew/dts25/passthrough-hd
 SHA=$(sha256sum "$SINK" 2>/dev/null)
-if hd44_known "${SHA%% *}" "$SINK_SHA256"; then : > "$RUN/sink-ok"
+if hd44_lib_ok "${SHA%% *}" "$SINK_SHA256"; then : > "$RUN/sink-ok"
 else hd44_log "HD refused: untested LG sink build (${SHA%% *})"; rm -f "$RUN/sink-ok"; fi
 SHA_ADEC=$(sha256sum "$ADEC" 2>/dev/null); SHA_LXA=$(sha256sum "$LXA" 2>/dev/null)
-if [ -f "$RUN/sink-ok" ] && hd44_known "${SHA_ADEC%% *}" "$ADEC_SHA256" && hd44_known "${SHA_LXA%% *}" "$LXA_SHA256"; then : > "$RUN/ddp-ok"
+if [ -f "$RUN/sink-ok" ] && hd44_lib_ok "${SHA_ADEC%% *}" "$ADEC_SHA256" && hd44_lib_ok "${SHA_LXA%% *}" "$LXA_SHA256"; then : > "$RUN/ddp-ok"
 else hd44_log "DTS-HD refused, plain DTS instead: untested LG decoder or liblxa build (${SHA_ADEC%% *} ${SHA_LXA%% *})"; rm -f "$RUN/ddp-ok"; fi
+if [ -f "$RUN/ddp-ok" ] && ! { hd44_known "${SHA%% *}" "$SINK_SHA256" && hd44_known "${SHA_ADEC%% *}" "$ADEC_SHA256" && hd44_known "${SHA_LXA%% *}" "$LXA_SHA256"; }; then
+  hd44_log "DTS-HD tried anyway on untested LG libraries (${SHA%% *} ${SHA_ADEC%% *} ${SHA_LXA%% *}), the user pressed Try anyway"
+fi
 
 # LG ships no dtsdec on webOS 6. As on webOS 25, the registry is rescanned with our directory
 # added and bound over LG's, so the read-only /usr is never written.
