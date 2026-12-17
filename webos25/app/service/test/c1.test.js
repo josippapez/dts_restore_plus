@@ -11,7 +11,7 @@ var {service, sh, write, exe, loadService, ROOT} = require("./helpers");
  * of that script (the app's and the repo-root init_dts.sh) run here against a
  * temporary root: every absolute path they touch moves under it, and mount, umount,
  * chown and gst-inspect-1.0 are stubs that record what they were asked to do. */
-var TV_PATHS = /\/var\/lib\/webosbrew|\/run\/dtsc1|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/proc\/aaudio|\/proc\/\[0-9\]|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
+var TV_PATHS = /\/var\/lib\/webosbrew|\/run\/dtsc1|\/run\/dts25|\/usr\/lib\/librpu_m\.so|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/proc\/aaudio|\/proc\/\[0-9\]|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
 
 var SCRIPTS = {
   app: {
@@ -19,6 +19,7 @@ var SCRIPTS = {
     dir: "var/lib/webosbrew/dtsenabler/cx",
     gst116: "var/lib/webosbrew/dtsenabler/cx/gst116",
     thd116: "var/lib/webosbrew/dtsenabler/cx/truehd116",
+    dovip7: "var/lib/webosbrew/dtsenabler/cx/dovip7",
     log: "tmp/dtsenabler.log"
   },
   root: {
@@ -26,6 +27,7 @@ var SCRIPTS = {
     dir: "var/lib/webosbrew/dts_restore",
     gst116: "var/lib/webosbrew/dts_restore/gst116",
     thd116: "var/lib/webosbrew/dts_restore/truehd116",
+    dovip7: "var/lib/webosbrew/dts_restore/dovip7",
     log: "tmp/dts_restore.log"
   }
 };
@@ -46,7 +48,9 @@ function tv(kind, c1Kill) {
   exe(path.join(bin, "umount"), 'for a in "$@"; do t=$a; done; grep -q " $t " "' + r + '/proc/mounts" || exit 1; ' +
     'grep -v " $t " "' + r + '/proc/mounts" > "' + r + '/m"; mv "' + r + '/m" "' + r + '/proc/mounts"');
   exe(path.join(bin, "chown"), "exit 0");
-  exe(path.join(bin, "gst-inspect-1.0"), 'echo "${GST_PLUGIN_PATH_1_0-unset}" > "' + r + '/inspect.path"; ' +
+  exe(path.join(bin, "gst-inspect-1.0"),
+    'if [ "${GST_REGISTRY_UPDATE:-}" = no ]; then grep -q "/dovip7" "$GST_REGISTRY_1_0" "' + r + '/tmp/gst_1_0_registry.arm.bin" 2>/dev/null; exit $?; fi; ' +
+    'echo "${GST_PLUGIN_PATH_1_0-unset}" > "' + r + '/inspect.path"; ' +
     'printf "stock %s" "${GST_PLUGIN_PATH_1_0:-}" > "$GST_REGISTRY_1_0"');
   // One settings line, then the subscription stays open a few seconds.
   exe(path.join(bin, "luna-send"), 'echo \'{"settings":{"soundOutput":"external_optical","soundOutputDigital":"passThrough"}}\'; exec sleep 3');
@@ -58,10 +62,16 @@ function tv(kind, c1Kill) {
   write(script, body, 0o755);
   return {
     root: r,
+    bin: bin,
     gst116: path.join(r, s.gst116),
     thd116: path.join(r, s.thd116),
+    dovip7: path.join(r, s.dovip7),
     stage: function () { write(path.join(r, s.gst116, "libgstdtsdec.so"), "dtsdec"); },
     stageTrueHd: function () { write(path.join(r, s.thd116, "libgsttruehddec.so"), "truehddec"); },
+    stageDoviP7: function (rpuSha) {
+      write(path.join(r, s.dovip7, "libgstdovip7.so"), "dovip7");
+      if (rpuSha) exe(path.join(bin, "sha256sum"), 'echo "' + rpuSha + '  $1"');
+    },
     run: function (env) {
       var res = sh('sh "' + script + '"', Object.assign({PATH: bin + ":" + process.env.PATH,
         GST_REGISTRY_1_0: path.join(r, "registry.bin")}, env || {}));
@@ -598,4 +608,88 @@ test("setC1TrueHd runs on the C1 profile only", function () {
     set("webos6-armel-gst116", "ERROR=Enable DTS first.\n").then(function (res) { assert.equal(res.errorText, "Enable DTS first."); }),
     set("cx-armv7-gst114", "OK\n").then(function (res) { assert.equal(res.returnValue, false); })
   ]);
+});
+
+var C1_RPU_SHA = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3";
+
+Object.keys(SCRIPTS).forEach(function (kind) {
+  test(kind + " boot script: C1 dovip7parse is scanned, ranked and creates p7-dv only on verified librpu_m.so", function () {
+    var t = tv(kind);
+    try {
+      t.stage();
+      t.stageDoviP7(C1_RPU_SHA);
+      t.run({GST_PLUGIN_PATH: "/lg/extra"});
+      assert.equal(t.read("inspect.path"), t.gst116 + ":" + t.dovip7 + ":/lg/extra\n");
+      assert.equal(t.read("run/dts25/p7-dv"), "");
+      assert.match(t.read("tmp/gstcool.conf"), /^dovip7parse=130$/m);
+    } finally { t.done(); }
+  });
+
+  test(kind + " boot script: C1 dovip7parse stays off when librpu_m.so hash does not match", function () {
+    var t = tv(kind);
+    try {
+      t.stage();
+      t.stageDoviP7("0000000000000000000000000000000000000000000000000000000000000000");
+      t.run({GST_PLUGIN_PATH: "/lg/extra"});
+      assert.equal(t.read("inspect.path"), t.gst116 + ":/lg/extra\n");
+      assert.equal(t.read("run/dts25/p7-dv"), null);
+      assert.doesNotMatch(t.read("tmp/gstcool.conf"), /dovip7parse/);
+    } finally { t.done(); }
+  });
+
+  test(kind + " boot script: p7-dv and dovip7parse rank stay off if registry inspection fails", function () {
+    var t = tv(kind);
+    try {
+      t.stage();
+      t.stageDoviP7(C1_RPU_SHA);
+      exe(path.join(t.bin, "gst-inspect-1.0"),
+        'if [ "${GST_REGISTRY_UPDATE:-}" = no ]; then exit 1; fi; ' +
+        'echo "${GST_PLUGIN_PATH_1_0-unset}" > "' + t.root + '/inspect.path"; ' +
+        'printf "stock %s" "${GST_PLUGIN_PATH_1_0:-}" > "$GST_REGISTRY_1_0"');
+      t.run({GST_PLUGIN_PATH: "/lg/extra"});
+      assert.equal(t.read("run/dts25/p7-dv"), null);
+      assert.doesNotMatch(t.read("tmp/gstcool.conf"), /dovip7parse/);
+    } finally { t.done(); }
+  });
+
+  test(kind + " boot script: p7-dv stays off if dovip7parse could not be ranked in gstcool.conf", function () {
+    var t = tv(kind);
+    try {
+      t.stage();
+      t.stageDoviP7(C1_RPU_SHA);
+      // No avdec_dca= line -> sed fails to insert dovip7parse=130.
+      write(path.join(t.root, "etc/gst/gstcool.conf"), "[sw_decoder]\ndts_audiodec=290\n");
+      t.run({GST_PLUGIN_PATH: "/lg/extra"});
+      assert.equal(t.read("run/dts25/p7-dv"), null);
+      assert.doesNotMatch(t.read("tmp/gstcool.conf"), /dovip7parse/);
+    } finally { t.done(); }
+  });
+});
+
+test("C1 Enable stages p7-114 matroska and dovip7parse; CX does not; Disable and Uninstall undo p7-dv", function () {
+  var c1 = service.cxEnable(true), cx = service.cxEnable(false);
+  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstmatroska\.so" "\/var\/lib\/webosbrew\/dtsenabler\/cx\/gst\/libgstmatroska\.so"/);
+  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdovip7\.so" "\/var\/lib\/webosbrew\/dtsenabler\/cx\/dovip7\/"/);
+  assert.equal(cx.indexOf("libgstdovip7.so"), -1);
+  assert.match(service.cxDisable(), /\/run\/dts25\/p7-dv/);
+  assert.match(service.cxUninstall(), /\/run\/dts25\/p7-dv/);
+});
+
+test("install.sh stages p7-114 matroska and dovip7parse on GStreamer 1.16 only, and uninstall.sh removes p7-dv", function () {
+  var t = installer("1.16.2"), cx = installer("1.14.4");
+  try {
+    [t, cx].forEach(function (i) {
+      write(path.join(i.root, "src/webos25/restore/p7-114-out/libgstmatroska.so"), "matroska-p7-114");
+      write(path.join(i.root, "src/webos25/restore/p7-114-out/libgstdovip7.so"), "dovip7-114");
+    });
+    t.sh("bash install.sh -y");
+    assert.equal(t.read("var/lib/webosbrew/dts_restore/gst/libgstmatroska.so"), "matroska-p7-114");
+    assert.equal(t.read("var/lib/webosbrew/dts_restore/dovip7/libgstdovip7.so"), "dovip7-114");
+    cx.sh("bash install.sh -y");
+    assert.notEqual(cx.read("var/lib/webosbrew/dts_restore/gst/libgstmatroska.so"), "matroska-p7-114");
+    assert.equal(cx.read("var/lib/webosbrew/dts_restore/dovip7/libgstdovip7.so"), null);
+    write(path.join(t.root, "run/dts25/p7-dv"), "");
+    t.sh("bash uninstall.sh");
+    assert.equal(t.read("run/dts25/p7-dv"), null);
+  } finally { t.done(); cx.done(); }
 });

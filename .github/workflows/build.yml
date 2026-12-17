@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        output: [out, switch-out, edid-out, truehd-out, demux-out, ts114-out, gst116-out, 4.4-out, kmod-out]
+        output: [out, switch-out, edid-out, truehd-out, demux-out, ts114-out, p7-114-out, gst116-out, 4.4-out, kmod-out]
     env:
       COMPONENT: ${{ matrix.output }}
     steps:
@@ -87,6 +87,7 @@ jobs:
               ;;
             demux-out) bash restore/build-demux.sh "$GITHUB_WORKSPACE/.ci-gstreamer" "$OUT" ;;
             ts114-out) bash restore/build-ts114.sh "$RUNNER_TEMP/ts114-src" "$OUT" ;;
+            p7-114-out) bash restore/build-p7-114.sh "$RUNNER_TEMP/p7-114-src" "$OUT" ;;
             gst116-out) bash restore/build-gst116.sh ;;
             4.4-out) bash restore/build-4.4.sh ;;
             kmod-out) bash kmod/build.sh --generation 4.4 --generation 5.4 --generation 6.12 ;;

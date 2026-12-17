@@ -35,6 +35,12 @@ REG_LIVE=${BAKED_GST_REGISTRY:-${GST_REGISTRY_1_0:-}}
 # directories, so it is named too, or turning DTS-HD on would take TrueHD away.
 THD116=/var/lib/webosbrew/dtsenabler/cx/truehd116
 [ -f "$THD116/libgsttruehddec.so" ] || THD116=
+# The C1's Dolby Vision P7 wrapper, gated on verified librpu_m.so SHA-256.
+DOVIP7=/var/lib/webosbrew/dtsenabler/cx/dovip7
+RPU_SHA=$(sha256sum /usr/lib/librpu_m.so 2>/dev/null)
+if [ ! -f "$DOVIP7/libgstdovip7.so" ] || [ "${RPU_SHA%% *}" != 2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3 ]; then
+  DOVIP7=
+fi
 
 # hd44_known SHA LIST: SHA is one of the space-separated LIST.
 hd44_known() { [ -n "$1" ] && case " $2 " in *" $1 "*) true ;; *) false ;; esac; }
@@ -154,7 +160,7 @@ if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
   if timeout -t 1 true 2>/dev/null; then T60='timeout -t 60'; else T60='timeout 60'; fi
   # shellcheck disable=SC2086 # T60 is the command and its options
   GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes \
-    GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:$HD44_DIR${THD116:+:$THD116} \
+    GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:$HD44_DIR${THD116:+:$THD116}${DOVIP7:+:$DOVIP7} \
     $T60 /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>>"$LOG"
   if GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>&1; then
     # The mv replaces the file an earlier run bound, and nothing can be bound over a bind of a
@@ -170,6 +176,12 @@ if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
     fi
     if mount -n --bind "$REG_TMP" "$REG_LIVE"; then
       hd44_log "registered dtsdec in $REG_LIVE"
+      if [ -n "$DOVIP7" ] && grep -q '^dovip7parse=' /tmp/gstcool.conf 2>/dev/null &&
+         GST_REGISTRY_1_0="$REG_LIVE" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 dovip7parse >/dev/null 2>&1; then
+        : > "$RUN/p7-dv"
+      else
+        rm -f "$RUN/p7-dv"
+      fi
     else
       hd44_log "WARN could not bind the registry over $REG_LIVE; LG's player keeps the one from the last restart"
     fi

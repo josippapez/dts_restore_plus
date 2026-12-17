@@ -65,6 +65,7 @@ jobs:
                    demux-out/libgstmatroska.so demux-out/libgstmpegpsdemux.so \
                    demux-out/libgstvideoparsersbad.so \
                    gst116-out/libgstdtsdec.so gst116-out/libgsttruehddec.so \
+                   p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
                    kmod-out/earc_route-5.4.ko kmod-out/earc_route-4.4.ko \
                    4.4-out/libgstdtsdec.so; do
             [ -f "$f" ] || { echo "MISSING committed binary: $f"; exit 1; }
@@ -155,8 +156,9 @@ jobs:
           # C1/G1-only GStreamer 1.16 dtsdec. Kept OUT of payload/cx: the CX profile
           # runs GStreamer 1.14, which refuses a 1.16 plugin.
           mkdir -p payload/c1
-          cp -f ../restore/gst116-out/libgstdtsdec.so ../restore/gst116-out/libgsttruehddec.so payload/c1/
-          for f in libgstdtsdec.so libgsttruehddec.so; do
+          cp -f ../restore/gst116-out/libgstdtsdec.so ../restore/gst116-out/libgsttruehddec.so \
+                ../restore/p7-114-out/libgstdovip7.so ../restore/p7-114-out/libgstmatroska.so payload/c1/
+          for f in libgstdtsdec.so libgsttruehddec.so libgstdovip7.so libgstmatroska.so; do
             [ -s "payload/c1/$f" ] || { echo "MISSING C1 payload: $f"; exit 1; }
           done
           # C2-only TS demuxer (LG 1.14.4). Kept OUT of payload/cx because that

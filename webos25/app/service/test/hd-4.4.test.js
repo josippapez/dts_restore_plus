@@ -204,6 +204,12 @@ test("init_4.4.sh scans the C1 TrueHD decoder's directory when it is staged", fu
     assert.strictEqual(boot(), stock + "\n", "without it the scan is what it was");
     write(path.join(thd, "libgsttruehddec.so"), "truehddec");
     assert.strictEqual(boot(), stock + ":" + thd + "\n");
+    var dovi = path.join(r, "var/lib/webosbrew/dtsenabler/cx/dovip7");
+    write(path.join(dovi, "libgstdovip7.so"), "dovip7");
+    // Unverified librpu_m.so keeps dovip7 out of the scan; verified hash includes it.
+    assert.strictEqual(boot(), stock + ":" + thd + "\n");
+    exe(path.join(tv.bin, "sha256sum"), 'echo "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3  $1"');
+    assert.strictEqual(boot(), stock + ":" + thd + ":" + dovi + "\n");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
