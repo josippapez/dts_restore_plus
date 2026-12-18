@@ -537,6 +537,72 @@ test("setMultich reports what the TV did, and only on webOS 25", function () {
   ]);
 });
 
+/* Issue #89: the parser reads this marker when a stream starts, so the switch only writes it. */
+test("full-frame Dolby Vision writes and removes its marker and reports it", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-dvfull-"));
+  try {
+    var run = function (script) {
+      return spawnSync("/bin/sh", ["-c", script.split("/var/lib/webosbrew/dts25").join(dir + "/dts25").split("/run/dts25").join(dir)],
+        {encoding: "utf8"});
+    };
+    var r = run(service.w25DvL5FullSteps(true));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^DV_L5_FULL=1$/m);
+    assert.match(r.stdout, /^P7DV=0$/m);
+    assert.ok(fs.existsSync(path.join(dir, "dts25", "dv-l5-full")));
+    write(path.join(dir, "p7-dv"));
+    assert.match(run(service.w25DvL5FullSteps(true)).stdout, /^P7DV=1$/m);
+    r = run(service.w25DvL5FullSteps(false));
+    assert.match(r.stdout, /^DV_L5_FULL=0$/m);
+    assert.ok(!fs.existsSync(path.join(dir, "dts25", "dv-l5-full")));
+    // The path the parser reads (dovi-rpu-normalize.h) and the one the app writes agree.
+    var header = fs.readFileSync(path.join(ROOT, "webos25", "restore", "src", "dovi-rpu-normalize.h"), "utf8");
+    assert.ok(header.includes('#define DOVI_L5_FULL_MARKER "/var/lib/webosbrew/dts25/dv-l5-full"'));
+    assert.ok(service.w25DvL5FullSteps(true).includes("/var/lib/webosbrew/dts25/dv-l5-full"));
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test("setDvL5Full reports what the TV did, and only on webOS 25", function () {
+  function mocked(profile, stdout) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return function (method, payload) {
+      return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
+    };
+  }
+  var w25 = "webos25-armel-gst124";
+  return Promise.all([
+    mocked(w25, "DV_L5_FULL=1\nP7DV=1\n")("setDvL5Full", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.match(res.summary, /^Full-frame Dolby Vision on, from the next video\.$/);
+    }),
+    mocked(w25, "DV_L5_FULL=1\nP7DV=0\n")("setDvL5Full", {enabled: true}).then(function (res) {
+      assert.match(res.summary, /after the next restart/);
+    }),
+    mocked(w25, "DV_L5_FULL=0\nP7DV=1\n")("setDvL5Full", {enabled: false}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.match(res.summary, /off/);
+    }),
+    mocked(w25, "DV_L5_FULL=0\n")("setDvL5Full", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
+    }),
+    mocked("webos6-armel-gst116", "DV_L5_FULL=1\n")("setDvL5Full", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false);
+    }),
+    mocked(w25, "DV_L5_FULL=1\n")("status").then(function (s) {
+      assert.strictEqual(s.dvL5FullRequested, true);
+    }),
+    mocked(w25, "DV_L5_FULL=0\n")("status").then(function (s) {
+      assert.strictEqual(s.dvL5FullRequested, false);
+    })
+  ]);
+});
+
 test("HD readiness distinguishes sink builds, helper and eARC failures", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd-ready-"));
   try {

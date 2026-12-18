@@ -615,6 +615,13 @@ The boot-script side is `restore/init_dts25.sh`.
   `dts`, so Stremio and Kodi offer DTS tracks. HDMI inputs keep their stock audio list.
   Off puts the factory value back. Greyed out while DTS is off, and on a TV whose `edidType`
   is not `TrueHD` or `ac3`, the two forms `restore/init_dts25.sh` can extend.
+- **Full-frame Dolby Vision (experimental)**: a switch on webOS 25, shown where the Dolby
+  Vision parser runs (`/run/dts25/p7-dv`) and while it is on. It calls `setDvL5Full`, which
+  writes or removes the `dv-l5-full` flag. The HEVC parser reads it when a stream starts:
+  with it, every L5 active area is written as the full frame and profile 8 also goes
+  through the RPU rewrite. From the next video; with it off nothing changes. Right after an
+  app update the staged parser is still the old one, which ignores the flag, so until Apply
+  the switch says it starts after Apply. Issue #89.
 - **Sound to your receiver**: one choice of **Off**, **DTS** or **DTS-HD**, shown on webOS 25,
   the C1, the C2 and the CX. A choice the TV can't do is greyed out with the reason.
   Every switch and tile follows the same rule: if it has a prerequisite, it is greyed out

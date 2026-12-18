@@ -313,8 +313,8 @@ hash and verifies all eleven parser factories at the bind-mounted path.
 It retries the registry scan with the stock parser only if that factory
 check fails and the replacement is detached.
 
-  sha256   : f53bbdf4f1388d57ebe527b03fd4ea75d0ed7fed063830fd4fd3ff4079bfb42d
-  size     : 286520 bytes
+  sha256   : 389d8674d7fe0a3b1fbf8a96c74353566a3e3466858d4cc21feafff8ca3a00dd
+  size     : 286524 bytes
   ABI      : ARM EABI5 soft-float, e_flags 0x05000200, maximum GLIBC 2.4
   NEEDED   : GStreamer and GLib libraries, libdl.so.2, libc.so.6
 
@@ -334,6 +334,14 @@ warning and its output matched the reference byte for byte. ARM/QEMU buffer
 tests also cover Annex B padding, shared memory, metadata and stream reset
 after a failure.
 
+Full-frame Dolby Vision opt-in (issue #89): with
+/var/lib/webosbrew/dts25/dv-l5-full present when a stream starts, every L5
+active area is written as the full frame and profile 8 goes through the same
+reader and writer. Without it nothing changes for any profile. The earlier
+parser of this section had SHA-256
+f53bbdf4f1388d57ebe527b03fd4ea75d0ed7fed063830fd4fd3ff4079bfb42d (286520 bytes);
+the four container demuxers rebuilt byte-identically with this change.
+
 FEL mapping (issue #88): a FEL mapping is designed for the base layer plus
 the EL residual, and applied to the base layer alone it can distort the
 picture (the AVS Forum FEL test clip flashes from 0:26). The callback now
@@ -346,6 +354,43 @@ three FEL samples (2876, 5183 and 1454 RPUs) into the RPUs dovi_tool 2.3.4
 earlier parser of this section had SHA-256
 7bd9362e534553f3576408e7dcf5814d479d97b5b58a512afdf1a5e046462f8c (286520 bytes);
 the four container demuxers rebuilt byte-identically with this change.
+
+On-device validation (LG C2 OLED48C24LA, firmware 43.22.27, app 2.99.5)
+-----------------------------------------------------------------------
+This parser, SHA-256 389d8674d7fe0a3b1fbf8a96c74353566a3e3466858d4cc21feafff8ca3a00dd,
+replaced the app's own and was bound after a restart, with /run/dts25/p7-dv
+written. App 2.99.6 to 2.100.2 do not change the demuxers, the parser bind or
+p7-dv. The flag was written by hand, as the switch does. LG's Media Player
+opens local files only from USB, so it was launched with each clip's URL,
+served from the TV's internal storage on 127.0.0.1. For every clip, and in
+Moonfin, the TV reported the expected dynamic range (Dolby Vision, HDR or
+SDR) and the playing pipeline had this parser mapped.
+
+Flag off:
+  - P7 FEL first after a restart: the AVS Forum FEL test clip (MKV) played to
+    the end with no colour flashes.
+  - P7 FEL after P5, P8.1 and P7 MEL, in MKV and in MP4 (base and enhancement
+    layer in one track); that full-frame MP4 right after a P7 title with
+    letterbox offsets; H.264 SDR, HEVC HDR10, Dolby Vision P5 (MP4) and P8.1
+    (MKV): each started in the expected mode and looked right. The P5, P8.1,
+    SDR and HDR10 clips had sound.
+  - The AVS clip's L5 marks top/bottom 275/276 over a full-frame picture, and
+    those bands showed.
+Flag on, without a restart: the AVS clip played with no colour flashes and
+no bands. In Moonfin (Jellyfin, direct play), a P8.1 IMAX encode cropped to
+3840x2016, with L5 top/bottom 72, showed no bands, and a P8.1 episode played
+in Dolby Vision with a normal picture. An AV1 HDR10 film in MKV also played
+in HDR there, with its DTS 5.1 on the soundbar and this parser mapped.
+YouTube played a 4K HDR video in HDR with sound; no media pipeline process
+had this parser mapped while it played.
+
+On the TV, with its librpu_m.so and the flag set, the parser code turned
+every RPU of two P8.1 samples (5082 and 4863 RPUs) into the RPUs dovi_tool
+2.3.4 editor writes with the active area cropped, byte for byte, and took
+none of them for FEL. The AVS clip's 2876 FEL RPUs came out as dovi_tool -m 2
+writes them, and with the flag as -m 2 with the active area cropped. A P7
+MEL sample came out the same as with the two earlier parsers, with and
+without the flag.
 
 On-device validation (LG C2 OLED48C24LA, firmware 43.22.27, app 2.99.5)
 -----------------------------------------------------------------------

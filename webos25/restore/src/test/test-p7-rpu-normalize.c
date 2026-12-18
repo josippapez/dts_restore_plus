@@ -460,6 +460,66 @@ check_fail_open (void)
   gst_object_unref (element);
 }
 
+/* Stands in for LG's rpu_write: records the L5 blocks it is handed. */
+static guint16 written_area[4];
+static gint written_l5;
+
+static gint
+mock_write (gpointer writer, gpointer sample, gpointer *bytes, gint *length)
+{
+  static guint8 rpu[] = { 0, 0, 0, 1, 0x19, 0x10 };
+  guint8 *dm = ((gpointer *) sample)[2];
+  guint i;
+
+  written_l5 = 0;
+  for (i = 0; i < dm[74]; i++) {
+    guint8 *block = dm + 76 + 264 * i;
+    if (block[4] == 5) {
+      memcpy (written_area, block + 8, sizeof written_area);
+      written_l5++;
+    }
+  }
+  *bytes = rpu;
+  *length = sizeof rpu;
+  return 0;
+}
+
+/* The full-frame opt-in zeroes present L5 areas and keeps added ones at 0;
+ * without it the area passes through and a missing L5 repeats the last one. */
+static void
+check_l5_full (gboolean l5_full)
+{
+  DoviNormalize s = { 0 };
+  guint8 header[316] = { 0 }, *dm = g_malloc0 (67396), *block = dm + 76;
+  guint8 payload[4] = { 0 };
+
+  s.write = mock_write;
+  s.dm = g_malloc0 (67396);
+  s.output = g_byte_array_new ();
+  s.l5_full = l5_full;
+  dm[74] = 1;
+  GST_WRITE_UINT32_LE (block, 7);
+  block[4] = 5;
+  GST_WRITE_UINT16_LE (block + 12, 72);
+  GST_WRITE_UINT16_LE (block + 14, 72);
+  dovi_native_callback (&s, 0, NULL, header, payload, sizeof payload, dm, 67396, 0);
+  g_assert_false (s.failed);
+  g_assert_cmpint (written_l5, ==, 1);
+  g_assert_cmpuint (written_area[2], ==, l5_full ? 0 : 72);
+  g_assert_cmpuint (written_area[3], ==, l5_full ? 0 : 72);
+  /* The next RPU carries no L5: the stream's last area is written for it. */
+  dm[74] = 0;
+  dovi_native_callback (&s, 0, NULL, header, payload, sizeof payload, dm, 67396, 0);
+  g_assert_false (s.failed);
+  g_assert_cmpint (written_l5, ==, 1);
+  g_assert_cmpuint (written_area[2], ==, l5_full ? 0 : 72);
+  g_assert_cmpuint (written_area[3], ==, l5_full ? 0 : 72);
+  g_assert_cmpuint (s.frames, ==, 2);
+  g_free (s.dm);
+  g_byte_array_unref (s.output);
+  g_free (dm);
+}
+
 int main (int argc, char **argv)
 {
   DoviNormalize *api;
@@ -476,6 +536,8 @@ int main (int argc, char **argv)
   check_splice (FALSE);
   check_fail_open ();
   check_fel_mapping ();
+  check_l5_full (FALSE);
+  check_l5_full (TRUE);
   /* The assembly marker does not change which profile needs normalization. */
   {
     gint profile, compositor;
@@ -486,15 +548,19 @@ int main (int argc, char **argv)
             "dolby-vision-profile", G_TYPE_INT, profile,
             "need-compositor", G_TYPE_BOOLEAN, compositor, NULL);
         g_assert_cmpint (dovi_bl_rpu_required (caps), ==, profile == 7);
+        /* The full-frame opt-in adds profile 8 and only profile 8. */
+        g_assert_cmpint (dovi_l5_full_required (caps, TRUE), ==, profile == 8);
+        g_assert_false (dovi_l5_full_required (caps, FALSE));
         gst_structure_set (caps, "dolby-vision", G_TYPE_BOOLEAN, FALSE, NULL);
         g_assert_false (dovi_bl_rpu_required (caps));
+        g_assert_false (dovi_l5_full_required (caps, TRUE));
         gst_structure_free (caps);
       }
     }
   }
   if (argc == 2 && g_str_equal (argv[1], "--buffer-only")) {
     puts ("PASS: P7 Annex B and packetized splicing, memory sharing, metadata, "
-        "stream fallback and FEL mapping layout");
+        "stream fallback, FEL mapping layout and full-frame L5");
     return 0;
   }
   if (argc != 2) {
@@ -525,11 +591,18 @@ int main (int argc, char **argv)
   g_object_set_qdata_full (G_OBJECT (element), dovi_state_key (), NULL, NULL);
   check (api, &original, element, absent, FALSE, 0);
   gst_object_unref (element);
+  /* Full-frame opt-in read when the stream started: every area becomes 0. */
+  element = gst_bin_new ("stream-three");
+  g_object_set_data (G_OBJECT (element), DOVI_L5_FULL_KEY, GINT_TO_POINTER (TRUE));
+  check (api, &original, element, bars, TRUE, 0);
+  check (api, &original, element, absent, TRUE, 0);
+  check (api, &original, element, bars, FALSE, 0);
+  gst_object_unref (element);
   api->destroy (handle); g_free (handle);
   dovi_normalize_free (api);
   g_bytes_unref (absent); g_bytes_unref (bars); g_bytes_unref (zero); g_free (data);
   printf ("PASS: P7 profile selection, residual flag, %s, native CRC, "
-      "active area and buffer metadata\n",
+      "active area, full-frame L5 and buffer metadata\n",
       fel ? "FEL identity mapping" : "MEL mapping kept");
   return 0;
 }

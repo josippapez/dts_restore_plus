@@ -6,6 +6,14 @@
  * librpu_m ABI, guarded by the activation and runtime compatibility checks.
  * A FEL mapping is designed for BL plus the EL residual, so without the EL it
  * is set to identity, as dovi_tool -m 2 does; MEL keeps its mapping.
+ *
+ * Opt-in (More settings, "Full-frame Dolby Vision"): while DOVI_L5_FULL_MARKER
+ * exists when a stream starts, every L5 active area of that stream is rewritten
+ * to the full frame, and profile 8 goes through the same reader and writer.
+ * Some TVs dim what falls outside the L5 area, so a release cropped to the
+ * picture that still carries the master's L5, or one whose L5 stays at 2.39:1
+ * while the picture opens up, shows dimmed bands over real picture. Letterbox
+ * bars are black either way. Without the marker nothing changes for any profile.
  */
 #include <dlfcn.h>
 #include <string.h>
@@ -30,9 +38,14 @@ typedef struct {
   GByteArray *output;
   gboolean failed;
   gboolean parser_initialized;
+  gboolean l5_full;   /* the stream started with DOVI_L5_FULL_MARKER present */
   guint frames;
   guint fel_frames;
 } DoviNormalize;
+
+#define DOVI_L5_FULL_MARKER "/var/lib/webosbrew/dts25/dv-l5-full"
+/* Object data on the parser: the opt-in as read once when the caps arrived. */
+#define DOVI_L5_FULL_KEY "dts-restore-dv-l5-full"
 
 /* The failure marker shares the stream state's lifetime without keeping the
  * native parser allocation alive after a failure. */
@@ -133,6 +146,24 @@ dovi_identity_mapping (guint8 *header, guint8 *payload)
   }
 }
 
+static gboolean
+dovi_l5_full_wanted (void)
+{
+  return g_file_test (DOVI_L5_FULL_MARKER, G_FILE_TEST_EXISTS);
+}
+
+/* Profile 8 needs no base-layer normalization: it goes through the reader and
+ * writer only for the full-frame opt-in, read once per stream by the caller. */
+static gboolean
+dovi_l5_full_required (const GstStructure *caps, gboolean l5_full)
+{
+  gint profile = 0;
+  gboolean dovi = FALSE;
+  gst_structure_get_int (caps, "dolby-vision-profile", &profile);
+  gst_structure_get_boolean (caps, "dolby-vision", &dovi);
+  return l5_full && dovi && profile == 8;
+}
+
 static void
 dovi_native_callback (gpointer opaque, gint event, gpointer sequence,
     guint8 *header, gpointer payload, gint payload_size, guint8 *dm,
@@ -175,6 +206,8 @@ dovi_native_callback (gpointer opaque, gint event, gpointer sequence,
         s->failed = TRUE;
         return;
       }
+      if (s->l5_full)
+        memset (block + 8, 0, sizeof s->active_area);
       memcpy (s->active_area, block + 8, sizeof s->active_area);
       has_area = TRUE;
     }
@@ -236,6 +269,7 @@ dovi_normalize_create (void)
   gint (*query) (gpointer), (*init) (gpointer, gpointer);
   gint (*writer_init) (gpointer *, gpointer *, gpointer);
   gint size;
+  /* LG's 32-bit ABI; host tests build this file on 64-bit and never load it. */
   G_STATIC_ASSERT (GLIB_SIZEOF_VOID_P != 4 || sizeof (DoviNativeConf) == 40);
   /* The compatibility gate fingerprints this exact library on the TV. */
   s->library = dlopen ("/usr/lib/librpu_m.so", RTLD_NOW | RTLD_LOCAL);
@@ -426,9 +460,12 @@ dovi_normalize_buffer (GstElement *element, GstBuffer *input,
         s = dovi_normalize_create ();
         if (!s)
           goto fail;
+        s->l5_full = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (element),
+                DOVI_L5_FULL_KEY));
         g_object_set_qdata_full (G_OBJECT (element), dovi_state_key (), s,
             dovi_normalize_free);
-        GST_INFO_OBJECT (element, "P7 BL-only RPU normalization initialized");
+        GST_INFO_OBJECT (element, "Dolby Vision RPU normalization initialized%s",
+            s->l5_full ? ", L5 active area at full frame" : "");
       }
       if (!dovi_rewrite_nal (s, input, nal, byte_stream, &payload_end))
         goto fail;

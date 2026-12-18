@@ -33,6 +33,7 @@ var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
 var W25_DECODE_DTS_FLAG = require("./w25-optin").W25_DECODE_DTS_FLAG;
 var W25_HD_FLAG = require("./w25-optin").W25_HD_FLAG;
 var W25_MULTICH_FLAG = require("./w25-optin").W25_MULTICH_FLAG;
+var W25_DV_L5_FULL_FLAG = require("./w25-optin").W25_DV_L5_FULL_FLAG;
 var W25_PT_FLAG = require("./w25-optin").W25_PT_FLAG;
 var W25_PT_RUN = require("./w25-optin").W25_PT_RUN;
 var W25_RX_PLAYS_DTSHD_FLAG = require("./w25-optin").W25_RX_PLAYS_DTSHD_FLAG;
@@ -78,6 +79,7 @@ function w25StatusProbe() {
     'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "DV_L5_FULL=$([ -f ' + W25_DV_L5_FULL_FLAG + ' ] && echo 1 || echo 0)"',
     w25HdReadinessSteps(),
     // Only while the watcher is alive: dtsdec ignores the file otherwise too.
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
