@@ -346,9 +346,13 @@ and DTS in MKV are unaffected.
 Some apps decide whether to offer a DTS track from a capability string the TV
 reports, `tv.model.edidType`, rather than from what the pipeline can decode.
 Stremio hides DTS outright unless that string mentions `dts` (it reads the key
-over `luna://com.webos.service.config`), and Kodi uses the same key for
+over `luna://com.webos.service.config`), and Kodi 22 uses the same key for
 `SupportsDTS()`. On a C5 it reads `TrueHD`, so DTS tracks never appear even with
 the patch active and working.
+
+Kodi 22 is the exception: with `dts` in the key it stops converting DTS to AC-3 and
+hands it to LG's player, and playback doesn't start (a G5 on webOS 26, issue #66).
+Leave the switch off for Kodi. Kodi 21 doesn't read the key.
 
 On webOS 26, LG's config service refuses `tv.model.edidType` to web apps (error -6,
 seen on a G5 on 43.21.77), so the opt-in can't reach apps that run as web pages there.

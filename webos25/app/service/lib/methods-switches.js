@@ -294,7 +294,7 @@ service.register("setAppDts", function (message) {
         enabled: want,
         edidType: edid,
         summary: live
-          ? (want ? "Apps will now be offered DTS tracks. Reopen Stremio or Kodi if it was open."
+          ? (want ? "Apps will now be offered DTS tracks. Reopen Stremio if it was open. Kodi 22 can't play DTS while this is on."
                   : "Back to stock: apps hide DTS tracks again.")
           : (want ? (last ? last[1] : "Could not turn it on.")
                   : "Could not turn it off. Press Turn off again.")

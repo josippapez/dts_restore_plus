@@ -1273,7 +1273,7 @@ var W25_INIT_MAIN = [
   "  # The hook goes in first, so the EDID eim rebuilds for \"+dts\" never lists DTS.",
   "  NOTE=; w25_hdmi_hook_on || NOTE=$HDMI_NOTE",
   "  if w25_edid_set \"$T\"; then",
-  "    w25_appdts_report on \"DTS tracks are on for apps. Reopen Stremio or Kodi if it was already open.$NOTE\"",
+  "    w25_appdts_report on \"DTS tracks are on for apps. Reopen Stremio if it was already open. Kodi 22 can't play DTS while this is on.$NOTE\"",
   "  else",
   "    w25_hdmi_hook_off",
   "    w25_appdts_report failed \"DTS tracks are off: the TV's settings service did not take the change.\"",

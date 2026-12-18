@@ -377,7 +377,7 @@ on-device and reports a measured number, not an impression.
 
 ### Show DTS tracks in apps (separate opt-in, webOS 25 only)
 
-Some apps hide DTS tracks before they reach the decoder: Stremio and Kodi both decide
+Some apps hide DTS tracks before they reach the decoder: Stremio and Kodi 22 both decide
 from `tv.model.edidType`, a configd value that reads `TrueHD` on a C5. The card flips it
 to `TrueHD+dts`, or to `ac3+dts` on sets that report `ac3`. Turn on / Turn off write a
 marker file and then run the boot script with `W25_APPDTS=on|off`, which sets the value
@@ -612,7 +612,8 @@ Labels as in `index.html`. `js/view.js` decides what each TV shows, and
 The boot-script side is `restore/init_dts25.sh`.
 
 - **Show DTS tracks in apps (experimental)**: sets `tv.model.edidType` to a value with
-  `dts`, so Stremio and Kodi offer DTS tracks. HDMI inputs keep their stock audio list.
+  `dts`, so Stremio offers DTS tracks. Kodi 22 then stops playing DTS (issue #66), so
+  leave it off for Kodi. HDMI inputs keep their stock audio list.
   Off puts the factory value back. Greyed out while DTS is off, and on a TV whose `edidType`
   is not `TrueHD` or `ac3`, the two forms `restore/init_dts25.sh` can extend.
 - **Full-frame Dolby Vision (experimental)**: a switch on webOS 25, shown where the Dolby
