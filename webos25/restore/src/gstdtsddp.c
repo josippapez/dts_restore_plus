@@ -271,8 +271,14 @@ ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
       && (set_up || (!point && self->rewrites < 3
               && now - self->wrote_at >= G_TIME_SPAN_SECOND))) {
     gboolean accepted;
-    if (!set_up)
+    if (!set_up) {
       self->rewrites++;
+      /* A non-PCM word LG writes while buffers flow is for the next track when the user
+       * switches (AC-3 on a CX came out as PCM): that is the word ddp_restore() puts back.
+       * LG's PCM words for our own stream keep the one from the start. */
+      if (out[1] != 1)
+        memcpy (self->start, out, sizeof out);
+    }
     self->wrote = TRUE;
     self->wrote_at = now;
     accepted = lgroute_control_set_output (ddp_output) == 0;
@@ -285,7 +291,8 @@ ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
   return ok && out[4] == 0;
 }
 
-/* Puts the word LG had back, unless LG has changed it since. */
+/* Puts back the word LG had, the last one ddp_control() wrote over while buffers flowed or
+ * else the one at the start, unless LG has changed it since. */
 static void
 ddp_restore (GstDtsDdp * self)
 {

@@ -334,3 +334,17 @@ startup with TV speakers selected.
                   libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
                   libpthread.so.0 libc.so.6
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The 2026-12-18 4.4-out build keeps the eARC output word LG wrote for the next track when the
+user switches from DTS-HD to another track of the same file (issue #86: on a CX, AC-3 came out
+as PCM): ddp_restore() in src/gstdtsddp.c puts back the last non-PCM word ddp_control() wrote
+over while buffers flowed, not the one from before the DTS-HD track. LG's PCM words for our own
+stream still restore the start word. Only 4.4-out/libgstdtsdec.so changes. Pending on-device verification on the reporter's LG OLED55CX6LA (04.64.00).
+  4.4-out/libgstdtsdec.so
+    size        : 4088844 bytes
+    sha256      : 7ca096b5b6eb1db44675151036c2a04696f6f011e4e5bfb09ccf3dfb0d638827
+    max GLIBC   : GLIBC_2.28   [the webOS 6 cap]
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
+                  libpthread.so.0 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols

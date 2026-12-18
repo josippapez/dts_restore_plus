@@ -259,6 +259,44 @@ static void test_control (void)
   g_assert_cmpint (logged ("(changed)"), ==, 1);
   stop ();
 
+  /* A switch to the file's AC-3 track (a CX, issue #86): LG writes the next track's word
+   * while our buffers still flow. Ours goes over it, and LG's, not the word from before
+   * the DTS-HD track, is what the stop puts back. */
+  set_output (2, 1, 0, 0, 1);
+  start ("2");
+  push (0, 0);
+  g_assert_cmpint (fake_writes, ==, 0);
+  set_output (2, 1, 0, 0, 0);
+  lg_caps (2);
+  push (1, FRAME_TIME); push (2, 2 * FRAME_TIME);
+  g_assert_true (output_is (2, 5, 0, 0, 0));
+  set_output (2, 2, 0, 0, 0);
+  g_mutex_lock (&bin->lock);
+  bin->wrote_at -= G_TIME_SPAN_SECOND;
+  g_mutex_unlock (&bin->lock);
+  push_group (32 * GST_MSECOND);
+  g_assert_true (output_is (2, 5, 0, 0, 0));
+  stop ();
+  g_assert_true (output_is (2, 2, 0, 0, 0));
+  g_assert_cmpint (logged ("ddp: eARC output back to 2,2,0,0,0: accepted\n"), ==, 1);
+
+  /* LG's PCM word for our own stream while buffers flow (a C1, issue #72) is written over
+   * but not kept: the stop puts back the word from before the DTS-HD track. */
+  set_output (2, 1, 0, 0, 1);
+  start ("2");
+  push (0, 0);
+  set_output (2, 1, 0, 0, 0);
+  lg_caps (2);
+  push (1, FRAME_TIME); push (2, 2 * FRAME_TIME);
+  set_output (2, 1, 6, 0, 0);
+  g_mutex_lock (&bin->lock);
+  bin->wrote_at -= G_TIME_SPAN_SECOND;
+  g_mutex_unlock (&bin->lock);
+  push_group (32 * GST_MSECOND);
+  g_assert_true (output_is (2, 5, 0, 0, 0));
+  stop ();
+  g_assert_true (output_is (2, 1, 0, 0, 1));
+
   /* Dropped without a clean stop, the bin still puts the word back. */
   set_output (2, 5, 0, 0, 0);
   bin = (GstDtsDdp *) gst_object_ref_sink (gst_element_factory_make ("dtsddp", NULL));
