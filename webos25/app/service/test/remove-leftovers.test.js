@@ -92,6 +92,19 @@ test("turning DTS-HD off clears My receiver plays DTS-HD anyway; other calls kee
   assert.ok(h.service.w25Disable().indexOf(rx) === -1, "Disable keeps it");
 });
 
+// The same for TrueHD on LG's own route (issue #101): hidden while DTS-HD is off.
+test("turning DTS-HD off clears TrueHD on LG's own route; other calls keep it", function () {
+  var thd = '"$W25_HOME/dts25/truehd-native-es"';
+  function clears(steps) {
+    return steps.split("\n").some(function (l) { return /^rm -f /.test(l) && l.indexOf(thd) !== -1; });
+  }
+  assert.ok(clears(h.service.w25PassthroughSteps(true, false)));
+  assert.ok(clears(h.service.w25PassthroughSteps(false, false)));
+  assert.ok(!clears(h.service.w25PassthroughSteps(true, true)), "DTS-HD on keeps it");
+  assert.ok(!clears(h.service.w25PassthroughSteps(false)), "passthrough alone keeps it");
+  assert.ok(!clears(h.service.w25Disable()), "Disable keeps it");
+});
+
 // The CLI said "factory edidType restored" whatever configd did.
 test("uninstall.sh logs a leftover edidType instead of claiming it was restored", function () {
   var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/uninstall.sh"), "utf8");

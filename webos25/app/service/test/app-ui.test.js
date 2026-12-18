@@ -683,6 +683,34 @@ test("DTS from HDMI devices: an untested kernel or a crashed load takes a second
   assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
 });
 
+test("TrueHD on LG's own route: shown with DTS-HD and TrueHD on webOS 25, off by default, calls the service", async function () {
+  var s = fx("w25-c5");
+  s.passthroughRequested = true; s.passthroughHdRequested = true;
+  var page = await render(s);
+  assert.strictEqual(page.els.cardThdNative.hidden, false);
+  assert.strictEqual(page.els.thdNative.attrs["aria-checked"], "false");
+  assert.strictEqual(page.els.sThdNative.textContent, "Off");
+  await click(page, "thdNative");
+  assert.deepStrictEqual(serviceCalls(page), ['setTruehdNative {"enabled":true}']);
+  var on = (await render(Object.assign({}, s, { truehdNativeRequested: true }))).els;
+  assert.strictEqual(on.thdNative.attrs["aria-checked"], "true");
+  assert.strictEqual(on.sThdNative.textContent, "On");
+  // Right after an app update, until Apply, the staged decoder is the old one: it starts after Apply.
+  var stale = (await render(Object.assign({}, s, { truehdNativeRequested: true, payloadStale: true,
+    payloadStaleFiles: ["libgstdtsdec.so"] }))).els;
+  assert.strictEqual(stale.sThdNative.textContent, "On. It starts after Apply");
+  assert.match(stale.sThdNative.className, /val--warn/);
+  assert.strictEqual((await render(Object.assign({}, s, { truehdNativeRequested: true, payloadStale: true,
+    payloadStaleFiles: ["libgstvideoparsersbad.so"] }))).els.sThdNative.textContent, "On");
+  // On while DTS-HD is off: still shown, so it can be turned off.
+  var dts = (await render(Object.assign({}, s, { truehdNativeRequested: true, passthroughHdRequested: false }))).els;
+  assert.strictEqual(dts.cardThdNative.hidden, false);
+  assert.match(dts.sThdNative.textContent, /DTS-HD and TrueHD is off/);
+  assert.strictEqual((await render(Object.assign({}, s, { passthroughHdRequested: false }))).els.cardThdNative.hidden, true);
+  assert.strictEqual((await render(Object.assign({}, s, { passthroughRequested: false }))).els.cardThdNative.hidden, true);
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardThdNative.hidden, true);
+});
+
 test("My receiver plays DTS-HD anyway: off by default, shown with DTS-HD on webOS 25, calls the service", async function () {
   var s = fx("w25-c5");
   s.passthroughRequested = true; s.passthroughHdRequested = true;

@@ -168,6 +168,7 @@ service.register("status", function (message) {
         base.dvFelRequested = kv.DV_FEL === "1";
         base.dvFelReady = kv.DV_FEL_LIVE === "1";
         base.dvFelAvailable = base.dtsActive && base.p7DolbyVision && kv.FEL_PAYLOAD === "1" && kv.FEL_DECODER === "1";
+        base.truehdNativeRequested = kv.TRUEHD_NATIVE === "1";
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
         base.soundStuck = kv.HD_REASON === "sound-stuck";

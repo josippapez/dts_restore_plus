@@ -163,6 +163,13 @@ enum
 #define DTS_TRY_PLAIN_MARKER "/run/dts25/home/dts25/try-plain-dts"
 #endif
 #define DTS_PASSTHROUGH_RECHECK_US (G_USEC_PER_SEC)
+/* Opt-in (More settings, "TrueHD on LG's own route", issue #101): while this
+ * exists when truehdmat starts, TrueHD takes the native ES route on any sink,
+ * as the boot's native-es marker does for every codec on the verified build.
+ * DTS keeps its route. */
+#ifndef TRUEHD_NATIVE_ES_MARKER
+#define TRUEHD_NATIVE_ES_MARKER "/run/dts25/home/dts25/truehd-native-es"
+#endif
 
 /* Full DTS-HD/TrueHD uses FFmpeg packing and LG-managed eARC routing. */
 #define DTS_HD_RATE 768000
@@ -2200,6 +2207,12 @@ gst_truehd_mat_start (GstAudioDecoder * decoder)
   self->caps_atmos_state = ATMOS_UNKNOWN;
   dts->pt_output_ok = TRUE;
   lgroute_init (&dts->hd_route, GST_ELEMENT (dts));
+  /* Settled here, before the route arms, and kept until the element stops. */
+  if (!dts->hd_route.native_es
+      && g_file_test (TRUEHD_NATIVE_ES_MARKER, G_FILE_TEST_EXISTS)) {
+    dts->hd_route.native_es = TRUE;
+    lgroute_log ("truehd: native ES, opted in");
+  }
   return TRUE;
 }
 

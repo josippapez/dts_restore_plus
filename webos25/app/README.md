@@ -678,6 +678,14 @@ The boot-script side is `restore/init_dts25.sh`.
   `init_4.4.sh` keeps it in its own registry while it is live. If http is missing after the registry
   scan, the scan runs again without it. It needs LG's `libnettle.so.4` of firmware 03.53.45, or of
   04.64.00 on a CX, and is greyed out with the reason on another one or where something else is mounted over that library.
+- **TrueHD on LG's own route (experimental)**: a switch on webOS 25, shown while DTS-HD and
+  TrueHD is on and while it is on. It calls `setTruehdNative`, which writes or removes the
+  `truehd-native-es` flag. truehdmat reads it when TrueHD starts: with it, TrueHD takes the
+  native ES route on any LG sink build, so LG gets the Atmos field and the TV can show its
+  notification. DTS keeps its route. From the next video; with it off nothing changes.
+  Turning DTS-HD off clears it, as it does My receiver plays DTS-HD anyway. Right after an
+  app update the staged decoder is still the old one, which ignores the flag, so until Apply
+  the switch says it starts after Apply. Issue #101.
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.
   Every switch and tile follows the same rule: if it has a prerequisite, it is greyed out

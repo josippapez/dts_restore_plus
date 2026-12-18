@@ -292,7 +292,9 @@ sync points are kept.
   dropped, which no open decoder renders.
 - **No object audio in software decode.** The decoded DTS or TrueHD bed does not
   produce the Dolby Atmos or DTS:X badge. TrueHD passthrough can instead signal
-  Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. See
+  Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. On
+  other TVs, More settings > TrueHD on LG's own route (experimental, issue #101) puts TrueHD on
+  that route; DTS keeps its own. See
   [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
 
 ### Dolby Vision profile 7 (MKV, MP4 and M2TS)

@@ -182,6 +182,12 @@ DTS-HD play after a restart (#77). Other fresh plays start on the PCM carrier.
 The route is settled when the decoder arms it, before the first carrier caps go
 out, and stays fixed until it is disarmed.
 
+**TrueHD opt-in.** More settings > TrueHD on LG's own route (experimental, off by
+default, issue #101) puts TrueHD on native ES on any TV while DTS-HD and TrueHD is
+on. truehdmat reads `/run/dts25/home/dts25/truehd-native-es` when it starts,
+after the boot's `native-es`, and the route log says `truehd: native ES, opted in`.
+DTS keeps its route.
+
 How LG turns the flag into a notification, across 15 firmware releases, is in
 [ATMOS-REPORTING.md](ATMOS-REPORTING.md).
 
