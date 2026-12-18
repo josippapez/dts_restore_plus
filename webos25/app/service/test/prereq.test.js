@@ -90,14 +90,17 @@ test("the C1 probe matches LG's sink, decoder and liblxa against init_4.4.sh's o
   process.once("exit", function () { fs.rmSync(dir, {recursive: true, force: true}); });
   write(path.join(dir, "init_4.4.sh"), init);
   var script = lines(service.cxStatusProbe(), "HD44_MATCH=0", "echo \"HD44_MATCH").split("$APPBASE/payload/4.4").join(dir);
-  function run(kernel, adec) {
+  function run(kernel, adec, sink, lxa) {
     var bin = stubs({uname: 'echo ' + kernel,
-      sha256sum: 'case "$1" in *sink*) echo ' + hashes.SINK + ';; *audiodec*) echo ' + adec + ';; *) echo ' + hashes.LXA + ';; esac'});
+      sha256sum: 'case "$1" in *sink*) echo ' + (sink || hashes.SINK) + ';; *audiodec*) echo ' + adec + ';; *) echo ' + (lxa || hashes.LXA) + ';; esac'});
     return sh(script, {PATH: bin + ":" + process.env.PATH}).stdout.trim();
   }
   assert.strictEqual(run("4.4.84-229.kcl4tv.6", hashes.ADEC), "HD44_MATCH=1");
   assert.strictEqual(run("4.4.84-229.kcl4tv.6", "0".repeat(64)), "HD44_MATCH=0");
   assert.strictEqual(run("4.4.84-219.jcl4tvmr.6", hashes.ADEC), "HD44_MATCH=1", "a CX's kernel");
+  assert.strictEqual(run("4.4.84-219.jcl4tvmr.6", "ae11095d4496f65037ce9a36dae913e09f3249519e201f7cfb4a3905434c2c6f",
+    "d2eb5895a546a7fd91149fc219c51b61d1e04f7eb36752ffc045aa1e6220d213",
+    "2a4c910631c84070956746961aeac605700feed9f446832285b62919e624bb1f"), "HD44_MATCH=1", "the CX 04.64.00 libraries (#86)");
   assert.strictEqual(run("5.4.1", hashes.ADEC), "HD44_MATCH=0");
 });
 

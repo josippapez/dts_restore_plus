@@ -112,8 +112,10 @@
       return [
         row("DTS on the TV", "warn", "Carried over from dts_restore, not tested by this project"),
         row("DTS to a receiver", "no", "Not available on this TV yet"),
-        row("DTS-HD to a receiver", s.hd44Available ? "warn" : "no",
-          s.hd44Available ? "Not tested on a CX yet. You can try it on the Sound screen" : "Not available on this TV yet")
+        row("DTS-HD to a receiver", !s.hd44Available ? "no" : s.hd44Match ? "ok" : "warn",
+          !s.hd44Available ? "Not available on this TV yet"
+            : s.hd44Match ? "Works on a CX with a Denon receiver"
+            : "Tested on firmware 04.64.00 only. You can try it on the Sound screen")
       ];
     }
     if (k === "c2") {
@@ -215,7 +217,7 @@
     } else if (ch === "dtshd" && s.hd44Forced) {
       hd.note = TRYING; hd.noteKind = "warn";
     } else if (ch !== "dtshd" && s.hd44Match === false) {
-      hd.note = "Not tested on a CX yet." + TRY_RISK; hd.noteKind = "warn";
+      hd.note = "This TV's LG audio libraries are not on the tested list." + TRY_RISK; hd.noteKind = "warn";
     }
     tiles[2] = hd;
     return tiles;

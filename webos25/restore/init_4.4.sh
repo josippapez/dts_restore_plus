@@ -15,14 +15,15 @@ RUN=/run/dts25
 LOG=/var/lib/webosbrew/dtsenabler/hd-4.4.log
 MYDTS=$HD44_DIR/libgstdtsdec.so
 # The analysed LG builds, one per firmware: 03.53.45, then webOS 6.4.0 (a C1 tester's,
-# kernel built 20 Nov 2024), which behaves the same.
+# kernel built 20 Nov 2024), which behaves the same, then a CX's 04.64.00, where a
+# tester's Denon showed DTS-HD (#86).
 SINK=/usr/lib/gstreamer-1.0/libgstlxaudiosink.so
-SINK_SHA256="a3e8dc6ad3ed584c29008ca48579eed94ac7b27284982648f9d65d2a32d26f8d 9b1e153f36dcca8d5cb6630a479c6be2ee48deaa319f18b29c5920cde26d929d"
+SINK_SHA256="a3e8dc6ad3ed584c29008ca48579eed94ac7b27284982648f9d65d2a32d26f8d 9b1e153f36dcca8d5cb6630a479c6be2ee48deaa319f18b29c5920cde26d929d d2eb5895a546a7fd91149fc219c51b61d1e04f7eb36752ffc045aa1e6220d213"
 # dtsddp also depends on how these two treat E-AC-3.
 ADEC=/usr/lib/gstreamer-1.0/libgstlxaudiodec.so
-ADEC_SHA256="e1f1e251ccfdb7317c29d18ff967bb9c4a645feb91c962c0e84bec5893c15b4c d52533b5457d4e815e84ed13eb65e9862a9da81212a9b55230b35e8d7c64f02e"
+ADEC_SHA256="e1f1e251ccfdb7317c29d18ff967bb9c4a645feb91c962c0e84bec5893c15b4c d52533b5457d4e815e84ed13eb65e9862a9da81212a9b55230b35e8d7c64f02e ae11095d4496f65037ce9a36dae913e09f3249519e201f7cfb4a3905434c2c6f"
 LXA=/usr/lib/liblxa.so.2.0.0
-LXA_SHA256="873a3784306be7ae206f447265a96fe038f75d3b897ee86de994b78315edd8ed 356c47d1567d3c0ebd7eabd9e9d6a8dcb4ba9c4679085d3cfc69c2f412ac737e"
+LXA_SHA256="873a3784306be7ae206f447265a96fe038f75d3b897ee86de994b78315edd8ed 356c47d1567d3c0ebd7eabd9e9d6a8dcb4ba9c4679085d3cfc69c2f412ac737e 2a4c910631c84070956746961aeac605700feed9f446832285b62919e624bb1f"
 # Our files go in $RUN, which only root can write: /tmp is open to every user.
 REG_TMP=$RUN/registry.bin
 # LG's registry path, which the CX boot hook has already bound its own registry over. Not

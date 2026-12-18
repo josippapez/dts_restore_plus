@@ -178,7 +178,7 @@ test("a CX on its known kernel can try DTS-HD, with a second press, and turn it 
   var cx = with_(fx("cx"), { hd44Available: true, hd44Match: false });
   var r = V.receiver(cx);
   assert.deepStrictEqual(r.tiles.map(function (t) { return t.disabled; }), [false, true, false]);
-  assert.match(r.tiles[2].note, /Not tested on a CX yet. Press twice/);
+  assert.match(r.tiles[2].note, /not on the tested list. Press twice/);
   assert.strictEqual(r.hbr.show, false, "no kernel module, no Full-rate");
   assert.deepStrictEqual(V.planChoice(cx, "dtshd").steps, [{ method: "setHd44Passthrough", params: { enabled: true, tryUntested: true } }]);
   assert.match(V.planChoice(cx, "dtshd").arm, /Press again/);
@@ -190,6 +190,15 @@ test("a CX on its known kernel can try DTS-HD, with a second press, and turn it 
   assert.strictEqual(V.receiver(on).tiles[2].note, "Trying it: not tested on this TV.");
   assert.deepStrictEqual(V.planChoice(on, "off").steps, [{ method: "setHd44Passthrough", params: { enabled: false } }]);
   assert.deepStrictEqual(V.receiver(with_(cx, { active: false })).tiles[2].disabled, true, "needs DTS on first");
+});
+
+test("a CX on the tested LG libraries (04.64.00) gets DTS-HD with one press", function () {
+  var cx = with_(fx("cx"), { hd44Available: true, hd44Match: true });
+  var r = V.receiver(cx);
+  assert.strictEqual(r.tiles[2].disabled, false);
+  assert.strictEqual(r.tiles[2].note, "", "no untested warning");
+  assert.deepStrictEqual(V.planChoice(cx, "dtshd"), { steps: [{ method: "setHd44Passthrough", params: { enabled: true } }], arm: "" });
+  assert.deepStrictEqual([V.testedRows(cx)[2].state, V.testedRows(cx)[2].note], ["ok", "Works on a CX with a Denon receiver"]);
 });
 
 test("C1 choices: DTS-HD asks for a second press, and leaving it turns it off first", function () {

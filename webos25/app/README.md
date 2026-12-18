@@ -653,9 +653,10 @@ The boot-script side is `restore/init_dts25.sh`.
     module that stays until the TV restarts, so it takes a second press. On LG libraries that
     are not the analysed builds that press also writes `4.4/try-untested-libs`, and
     `restore/init_4.4.sh` then writes `sink-ok` and `ddp-ok` for them.
-  - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`, test build) is the C1's DTS-HD without
-    the kernel module and without Full-rate. Its LG libraries are on no analysed list, so it
-    always takes the second press. Nobody has played it on a CX yet.
+  - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`) is the C1's DTS-HD without
+    the kernel module and without Full-rate. Firmware 04.64.00's LG libraries are on the
+    analysed list since a tester's Denon showed DTS-HD (#86); others take the second press.
+    Known issue: switching from DTS-HD to an AC-3 track in the same file plays stereo PCM.
   - **Full-rate DTS-HD (experimental)**, a switch shown while the C1 sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too
