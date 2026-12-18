@@ -155,7 +155,8 @@ EXPECT_GST=1.24
 #      LG audio sink before DTS-HD is pressed.
 #   82 try-untested-sink: the user's Try anyway writes sink-ok for an LG sink build
 #      that is not on the tested list.
-W25_GATE_VERSION=82
+#   83 the sound-output watcher reads the setting again while it is not Pass Through.
+W25_GATE_VERSION=83
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -1052,13 +1053,39 @@ w25_rx_follow() {
     sleep 5
   done
 }
+# The settings subscription can keep a stale first answer: on a C2 (33.31.68) it
+# said Auto from boot while a fresh read already said Pass Through, so the first
+# DTS-HD play fell back to the core, loud noise (#76). While the watcher's value
+# is not passThrough, read the setting again. One read per call; $1 is the
+# watcher's pid, which dtsdec checks is alive.
+w25_pt_reread() {
+  read -r _ cur_out cur_digital < "$PT_OUT" 2>/dev/null || return 0
+  [ "$cur_digital" = passThrough ] && return 0
+  line=$(timeout 3 luna-send -n 1 luna://com.webos.settingsservice/getSystemSettings \
+    '{"category":"sound","keys":["soundOutput","soundOutputDigital"]}' </dev/null 2>/dev/null) || return 0
+  out=$(echo "$line" | sed -n 's/.*"soundOutput" *: *"\([^"]*\)".*/\1/p')
+  digital=$(echo "$line" | sed -n 's/.*"soundOutputDigital" *: *"\([^"]*\)".*/\1/p')
+  [ -n "$out" ] && [ -n "$digital" ] || return 0
+  [ "$out $digital" = "$cur_out $cur_digital" ] && return 0
+  [ ! -e "$PT_RUN/stopping" ] || return 0
+  echo "$1 $out $digital" > "$PT_OUT.reread" && mv -f "$PT_OUT.reread" "$PT_OUT" &&
+    w25_log "sound output read again: $out $digital (the subscription said $cur_out $cur_digital)"
+  return 0
+}
+w25_pt_reread_loop() {
+  while w25_pt_wanted && [ ! -e "$PT_RUN/stopping" ]; do
+    sleep 5
+    w25_pt_reread "$1"
+  done
+}
 w25_pt_watch() {
   read -r WPID _ < /proc/self/stat
   echo "$WPID" > "$PT_PID"
   trap 'rm -f "$PT_OUT" "$PT_PID"' EXIT
   trap 'exit 0' INT TERM HUP
-  # w25_pt_stop kills this follower and its luna-send with the watcher.
+  # w25_pt_stop kills these followers and their luna-send with the watcher.
   w25_rx_follow &
+  w25_pt_reread_loop "$WPID" &
   while w25_pt_wanted && [ ! -e "$PT_RUN/stopping" ]; do
     luna-send -i luna://com.webos.settingsservice/getSystemSettings \
       '{"category":"sound","keys":["soundOutput","soundOutputDigital"],"subscribe":true}' \

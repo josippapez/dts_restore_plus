@@ -240,6 +240,51 @@ test("the eARC receiver's own format list decides whether DTS is decoded on the 
   }
 });
 
+/* Issue #76: on a C2 the settings subscription kept the Auto it read at boot while a
+ * fresh read already said Pass Through, so the first DTS-HD play went out as core noise. */
+test("the watcher reads the sound output again while it is not Pass Through", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-reread-"));
+  try {
+    var bin = path.join(dir, "bin"), runtime = path.join(dir, "run");
+    var out = path.join(runtime, "sound-output"), calls = path.join(dir, "calls");
+    exe(path.join(bin, "luna-send"), 'echo call >> "' + calls + '"\necho "$LUNA_REPLY"');
+    exe(path.join(bin, "timeout"), 'shift\nexec "$@"');
+    var fns = ['w25_log() { echo "LOG $*"; }', "PT_RUN='" + runtime + "'", "PT_OUT='" + out + "'",
+      initFn("w25_pt_reread")].join("\n");
+    var reread = function (reply) {
+      var r = sh(fns + "\nw25_pt_reread 4242", {PATH: bin + ":" + process.env.PATH, LUNA_REPLY: reply});
+      assert.strictEqual(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    var PT = '{"subscribed":false,"settings":{"soundOutputDigital":"passThrough","soundOutput":"external_arc"},"returnValue":true}';
+    var AUTO = PT.replace("passThrough", "auto");
+    write(out, "4242 external_arc auto\n");
+    assert.match(reread(PT), /LOG sound output read again: external_arc passThrough \(the subscription said external_arc auto\)/);
+    assert.strictEqual(fs.readFileSync(out, "utf8"), "4242 external_arc passThrough\n");
+    // On Pass Through it does not read at all.
+    fs.rmSync(calls, {force: true});
+    assert.strictEqual(reread(AUTO), "");
+    assert.ok(!fs.existsSync(calls));
+    // A real Auto is read and left as it is.
+    write(out, "4242 external_arc auto\n");
+    assert.strictEqual(reread(AUTO), "");
+    assert.ok(fs.existsSync(calls));
+    assert.strictEqual(fs.readFileSync(out, "utf8"), "4242 external_arc auto\n");
+    // Without the file (subscription down, or Disable ran) or while stopping, nothing is written.
+    fs.rmSync(out);
+    assert.strictEqual(reread(PT), "");
+    assert.ok(!fs.existsSync(out));
+    write(out, "4242 external_arc auto\n");
+    write(path.join(runtime, "stopping"), "");
+    assert.strictEqual(reread(PT), "");
+    assert.strictEqual(fs.readFileSync(out, "utf8"), "4242 external_arc auto\n");
+    // It runs inside the watcher, so Disable stops it with the watcher.
+    assert.match(initFn("w25_pt_watch"), /\n  w25_pt_reread_loop "\$WPID" &\n/);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
 /* #71: a Samsung HW-Q70T lists DTS, DD, DD+, TrueHD and PCM, so its list looks like a
  * Sonos Beam Gen 2's, yet it plays DTS-HD and DTS:X. "My receiver plays DTS-HD anyway"
  * (the rx-plays-dtshd marker) keeps the watcher from writing decode-dts. */
