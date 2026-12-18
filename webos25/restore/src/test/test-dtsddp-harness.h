@@ -287,6 +287,53 @@ static void fake_dec_init (FakeDec *self)
   last_dec = self;
 }
 
+/* ---- TrueHD stand-in fallback decoder ---- */
+typedef struct { GstElement parent; GstPad *sinkpad, *srcpad; } FakeThdDec;
+typedef struct { GstElementClass parent; } FakeThdDecClass;
+G_DEFINE_TYPE (FakeThdDec, fake_thd_dec, GST_TYPE_ELEMENT)
+static guint thd_fallback_bufs;
+
+static GstFlowReturn fake_thd_dec_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
+{
+  (void) pad; (void) parent;
+  thd_fallback_bufs++;
+  gst_buffer_unref (buffer);
+  return GST_FLOW_OK;
+}
+static gboolean fake_thd_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
+{
+  FakeThdDec *self = (FakeThdDec *) parent;
+  if (GST_EVENT_TYPE (event) != GST_EVENT_CAPS)
+    return gst_pad_event_default (pad, parent, event);
+  GstCaps *caps = gst_caps_from_string ("audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=2");
+  gst_event_unref (event);
+  gboolean ret = gst_pad_push_event (self->srcpad, gst_event_new_caps (caps));
+  gst_caps_unref (caps);
+  return ret;
+}
+static void fake_thd_dec_class_init (FakeThdDecClass *klass)
+{
+  static GstStaticPadTemplate sink_t = GST_STATIC_PAD_TEMPLATE ("sink", GST_PAD_SINK, GST_PAD_ALWAYS,
+      GST_STATIC_CAPS ("audio/x-true-hd"));
+  static GstStaticPadTemplate src_t = GST_STATIC_PAD_TEMPLATE ("src", GST_PAD_SRC, GST_PAD_ALWAYS,
+      GST_STATIC_CAPS ("audio/x-raw"));
+  gst_element_class_add_static_pad_template (GST_ELEMENT_CLASS (klass), &sink_t);
+  gst_element_class_add_static_pad_template (GST_ELEMENT_CLASS (klass), &src_t);
+  gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "fake truehddec",
+      "Codec/Decoder/Audio", "stands in for C1 truehddec", "test");
+}
+static void fake_thd_dec_init (FakeThdDec *self)
+{
+  self->sinkpad = gst_pad_new_from_template (
+      gst_element_class_get_pad_template (GST_ELEMENT_GET_CLASS (self), "sink"), "sink");
+  gst_pad_set_chain_function (self->sinkpad, fake_thd_dec_chain);
+  gst_pad_set_event_function (self->sinkpad, fake_thd_dec_event);
+  gst_element_add_pad (GST_ELEMENT (self), self->sinkpad);
+  self->srcpad = gst_pad_new_from_template (
+      gst_element_class_get_pad_template (GST_ELEMENT_GET_CLASS (self), "src"), "src");
+  gst_element_add_pad (GST_ELEMENT (self), self->srcpad);
+}
+
 /* ---- the player ---- */
 static guint8 *dts, *ref, *hbr_ref;
 static gsize frame_at[4];          /* the three frames of dts */
@@ -336,6 +383,35 @@ static void start (const gchar *mode)
   marker (mode);
   start_state (GST_STATE_PLAYING);
   begin ("a");
+}
+static void start_truehd (const gchar *mode)
+{
+  GstSegment segment;
+  GstCaps *caps = gst_caps_from_string ("audio/x-true-hd,framed=true,rate=48000,channels=6");
+  marker (mode);
+  g_unlink (ROUTE_LOG);
+  g_string_set_size (seen, 0);
+  g_string_set_size (dec_seen, 0);
+  g_ptr_array_set_size (sunk, 0);
+  g_array_set_size (fed, 0);
+  decs_made = 0;
+  thd_fallback_bufs = 0;
+  player = gst_pipeline_new ("player");
+  g_object_set (player, "auto-flush-bus", FALSE, NULL);
+  bin = (GstDtsDdp *) gst_element_factory_make ("truehdddp", NULL);
+  g_assert_nonnull (bin);
+  sink = gst_element_factory_make ("audiosink", NULL);
+  gst_bin_add_many (GST_BIN (player), GST_ELEMENT (bin), sink, NULL);
+  g_assert_true (gst_element_link (GST_ELEMENT (bin), sink));
+  input = gst_pad_new ("src", GST_PAD_SRC);
+  gst_pad_set_active (input, TRUE);
+  g_assert_cmpint (gst_pad_link (input, bin->sinkpad), ==, GST_PAD_LINK_OK);
+  g_assert_cmpint (gst_element_set_state (player, GST_STATE_PLAYING), ==, GST_STATE_CHANGE_ASYNC);
+  push_event (gst_event_new_stream_start ("t"));
+  push_event (gst_event_new_caps (caps));
+  gst_caps_unref (caps);
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  push_event (gst_event_new_segment (&segment));
 }
 /* Nothing may have reached the application as an error. */
 static void stop (void)
