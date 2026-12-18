@@ -448,13 +448,44 @@ else
 fi
 
 echo
-echo "=== 18. Dolby Vision RPU normalizer: profile selection, AU splicing, fallback (Linux + GStreamer development files) ==="
+echo "=== 18. Dolby Vision P7 RPU normalize, EL strip and C1 parser size (Linux + GStreamer development files) ==="
 # The native reader/writer part needs LG's librpu_m.so on a TV (build-p7-rpu-tests.sh).
 if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-1.0 2>/dev/null; then
+  cat > "$WORK/mock-librpu.c" <<'MOCKRPU_EOF'
+#include <stdlib.h>
+int dv_md_parser_mem_query(void *conf) {
+  const char *s = getenv("MOCK_RPU_SIZE");
+  (void)conf;
+  return s ? atoi(s) : 0;
+}
+int dv_md_parser_init(void *p, void *c) { (void)p; (void)c; return 0; }
+int dv_md_parser_process(void *p, int t, void *c, void *d, int s, int f) {
+  (void)p; (void)t; (void)c; (void)d; (void)s; (void)f; return 0;
+}
+void dv_md_parser_destroy(void *p) { (void)p; }
+int rpu_writer_init(void **w, void **s, void *f) {
+  (void)f; *w = (void *)1; *s = (void *)1; return 0;
+}
+int rpu_write(void *w, void *s, void **b, int *l) {
+  (void)w; (void)s; (void)b; (void)l; return -1;
+}
+void rpu_writer_cleanup(void *w, void *s) { (void)w; (void)s; }
+MOCKRPU_EOF
+  $CC -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror \
+      -o "$WORK/libmockrpu.so" "$WORK/mock-librpu.c"
   $CC -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
+      -DDOVI_LIBRPU_PATH="\"$WORK/libmockrpu.so\"" \
       -o "$WORK/test-p7-rpu-normalize" "$HERE/test-p7-rpu-normalize.c" \
       $(pkg-config --cflags --libs gstreamer-1.0) -ldl
   G_DEBUG=fatal-warnings "$WORK/test-p7-rpu-normalize" --buffer-only
+  MOCK_RPU_SIZE=17354416 G_DEBUG=fatal-warnings "$WORK/test-p7-rpu-normalize" --mock-size 8
+  MOCK_RPU_SIZE=17082016 G_DEBUG=fatal-warnings "$WORK/test-p7-rpu-normalize" --mock-size 6
+  MOCK_RPU_SIZE=1024     G_DEBUG=fatal-warnings "$WORK/test-p7-rpu-normalize" --mock-size 0
+  $CC -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
+      -DDOVI_STRIP_EL -DDOVI_LIBRPU_PATH="\"$WORK/libmockrpu.so\"" \
+      -o "$WORK/test-p7-rpu-normalize-el" "$HERE/test-p7-rpu-normalize.c" \
+      $(pkg-config --cflags --libs gstreamer-1.0) -ldl
+  G_DEBUG=fatal-warnings "$WORK/test-p7-rpu-normalize-el" --buffer-only
 else
   echo "skip  Linux GStreamer development files required"
 fi

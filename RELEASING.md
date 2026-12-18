@@ -8,7 +8,7 @@ truth in the repo, so they must be current *before* you tag.
 
 ## Build reproducibility check (CI)
 
-`.github/workflows/build.yml` rebuilds the nine binary folders from source on
+`.github/workflows/build.yml` rebuilds the ten binary folders from source on
 GitHub's arm64 runners and compares them with the committed binaries by SHA-256
 (`.github/scripts/compare-build.py`). It runs on pushes to `main` and on pull
 requests that touch the sources, build scripts, binary folders or the kernel
@@ -37,6 +37,7 @@ webos25/restore/demux-out/   libgstisomp4.so, libgstmpegtsdemux.so (MP4/TS/M2TS 
                               MP4 Dolby Vision profile 7), libgstmatroska.so (MKV DV profile 7)
                               libgstvideoparsersbad.so (HEVC Dolby Vision profile 7 RPU normalization)
 webos25/restore/ts114-out/   libgstmpegtsdemux.so                (1.14.4 build, C2 app profile)
+webos25/restore/p7-114-out/  libgstdovip7.so, libgstmatroska.so  (1.14.4 build, C1/G1 Dolby Vision profile 7)
 webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16 dtsdec, C1/G1: root
                               installer and C1 app profile)
                              libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
@@ -67,9 +68,10 @@ Never edit a generated `payload/**` binary.
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
   `webos25/restore/src/qtdemux-truehd-index.h`
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
-  `webos25/restore/patch-p7-rpu-state.py` and `webos25/restore/src/dovi-rpu-normalize.h`
+  `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`, and
+  `webos25/restore/src/gstdovip7.c`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-gst116.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -272,7 +274,9 @@ mkdir -p payload/c2-ts
 cp -f  ../restore/ts114-out/libgstmpegtsdemux.so                       payload/c2-ts/
 mkdir -p payload/c1
 cp -f  ../restore/gst116-out/libgstdtsdec.so \
-       ../restore/gst116-out/libgsttruehddec.so                       payload/c1/
+       ../restore/gst116-out/libgsttruehddec.so \
+       ../restore/p7-114-out/libgstdovip7.so \
+       ../restore/p7-114-out/libgstmatroska.so                        payload/c1/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
        ../kmod/earc-route-load.sh ../restore/init_4.4.sh                payload/4.4/

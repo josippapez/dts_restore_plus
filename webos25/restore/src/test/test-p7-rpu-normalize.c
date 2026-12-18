@@ -14,6 +14,7 @@ GST_DEBUG_CATEGORY_STATIC (test_debug);
 typedef struct {
   guint8 header[316], dm[67396];
   gpointer payload;
+  gint payload_size;
   gint calls;
 } Parsed;
 
@@ -23,26 +24,32 @@ read_callback (gpointer ctx, gint event, gpointer sequence, guint8 *header,
 {
   Parsed *p = ctx;
   g_assert_cmpint (event, ==, 0);
-  g_assert_cmpint (size, ==, DOVI_PAYLOAD_SIZE);
+  g_assert_cmpint (size, >=, 0);
   g_assert_cmpint (dm_size, ==, sizeof p->dm);
   memcpy (p->header, header, sizeof p->header);
   memcpy (p->dm, dm, sizeof p->dm);
   p->payload = payload;
+  p->payload_size = size;
   p->calls++;
 }
 
 static gpointer
 reader (DoviNormalize *api, Parsed *parsed)
 {
+  gint (*query) (gpointer) = dlsym (api->library, "dv_md_parser_mem_query");
   gint (*init) (gpointer, gpointer) = dlsym (api->library, "dv_md_parser_init");
   DoviNativeConf conf = { 0 };
-  gpointer handle = g_malloc0 (17354416);
+  gint size;
+  gpointer handle;
   conf.callback = read_callback;
   conf.context = parsed;
   conf.flags[0] = 1;
   conf.flags[1] = 2;
   conf.flags[5] = 1;
   conf.flags[6] = 1;
+  size = query (&conf);
+  g_assert_true (size == 17354416 || size == 17082016);
+  handle = g_malloc0 (size);
   g_assert_cmpint (init (handle, &conf), ==, 0);
   return handle;
 }
@@ -84,8 +91,8 @@ fixture (DoviNormalize *api, Parsed *original, gint area)
     memset (block, 0, 264);
     GST_WRITE_UINT32_LE (block, 7);
     block[4] = 5;
-    GST_WRITE_UINT16_LE (block + 12, area);
-    GST_WRITE_UINT16_LE (block + 14, area);
+    GST_WRITE_UINT16_LE (block + api->l5_off + 4, area);
+    GST_WRITE_UINT16_LE (block + api->l5_off + 6, area);
   }
   p.dm[74] = count;
   p.header[6] = 1;
@@ -104,9 +111,13 @@ fixture (DoviNormalize *api, Parsed *original, gint area)
 static void
 check_mapping (const Parsed *original, const Parsed *p)
 {
-  guint8 header[316], *payload = g_malloc (DOVI_PAYLOAD_SIZE);
+  guint8 header[316], *payload;
   const guint8 *read = p->payload;
 
+  if (original->payload_size != DOVI_PAYLOAD_SIZE)
+    return;
+  g_assert_cmpint (p->payload_size, ==, DOVI_PAYLOAD_SIZE);
+  payload = g_malloc (DOVI_PAYLOAD_SIZE);
   memcpy (header, original->header, sizeof header);
   memcpy (payload, original->payload, DOVI_PAYLOAD_SIZE);
   if (dovi_payload_fel (header, payload))
@@ -156,11 +167,12 @@ check (DoviNormalize *api, Parsed *original, GstElement *element,
   for (i = 0; i < p.dm[74]; i++) {
     guint8 *block = p.dm + 76 + 264 * i;
     if (block[4] == 5) {
-      g_assert_cmpint (block[5], ==, 0);
-      g_assert_cmpuint (GST_READ_UINT16_LE (block + 8), ==, 0);
-      g_assert_cmpuint (GST_READ_UINT16_LE (block + 10), ==, 0);
-      g_assert_cmpuint (GST_READ_UINT16_LE (block + 12), ==, area);
-      g_assert_cmpuint (GST_READ_UINT16_LE (block + 14), ==, area);
+      if (api->l5_off == 8)
+        g_assert_cmpint (block[5], ==, 0);
+      g_assert_cmpuint (GST_READ_UINT16_LE (block + api->l5_off), ==, 0);
+      g_assert_cmpuint (GST_READ_UINT16_LE (block + api->l5_off + 2), ==, 0);
+      g_assert_cmpuint (GST_READ_UINT16_LE (block + api->l5_off + 4), ==, area);
+      g_assert_cmpuint (GST_READ_UINT16_LE (block + api->l5_off + 6), ==, area);
       found = TRUE;
     }
   }
@@ -463,6 +475,7 @@ check_fail_open (void)
 /* Stands in for LG's rpu_write: records the L5 blocks it is handed. */
 static guint16 written_area[4];
 static gint written_l5;
+static gint mock_write_l5_off = 8;
 
 static gint
 mock_write (gpointer writer, gpointer sample, gpointer *bytes, gint *length)
@@ -475,7 +488,7 @@ mock_write (gpointer writer, gpointer sample, gpointer *bytes, gint *length)
   for (i = 0; i < dm[74]; i++) {
     guint8 *block = dm + 76 + 264 * i;
     if (block[4] == 5) {
-      memcpy (written_area, block + 8, sizeof written_area);
+      memcpy (written_area, block + mock_write_l5_off, sizeof written_area);
       written_l5++;
     }
   }
@@ -487,21 +500,23 @@ mock_write (gpointer writer, gpointer sample, gpointer *bytes, gint *length)
 /* The full-frame opt-in zeroes present L5 areas and keeps added ones at 0;
  * without it the area passes through and a missing L5 repeats the last one. */
 static void
-check_l5_full (gboolean l5_full)
+check_l5_full (gboolean l5_full, gint l5_off)
 {
   DoviNormalize s = { 0 };
   guint8 header[316] = { 0 }, *dm = g_malloc0 (67396), *block = dm + 76;
   guint8 payload[4] = { 0 };
 
+  mock_write_l5_off = l5_off;
   s.write = mock_write;
   s.dm = g_malloc0 (67396);
   s.output = g_byte_array_new ();
   s.l5_full = l5_full;
+  s.l5_off = l5_off;
   dm[74] = 1;
   GST_WRITE_UINT32_LE (block, 7);
   block[4] = 5;
-  GST_WRITE_UINT16_LE (block + 12, 72);
-  GST_WRITE_UINT16_LE (block + 14, 72);
+  GST_WRITE_UINT16_LE (block + l5_off + 4, 72);
+  GST_WRITE_UINT16_LE (block + l5_off + 6, 72);
   dovi_native_callback (&s, 0, NULL, header, payload, sizeof payload, dm, 67396, 0);
   g_assert_false (s.failed);
   g_assert_cmpint (written_l5, ==, 1);
@@ -520,6 +535,107 @@ check_l5_full (gboolean l5_full)
   g_free (dm);
 }
 
+#ifdef DOVI_STRIP_EL
+static void
+check_el_strip (void)
+{
+  /* Annex B: BL + EL (NAL 63: 0x7e 0x01) + RPU (NAL 62: 0x7c 0x01) + tail. */
+  const guint8 ab_bl[]   = { 0, 0, 0, 1, 0x26, 1, 0x80 };
+  const guint8 ab_el[]   = { 0, 0, 0, 1, 0x7e, 1, 0xaa, 0xbb };
+  const guint8 ab_rpu[]  = { 0, 0, 1, 0x7c, 1, 0x19, 0x10 };
+  const guint8 ab_bad[]  = { 0, 0, 1, 0x7c, 1, 0x19, 0xff };
+  const guint8 ab_tail[] = { 0, 0, 0, 1, 0x48, 1 };
+  const guint8 ab_exp[]  = {
+    0, 0, 0, 1, 0x26, 1, 0x80,
+    0, 0, 1, 0x7c, 1, 0x19, 0x44, 0x55,
+    0, 0, 0, 1, 0x48, 1
+  };
+  /* hvc1 (2-byte length prefix): BL + EL + RPU + tail. */
+  const guint8 hv_bl[]   = { 0, 3, 0x26, 1, 0x80 };
+  const guint8 hv_el[]   = { 0, 4, 0x7e, 1, 0xaa, 0xbb };
+  const guint8 hv_rpu[]  = { 0, 4, 0x7c, 1, 0x19, 0x10 };
+  const guint8 hv_bad[]  = { 0, 4, 0x7c, 1, 0x19, 0xff };
+  const guint8 hv_tail[] = { 0, 2, 0x48, 1 };
+  const guint8 hv_exp[]  = {
+    0, 3, 0x26, 1, 0x80,
+    0, 5, 0x7c, 1, 0x19, 0x44, 0x55,
+    0, 2, 0x48, 1
+  };
+  GstElement *element = gst_bin_new (NULL);
+  GstBuffer *input, *output;
+  guint calls = 0;
+
+  install_mock (element, &calls);
+
+  /* 1. Annex B: EL stripped, RPU rewritten. */
+  input = gst_buffer_new ();
+  add_bytes (input, ab_bl, sizeof ab_bl);
+  add_bytes (input, ab_el, sizeof ab_el);
+  add_bytes (input, ab_rpu, sizeof ab_rpu);
+  add_bytes (input, ab_tail, sizeof ab_tail);
+  output = dovi_normalize_buffer (element, input, TRUE, 2);
+  g_assert_true (output != input);
+  g_assert_cmpuint (calls, ==, 1);
+  assert_bytes (output, ab_exp, sizeof ab_exp);
+  gst_buffer_unref (output);
+  gst_buffer_unref (input);
+
+  /* 2. Annex B: EL-only AU (no RPU) still strips EL. */
+  input = gst_buffer_new ();
+  add_bytes (input, ab_bl, sizeof ab_bl);
+  add_bytes (input, ab_el, sizeof ab_el);
+  output = dovi_normalize_buffer (element, input, TRUE, 2);
+  g_assert_true (output != input);
+  g_assert_cmpuint (calls, ==, 1);
+  assert_bytes (output, ab_bl, sizeof ab_bl);
+  gst_buffer_unref (output);
+  gst_buffer_unref (input);
+
+  /* 3. hvc1: EL stripped, RPU rewritten. */
+  input = gst_buffer_new ();
+  add_bytes (input, hv_bl, sizeof hv_bl);
+  add_bytes (input, hv_el, sizeof hv_el);
+  add_bytes (input, hv_rpu, sizeof hv_rpu);
+  add_bytes (input, hv_tail, sizeof hv_tail);
+  output = dovi_normalize_buffer (element, input, FALSE, 2);
+  g_assert_true (output != input);
+  g_assert_cmpuint (calls, ==, 2);
+  assert_bytes (output, hv_exp, sizeof hv_exp);
+  gst_buffer_unref (output);
+  gst_buffer_unref (input);
+
+  /* 4. Fail-open (Annex B): failing RPU after EL keeps the original AU intact. */
+  input = gst_buffer_new ();
+  add_bytes (input, ab_bl, sizeof ab_bl);
+  add_bytes (input, ab_el, sizeof ab_el);
+  add_bytes (input, ab_bad, sizeof ab_bad);
+  output = dovi_normalize_buffer (element, input, TRUE, 2);
+  g_assert_true (output == input);
+  g_assert_cmpuint (calls, ==, 3);
+  g_assert_true (g_object_get_qdata (G_OBJECT (element), dovi_state_key ()) ==
+      &dovi_disabled_state);
+  gst_buffer_unref (output);
+  gst_buffer_unref (input);
+
+  /* 5. Fail-open (hvc1): reset latch, failing RPU after EL keeps original AU. */
+  g_object_set_qdata_full (G_OBJECT (element), dovi_state_key (), NULL, NULL);
+  install_mock (element, &calls);
+  input = gst_buffer_new ();
+  add_bytes (input, hv_bl, sizeof hv_bl);
+  add_bytes (input, hv_el, sizeof hv_el);
+  add_bytes (input, hv_bad, sizeof hv_bad);
+  output = dovi_normalize_buffer (element, input, FALSE, 2);
+  g_assert_true (output == input);
+  g_assert_cmpuint (calls, ==, 4);
+  g_assert_true (g_object_get_qdata (G_OBJECT (element), dovi_state_key ()) ==
+      &dovi_disabled_state);
+  gst_buffer_unref (output);
+  gst_buffer_unref (input);
+
+  gst_object_unref (element);
+}
+#endif
+
 int main (int argc, char **argv)
 {
   DoviNormalize *api;
@@ -536,8 +652,13 @@ int main (int argc, char **argv)
   check_splice (FALSE);
   check_fail_open ();
   check_fel_mapping ();
-  check_l5_full (FALSE);
-  check_l5_full (TRUE);
+  check_l5_full (FALSE, 8);
+  check_l5_full (TRUE, 8);
+  check_l5_full (FALSE, 6);
+  check_l5_full (TRUE, 6);
+#ifdef DOVI_STRIP_EL
+  check_el_strip ();
+#endif
   /* The assembly marker does not change which profile needs normalization. */
   {
     gint profile, compositor;
@@ -563,6 +684,19 @@ int main (int argc, char **argv)
         "stream fallback, FEL mapping layout and full-frame L5");
     return 0;
   }
+  if (argc == 3 && g_str_equal (argv[1], "--mock-size")) {
+    gint expect_off = atoi (argv[2]);
+    api = dovi_normalize_create ();
+    if (expect_off <= 0) {
+      g_assert_null (api);
+    } else {
+      g_assert_nonnull (api);
+      g_assert_cmpint (api->l5_off, ==, expect_off);
+      dovi_normalize_free (api);
+    }
+    puts ("PASS: P7 native parser size and L5 offset selection");
+    return 0;
+  }
   if (argc != 2) {
     g_printerr ("Usage: %s P7_HEVC_RPU_NAL | --buffer-only\n", argv[0]);
     return 2;
@@ -574,7 +708,10 @@ int main (int argc, char **argv)
   read_nal (api, handle, (guint8 *) data, size);
   g_assert_cmpint (original.calls, ==, 1);
   g_assert_cmpint (original.header[22], ==, 0); /* actually dual layer */
-  fel = dovi_payload_fel (original.header, original.payload);
+  if (api->l5_off == 8)
+    g_assert_cmpint (original.payload_size, ==, DOVI_PAYLOAD_SIZE);
+  fel = original.payload_size == DOVI_PAYLOAD_SIZE &&
+      dovi_payload_fel (original.header, original.payload);
   absent = fixture (api, &original, -1);
   bars = fixture (api, &original, 140);
   zero = fixture (api, &original, 0);

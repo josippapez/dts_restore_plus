@@ -40,6 +40,14 @@ var C1_THD_RANK     = "300";
 var C1_THD_FLAG     = "/var/lib/webosbrew/dtsc1/truehd";
 var C1_PT_FLAG      = "/var/lib/webosbrew/dtsc1/passthrough";
 var C1_PT_RUN       = "/run/dtsc1";
+/* C1/G1 Dolby Vision Profile 7: thin GstBin wrapper around stock h265parse.
+ * Registered at GST_RANK_NONE; ranked in gstcool.conf above h265parse (128)
+ * and /run/dts25/p7-dv created only after librpu_m.so SHA-256 and registry
+ * checks pass. In its own dir so init_4.4.sh can scan it without gst116. */
+var C1_DOVIP7       = CX_STATE + "/dovip7";
+var C1_DOVIP7_RANK  = "130";
+var C1_RPU_LIB      = "/usr/lib/librpu_m.so";
+var C1_RPU_SHA256   = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3";
 var C2_STATE       = "/var/lib/webosbrew/dtsenabler/c2";
 var C2_GST         = C2_STATE + "/gst";
 var C2_OWNER       = C2_STATE + "/owner";
@@ -125,6 +133,10 @@ module.exports = {
   C1_THD_FLAG: C1_THD_FLAG,
   C1_PT_FLAG: C1_PT_FLAG,
   C1_PT_RUN: C1_PT_RUN,
+  C1_DOVIP7: C1_DOVIP7,
+  C1_DOVIP7_RANK: C1_DOVIP7_RANK,
+  C1_RPU_LIB: C1_RPU_LIB,
+  C1_RPU_SHA256: C1_RPU_SHA256,
   C2_STATE: C2_STATE,
   C2_GST: C2_GST,
   C2_OWNER: C2_OWNER,

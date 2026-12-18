@@ -34,6 +34,8 @@ GST116_SO=$SCRIPT_DIR/webos25/restore/gst116-out/libgstdtsdec.so
 # webOS 6 has no TrueHD decoder either: with --truehd this one decodes TrueHD and
 # MLP to stereo. Experimental: no C1 has run it yet.
 THD116_SO=$SCRIPT_DIR/webos25/restore/gst116-out/libgsttruehddec.so
+P7_MKV_SO=$SCRIPT_DIR/webos25/restore/p7-114-out/libgstmatroska.so
+P7_DOVI_SO=$SCRIPT_DIR/webos25/restore/p7-114-out/libgstdovip7.so
 PT_FLAG=/var/lib/webosbrew/dtsc1/passthrough
 
 # --- Options ---
@@ -141,7 +143,7 @@ cp -f "$GST_SRC"/*.so "$PAYLOAD_DIR/gst/" || { echo "Could not copy libraries - 
 cp -f "$SCRIPT_DIR/init_dts.sh" "$PAYLOAD_DIR/init_dts.sh" || { echo "Could not copy init_dts.sh - Aborting"; exit 1; }
 chmod 755 "$PAYLOAD_DIR/init_dts.sh"
 
-rm -rf "$PAYLOAD_DIR/gst116" "$PAYLOAD_DIR/truehd116"
+rm -rf "$PAYLOAD_DIR/gst116" "$PAYLOAD_DIR/truehd116" "$PAYLOAD_DIR/dovip7"
 GST116=0
 case "$GST_VERSION" in
   1.16.*)
@@ -149,6 +151,12 @@ case "$GST_VERSION" in
       mkdir -p "$PAYLOAD_DIR/gst116" && cp -f "$GST116_SO" "$PAYLOAD_DIR/gst116/" && GST116=1
     fi
     [ "$GST116" -eq 1 ] || echo "WARNING: $GST116_SO is missing - DTS decodes with the CX libraries only"
+    if [ -f "$P7_MKV_SO" ]; then
+      cp -f "$P7_MKV_SO" "$PAYLOAD_DIR/gst/libgstmatroska.so"
+    fi
+    if [ -f "$P7_DOVI_SO" ]; then
+      mkdir -p "$PAYLOAD_DIR/dovip7" && cp -f "$P7_DOVI_SO" "$PAYLOAD_DIR/dovip7/" || rm -rf "$PAYLOAD_DIR/dovip7"
+    fi
     if [ "$TRUEHD" -eq 1 ]; then
       if [ -f "$THD116_SO" ] && mkdir -p "$PAYLOAD_DIR/truehd116" && cp -f "$THD116_SO" "$PAYLOAD_DIR/truehd116/"; then
         echo "TrueHD decoding is on (experimental)"

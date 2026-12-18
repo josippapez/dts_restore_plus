@@ -313,7 +313,7 @@ hash and verifies all eleven parser factories at the bind-mounted path.
 It retries the registry scan with the stock parser only if that factory
 check fails and the replacement is detached.
 
-  sha256   : 389d8674d7fe0a3b1fbf8a96c74353566a3e3466858d4cc21feafff8ca3a00dd
+  sha256   : 8d0c0f9e871120cf95be23f50a06d210db816c400e9dd02cdcb24ac990539096
   size     : 286524 bytes
   ABI      : ARM EABI5 soft-float, e_flags 0x05000200, maximum GLIBC 2.4
   NEEDED   : GStreamer and GLib libraries, libdl.so.2, libc.so.6

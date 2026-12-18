@@ -19,6 +19,7 @@ BAKED_GST_REGISTRY=""
 
 # Kill switch: `touch .../disabled` to skip everything without uninstalling.
 if [ -f "$PAYLOAD_DIR/disabled" ]; then
+  rm -f /run/dts25/p7-dv
   log "disabled flag present - skipping"
   exit 0
 fi
@@ -34,6 +35,16 @@ PT_RUN=/run/dtsc1
 # In a directory of its own, so it is scanned with or without the dtsdec above.
 THD116=""
 [ -f "$PAYLOAD_DIR/truehd116/libgsttruehddec.so" ] && THD116="$PAYLOAD_DIR/truehd116"
+# webOS 6 Dolby Vision Profile 7 wrapper: gated on verified librpu_m.so SHA-256.
+P7_DV=/run/dts25/p7-dv
+DOVIP7=""
+if [ -f "$PAYLOAD_DIR/dovip7/libgstdovip7.so" ]; then
+  rpu_sha=$(sha256sum /usr/lib/librpu_m.so 2>/dev/null)
+  case "${rpu_sha%% *}" in
+    2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3) DOVIP7="$PAYLOAD_DIR/dovip7" ;;
+    *) log "P7 parser skipped: unrecognized librpu_m.so (${rpu_sha%% *})" ;;
+  esac
+fi
 
 # 1. Override the GStreamer plugins LG nerfed (guarded against double-mounting).
 #    libgstmpegtsdemux.so is included for future m2ts/BD DTS support; the loop
@@ -57,13 +68,16 @@ if [ -n "$REG" ] && [ -f "$REG" ]; then
   # lists truehddec when it is not staged now, or the other way round.
   THD_REG=""
   grep -q "/truehd116/libgsttruehddec.so" "$REG" && THD_REG=1
+  P7_REG=""
+  grep -q "/dovip7/libgstdovip7.so" "$REG" && P7_REG=1
   if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; } &&
-     [ "$THD_REG" = "${THD116:+1}" ]; then
+     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ]; then
     log "registry already overridden"
   else
     log "refreshing GStreamer registry"
     export GST_REGISTRY_1_0=/tmp/gst_1_0_registry.arm.bin
-    D="$GST116${THD116:+${GST116:+:}$THD116}"
+    D=""
+    for d in "$GST116" "$THD116" "$DOVIP7"; do [ -n "$d" ] && D="${D:+$D:}$d"; done
     if [ -n "$D" ]; then
       # GST_PLUGIN_PATH_1_0 replaces GST_PLUGIN_PATH, so keep the one in use.
       P=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH-}}
@@ -74,6 +88,14 @@ if [ -n "$REG" ] && [ -f "$REG" ]; then
     chown :compositor "$GST_REGISTRY_1_0" 2>/dev/null
     mount -n --bind "$GST_REGISTRY_1_0" "$REG" || log "WARN: registry bind failed"
   fi
+fi
+#    Check whether dovip7parse is confirmed in the live registry; /run/dts25/p7-dv
+#    is only created below once its rank is also present in /tmp/gstcool.conf.
+P7_READY=0
+REG_REAL=$(realpath "$REG" 2>/dev/null || echo "$REG")
+if [ -n "$DOVIP7" ] && [ -n "$REG" ] && grep -q " $REG_REAL " /proc/mounts 2>/dev/null &&
+   GST_REGISTRY_1_0="$REG" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 dovip7parse >/dev/null 2>&1; then
+  P7_READY=1
 fi
 
 # 3. Raise avdec_dca priority and apply the stereo downmix coefficients.
@@ -114,6 +136,19 @@ truehddec=300' /tmp/gstcool.conf) && printf '%s\n' "$new" > /tmp/gstcool.conf
 elif [ -z "$THD116" ] && grep -q "^truehddec=" /tmp/gstcool.conf 2>/dev/null; then
   new=$(sed '/^truehddec=/d' /tmp/gstcool.conf) && printf '%s\n' "$new" > /tmp/gstcool.conf
   log "truehddec's rank removed"
+fi
+if [ "$P7_READY" = 1 ] && [ -f /tmp/gstcool.conf ] && ! grep -q "^dovip7parse=" /tmp/gstcool.conf; then
+  new=$(sed '/avdec_dca=/a\
+dovip7parse=130' /tmp/gstcool.conf) && printf '%s\n' "$new" > /tmp/gstcool.conf
+  if grep -q "^dovip7parse=" /tmp/gstcool.conf; then log "dovip7parse ranked 130"; else log "WARN: could not rank dovip7parse"; fi
+elif [ "$P7_READY" != 1 ] && grep -q "^dovip7parse=" /tmp/gstcool.conf 2>/dev/null; then
+  new=$(sed '/^dovip7parse=/d' /tmp/gstcool.conf) && printf '%s\n' "$new" > /tmp/gstcool.conf
+  log "dovip7parse's rank removed"
+fi
+if [ "$P7_READY" = 1 ] && grep -q "^dovip7parse=" /tmp/gstcool.conf 2>/dev/null; then
+  mkdir -p "$(dirname "$P7_DV")" && : > "$P7_DV"
+else
+  rm -f "$P7_DV"
 fi
 
 # 4. Passthrough opt-in (webOS 6 dtsdec only): a watcher writes
