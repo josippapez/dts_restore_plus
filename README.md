@@ -74,12 +74,14 @@ on, the remote's power button only puts the TV in standby.
 
 #### Prefer SSH? The command line
 
-With root SSH access, copy the `restore/` folder to the TV and run the installer. This is the
-route the verified TVs were tested with.
+With root SSH access, copy the `restore/` folder from the release tarball to the TV and run the
+installer. This is the route the verified TVs were tested with. From a git checkout, run
+`cp webos25/kmod/earc-route-load.sh webos25/restore/kmod-out/` first and copy `webos25/restore`
+instead: the DTS-HD passthrough loader is only in the release.
 
 ```sh
 # on your computer
-scp -r webos25/restore root@<TV-IP>:/tmp/dtsrestore
+scp -r restore root@<TV-IP>:/tmp/dtsrestore
 
 # on the TV, as root
 cd /tmp/dtsrestore && sh install.sh

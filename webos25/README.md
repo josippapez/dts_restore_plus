@@ -28,8 +28,11 @@ anything.
 On a rooted webOS-25 TV with the Homebrew Channel + root SSH:
 
 ```sh
-# from your computer: copy the restore/ folder (or the release tarball) to the TV
-scp -r webos25/restore root@<TV-IP>:/tmp/dtsrestore
+# from your computer: copy restore/ from the release tarball to the TV
+scp -r restore root@<TV-IP>:/tmp/dtsrestore
+# from a git checkout, add the DTS-HD passthrough loader first (only the release has it):
+#   cp webos25/kmod/earc-route-load.sh webos25/restore/kmod-out/
+#   scp -r webos25/restore root@<TV-IP>:/tmp/dtsrestore
 
 # on the TV, as root:
 cd /tmp/dtsrestore && sh install.sh
@@ -452,7 +455,8 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   (OLED65G56LS, 43.21.77, webOS 26) with a Sonos Beam Gen 2 (TrueHD 5.1, 7.1 and Atmos);
   and the same model on 43.21.96 with a Sonos Beam Gen 2 (TrueHD bitstream, reported by
   its owner (issue #53) — DTS was decoded on the TV there, so 43.21.96 has no DTS-core
-  passthrough report).
+  passthrough report); and a C4 (OLED83C47LA, 43.22.04, webOS 26) with a Denon AVR-X4400H
+  (DTS-HD MA and TrueHD Atmos, issue #98).
   Separately, a CS (33.31.68) with a Samsung HW-Q930F played DTS, DTS-HD and DTS:X
   demos with app 2.7.71 or later (discussion #17).
   On any other sink build the boot script does not write `/run/dts25/sink-ok`, the app
