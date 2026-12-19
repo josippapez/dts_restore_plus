@@ -431,6 +431,16 @@ only when it is the app's, then restart arccontroller. Verified on a C4 (OLED77C
 33.31.68 and 43.21.96) with an SN8Y. On a C5 the hook loads and reports `waiting` with
 no receiver attached.
 
+**MAT for an Xbox (experimental, issue #104).** An Xbox offers Dolby Atmos for home
+theater only when the HDMI input's TrueHD SAD has bit 0 of byte 3 set (MAT). On Pass
+Through LG copies the receiver's TrueHD SAD to the HDMI inputs, and a Samsung Q700A
+lists `677f00`, so the Xbox refuses Atmos. On Auto the inputs get LG's own `670407` and
+the Xbox offers it. With the DTS:X card on, `touch /var/lib/webosbrew/dts25/earc-mat`
+and turn the card off and on, and the library also sets that bit. The verdict gets a
+second line: `mat 677f00->677f01` or `mat: the receiver lists no TrueHD`. Delete the
+file and turn the card off and on to undo. The hook loads with the file on a C5 with
+no receiver; nobody has tried it with one yet.
+
 The library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
 C1 on 03.53.45 has glibc 2.28, and a build that needed `GLIBC_2.34` never loaded there.
 The C1's arccontroller reads the receiver's capability data with the same control
