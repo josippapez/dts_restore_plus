@@ -669,7 +669,7 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
     assert.ok(service.w25DvHdr10Steps(true).includes(": > /var/lib/webosbrew/dts25/dv-hdr10"));
     // A tester's report lists it with the other opt-ins.
     var report = fs.readFileSync(path.join(ROOT, "webos25", "restore", "report-tv.sh"), "utf8");
-    assert.match(report, /^for f in passthrough .* dv-hdr10; do$/m);
+    assert.match(report, /^for f in passthrough .* dv-hdr10\b[^;]*; do$/m);
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }

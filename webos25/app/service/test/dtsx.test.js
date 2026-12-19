@@ -139,3 +139,11 @@ test("setDtsx says what the receiver's list now says", async function () {
   assert.equal(r.returnValue, false);
   assert.match(r.summary, /isn't the app's/);
 });
+
+test("a tester's report lists the MAT flag file the eARC hook reads (issue #104)", function () {
+  var hdr = fs.readFileSync(path.join(h.ROOT, "webos25/restore/src/earcdtsx.h"), "utf8");
+  assert.ok(hdr.includes('#define EARCDTSX_MAT_FLAG "/var/lib/webosbrew/dts25/earc-mat"'));
+  var report = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+  assert.match(report, /^D=\/var\/lib\/webosbrew\/dts25$/m);
+  assert.match(report, /^for f in passthrough .*\bearc-mat\b[^;]*; do$/m);
+});
