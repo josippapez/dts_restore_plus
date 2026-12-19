@@ -241,7 +241,7 @@ test("webOS 25 tests TrueHD too: its own clip, its own answers, its own report r
 
 test("Check it works asks about the TV speakers when that is where you listen", async function () {
   var answers = { answers: { test: { returnValue: true, pass: true, summary: "ok", results: {} } } };
-  var ids = ["dtshd", "dts", "truehd", "pcm", "tv", "silent", "noise"];
+  var ids = ["dtshd", "dts", "truehd", "pcm", "tv", "silent", "noise", "blank"];
   // The sound output says receiver, but TV speakers picked on the Sound screen wins.
   var page = await render(Object.assign({}, fx("w25-c5"), { passthroughRequested: true, passthroughOutput: "external_arc passThrough" }), [], answers);
   await click(page, "tileSound");
@@ -253,7 +253,7 @@ test("Check it works asks about the TV speakers when that is where you listen", 
   assert.deepStrictEqual([page.els.tAsk.textContent, page.els.tStepText2.textContent, page.els.tAnsDisplayLabel.textContent],
     ["What do you hear?", "Listen", "You heard"]);
   await click(page, "btnTPlay");
-  assert.deepStrictEqual(ids.map(function (d) { return page.els["tDisp-" + d].hidden; }), [true, true, true, true, false, false, false]);
+  assert.deepStrictEqual(ids.map(function (d) { return page.els["tDisp-" + d].hidden; }), [true, true, true, true, false, false, false, true]);
   assert.strictEqual(page.els["tDisp-tv"].classList.contains("is-focused"), true);
   await click(page, "tDisp-tv");
   await click(page, "tSkip-yes");
@@ -269,7 +269,20 @@ test("Check it works asks about the TV speakers when that is where you listen", 
   assert.strictEqual(rx.els.tAsk.textContent, "What does your receiver show?");
   assert.match(rx.els.tPlayText.textContent, /Turn the receiver on first/);
   await click(rx, "btnTPlay");
-  assert.deepStrictEqual(ids.map(function (d) { return rx.els["tDisp-" + d].hidden; }), [false, false, true, false, false, false, false]);
+  assert.deepStrictEqual(ids.map(function (d) { return rx.els["tDisp-" + d].hidden; }), [false, false, true, false, false, false, false, false]);
+});
+
+test("the receiver test offers sound with a blank display, and reports it", async function () {
+  var page = await render(fx("w25-g5-webos26"), ["btnRxTest"]);
+  await click(page, "btnRxTest");
+  await click(page, "btnTPlay");
+  assert.strictEqual(page.els["tDisp-blank"].hidden, false);
+  await click(page, "tDisp-blank");
+  await click(page, "tSkip-yes");
+  assert.strictEqual(page.els.tResultTitle.textContent, "The display didn't say what arrived");
+  await click(page, "btnTReport");
+  var rows = page.els.repWhat.children.map(function (c) { return c.textContent; });
+  assert.deepStrictEqual(rows.slice(4, 6), ["DTS test", "Blank display, came back every time"]);
 });
 
 test("other TVs test DTS only", async function () {

@@ -228,6 +228,15 @@ test("the test result: works only when the receiver shows what was picked and sk
   assert.strictEqual(V.testExpected(fx("w25-g5-webos26"), "dts"), "pcm");
 });
 
+test("a blank soundbar display sends you to a USB file instead of a verdict", function () {
+  var hd = fx("w25-g5-webos26");
+  var thd = V.testVerdict(hd, "blank", "yes", "truehd");
+  assert.deepStrictEqual([thd.ok, thd.title], [false, "The display didn't say what arrived"]);
+  assert.match(thd.text, /TrueHD Atmos file from USB/);
+  assert.match(V.testVerdict(hd, "blank", "yes", "dts").text, /DTS-HD MA or DTS:X file from USB/);
+  assert.strictEqual(V.testVerdict(hd, "blank", "late", "dts").title, "It plays, but skipping breaks the sound");
+});
+
 test("on the TV speakers the test expects the TV to play it, whatever is sent to a receiver", function () {
   var hd = fx("w25-g5-webos26");
   assert.strictEqual(V.testExpected(hd, "dts", "tv"), "tv");

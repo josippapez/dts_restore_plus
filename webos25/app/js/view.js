@@ -582,6 +582,7 @@
     { id: "dts", title: "DTS", desc: "Just DTS" },
     { id: "truehd", title: "Dolby TrueHD", desc: "TrueHD or Atmos" },
     { id: "pcm", title: "PCM or Multi Ch", desc: "The TV decoded it" },
+    { id: "blank", title: "Blank display", desc: "Sound plays, nothing shown" },
     { id: "silent", title: "No sound", desc: "" },
     { id: "noise", title: "Noise or crackling", desc: "" },
     { id: "tv", title: "TV speakers", desc: "I hear it from the TV" }
@@ -650,12 +651,19 @@
     var speakers = where === "tv";
     var name = codecOf(codec).name;
     var match = display === want || (want === "pcm" && display === "tv");
+    // Some soundbars show only Atmos and DTS-MA, so a blank display can't tell what arrived.
+    var blank = display === "blank";
     if (match && skip === "yes") {
       return { ok: true, title: "It works",
         text: (display === "tv" ? "The TV plays " + name : "Your receiver gets " + titleOf(DISPLAY, display)) +
           ", and the sound comes back after skipping. Nothing else to do." };
     }
-    if (match) {
+    if (blank && skip === "yes") {
+      return { ok: false, title: "The display didn't say what arrived",
+        text: "Play a " + (codec === "truehd" ? "TrueHD Atmos" : "DTS-HD MA or DTS:X") +
+          " file from USB in the Media Player and check the display there." };
+    }
+    if (match || blank) {
       return { ok: false, title: "It plays, but skipping breaks the sound",
         text: skip === "late" ? "The sound came back late after skipping. A report helps us fix it."
           : "The sound stopped after skipping and stayed off. A report helps us fix it." };
