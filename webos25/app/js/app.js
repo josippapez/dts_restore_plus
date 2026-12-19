@@ -69,6 +69,7 @@ function init() {
   wireSwitch("appDts", doAppDts);
   wireSwitch("dtsx", doDtsx);
   wireSwitch("dvFull", doDvFull);
+  wireSwitch("dvHdr10", doDvHdr10);
   $("btnRouteLog").addEventListener("click", function () {
     var box = $("routeLog");
     box.hidden = false;

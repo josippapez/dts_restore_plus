@@ -334,6 +334,12 @@ and DTS in MKV are unaffected.
   also rewrites profile 8 RPUs. Letterbox bars are black either way. Without the flag
   nothing changes. On a C2 (43.22.27), a P8 IMAX encode cropped to 3840x2016 with L5
   top/bottom 72 lost its bands with the flag and showed them again without it.
+- **Dolby Vision MKVs as HDR10 (opt-in, issue #104).** While
+  `/var/lib/webosbrew/dts25/dv-hdr10` exists when a stream starts (More settings > Play
+  Dolby Vision MKVs as HDR10), our MKV reader leaves the Dolby Vision caps fields off
+  profile 8.1 (compatibility id 1) and profile 7 (id 6) tracks, so LG plays their HDR10 base
+  layer. Profile 5 has no HDR10 base layer and stays Dolby Vision, as do 8.2 and 8.4.
+  MKV only; MP4 and TS are not changed. Without the flag nothing changes.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
   This can still happen when normalization fails and the parser passes through the

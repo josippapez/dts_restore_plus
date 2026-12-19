@@ -1,5 +1,5 @@
 /* Luna methods for the opt-in switches: HD 4.4 passthrough, C1 TrueHD, passthrough,
- * multichannel, full-frame Dolby Vision, receiver, App-DTS and DTS:X. Split out of service.js; the code is
+ * multichannel, full-frame Dolby Vision, Dolby Vision as HDR10, receiver, App-DTS and DTS:X. Split out of service.js; the code is
  * moved as it was. */
 "use strict";
 
@@ -26,6 +26,7 @@ var w25HdReason = require("./w25-optin").w25HdReason;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
 var w25MultichOutput = require("./w25-optin").w25MultichOutput;
 var w25DvL5FullSteps = require("./w25-optin").w25DvL5FullSteps;
+var w25DvHdr10Steps = require("./w25-optin").w25DvHdr10Steps;
 var w25MultichSteps = require("./w25-optin").w25MultichSteps;
 var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
@@ -237,6 +238,32 @@ service.register("setDvL5Full", function (message) {
         summary: !want ? "Full-frame Dolby Vision off, from the next video."
           : kv.P7DV === "1" ? "Full-frame Dolby Vision on, from the next video."
           : "Full-frame Dolby Vision on. It starts once the Dolby Vision parser is in use, after the next restart." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setDvHdr10: {enabled:boolean}. webOS 25 only: the MKV reader that checks the marker is in no other payload. */
+service.register("setDvHdr10", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "Play Dolby Vision MKVs as HDR10 is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25DvHdr10Steps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.DV_HDR10 !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("dv-hdr10", d.profile, want ? "on" : "off", "mkvbind=" + (kv.MKVBIND || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "Dolby Vision MKVs play as Dolby Vision again, from the next video."
+          : parseInt(kv.MKVBIND, 10) > 0 ? "Dolby Vision MKVs play as HDR10, from the next video."
+          : "On. It starts once the app's MKV reader is in use: press Enable." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

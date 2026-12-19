@@ -196,6 +196,23 @@ die "DV7 PATCH FAILED: DOVI extradata parse matched ${\($n||0)} times in $f\n" u
 open my $out, '>', $f or die "$f: $!"; print $out $s; close $out;
 DV7_PL
 
+# Opt-in (issue #104, More settings > Play Dolby Vision MKVs as HDR10): while
+# /var/lib/webosbrew/dts25/dv-hdr10 exists when a stream starts, a profile 8.1
+# (compatibility id 1) or profile 7 (id 6) track gets no dolby-vision caps
+# fields, so LG's pipeline plays its HDR10 base layer, as stock does for
+# profile 7. h265parse and our RPU rewrite act only on those fields. Profile 5
+# (id 0) has no HDR10 base layer and stays Dolby Vision, as do 8.2 and 8.4.
+perl - "$MKVDEMUX" <<'DVHDR10_PL'
+use strict; use warnings;
+local $/; my $f = shift; open my $fh, '<', $f or die "$f: $!"; my $s = <$fh>; close $fh;
+my $n;
+$n = $s =~ s~(\nstatic gboolean\ndts_restore_p7_dv \(void\)\n\{\n[^\n]*\n\}\n)~$1\n/* dts_restore_plus: opt-in, Dolby Vision with an HDR10 base layer plays as HDR10 */\nstatic gboolean\ndts_restore_dv_hdr10 (gint profile, gint comp_id)\n{\n  return ((profile == 8 && comp_id == 1) || (profile == 7 && comp_id == 6))\n      && g_file_test ("/var/lib/webosbrew/dts25/dv-hdr10", G_FILE_TEST_EXISTS);\n}\n~g;
+die "DV HDR10 PATCH FAILED: p7 gate helper matched ${\($n||0)} times in $f\n" unless $n && $n == 1;
+$n = $s =~ s~(\n)(    /\* Set as Dolby Vision \*/\n    GST_DEBUG_OBJECT \(demux,\n        "Set dolby-vision TRUE)~$1    if (dts_restore_dv_hdr10 (demux->dv_profile, demux->dv_bl_signal_comp_id)) {\n      GST_DEBUG_OBJECT (demux,\n          "dv-hdr10 opt-in: Dolby Vision profile %d plays as HDR10.",\n          demux->dv_profile);\n      return TRUE;\n    }\n\n$2~g;
+die "DV HDR10 PATCH FAILED: Set as Dolby Vision matched ${\($n||0)} times in $f\n" unless $n && $n == 1;
+open my $out, '>', $f or die "$f: $!"; print $out $s; close $out;
+DVHDR10_PL
+
 echo "=== DV7 patch verification ==="
 grep -n 'demux->dv_profile <= 7' "$MKVDEMUX" \
   || { echo "PATCH FAILED: no dv_profile <= 7 in $MKVDEMUX"; exit 1; }
@@ -207,6 +224,8 @@ grep -n 'map_type = num;' "$MKVDEMUX" \
 grep -n 'map_type != 1685480259 && map_type != 1685485123' "$MKVDEMUX" \
   || { echo "PATCH FAILED: extradata not gated on dvcC/dvvC in $MKVDEMUX"; exit 1; }
 echo "=== DV7 patch OK (P7 -> Dolby Vision, extradata gated on dvcC/dvvC) ==="
+grep -n 'dts_restore_dv_hdr10 (demux->dv_profile, demux->dv_bl_signal_comp_id)' "$MKVDEMUX" \
+  || { echo "PATCH FAILED: dv-hdr10 opt-in gate missing in $MKVDEMUX"; exit 1; }
 
 # ---------------------------------------------------------------------------
 # DOLBY VISION PROFILE 7 (MP4) PATCH -- qtdemux.c has the same early return for

@@ -648,6 +648,82 @@ test("setDvL5Full reports what the TV did, and only on webOS 25", function () {
   ]);
 });
 
+/* Issue #104: our MKV reader checks this marker when a stream starts, so the switch only writes it. */
+test("Dolby Vision as HDR10 writes and removes its marker and reports it", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-dvhdr10-"));
+  try {
+    var run = function (script) {
+      return spawnSync("/bin/sh", ["-c", script.split("/var/lib/webosbrew/dts25").join(dir + "/dts25")], {encoding: "utf8"});
+    };
+    var r = run(service.w25DvHdr10Steps(true));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^DV_HDR10=1$/m);
+    assert.match(r.stdout, /^MKVBIND=/m);
+    assert.ok(fs.existsSync(path.join(dir, "dts25", "dv-hdr10")));
+    r = run(service.w25DvHdr10Steps(false));
+    assert.match(r.stdout, /^DV_HDR10=0$/m);
+    assert.ok(!fs.existsSync(path.join(dir, "dts25", "dv-hdr10")));
+    // The path the MKV reader checks (build-demux.sh) and the one the app writes agree.
+    var build = fs.readFileSync(path.join(ROOT, "webos25", "restore", "build-demux.sh"), "utf8");
+    assert.ok(build.includes('g_file_test ("/var/lib/webosbrew/dts25/dv-hdr10", G_FILE_TEST_EXISTS)'));
+    assert.ok(service.w25DvHdr10Steps(true).includes(": > /var/lib/webosbrew/dts25/dv-hdr10"));
+    // A tester's report lists it with the other opt-ins.
+    var report = fs.readFileSync(path.join(ROOT, "webos25", "restore", "report-tv.sh"), "utf8");
+    assert.match(report, /^for f in passthrough .* dv-hdr10; do$/m);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+/* The shipped MKV reader is the build of that source: it checks the marker, and only for
+ * profile 8 with compatibility id 1 and profile 7 with id 6, never profile 5. */
+test("the MKV reader gates Dolby Vision as HDR10 on the marker and an HDR10 base layer", function () {
+  var build = fs.readFileSync(path.join(ROOT, "webos25", "restore", "build-demux.sh"), "utf8");
+  assert.ok(build.includes("return ((profile == 8 && comp_id == 1) || (profile == 7 && comp_id == 6))"));
+  var so = fs.readFileSync(path.join(ROOT, "webos25", "restore", "demux-out", "libgstmatroska.so"));
+  assert.ok(so.includes("/var/lib/webosbrew/dts25/dv-hdr10"), "the committed libgstmatroska.so is older than build-demux.sh");
+});
+
+test("setDvHdr10 reports what the TV did, and only on webOS 25", function () {
+  function mocked(profile, stdout) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return function (method, payload) {
+      return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
+    };
+  }
+  var w25 = "webos25-armel-gst124";
+  return Promise.all([
+    mocked(w25, "DV_HDR10=1\nMKVBIND=1\n")("setDvHdr10", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.strictEqual(res.summary, "Dolby Vision MKVs play as HDR10, from the next video.");
+    }),
+    mocked(w25, "DV_HDR10=1\nMKVBIND=0\n")("setDvHdr10", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.match(res.summary, /press Enable/);
+    }),
+    mocked(w25, "DV_HDR10=0\nMKVBIND=1\n")("setDvHdr10", {enabled: false}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.match(res.summary, /Dolby Vision again/);
+    }),
+    mocked(w25, "DV_HDR10=0\n")("setDvHdr10", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
+    }),
+    mocked("webos6-armel-gst116", "DV_HDR10=1\n")("setDvHdr10", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false);
+    }),
+    mocked(w25, "DV_HDR10=1\n")("status").then(function (s) {
+      assert.strictEqual(s.dvHdr10Requested, true);
+    }),
+    mocked(w25, "DV_HDR10=0\n")("status").then(function (s) {
+      assert.strictEqual(s.dvHdr10Requested, false);
+    })
+  ]);
+});
+
 test("HD readiness distinguishes sink builds, helper and eARC failures", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd-ready-"));
   try {

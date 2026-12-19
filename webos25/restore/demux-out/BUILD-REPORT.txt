@@ -449,3 +449,43 @@ without Dolby Vision caps without it; P8.1 MKV and MP4 stayed profile 8 both
 ways. The stock readers gave profile 7 in both cases. DTS in TS, M2TS, MP4
 and MKV, TrueHD in MKV and TrueHD in MP4 decoded to the same md5 through the
 old and new builds. The installed boot script wrote the marker on this TV.
+
+Dolby Vision MKVs as HDR10, opt-in (issue #104)
+-----------------------------------------------
+matroska-demux.c: while /var/lib/webosbrew/dts25/dv-hdr10 exists when a track
+is set up (More settings > Play Dolby Vision MKVs as HDR10), a profile 8 track
+with compatibility id 1 or a profile 7 track with id 6 gets no dolby-vision
+and dolby-vision-profile caps fields, so LG's pipeline plays its HDR10 base
+layer, the way stock plays profile 7. The check sits after LG's own checks of
+the configuration record. Profile 5 (id 0), 8.2 and 8.4 keep Dolby Vision.
+Without the marker nothing changes. MKV only.
+
+  libgstmatroska.so    sha256 4aff2a1865a20df23926759cd668fd1df808d01eeb0b96a1a6758b78f8fb2d2b  404677 bytes
+                       (was 38c2b3907e89a3bc16ef434b4060ab517de39e1ce40b6c4f0e99a5fc4f798974)
+
+The same build reproduced the other four demux-out binaries byte for byte, and
+a build of the previous source reproduced the previous libgstmatroska.so.
+
+On the C5 (33.31.68), this file loaded by gst-launch from a private plugin
+directory and registry, filesrc ! matroskademux ! fakesink, with
+dolby-vision-support set through filesrc's smart-properties and
+/run/dts25/p7-dv present. Three 2.5 s HEVC clips with 60 RPUs each (x265,
+dovi_tool 2.3.4, mkvmerge 92; the profile 7 clip has an enhancement layer and
+its dvcC record written by hand: profile 7, id 6):
+
+                      no marker                 with dv-hdr10
+  P8.1 (dvvC, id 1)   dolby-vision, profile 8   no Dolby Vision fields
+  P7   (dvcC, id 6)   dolby-vision, profile 7   no Dolby Vision fields
+  P5   (dvcC, id 0)   dolby-vision, profile 5   dolby-vision, profile 5
+
+With the marker removed again P8.1 was back to profile 8.
+
+Then played on screen on the same C5 from USB in LG's Media Player, with this
+file bound over the live MKV reader, reading the picture service's
+dynamicRange while each clip played:
+
+                      no marker      with dv-hdr10
+  P8.1                dolbyHdr       hdr
+  P5                                 dolbyHdr
+
+The TV showed P8.1 as HDR10 and P5 as Dolby Vision with the marker on.

@@ -10,6 +10,7 @@ var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var W25_DEST = require("./constants").W25_DEST;
 var W25_INIT_SCRIPT = require("./constants").W25_INIT_SCRIPT;
 var W25_KMOD_DEST = require("./constants").W25_KMOD_DEST;
+var W25_MKV_LIVE = require("./constants").W25_MKV_LIVE;
 var W25_P7_DV = require("./constants").W25_P7_DV;
 
 /* setMakeupGain: write BOTH gain.conf files (DTS + TrueHD/MLP) via rootExec --
@@ -81,6 +82,9 @@ var W25_MULTICH_FLAG = W25_DEST + "/multich";
 /* The Dolby Vision parser rewrites every L5 active area to the full frame, and also takes
  * profile 8, for streams that start while this exists (dovi-rpu-normalize.h). */
 var W25_DV_L5_FULL_FLAG = W25_DEST + "/dv-l5-full";
+/* Our MKV reader leaves the Dolby Vision caps fields off profile 7 and 8.1 tracks that
+ * start while this exists, so LG plays their HDR10 base layer (build-demux.sh, issue #104). */
+var W25_DV_HDR10_FLAG = W25_DEST + "/dv-hdr10";
 
 /* The newest route log lines, for testers without SSH to photograph. */
 function w25RouteLogSteps() {
@@ -194,6 +198,16 @@ function w25DvL5FullSteps(on) {
   ].join("\n");
 }
 
+/* Read by our MKV reader when a stream starts, like dv-l5-full by the parser. */
+function w25DvHdr10Steps(on) {
+  return ["set -u",
+    on ? 'mkdir -p ' + W25_DEST + ' && : > ' + W25_DV_HDR10_FLAG : 'rm -f ' + W25_DV_HDR10_FLAG,
+    'echo "DV_HDR10=$([ -f ' + W25_DV_HDR10_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "MKVBIND=$(grep -c " ' + W25_MKV_LIVE + ' " /proc/mounts 2>/dev/null)"',
+    "exit 0"
+  ].join("\n");
+}
+
 /* On: the marker goes in and decode-dts goes out now. Off: the marker goes and a running
  * watcher restarts, so its follower reads the receiver's list again and applies it. */
 function w25RxPlaysDtshdSteps(on) {
@@ -242,6 +256,7 @@ module.exports = {
   W25_RX_PLAYS_DTSHD_FLAG: W25_RX_PLAYS_DTSHD_FLAG,
   W25_MULTICH_FLAG: W25_MULTICH_FLAG,
   W25_DV_L5_FULL_FLAG: W25_DV_L5_FULL_FLAG,
+  W25_DV_HDR10_FLAG: W25_DV_HDR10_FLAG,
   w25RouteLogSteps: w25RouteLogSteps,
   w25HdReadinessSteps: w25HdReadinessSteps,
   w25HdReason: w25HdReason,
@@ -249,6 +264,7 @@ module.exports = {
   w25PassthroughSteps: w25PassthroughSteps,
   w25MultichSteps: w25MultichSteps,
   w25DvL5FullSteps: w25DvL5FullSteps,
+  w25DvHdr10Steps: w25DvHdr10Steps,
   w25RxPlaysDtshdSteps: w25RxPlaysDtshdSteps,
   w25MultichOutput: w25MultichOutput,
   w25PtReceiver: w25PtReceiver,

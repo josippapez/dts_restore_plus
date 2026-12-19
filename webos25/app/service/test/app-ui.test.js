@@ -419,6 +419,30 @@ test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by 
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvFull.hidden, true);
 });
 
+test("Play Dolby Vision MKVs as HDR10: shown where our MKV reader is bound, off by default, calls the service", async function () {
+  var s = Object.assign(fx("w25-c5"), { matroskaBound: true });
+  var page = await render(s);
+  assert.strictEqual(page.els.cardDvHdr10.hidden, false);
+  assert.strictEqual(page.els.dvHdr10.attrs["aria-checked"], "false");
+  assert.strictEqual(page.els.sDvHdr10.textContent, "Off");
+  await click(page, "dvHdr10");
+  assert.deepStrictEqual(serviceCalls(page), ['setDvHdr10 {"enabled":true}']);
+  var on = (await render(Object.assign({}, s, { dvHdr10Requested: true }))).els;
+  assert.strictEqual(on.dvHdr10.attrs["aria-checked"], "true");
+  assert.strictEqual(on.sDvHdr10.textContent, "On");
+  // Right after an app update, until Apply, the staged MKV reader is the old one, which ignores the marker.
+  var stale = (await render(Object.assign({}, s, { dvHdr10Requested: true, payloadStale: true,
+    payloadStaleFiles: ["libgstmatroska.so"] }))).els;
+  assert.strictEqual(stale.sDvHdr10.textContent, "On. It starts after Apply");
+  assert.match(stale.sDvHdr10.className, /val--warn/);
+  // On while the reader is not bound: still shown, so it can be turned off.
+  var idle = (await render(Object.assign({}, s, { dvHdr10Requested: true, matroskaBound: false }))).els;
+  assert.strictEqual(idle.cardDvHdr10.hidden, false);
+  assert.match(idle.sDvHdr10.textContent, /isn't in use/);
+  assert.strictEqual((await render(Object.assign({}, s, { matroskaBound: false }))).els.cardDvHdr10.hidden, true);
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvHdr10.hidden, true);
+});
+
 test("My receiver plays DTS-HD anyway: off by default, shown with DTS-HD on webOS 25, calls the service", async function () {
   var s = fx("w25-c5");
   s.passthroughRequested = true; s.passthroughHdRequested = true;

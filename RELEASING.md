@@ -203,7 +203,9 @@ to verify track order and payload routing.
 If `libgstmatroska.so` changed, also play a Dolby Vision profile 7 MKV (MEL and FEL) in
 LG's Media Player: it must show the **Dolby Vision** badge with correct colours (stock
 plays it as HDR10), a P8.1/P5 MKV must still show Dolby Vision, and a DTS MKV must have
-sound (this build drops DTS tracks unless `dts_support` defaults TRUE). Its ABI report must
+sound (this build drops DTS tracks unless `dts_support` defaults TRUE). With **Play Dolby
+Vision MKVs as HDR10** on, a P7 and a P8.1 MKV must show HDR10 and a P5 MKV must still show
+Dolby Vision. Its ABI report must
 list `NEEDED libbz2.so.1` (the C5 has no `libbz2.so.1.0`). Only then commit the new `.so`.
 If `libgstisomp4.so` changed, run the
 [MP4 TrueHD QEMU regression tests](webos25/restore/src/test/mp4-truehd/README.md).

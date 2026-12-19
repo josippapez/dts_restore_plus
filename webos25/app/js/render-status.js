@@ -184,6 +184,11 @@ function renderStatus(s) {
   $("cardDvFull").hidden = !dvFull.show;
   setSwitch("dvFull", dvFull.checked, !dvFull.show);
   setSwitchState("sDvFull", dvFull.text, dvFull.cls);
+  // Dolby Vision MKVs as HDR10: the opt-in marker our MKV reader checks per stream (issue #104).
+  var dvHdr10 = V.dvHdr10View(s);
+  $("cardDvHdr10").hidden = !dvHdr10.show;
+  setSwitch("dvHdr10", dvHdr10.checked, !dvHdr10.show);
+  setSwitchState("sDvHdr10", dvHdr10.text, dvHdr10.cls);
   // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
   $("cardDtsx").hidden = !s.dtsxAvailable;
   setSwitch("dtsx", s.dtsxRequested === true, V.dtsxView(s).disabled);

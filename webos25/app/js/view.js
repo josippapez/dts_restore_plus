@@ -343,6 +343,23 @@
     };
   }
 
+  /** More settings: Dolby Vision MKVs as HDR10. Shown where our MKV reader is bound, and
+   * while it is on so it can be turned off again. Right after an app update, until Apply,
+   * the staged reader is still the old one, which ignores the flag. */
+  function dvHdr10View(s) {
+    var on = s.dvHdr10Requested === true;
+    var live = s.matroskaBound === true;
+    var staged = (s.payloadStaleFiles || []).indexOf("libgstmatroska.so") < 0;
+    return {
+      show: kind(s) === "w25" && (live || on),
+      checked: on,
+      text: !on ? "Off"
+        : !live ? "On, but the app's MKV reader isn't in use on this TV right now"
+        : staged ? "On" : "On. It starts after Apply",
+      cls: on ? (live && staged ? "ok" : "warn") : null
+    };
+  }
+
   /** The C1's full-rate DTS-HD switch, shown while DTS-HD is picked. */
   function hbrView(s, ch) {
     if (ch !== "dtshd") return { show: false };
@@ -750,6 +767,7 @@
     appDtsView: appDtsView,
     volumeView: volumeView,
     dvL5FullView: dvL5FullView,
+    dvHdr10View: dvHdr10View,
     isWebos26: isWebos26,
     DISPLAY: DISPLAY,
     SKIP: SKIP
