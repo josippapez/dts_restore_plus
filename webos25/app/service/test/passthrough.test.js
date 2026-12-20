@@ -433,6 +433,49 @@ test("a receiver that lists no DTS at all gets DTS decoded on the TV", function 
   }
 });
 
+/* #94: a Samsung HW-F450 on HDMI ARC lists DD and PCM, so rx-no-dts was written. Moved
+ * to optical, arccontroller sends an empty list, which kept the marker, and DTS stayed
+ * decoded with "DTS" on. The list is the ARC receiver's, so it holds on external_arc only. */
+test("the ARC receiver's no-DTS marker does not apply on optical", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-rx-optical-"));
+  try {
+    var flag = path.join(dir, "rx-no-dts"), outFile = path.join(dir, "sound-output"), asked = path.join(dir, "asked");
+    var fns = ['w25_log() { echo "LOG $*"; }', "RX_NODTS='" + flag + "'", "PT_OUT='" + outFile + "'",
+      'timeout() { echo x >> "' + asked + '"; printf "%s\\n" "$RX_REPLY"; }',
+      initFn("w25_rx_anydts"), initFn("w25_rx_nodts"), initFn("w25_rx_output")].join("\n");
+    var run = function (call, reply) {
+      var r = sh(fns + "\n" + call, {RX_REPLY: reply || ""});
+      assert.strictEqual(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    var OPTICAL = '{"arcActivation":"None","advancedEarcCapability":[],"audioDeviceType":"none","earcCapability":[]}';
+    var F450 = '{"arcActivation":"ARC","advancedEarcCapability":[{"audioCodingType":"DD","maxChannelNumber":6,"hexSAD":"150750"},{"audioCodingType":"PCM","maxChannelNumber":2,"hexSAD":"097f07"}]}';
+    // On ARC the soundbar's list sets the marker, as before.
+    write(outFile, "1 external_arc passThrough\n");
+    assert.match(run('w25_rx_nodts "$(w25_rx_anydts "$RX_REPLY")"', F450), /LOG receiver lists no DTS/);
+    assert.ok(fs.existsSync(flag));
+    // The output moves to optical: the watcher's call clears it without asking arccontroller.
+    write(outFile, "1 external_optical passThrough\n");
+    assert.match(run("w25_rx_output external_optical"), /LOG sound output is external_optical, not HDMI ARC/);
+    assert.ok(!fs.existsSync(flag), "the marker is gone on optical");
+    assert.ok(!fs.existsSync(asked));
+    // On optical neither the empty list nor a list from a soundbar still on HDMI sets it.
+    run('w25_rx_nodts "$(w25_rx_anydts "$RX_REPLY")"', OPTICAL);
+    run('w25_rx_nodts "$(w25_rx_anydts "$RX_REPLY")"', F450);
+    assert.ok(!fs.existsSync(flag));
+    // Back on ARC the list is read once and the marker returns.
+    write(outFile, "1 external_arc passThrough\n");
+    assert.match(run("w25_rx_output external_arc", F450), /LOG receiver lists no DTS/);
+    assert.ok(fs.existsSync(flag));
+    assert.ok(fs.existsSync(asked));
+    // The watcher calls it when the output changes, from the subscription and the re-read.
+    assert.match(initFn("w25_pt_reread"), /\[ "\$out" = "\$cur_out" \] \|\| w25_rx_output "\$out"/);
+    assert.match(service.w25InitScriptBody(), /\[ "\$out" = "\$rx_last" \] \|\| \{ rx_last=\$out; w25_rx_output "\$out"; \}/);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
 test("passthrough stop also kills the watcher's grandchildren (the receiver follower's luna-send)", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-pt-tree-"));
   try {

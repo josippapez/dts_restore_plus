@@ -157,7 +157,9 @@ EXPECT_GST=1.24
 #      that is not on the tested list.
 #   83 the sound-output watcher reads the setting again while it is not Pass Through.
 #   84 verified set for the B6 OLED55B62LA on firmware 43.22.31 (issue #94).
-W25_GATE_VERSION=84
+#   85 rx-no-dts holds on HDMI ARC only: the ARC receiver's list no longer makes
+#      DTS decode on optical (issue #94).
+W25_GATE_VERSION=85
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -1038,14 +1040,34 @@ w25_rx_anydts() {
     echo no
   fi
 }
+# The list is the HDMI ARC receiver's, so it counts on external_arc only. A soundbar
+# moved from ARC to optical kept the marker, and an empty list never cleared it (#94).
 w25_rx_nodts() {
-  case $1 in
+  rx_v=$1
+  rx_out=
+  read -r _ rx_out _ < "$PT_OUT" 2>/dev/null || rx_out=
+  [ -n "$rx_out" ] && [ "$rx_out" != external_arc ] && rx_v=other
+  case $rx_v in
     no)
       [ -f "$RX_NODTS" ] && return 0
       : > "$RX_NODTS" && w25_log "receiver lists no DTS: DTS is decoded on the TV, TrueHD still goes to it" ;;
     yes)
       [ -f "$RX_NODTS" ] || return 0
       rm -f "$RX_NODTS" && w25_log "receiver lists DTS: DTS goes to it" ;;
+    other)
+      [ -f "$RX_NODTS" ] || return 0
+      rm -f "$RX_NODTS" && w25_log "sound output is $rx_out, not HDMI ARC: the ARC receiver's list does not apply" ;;
+  esac
+  return 0
+}
+# The watcher calls this when the sound output changes. Back on HDMI ARC the list
+# is read once, because arccontroller may send nothing new.
+w25_rx_output() {
+  case $1 in
+    external_arc)
+      rx_line=$(timeout 3 luna-send -n 1 luna://com.webos.service.arccontroller/getARCState '{}' </dev/null 2>/dev/null) || return 0
+      w25_rx_nodts "$(w25_rx_anydts "$rx_line")" ;;
+    *) w25_rx_nodts unknown ;;
   esac
   return 0
 }
@@ -1077,6 +1099,7 @@ w25_pt_reread() {
   [ ! -e "$PT_RUN/stopping" ] || return 0
   echo "$1 $out $digital" > "$PT_OUT.reread" && mv -f "$PT_OUT.reread" "$PT_OUT" &&
     w25_log "sound output read again: $out $digital (the subscription said $cur_out $cur_digital)"
+  [ "$out" = "$cur_out" ] || w25_rx_output "$out"
   return 0
 }
 w25_pt_reread_loop() {
@@ -1099,6 +1122,7 @@ w25_pt_watch() {
       </dev/null 2>/dev/null | {
       out=
       digital=
+      rx_last=
       while read -r line; do
         w25_pt_wanted && [ ! -e "$PT_RUN/stopping" ] || break
         v=$(echo "$line" | sed -n 's/.*"soundOutput" *: *"\([^"]*\)".*/\1/p')
@@ -1107,6 +1131,7 @@ w25_pt_watch() {
         [ -n "$v" ] && digital=$v
         [ -n "$out" ] && [ -n "$digital" ] || continue
         echo "$WPID $out $digital" > "$PT_OUT.tmp" && mv -f "$PT_OUT.tmp" "$PT_OUT"
+        [ "$out" = "$rx_last" ] || { rx_last=$out; w25_rx_output "$out"; }
         [ ! -e "$PT_RUN/stopping" ] || { rm -f "$PT_OUT"; break; }
       done
     }

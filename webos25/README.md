@@ -502,6 +502,12 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   `/var/lib/webosbrew/dts25/rx-plays-dtshd`. While it exists the watcher never writes
   `decode-dts` and removes it, so DTS-HD goes to the receiver. The DTS:X hook above does not
   help such a receiver: it only sets a bit on a DTS-HD descriptor the receiver already lists.
+- **Receivers without any DTS.** The same watcher writes `/var/lib/webosbrew/dts25/rx-no-dts`
+  when the list has no DTS of any kind (a Klipsch Flexus Core 200, issue #59). DTS is then
+  decoded on the TV with only **DTS** picked too, and the route log says `dts: decoding, only
+  TrueHD goes to the receiver`. The list comes from the HDMI ARC receiver, so the marker holds
+  only while the sound output is HDMI ARC: on optical it is removed, and it is read again
+  when the output returns to HDMI ARC (issue #94).
 - **Videos only.** LG applies −3 dB / +3 dB to audio-only files (music), which breaks
   the bitstream, so an audio-only DTS file can come out as loud noise.
 - **Loud noise on webOS 26.** Testers on a C5 and a G5 (43.21.77, Sonos Beam Gen 2) got
