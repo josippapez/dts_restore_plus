@@ -65,6 +65,7 @@ jobs:
                    demux-out/libgstmatroska.so demux-out/libgstmpegpsdemux.so \
                    demux-out/libgstvideoparsersbad.so \
                    gst116-out/libgstdtsdec.so gst116-out/libgsttruehddec.so \
+                   gst114-out/libgsttruehddec.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
                    kmod-out/earc_route-5.4.ko kmod-out/earc_route-4.4.ko kmod-out/earc_route-4.4-cx.ko \
                    4.4-out/libgstdtsdec.so; do
@@ -161,6 +162,12 @@ jobs:
           for f in libgstdtsdec.so libgsttruehddec.so libgstdovip7.so libgstmatroska.so; do
             [ -s "payload/c1/$f" ] || { echo "MISSING C1 payload: $f"; exit 1; }
           done
+          # CX-only GStreamer 1.14.4 truehddec. Kept OUT of payload/cx because that
+          # directory is shared with the C2 profile, and out of payload/c1 because
+          # the C1 runs GStreamer 1.16.
+          mkdir -p payload/cx-truehd
+          cp -f ../restore/gst114-out/libgsttruehddec.so payload/cx-truehd/
+          [ -s "payload/cx-truehd/libgsttruehddec.so" ] || { echo "MISSING CX TrueHD payload"; exit 1; }
           # C2-only TS demuxer (LG 1.14.4). Kept OUT of payload/cx because that
           # directory is shared with the cx-armv7-gst114 profile. Optional at
           # runtime: if it cannot stage or its deps do not resolve, the C2 engine
