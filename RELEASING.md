@@ -104,7 +104,9 @@ with the source, and have it played on a C1 before the switch loses its experime
 plugin is refused by a 1.14 core). Debian 11's libm exports `exp`, `exp2`, `log` and `pow` as
 `GLIBC_2.29`, which the CX's glibc 2.28 lacks, so the script pins them to `GLIBC_2.4` and fails
 the build on any symbol newer than 2.28. Its BUILD-REPORT.txt holds the ABI report and the QEMU
-tests (matroskademux 1.14.4 into truehddec, bit-exact against the same reference mix). It goes
+tests (matroskademux 1.14.4 into truehddec, bit-exact against the same reference mix
+minus its first 640 frames: LG's 1.14.4 matroskademux drops an audio block that comes before the
+first video key frame, and TrueHD needs the next major sync, so a CX loses the first 13 ms). It goes
 into `payload/cx-truehd/` (not `payload/cx`, which the C2 profile shares). The app offers the
 switch only after the status probe passes on the TV, and `install.sh --truehd` runs the same
 check. Have it played on a CX before the switch loses its experimental label. Rebuilding

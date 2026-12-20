@@ -1,0 +1,53 @@
+=== webOS 5 CX (GStreamer 1.14.4) truehddec build ===
+toolchain: arm-linux-gnueabi-gcc (Debian 10.2.1-6) 10.2.1 20210110
+gstreamer headers: 1.14.4 / base 1.14.4
+glib headers: 2.66.8
+
+=== ELF header (must be ARM, 0x5000200 soft-float) ===
+  Class:                             ELF32
+  Machine:                           ARM
+  Flags:                             0x5000200, Version5 EABI, soft-float ABI
+
+=== dynamic section (no RPATH/RUNPATH) ===
+ 0x00000001 (NEEDED)                     Shared library: [libgstaudio-1.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libgstbase-1.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libgstreamer-1.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libgobject-2.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libglib-2.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libm.so.6]
+ 0x00000001 (NEEDED)                     Shared library: [libpthread.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libc.so.6]
+
+=== GLIBC symbol versions (max must be <= 2.28) ===
+     71 GLIBC_2.4
+      1 GLIBC_2.7
+      1 GLIBC_2.17
+      1 GLIBC_2.28
+max GLIBC_2.28
+
+=== exported symbols (plugin entry points only; 0 FFmpeg) ===
+gst_plugin_truehddec_get_desc
+gst_plugin_truehddec_register
+gst_truehddec_get_type
+
+=== GStreamer/glib imports ===
+g_intern_static_string g_once_init_enter g_once_init_leave g_type_check_class_cast g_type_check_instance_cast g_type_class_adjust_private_offset g_type_class_peek_parent g_type_register_static_simple gst_adapter_available gst_adapter_map gst_adapter_unmap gst_audio_decoder_allocate_output_buffer gst_audio_decoder_finish_frame gst_audio_decoder_get_type gst_audio_decoder_merge_tags gst_audio_decoder_set_estimate_rate gst_audio_decoder_set_min_latency gst_audio_decoder_set_output_format gst_audio_decoder_set_use_default_pad_acceptcaps gst_audio_info_init gst_audio_info_set_format gst_buffer_map gst_buffer_unmap gst_caps_get_structure gst_caps_intersect_full gst_core_error_quark gst_debug_log gst_element_class_add_static_pad_template gst_element_class_set_static_metadata gst_element_get_type gst_element_message_full gst_element_register gst_library_error_quark gst_mini_object_unref gst_pad_get_pad_template_caps gst_plugin_register_static gst_stream_error_quark gst_structure_has_name gst_tag_list_new 
+
+8df4597cd710c5bd4eea1d08369cb3fa7f3eaed4be0b0a4c81d0669fb8cea2b3  /out/libgsttruehddec.so
+-rwxr-xr-x 1 root root 370932 Dec 20 09:55 /out/libgsttruehddec.so
+
+=== qemu-arm tests (GStreamer 1.14.4, soft-float) ===
+--- 1. truehddec loads in the 1.14.4 core
+  Rank                     primary (256)
+  Long-name                Dolby TrueHD and MLP audio decoder
+  Klass                    Codec/Decoder/Audio
+  Version                  1.14.4-webos5truehd
+--- 2. matroskademux (1.14.4) -> truehddec: stereo S16LE 48 kHz, bit-exact against the reference mix
+763392 bytes c1b6223b0751bdca55357c6dd4953e43c3a3a9291e9d7fcc8063bcc813267a65
+peak 4091
+--- 3. elementary TrueHD in 1000-byte pieces through the plugin's own parser
+identical
+--- 4. decodebin autoplugs truehddec by rank
+identical
+
+ALL QEMU TESTS PASSED

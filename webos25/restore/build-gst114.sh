@@ -206,8 +206,15 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 MKV=/testfiles/TrueHD-5.1.mkv
 # The track decoded by a desktop FFmpeg 9.0.2 to S32 5.1(side), then mixed to stereo
-# S16 with truehddec's weights by a separate Python script: 191488 frames.
-THD_REF=fea0eff3145fa8d3a7fe43a926a8701596161a649ac1eb903722b02156837607
+# S16 with truehddec's weights by a separate Python script: 191488 frames, hash
+# fea0eff3... (what build-gst116.sh checks). LG's 1.14.4 matroskademux, the one a
+# CX runs, drops audio blocks that come before the first video key frame (its
+# "align the new segment to video key-frame" branch in matroska-demux.c), and
+# TrueHD cannot be decoded before the next major sync: the first 640 frames (16
+# access units, 13 ms) never reach the decoder. This file's first audio block is
+# in front of its video key frame. Every frame after them is bit-exact: the hash
+# below is that reference mix without its first 640 frames.
+THD_REF=c1b6223b0751bdca55357c6dd4953e43c3a3a9291e9d7fcc8063bcc813267a65
 
 echo "--- 1. truehddec loads in the 1.14.4 core"
 INSP truehddec > /tmp/inspect.txt || fail "gst-inspect could not load the plugin"
