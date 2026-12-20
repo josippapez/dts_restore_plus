@@ -155,8 +155,10 @@ The loader refuses, before `insmod`, unless:
   is built with `CONFIG_MODULE_SIG_FORCE=y`, trusts only LG's built-in key, and runs
   LG's EKP hypervisor (`/proc/ekp/enabled` is 2), so signing can't be turned off;
 - the kernel has stock modules, at least one has an init, and they all agree on
-  vermagic and layout;
-- exactly one `earc_route-*.ko` has that vermagic and layout;
+  layout and on vermagic. Vermagics may differ only in the release's local version: a
+  CX on 04.64.00 has `demod_khal.ko` at `4.4.84-219.jcl4tvmr.6 SMP ...` beside modules at
+  `4.4.84 SMP ...`;
+- exactly one `earc_route-*.ko` has that layout and one of those vermagics exactly;
 - every needed symbol is in `/proc/kallsyms` exactly once, in the core kernel,
   with type T/t (`_etext`: T/t/D/d) and a non-zero address.
 

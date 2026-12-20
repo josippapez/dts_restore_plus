@@ -9,8 +9,8 @@
 # Runs as root, on the TV only (busybox sh + python3, or python 2.7 on webOS 6). There is no release
 # allowlist: the running kernel is checked, not its name. The loader refuses
 # unless the TV's own stock modules agree on one vermagic and struct module
-# layout, exactly one earc_route-*.ko next to this script has that same
-# vermagic and layout, and every symbol the module needs appears exactly once
+# layout, exactly one earc_route-*.ko next to this script has one of their
+# vermagics and that layout, and every symbol the module needs appears exactly once
 # in /proc/kallsyms with a non-zero address. The module then derives the rest
 # from LG's code and refuses itself on any mismatch. One insmod, never retried.
 # Prints one result line.
@@ -57,6 +57,7 @@ else refuse "python not found"; fi
 # shellcheck disable=SC2086 # PYTHON is the interpreter and its isolation flags
 parameters=$($PYTHON - "$ROOT" "$release" "$HERE" <<'PY'
 import os
+import re
 import struct
 import sys
 
@@ -136,7 +137,13 @@ def module_abi(path):
 
 
 def same_abi(build, stock):
-    return build[:3] == stock[:3] and build[3] in (None, stock[3])
+    return build[0] in stock[0] and build[1:3] == stock[1:3] and build[3] in (None, stock[3])
+
+
+def release_base(magic):
+    """The vermagic without the release's local version: '4.4.84-219.jcl4tvmr.6 SMP ...'
+    becomes '4.4.84 SMP ...'."""
+    return re.sub(r'^(\d+\.\d+\.\d+)-\S+', r'\1', magic)
 
 
 root, release, here = sys.argv[1:4]
@@ -145,7 +152,9 @@ root, release, here = sys.argv[1:4]
 # module, so their vermagic, this_module size, and init and exit offsets (where
 # a module has them) must agree. They are read in sorted order, so the choice is
 # repeatable, until eight with an init have been read; one that disagrees
-# refuses, as the layout would then be ambiguous.
+# refuses, as the layout would then be ambiguous. A CX ships modules whose
+# vermagic names the release with its local version and others without it, so
+# vermagics only have to agree without it, and a build has to match one exactly.
 stock_paths = []
 for tree in ('/lib/modules/', '/usr/lib/modules/'):
     top = root + tree + release
@@ -156,12 +165,17 @@ stock_paths = sorted(set(stock_paths))
 if not stock_paths:
     fail('no stock module under /lib/modules/%s or /usr/lib/modules/%s' % (release, release))
 stock = [None] * 4
+magics = []
 with_init = 0
 for path in stock_paths:
     abi = module_abi(path)
-    for i, value in enumerate(abi):
+    if magics and release_base(abi[0]) != release_base(magics[0]):
+        fail('stock modules disagree on vermagic: %s %r, read before it %r' % (path, abi[0], magics[0]))
+    if abi[0] not in magics:
+        magics.append(abi[0])
+    for i, value in enumerate(abi[1:], 1):
         if value is not None and stock[i] is not None and value != stock[i]:
-            fail('stock modules disagree on vermagic/layout: %s %r, read before it %r' % (path, abi, tuple(stock)))
+            fail('stock modules disagree on layout: %s %r, read before it %r' % (path, abi, tuple(stock[1:])))
         if stock[i] is None:
             stock[i] = value
     with_init += abi[2] is not None
@@ -169,6 +183,7 @@ for path in stock_paths:
         break
 if stock[2] is None:
     fail('no stock module under /lib/modules/%s or /usr/lib/modules/%s has an init function' % (release, release))
+stock[0] = tuple(magics)
 stock = tuple(stock)
 
 # Exactly one shipped build must equal the running kernel's ABI.

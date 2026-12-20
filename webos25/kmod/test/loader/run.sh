@@ -301,5 +301,27 @@ insmod_stub "$CANCEL"
 expect "4.4 kernel: a module without init still has to agree on the size" 1 "stock modules disagree" --dts-hd
 not_loaded
 
+# A CX ships stock modules whose vermagic carries the release's local version beside ones
+# without it (demod_khal.ko on 04.64.00). The build has to equal one of them exactly.
+VCX='4.4.84-219.jcl4tvmr.6 SMP preempt mod_unload aarch64'
+for order in "$V44|$VCX" "$VCX|$V44"; do
+  setup 4.4.84-219.jcl4tvmr.6 /lib/modules "${order%%|*}" 0x300 0x158 0x2d8 "${order#*|}" 0x300 0x158 0x2d8
+  fake_module "$WORK/app/earc_route-4.4-cx.ko" "$V44" 0x300 0x158 none
+  printf 'ffffffc000088000 T _text\n' > "$WORK/root/proc/kallsyms"
+  insmod_stub "p=$WORK/root/sys/module/earc_route/parameters; mkdir -p \$p; echo 1 > \$p/enabled"
+  expect "4.4 kernel: stock vermagics with and without the local version load the build (${order%%|*} first)" 0 "PASSTHROUGH ACTIVE (until reboot)" --dts-hd
+  loaded earc_route-4.4-cx.ko
+done
+setup 4.4.84-219.jcl4tvmr.6 /lib/modules "$VCX" 0x300 0x158 0x2d8
+fake_module "$WORK/app/earc_route-4.4-cx.ko" "$V44" 0x300 0x158 none
+insmod_stub "$CANCEL"
+expect "4.4 kernel: a build vermagic no stock module has still refuses" 1 "0 of .* match this kernel" --dts-hd
+not_loaded
+setup 4.4.84-219.jcl4tvmr.6 /lib/modules "$V44" 0x300 0x158 0x2d8 '4.4.85 SMP preempt mod_unload aarch64' 0x300 0x158 0x2d8
+fake_module "$WORK/app/earc_route-4.4-cx.ko" "$V44" 0x300 0x158 none
+insmod_stub "$CANCEL"
+expect "4.4 kernel: stock modules of another release still disagree" 1 "stock modules disagree on vermagic" --dts-hd
+not_loaded
+
 if [ "$FAILURES" = 0 ]; then echo "earc-route-load test passed: $CASES cases (${LOADER_SHELL:-sh} $(readlink -f "$(command -v "${LOADER_SHELL:-sh}")"))"
 else echo "earc-route-load test FAILED: $FAILURES of $CASES"; exit 1; fi
