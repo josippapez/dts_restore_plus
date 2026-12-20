@@ -15,6 +15,26 @@ log() { echo "[dts_restore] $*" >> "$LOG" 2>/dev/null; }
 # A bind of a file that has since been removed shows a link count of 0.
 # shellcheck disable=SC2046 # split ls -ld into its fields
 unlinked() { set -- $(ls -ld "$1" 2>/dev/null); [ "${2:-}" = 0 ]; }
+# LG keeps one media player started ahead of use, and it read the registry and the ranks
+# when it started. The one from boot did that before the binds below and has no DTS
+# decoder: the first play after a restart said "This video does not support audio" (#86).
+# An idle one is ended, and LG starts the next. None is ended unless LG says nothing is
+# loaded: a CX (04.64.00) answers an object whose data is "pipeline empty", webOS 25 an
+# empty list.
+retire_idle_players() {
+  # The C1's busybox predates 1.30: its timeout takes the seconds as -t SECS.
+  if timeout -t 1 true 2>/dev/null; then t3='timeout -t 3'; else t3='timeout 3'; fi
+  for player in $(pidof starfish-media-pipeline 2>/dev/null); do
+    for _ in 1 2; do
+      active=$($t3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' </dev/null 2>/dev/null | tr -d '\r\n')
+      case "$(printf '%s' "$active" | tr -d ' \t')" in
+        '[]'|'{'*'"data":"pipelineempty"'*) ;;
+        *) log "media player $player left running, LG did not say it is idle: $(printf '%s' "${active:-no answer}" | cut -c1-160)"; return 0 ;;
+      esac
+    done
+    kill -TERM "$player" 2>/dev/null && log "ended idle media player $player, started before the registry was bound"
+  done
+}
 
 # GStreamer registry path captured at install time (boot has no GST env of its own).
 BAKED_GST_REGISTRY=""
@@ -66,6 +86,7 @@ done
 
 # 2. Refresh the GStreamer registry (regenerated in /tmp, bound over the real path).
 REG="${GST_REGISTRY_1_0:-$BAKED_GST_REGISTRY}"
+REBOUND=""
 if [ -n "$REG" ] && [ -f "$REG" ]; then
   # A registry bound by an install without dtsdec is rebuilt, and so is one that
   # lists truehddec when it is not staged now, or the other way round.
@@ -95,7 +116,7 @@ if [ -n "$REG" ] && [ -f "$REG" ]; then
     chown :compositor "$GST_REGISTRY_1_0" 2>/dev/null
     # Nothing can be bound over a bind of a file since removed (ENOENT): take those off first.
     while grep -q " $REG " /proc/mounts 2>/dev/null && unlinked "$REG" && umount "$REG" 2>/dev/null; do :; done
-    mount -n --bind "$GST_REGISTRY_1_0" "$REG" || log "WARN: registry bind failed"
+    if mount -n --bind "$GST_REGISTRY_1_0" "$REG"; then REBOUND=1; else log "WARN: registry bind failed"; fi
   fi
 fi
 #    Check whether dovip7parse is confirmed in the live registry; /run/dts25/p7-dv
@@ -159,6 +180,9 @@ if [ "$P7_READY" = 1 ] && grep -q "^dovip7parse=" /tmp/gstcool.conf 2>/dev/null;
 else
   rm -f "$P7_DV"
 fi
+
+#    After the ranks: the next player reads them as it starts.
+[ -z "$REBOUND" ] || retire_idle_players
 
 # 4. Passthrough opt-in (webOS 6 dtsdec only): a watcher writes
 #    "<its pid> <soundOutput> <soundOutputDigital>" on every sound settings

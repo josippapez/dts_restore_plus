@@ -97,6 +97,40 @@ Object.keys(SCRIPTS).forEach(function (kind) {
     } finally { t.done(); }
   });
 
+  // LG's player from boot read the registry before the bind, so the first DTS play after a
+  // restart had no decoder: "This video does not support audio" (#86, and with DTS-HD off).
+  test(kind + " boot script: ends LG's idle media player after it binds the registry, not on a later run", async function () {
+    var t = tv(kind), asked = path.join(t.root, "asked");
+    var spawn = require("node:child_process").spawn;
+    var player = spawn("sleep", ["10"]), later = null;
+    var ended = new Promise(function (resolve) { player.on("exit", function (code, signal) { resolve(signal); }); });
+    try {
+      exe(path.join(t.bin, "timeout"), 'shift; exec "$@"');
+      exe(path.join(t.bin, "pidof"), '[ "$1" = starfish-media-pipeline ] && cat "' + t.root + '/player"');
+      exe(path.join(t.bin, "luna-send"), 'case "$*" in *com.webos.media/getActivePipelines*) echo x >> "' + asked + '"; cat "' + t.root + '/answer";; esac');
+      write(path.join(t.root, "player"), player.pid + "\n");
+      write(path.join(t.root, "answer"), '[{"id":"_abc","pid":' + player.pid + '}]\n');
+      t.run();
+      assert.equal(player.exitCode === null && player.signalCode, null, "a playing one is left alone");
+      assert.match(t.read(SCRIPTS[kind].log), new RegExp("media player " + player.pid + " left running, LG did not say it is idle: \\[\\{"));
+      // A new registry is bound again once a decoder is staged.
+      t.stage();
+      write(path.join(t.root, "answer"), '{"returnValue":true,"errorCode":0,"errorText":"No Error","mediaId":"<anonymous>","data":"pipeline empty"}\n');
+      t.run();
+      assert.equal(await ended, "SIGTERM");
+      assert.match(t.read(SCRIPTS[kind].log), new RegExp("ended idle media player " + player.pid + ", started before the registry was bound"));
+      later = spawn("sleep", ["10"]);
+      write(path.join(t.root, "player"), later.pid + "\n");
+      fs.rmSync(asked);
+      // What the bind shows from now on.
+      write(path.join(t.root, "registry.bin"), "stock " + t.gst116 + "/libgstdtsdec.so");
+      t.run();
+      assert.match(t.read(SCRIPTS[kind].log), /registry already overridden/);
+      assert.equal(fs.existsSync(asked), false, "nothing new was bound: LG is not asked");
+      assert.equal(later.exitCode === null && later.signalCode, null);
+    } finally { player.kill("SIGKILL"); if (later) later.kill("SIGKILL"); t.done(); }
+  });
+
   test(kind + " boot script: without the C1 dtsdec it does what it did before", function () {
     var t = tv(kind);
     try {

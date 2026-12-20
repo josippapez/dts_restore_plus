@@ -291,6 +291,34 @@ test("init_4.4.sh ends LG's idle media player after the bind, and none while LG 
   } finally { player.kill("SIGKILL"); fs.rmSync(r, {recursive: true, force: true}); }
 });
 
+// 2.108.1 waited for the empty list webOS 25 sends. A CX's umediaserver (04.64.00) answers an
+// object instead while nothing is loaded, so no idle player was ever ended there and the
+// tester's first play still failed (#86). Whatever else LG answers goes in the log.
+test("init_4.4.sh ends LG's idle media player on a CX, whose umediaserver says \"pipeline empty\"", async function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var player = require("node:child_process").spawn("sleep", ["10"]);
+  var ended = new Promise(function (resolve) { player.on("exit", function (code, signal) { resolve(signal); }); });
+  var boot = function (answer) {
+    exe(path.join(tv.bin, "luna-send"), 'case "$*" in *com.webos.media/getActivePipelines*) ;; *) exit 0;; esac\n' + answer);
+    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+  };
+  try {
+    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    exe(path.join(tv.bin, "pidof"), '[ "$1" = starfish-media-pipeline ] && echo ' + player.pid);
+    boot("echo '{\"returnValue\":false,\"errorText\":\"Unknown method\"}'");
+    boot("exit 1");
+    assert.strictEqual(player.exitCode === null && player.signalCode, null, "not ended on an answer that does not say idle");
+    var lines = fs.readFileSync(log, "utf8");
+    assert.match(lines, new RegExp("media player " + player.pid + ' left running, LG did not say it is idle: \\{"returnValue":false,"errorText":"Unknown method"\\}\n'));
+    assert.match(lines, new RegExp("media player " + player.pid + " left running, LG did not say it is idle: no answer\n"));
+    boot("echo '{\"returnValue\":true,\"errorCode\":0,\"errorText\":\"No Error\",\"mediaId\":\"<anonymous>\",\"data\":\"pipeline empty\"}'");
+    assert.strictEqual(await ended, "SIGTERM");
+    assert.match(fs.readFileSync(log, "utf8"), new RegExp("ended idle media player " + player.pid + ", started before this registry was bound\n"));
+  } finally { player.kill("SIGKILL"); fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // dtsddp drives LG's E-AC-3 decoder: only the analysed firmware reaches it. A C1 tester's DTS-HD
 // played with it, so it no longer waits for the test marker.
 test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and a tester can turn it off", function () {

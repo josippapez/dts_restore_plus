@@ -93,13 +93,19 @@ hd44_hbr_reset() {
 # a CX tester "This video does not support audio" on the first DTS-HD play after every restart
 # (#86). An idle one is ended; LG starts the next a second later. None is ended while LG
 # lists a pipeline or does not answer: the same player process is the one that plays.
+# With nothing loaded a CX's umediaserver (04.64.00) answers an object whose data is
+# "pipeline empty", not the empty list webOS 25 sends, so 2.108.1 never ended one there.
 hd44_retire_idle_players() {
   if timeout -t 1 true 2>/dev/null; then T3='timeout -t 3'; else T3='timeout 3'; fi
   for PLAYER in $(pidof starfish-media-pipeline 2>/dev/null); do
     for _ in 1 2; do
       # shellcheck disable=SC2086 # T3 is the command and its options
-      ACTIVE=$($T3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' </dev/null 2>/dev/null) || return 0
-      [ "$(printf '%s' "$ACTIVE" | tr -d ' \t\r\n')" = '[]' ] || return 0
+      ACTIVE=$($T3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' </dev/null 2>/dev/null | tr -d '\r\n')
+      case "$(printf '%s' "$ACTIVE" | tr -d ' \t')" in
+        '[]'|'{'*'"data":"pipelineempty"'*) ;;
+        *) hd44_log "media player $PLAYER left running, LG did not say it is idle: $(printf '%s' "${ACTIVE:-no answer}" | cut -c1-160)"
+           return 0 ;;
+      esac
     done
     kill -TERM "$PLAYER" 2>/dev/null && hd44_log "ended idle media player $PLAYER, started before this registry was bound"
   done

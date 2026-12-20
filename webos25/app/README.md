@@ -678,8 +678,14 @@ The boot-script side is `restore/init_dts25.sh`.
     Switching from DTS-HD to an AC-3 track in the same file played stereo PCM until 2.104.0.
     The first DTS-HD play after a restart said "This video does not support audio" on a
     tester's CX: LG's umediaserver keeps one media player started ahead of use (`pool_size = 1`),
-    and it had read the registry before the bind. `init_4.4.sh` now ends an idle one after it
-    binds the registry, on a C1 too, and never while LG lists a pipeline.
+    and it had read the registry before the bind. `init_4.4.sh` ends an idle one after it
+    binds the registry, on a C1 too, and never while LG lists a pipeline. 2.108.1 waited for
+    the empty list webOS 25 answers to `getActivePipelines`; a CX's umediaserver (04.64.00)
+    answers an object whose `data` is `"pipeline empty"`, so nothing was ended there and the
+    first play still failed. Both answers count as idle now, any other is logged in
+    `hd-4.4.log`, and the CX boot script does the same after its own bind, so a C1 or CX
+    with DTS-HD off is covered too (after one press of Enable, which rewrites that script).
+    No TV has run this yet.
   - **Full-rate DTS-HD (experimental)**, a switch shown while a C1 or CX sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too

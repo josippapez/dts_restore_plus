@@ -335,9 +335,12 @@ reboot** because `/tmp` is volatile. A remote-button toggle can be wired via
 
 - **"This video does not support audio" on the first play after boot**: close the video and
   play it again. LG keeps one media player started ahead of use, and the one from boot read
-  the plugin list before the restore was applied; the next one reads the new list. With
-  DTS-HD on (C1, CX) the app ends that idle player itself. (Reportedly no longer occurs on
-  newer webOS.)
+  the plugin list before the restore was applied; the next one reads the new list. The boot
+  script now ends that idle player itself once it has bound the new list (press **Enable**
+  once after updating the app, or run `install.sh` again, to get the new boot script). Up to
+  app 2.109.0 only DTS-HD on a C1 or CX tried to, and on a CX it never did: LG answers "is
+  anything playing" differently there. Not yet confirmed on a TV. (Reportedly no longer
+  occurs on newer webOS.)
 - **DV+HDR MKV shows a black screen after seeking / resuming**: the file's DV mastering is
   incompatible with LG's DV engine on a non-zero start. Use the `/tmp/dv_disable` switch to play
   it as HDR.
