@@ -69,7 +69,9 @@ function hd44Steps(on, tryUntested) {
     'done',
     'chmod 0755 "' + HD44_INIT_SCRIPT + '"',
     // The CX boot hook runs init_4.4.sh after init_dts.sh; it does nothing without the marker.
-    'grep -q init_4.4.sh "' + CX_INIT_SCRIPT + '" 2>/dev/null || sed -i "s|^exit 0$|sh ' + HD44_INIT_SCRIPT + ' </dev/null; exit 0|" "' + CX_INIT_SCRIPT + '"',
+    // Only a bare "exit 0" matches, so a chained script stays as it is. No grep for the name
+    // first: the boot script's comments name init_4.4.sh, and 2.109.2 never chained it.
+    'sed -i "s|^exit 0$|sh ' + HD44_INIT_SCRIPT + ' </dev/null; exit 0|" "' + CX_INIT_SCRIPT + '"',
     // The press that turns DTS-HD on decides it.
     tryUntested ? ': > "' + HD44_TRY_FLAG + '"' : 'rm -f "' + HD44_TRY_FLAG + '"',
     ': > "' + HD44_DIR + '/enabled"',

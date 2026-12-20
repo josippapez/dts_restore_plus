@@ -93,6 +93,27 @@ test("Enable keeps the 4.4 chain, Disable stops it before the hook, Uninstall re
   assert.ok(service.cxUninstall().includes('rm -rf "/var/lib/webosbrew/dts25/4.4"'));
 });
 
+// A CX tester on 2.109.2 turned DTS-HD on after Enable: the boot script's comments name
+// init_4.4.sh, the old step's grep matched them, and init_4.4.sh never ran at boot.
+test("turning 4.4 DTS-HD on chains init_4.4.sh into the boot script Enable writes, once", function () {
+  var enable = service.cxEnable();
+  var b64 = enable.split("<<'B64EOF'\n")[1].split("\nB64EOF")[0];
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-chain-")));
+  var boot = path.join(r, "var/lib/webosbrew/dtsenabler/cx/init_dts.sh");
+  var chain = service.hd44Steps(true).split("\n").filter(function (l) { return l.includes('sed -i "s|^exit 0$|'); });
+  try {
+    write(boot, Buffer.from(b64, "base64").toString("utf8"));
+    assert.strictEqual(chain.length, 1);
+    var step = chain[0].split("/var/lib/webosbrew").join(r + "/var/lib/webosbrew");
+    if (process.platform === "darwin") step = step.replace("sed -i ", "sed -i '' ");
+    assert.strictEqual(sh(step).status, 0);
+    assert.strictEqual(sh(step).status, 0);
+    var lines = fs.readFileSync(boot, "utf8").trim().split("\n");
+    assert.strictEqual(lines[lines.length - 1], "sh " + r + HD44_INIT + " </dev/null; exit 0");
+    assert.strictEqual(lines.filter(function (l) { return / <\/dev\/null; exit 0$/.test(l); }).length, 1);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // A C1 tester updated the app and pressed Enable: the boot chain kept running 2.86.1's init_4.4.sh.
 test("Enable with DTS-HD on refreshes the staged 4.4 files from the updated app", function () {
   var enable = service.cxEnable(true);
