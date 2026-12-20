@@ -446,10 +446,41 @@ test("install.sh stages truehddec only with --truehd, on GStreamer 1.16, and a p
     t.sh("bash install.sh -y");
     assert.equal(t.read(so), null);
     assert.equal(t.read("tmp/gstcool.conf"), plain);
-    assert.match(cx.sh("bash install.sh -y --truehd"), /--truehd needs webOS 6/);
+    // The CX has its own build of the decoder: with none in the repository it stays off.
+    assert.match(cx.sh("bash install.sh -y --truehd"), /TrueHD decoding is not available on this TV/);
     assert.equal(cx.read(so), null);
     assert.doesNotMatch(cx.read("tmp/gstcool.conf"), /truehddec/);
   } finally { t.done(); cx.done(); }
+});
+
+test("install.sh --truehd on a CX stages the 1.14.4 build only where it loads, and a plain reinstall takes it off", function () {
+  var so = "var/lib/webosbrew/dts_restore/truehd116/libgsttruehddec.so";
+  function cxTv(matroska, loads) {
+    var t = installer("1.14.4");
+    write(path.join(t.root, "src/webos25/restore/gst114-out/libgsttruehddec.so"), "truehddec-114");
+    write(path.join(t.root, "src/gst/libgstmatroska.so"), matroska);
+    if (!loads) {
+      var stub = fs.readFileSync(path.join(t.bin, "gst-inspect-1.0"), "utf8");
+      exe(path.join(t.bin, "gst-inspect-1.0"), stub.replace(/^#!.*\n/, "") .replace("printf", '[ "${1:-}" = truehddec ] && exit 1; printf'));
+    }
+    return t;
+  }
+  var ok = cxTv("matroska audio/x-true-hd", true), noCaps = cxTv("matroska", true), noLoad = cxTv("matroska audio/x-true-hd", false);
+  try {
+    ok.sh("bash install.sh -y");
+    assert.equal(ok.read(so), null, "off by default");
+    assert.match(ok.sh("bash install.sh -y --truehd"), /TrueHD decoding is on/);
+    assert.equal(ok.read(so), "truehddec-114");
+    assert.match(ok.read("tmp/gstcool.conf"), /^truehddec=300$/m);
+    ok.sh("bash install.sh -y");
+    assert.equal(ok.read(so), null);
+    assert.doesNotMatch(ok.read("tmp/gstcool.conf"), /truehddec/);
+    [noCaps, noLoad].forEach(function (t) {
+      assert.match(t.sh("bash install.sh -y --truehd"), /TrueHD decoding is not available on this TV/);
+      assert.equal(t.read(so), null);
+      assert.doesNotMatch(t.read("tmp/gstcool.conf"), /truehddec/);
+    });
+  } finally { ok.done(); noCaps.done(); noLoad.done(); }
 });
 
 test("Enable stages the GStreamer 1.16 dtsdec on the C1 profile only", function () {
@@ -593,7 +624,7 @@ test("rebootTv restarts through the Homebrew Channel and reports its refusal", f
   ]);
 });
 
-test("setC1TrueHd runs on the C1 profile only", function () {
+test("setC1TrueHd runs on the C1 and CX profiles only", function () {
   function set(profile, stdout) {
     var m = loadService({
       detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
@@ -606,7 +637,8 @@ test("setC1TrueHd runs on the C1 profile only", function () {
     set("webos6-armel-gst116", "THD_REG=1\nOK\n").then(function (res) { assert.match(res.summary, /^TrueHD decoding on \(experimental\)/); }),
     set("webos6-armel-gst116", "THD_REG=0\nOK\n").then(function (res) { assert.match(res.summary, /did not register/); }),
     set("webos6-armel-gst116", "ERROR=Enable DTS first.\n").then(function (res) { assert.equal(res.errorText, "Enable DTS first."); }),
-    set("cx-armv7-gst114", "OK\n").then(function (res) { assert.equal(res.returnValue, false); })
+    set("cx-armv7-gst114", "THD_REG=1\nOK\n").then(function (res) { assert.equal(res.returnValue, true); }),
+    set("webos25-armel-gst124", "OK\n").then(function (res) { assert.equal(res.returnValue, false); })
   ]);
 });
 
@@ -692,4 +724,71 @@ test("install.sh stages p7-114 matroska and dovip7parse on GStreamer 1.16 only, 
     t.sh("bash uninstall.sh");
     assert.equal(t.read("run/dts25/p7-dv"), null);
   } finally { t.done(); cx.done(); }
+});
+
+/* The CX has GStreamer 1.14.4: the app carries its own TrueHD build in payload/cx-truehd,
+ * and the switch checks that build loads on the TV before it stages anything. */
+function cxTrueHdTv(opts) {
+  opts = opts || {};
+  var t = trueHdTv();
+  var app = path.join(t.root, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload");
+  write(path.join(app, "cx-truehd/libgsttruehddec.so"), "truehddec-114");
+  write(path.join(app, "cx/libgstmatroska.so"), opts.noTrueHdCaps ? "matroska" : "matroska audio/x-true-hd A_TRUEHD");
+  if (opts.cannotLoad) exe(path.join(t.bin, "gst-inspect-1.0"), "exit 1");
+  return t;
+}
+
+test("CX TrueHD: Enable stages the 1.14.4 build while the switch is on, and never the 1.16 one", function () {
+  var t = cxTrueHdTv();
+  try {
+    assert.match(t.steps(service.cxEnable(false)), /^OK$/m);
+    assert.equal(t.state().staged, false, "off by default");
+    assert.match(t.steps(service.c1TrueHdSteps(true, true)), /^OK$/m);
+    assert.equal(t.read("var/lib/webosbrew/dtsenabler/cx/truehd116/libgsttruehddec.so"), "truehddec-114");
+    assert.match(t.state().gstcool, /^truehddec=300$/m);
+    // An app update and Enable keep the choice, and still stage the CX build.
+    t.steps(service.cxEnable(false));
+    assert.equal(t.read("var/lib/webosbrew/dtsenabler/cx/truehd116/libgsttruehddec.so"), "truehddec-114");
+    assert.equal(t.read("var/lib/webosbrew/dtsenabler/cx/gst116/libgstdtsdec.so"), null, "no 1.16 dtsdec on a CX");
+    assert.match(t.steps(service.c1TrueHdSteps(false, true)), /^OK$/m);
+    assert.equal(t.state().staged, false);
+    assert.doesNotMatch(t.state().gstcool, /truehddec/);
+  } finally { t.done(); }
+});
+
+test("CX TrueHD: the switch refuses, before it stages anything, where its prerequisites fail", function () {
+  [{cannotLoad: true}, {noTrueHdCaps: true}].forEach(function (opts) {
+    var t = cxTrueHdTv(opts);
+    try {
+      t.steps(service.cxEnable(false));
+      assert.match(t.steps(service.c1TrueHdSteps(true, true)), /^ERROR=TrueHD decoding is not available on this TV\.$/m);
+      assert.equal(t.state().staged, false);
+      assert.equal(t.read("var/lib/webosbrew/dtsc1/truehd"), null, "no marker is left behind");
+    } finally { t.done(); }
+  });
+});
+
+test("CX TrueHD: the status probe says whether the switch can work, and only a CX is offered it", async function () {
+  var probe = service.cxStatusProbe();
+  assert.ok(probe.includes('echo "THD_CX_OK=$CXTHD_OK"'));
+  async function offered(profile, probes) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: probes, stderr: ""}); }
+    });
+    return new Promise(function (resolve) { m.handlers.status({payload: {}, respond: resolve}); })
+      .then(function (r) { return r.c1TrueHdAvailable; });
+  }
+  assert.equal(await offered("cx-armv7-gst114", "HOOK=1\nTHD_CX_OK=1\n"), true);
+  assert.equal(await offered("cx-armv7-gst114", "HOOK=1\nTHD_CX_OK=0\n"), false);
+  // Once it is on, it stays visible so it can be turned off.
+  assert.equal(await offered("cx-armv7-gst114", "HOOK=1\nTHD_CX_OK=0\nTHD_FLAG=1\n"), true);
+  assert.equal(await offered("webos6-armel-gst116", "HOOK=1\n"), true);
+});
+
+test("CX TrueHD: the switch is shown on a CX that reports it available, hidden otherwise", function () {
+  var V = require("../../js/view.js");
+  var s = Object.assign({}, require("./fixtures/cx.json"), {c1TrueHdAvailable: true, hookInstalled: true});
+  assert.equal(V.receiver(s).c1TrueHd.show, true);
+  assert.equal(V.receiver(Object.assign({}, s, {c1TrueHdAvailable: false})).c1TrueHd.show, false);
 });

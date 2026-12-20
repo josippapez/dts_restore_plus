@@ -201,7 +201,8 @@ service.register("status", function (message) {
         base.kmodLoaded = kv.HD44_KMOD === "1";
         base.hd44Last = kv.HD44_LAST || "";
         base.hd44HbrRequested = kv.HD44_HBR === "1";
-        base.c1TrueHdAvailable = profile === PROFILE_C1;
+        // A CX gets the switch only where the probe found the decoder usable, or once it is on (to turn it off).
+        base.c1TrueHdAvailable = profile === PROFILE_C1 || (profile === PROFILE_CX && (kv.THD_CX_OK === "1" || kv.THD_FLAG === "1"));
         base.c1TrueHdRequested = kv.THD_FLAG === "1";
         base.c1TrueHdReady = kv.THD_REG === "1";
         base.hd44HbrReady = kv.HD44_HBR_SET === "1";

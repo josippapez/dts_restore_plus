@@ -105,16 +105,16 @@ service.register("rebootTv", function (message) {
   });
 });
 
-/* setC1TrueHd: {enabled:boolean}. TrueHD decoded on a C1, experimental. */
+/* setC1TrueHd: {enabled:boolean}. TrueHD decoded to stereo on a C1 or a CX, experimental. */
 service.register("setC1TrueHd", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {
-    if (d.profile !== PROFILE_C1) {
+    if (d.profile !== PROFILE_C1 && d.profile !== PROFILE_CX) {
       message.respond({ returnValue: false, profile: d.profile,
-        errorText: "TrueHD decoding is only available on the C1 profile (found '" + d.profile + "')." });
+        errorText: "TrueHD decoding is only available on the C1 and CX profiles (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(c1TrueHdSteps(want)).then(function (r) {
+    return rootExec(c1TrueHdSteps(want, d.profile === PROFILE_CX)).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
         message.respond({ returnValue: false, errorText: kv.ERROR || "TrueHD decoding could not be changed." });

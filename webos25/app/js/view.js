@@ -373,7 +373,7 @@
       : "");
   }
 
-  /** The C1's TrueHD decoder switch, with DTS enabled. */
+  /** The TrueHD decoder switch of a C1 or CX, with DTS enabled. */
   function c1TrueHdView(s) {
     if (!s.c1TrueHdAvailable || !s.hookInstalled) return { show: false };
     return {
@@ -539,7 +539,7 @@
       multich: k === "w25" ? multichView(s) : { show: false },
       rxPlaysDtshd: rxPlaysDtshdView(s),
       hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },
-      c1TrueHd: k === "c1" ? c1TrueHdView(s) : { show: false },
+      c1TrueHd: k === "c1" || k === "cx" ? c1TrueHdView(s) : { show: false },
       routeLog: k === "w25",
       details: detailRows(s),
       // The test plays DTS and TrueHD clips, which nothing of ours decodes or sends while it is off.

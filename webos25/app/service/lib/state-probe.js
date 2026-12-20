@@ -29,6 +29,7 @@ var CX_GST = require("./cx-constants").CX_GST;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
 var c1TrueHdProbe = require("./cx-shell").c1TrueHdProbe;
+var cxTrueHdPrereq = require("./cx-shell").cxTrueHdPrereq;
 var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
 var W25_DECODE_DTS_FLAG = require("./w25-optin").W25_DECODE_DTS_FLAG;
 var W25_HD_FLAG = require("./w25-optin").W25_HD_FLAG;
@@ -121,6 +122,9 @@ function cxStatusProbe() {
     'P=$(cat ' + C1_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + C1_PT_RUN + '/sound-output 2>/dev/null)"',
     'echo "THD_FLAG=$([ -f ' + C1_THD_FLAG + ' ] && echo 1 || echo 0)"',
     c1TrueHdProbe(),
+    // The CX switch is offered only where its prerequisites hold on this TV.
+    cxTrueHdPrereq(),
+    'echo "THD_CX_OK=$CXTHD_OK"',
     'echo "HD44_KERNEL=$(uname -r)"',
     'echo "HD44_ENABLED=$([ -f ' + HD44_DIR + '/enabled ] && echo 1 || echo 0)"',
     'echo "HD44_KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',

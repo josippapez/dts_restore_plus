@@ -9,6 +9,7 @@ var HD44_TRY_FLAG = require("./constants").HD44_TRY_FLAG;
 var LOG = require("./constants").LOG;
 var PAYLOAD_C1 = require("./constants").PAYLOAD_C1;
 var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
+var PAYLOAD_CX_THD = require("./constants").PAYLOAD_CX_THD;
 var W25_P7_DV = require("./constants").W25_P7_DV;
 var C1_DOVIP7 = require("./cx-constants").C1_DOVIP7;
 var C1_DOVIP7_RANK = require("./cx-constants").C1_DOVIP7_RANK;
@@ -293,11 +294,12 @@ function cxEnable(c1) {
     'if [ -f "' + PAYLOAD_C1 + '/libgstmatroska.so" ]; then cp -f "' + PAYLOAD_C1 + '/libgstmatroska.so" "' + CX_GST + '/libgstmatroska.so" && log "staged the P7 matroskademux"; fi',
     'if [ -f "' + PAYLOAD_C1 + '/libgstdovip7.so" ] && mkdir -p "' + C1_DOVIP7 + '" && cp -f "' + PAYLOAD_C1 + '/libgstdovip7.so" "' + C1_DOVIP7 + '/"; then log "staged the P7 HEVC wrapper";',
     'else rm -rf "' + C1_DOVIP7 + '"; fi',
-    // Only with the experimental TrueHD switch on. Without it TrueHD is silent, as on a stock C1.
-    'if [ -f "' + C1_THD_FLAG + '" ]; then',
-    '  ' + c1TrueHdStage() + ' || log "WARN: TrueHD decoder not staged; TrueHD stays silent"',
-    'fi'
   ] : []).concat([
+    // Only with the experimental TrueHD switch on. Without it TrueHD is silent, as on a stock TV.
+    'if [ -f "' + C1_THD_FLAG + '" ]; then',
+    '  ' + c1TrueHdStage(!c1) + ' || log "WARN: TrueHD decoder not staged; TrueHD stays silent"',
+    'fi',
+
     // 2. Bake the GStreamer registry path from THIS exec session (boot has none).
     'mkdir -p "' + CX_STATE + '"',
     'if [ -n "${GST_REGISTRY_1_0:-}" ] && [ -f "${GST_REGISTRY_1_0:-}" ]; then',
@@ -367,23 +369,28 @@ function cxUninstall() {
   ].join("\n");
 }
 
-/** Stage the C1 TrueHD decoder; a failed copy leaves none behind. */
-function c1TrueHdStage() {
-  return '{ mkdir -p "' + C1_THD + '" && cp -f "' + PAYLOAD_C1 + '/libgsttruehddec.so" "' + C1_THD + '/" && log "staged the TrueHD decoder" || { rm -rf "' + C1_THD + '"; false; }; }';
+/** Stage the TrueHD decoder, the 1.14.4 build on a CX and the 1.16.2 build on a C1; a failed
+ *  copy leaves none behind. The directory keeps the C1's name: both boot scripts and
+ *  init_4.4.sh look for it there. */
+function c1TrueHdStage(cx) {
+  return '{ mkdir -p "' + C1_THD + '" && cp -f "' + (cx ? PAYLOAD_CX_THD : PAYLOAD_C1) + '/libgsttruehddec.so" "' + C1_THD + '/" && log "staged the TrueHD decoder" || { rm -rf "' + C1_THD + '"; false; }; }';
 }
 
 /** C1 TrueHD decoding on/off, experimental. The boot script does the rest both ways: it
  *  rescans the registry and adds or removes truehddec's rank to match what is staged. It is
  *  rewritten first: a tester updated the app without pressing Enable and kept one from
  *  before the switch existed. */
-function c1TrueHdSteps(on) {
+function c1TrueHdSteps(on, cx) {
   return [
     APPBASE_PRELUDE,
     'LOG=' + LOG,
     'log() { echo "[dts_restore-cx-truehd $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
     '[ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Enable DTS first."; exit 1; }'
-  ].concat(on ? [
-    c1TrueHdStage() + ' || { echo "ERROR=The TrueHD decoder could not be copied."; exit 1; }',
+  ].concat(on && cx ? [
+    cxTrueHdPrereq(),
+    '[ "$CXTHD_OK" = 1 ] || { echo "ERROR=TrueHD decoding is not available on this TV."; exit 1; }'
+  ] : []).concat(on ? [
+    c1TrueHdStage(cx) + ' || { echo "ERROR=The TrueHD decoder could not be copied."; exit 1; }',
     'mkdir -p "$(dirname "' + C1_THD_FLAG + '")" && : > "' + C1_THD_FLAG + '"'
   ] : [
     'rm -f "' + C1_THD_FLAG + '"',
@@ -393,6 +400,26 @@ function c1TrueHdSteps(on) {
     c1TrueHdProbe(),
     'echo OK'
   ]).join("\n");
+}
+
+/** Sets CXTHD_OK=1 when the CX TrueHD switch can work on this TV, before it is offered or
+ *  turned on: the app carries the 1.14.4 decoder and a matroska demuxer that names a
+ *  TrueHD track audio/x-true-hd, the rank file has the line the decoder is ranked after, and
+ *  the TV's own GStreamer loads the decoder (ELF ABI, plugin version and glibc symbols all
+ *  have to fit) from a scan of that one file into a registry nobody else reads. */
+function cxTrueHdPrereq() {
+  var probe = '/tmp/dtsenabler-thd-probe';
+  return [
+    APPBASE_PRELUDE,
+    'CXTHD_OK=0',
+    'if [ -f "' + PAYLOAD_CX_THD + '/libgsttruehddec.so" ] && [ -f "' + PAYLOAD_CX + '/libgstmatroska.so" ] &&',
+    '   grep -q "audio/x-true-hd" "' + PAYLOAD_CX + '/libgstmatroska.so" && grep -q "^avdec_dca=" "' + GSTCOOL + '" 2>/dev/null; then',
+    '  rm -rf ' + probe + ' && mkdir -p ' + probe,
+    '  if GST_REGISTRY_1_0=' + probe + '/registry.bin GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes GST_PLUGIN_SYSTEM_PATH_1_0=' + probe + ' \\',
+    '     GST_PLUGIN_SYSTEM_PATH=' + probe + ' GST_PLUGIN_PATH_1_0="' + PAYLOAD_CX_THD + '" /usr/bin/gst-inspect-1.0 truehddec >/dev/null 2>&1; then CXTHD_OK=1; fi',
+    '  rm -rf ' + probe,
+    'fi'
+  ].join("\n");
 }
 
 /** THD_REG: 1 when the registry LG's player reads lists truehddec. */
@@ -434,6 +461,7 @@ module.exports = {
   cxUninstall: cxUninstall,
   c1TrueHdSteps: c1TrueHdSteps,
   c1TrueHdProbe: c1TrueHdProbe,
+  cxTrueHdPrereq: cxTrueHdPrereq,
   c1PtReceiver: c1PtReceiver,
   c1PassthroughSteps: c1PassthroughSteps
 };

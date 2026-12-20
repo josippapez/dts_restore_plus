@@ -28,6 +28,7 @@ var PAYLOAD_W25_KMOD = APP_INSTALL + "/payload/webos25-hdmi";    // earc_route-5
 var W25_KMOD_DEST = "/var/lib/webosbrew/dts25/hdmi";
 var PAYLOAD_CX      = APP_INSTALL + "/payload/cx";               // CX demuxer/libav .so set
 var PAYLOAD_C1      = APP_INSTALL + "/payload/c1";               // GStreamer 1.16 dtsdec (C1 only)
+var PAYLOAD_CX_THD  = APP_INSTALL + "/payload/cx-truehd";        // GStreamer 1.14.4 truehddec (CX only; payload/cx is shared with C2)
 // C2-only, deliberately NOT in payload/cx: that directory is shared with the
 // cx-armv7-gst114 profile, and adding a TS demuxer there would change CX behaviour.
 var PAYLOAD_C2_TS   = APP_INSTALL + "/payload/c2-ts";            // LG 1.14.4 TS demuxer (C2 only)
@@ -155,6 +156,7 @@ module.exports = {
   W25_KMOD_DEST: W25_KMOD_DEST,
   PAYLOAD_CX: PAYLOAD_CX,
   PAYLOAD_C1: PAYLOAD_C1,
+  PAYLOAD_CX_THD: PAYLOAD_CX_THD,
   PAYLOAD_C2_TS: PAYLOAD_C2_TS,
   PAYLOAD_TESTS: PAYLOAD_TESTS,
   PAYLOAD_44: PAYLOAD_44,
