@@ -157,6 +157,39 @@ Object.keys(SCRIPTS).forEach(function (kind) {
     } finally { t.done(); }
   });
 
+  // A CX tester turned Decode TrueHD on and the app said the decoder was not registered until
+  // a restart. LG runs its services with GST_REGISTRY_UPDATE=no, so GStreamer kept the registry
+  // file from boot; and a bind of a file that was since replaced can't be bound over (ENOENT).
+  // The stubs model both: gst-inspect writes only without a file or with updates allowed, by
+  // rename, and the registry's binds go on a stack that refuses a bind over a stale top.
+  test(kind + " boot script: a decoder staged after boot is registered without a restart", function () {
+    var t = tv(kind), r = t.root, live = path.join(r, "registry.bin");
+    var stale = 'stale() { n=$(cat "' + r + '/regn" 2>/dev/null || echo 0); [ "$n" -gt 0 ] || return 1; ' +
+      '! cmp -s "$(cat "' + r + '/regbind.$n.src")" "' + r + '/regbind.$n.copy"; }; ';
+    try {
+      exe(path.join(t.bin, "gst-inspect-1.0"),
+        'if [ "${GST_REGISTRY_UPDATE:-}" = no ] && [ -f "$GST_REGISTRY_1_0" ]; then exit 0; fi; ' +
+        'printf "stock %s" "${GST_PLUGIN_PATH_1_0:-}" > "$GST_REGISTRY_1_0.new" && mv -f "$GST_REGISTRY_1_0.new" "$GST_REGISTRY_1_0"');
+      exe(path.join(t.bin, "mount"), stale + 's=; t=; for a in "$@"; do s=$t; t=$a; done; ' +
+        'if [ "$t" = "' + live + '" ]; then stale && { echo "mount: $t: No such file or directory" >&2; exit 1; }; ' +
+        'n=$(( $(cat "' + r + '/regn" 2>/dev/null || echo 0) + 1 )); echo $n > "' + r + '/regn"; ' +
+        'echo "$s" > "' + r + '/regbind.$n.src"; cp "$s" "' + r + '/regbind.$n.copy"; fi; ' +
+        'echo "$s $t bind 0 0" >> "' + r + '/proc/mounts"');
+      exe(path.join(t.bin, "umount"), 'for a in "$@"; do t=$a; done; [ "$t" = "' + live + '" ] || exit 1; ' +
+        'n=$(cat "' + r + '/regn" 2>/dev/null || echo 0); [ "$n" -gt 0 ] || exit 1; echo $((n - 1)) > "' + r + '/regn"; ' +
+        '[ "$n" -gt 1 ] || { grep -v " $t " "' + r + '/proc/mounts" > "' + r + '/m"; mv "' + r + '/m" "' + r + '/proc/mounts"; }');
+      exe(path.join(t.bin, "ls"), stale + 'if [ "$1" = -ld ] && [ "$2" = "' + live + '" ] && stale; then ' +
+        'echo "-rw-r--r-- 0 root root 5 Jan 1 00:00 $2"; else exec /bin/ls "$@"; fi');
+      var lg = {GST_REGISTRY_UPDATE: "no"};
+      t.run(lg);
+      t.stageTrueHd();
+      t.run(lg);
+      var n = Number(t.read("regn"));
+      assert.match(t.read("regbind." + n + ".copy"), new RegExp(t.thd116), "the registry bound on top has no truehddec");
+      assert.doesNotMatch(t.read(SCRIPTS[kind].log), /registry bind failed/);
+    } finally { t.done(); }
+  });
+
   // An app update on a TV that already runs the override: the rank file is bound and LG's
   // player has it open by path, so the line goes into the same file.
   test(kind + " boot script: a rank file and registry from an install without truehddec gain it once", function () {

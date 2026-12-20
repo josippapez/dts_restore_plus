@@ -12,6 +12,9 @@ GST_SRC="$PAYLOAD_DIR/gst"
 LOG=/tmp/dts_restore.log
 
 log() { echo "[dts_restore] $*" >> "$LOG" 2>/dev/null; }
+# A bind of a file that has since been removed shows a link count of 0.
+# shellcheck disable=SC2046 # split ls -ld into its fields
+unlinked() { set -- $(ls -ld "$1" 2>/dev/null); [ "${2:-}" = 0 ]; }
 
 # GStreamer registry path captured at install time (boot has no GST env of its own).
 BAKED_GST_REGISTRY=""
@@ -83,9 +86,15 @@ if [ -n "$REG" ] && [ -f "$REG" ]; then
       P=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH-}}
       export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"
     fi
+    # LG runs its services with GST_REGISTRY_UPDATE=no, and GStreamer then keeps a registry
+    # file it finds: a decoder a switch staged after boot was only picked up at the next
+    # restart. Without the file it scans, as at boot.
+    rm -f "$GST_REGISTRY_1_0"
     GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /var/tmp/gst-inspect.log 2>&1
     chmod 644 "$GST_REGISTRY_1_0" 2>/dev/null
     chown :compositor "$GST_REGISTRY_1_0" 2>/dev/null
+    # Nothing can be bound over a bind of a file since removed (ENOENT): take those off first.
+    while grep -q " $REG " /proc/mounts 2>/dev/null && unlinked "$REG" && umount "$REG" 2>/dev/null; do :; done
     mount -n --bind "$GST_REGISTRY_1_0" "$REG" || log "WARN: registry bind failed"
   fi
 fi

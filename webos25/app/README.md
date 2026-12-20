@@ -257,6 +257,8 @@ DTS pad from the demuxer, so the fix is library-override-centric.
   `init_dts.sh`; install the boot hook `/var/lib/webosbrew/init.d/restore_dts`;
   apply now. The init script bind-mounts (read-only) the demuxer/libav libs over
   `/usr/lib/gstreamer-1.0/`, refreshes the registry, and bumps `avdec_dca`
+  (a refresh after boot deletes the `/tmp` copy first: LG's `GST_REGISTRY_UPDATE=no` would keep
+  it as it was, so a switch only took effect at the next restart)
   `0→290` with a `[downmix]` section in `gstcool.conf`.
 - **Disable:** remove the boot hook, best-effort unmount all overrides +
   gstcool + registry bind. LG's own files were never modified.
