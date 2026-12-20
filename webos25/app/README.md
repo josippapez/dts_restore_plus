@@ -266,7 +266,8 @@ DTS pad from the demuxer, so the fix is library-override-centric.
   DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`). Its Full-rate switch loads the
   CX's own `earc_route-4.4-cx.ko`, which only QEMU has run. See the C1 profile below.
 - **Decode TrueHD (experimental):** stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
-  1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86).
+  1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
+  Once it is registered, Check it works offers the bundled TrueHD sample and nothing else.
 - **Uninstall:** disable + `rm -rf /var/lib/webosbrew/dtsenabler/cx`.
 
 ## Features and opt-ins (webOS 25)

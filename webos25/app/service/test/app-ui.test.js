@@ -488,6 +488,24 @@ test("TrueHD decoding is an experimental switch on a C1, and hidden elsewhere", 
   assert.strictEqual((await render(fx("w25-c5"))).els.rxTrueHdRow.hidden, true);
 });
 
+test("a CX or C1 with Decode TrueHD registered plays the TrueHD sample, and no other clip", async function () {
+  var s = Object.assign(fx("cx"), { hookInstalled: true, c1TrueHdAvailable: true, c1TrueHdRequested: true, c1TrueHdReady: true });
+  var page = await render(s);
+  assert.strictEqual(page.els.btnCheck.hidden, false);
+  await click(page, "btnCheck");
+  assert.deepStrictEqual(["tGuided", "tNoReceiver", "tThdOnly", "cardTest", "clipsBody"].map(function (id) { return page.els[id].hidden; }),
+    [true, true, false, false, false]);
+  assert.strictEqual(page.els.btnPlayTrueHd.disabled, false);
+  assert.deepStrictEqual(["tSelfTestText", "tSelfTestRow", "sampleMp4", "sampleTs", "sampleM2ts"].map(function (id) { return page.els[id].hidden; }),
+    [true, true, true, true, true]);
+  assert.deepStrictEqual(serviceCalls(page), []);
+  // Before the decoder is registered there is nothing to play.
+  var pending = await render(Object.assign({}, s, { c1TrueHdReady: false }));
+  assert.deepStrictEqual([pending.els.btnCheck.hidden, pending.els.cardTest.hidden, pending.els.btnPlayTrueHd.disabled], [true, true, true]);
+  var c1 = await render(Object.assign(fx("c1-03.53.45-hd44"), { hookInstalled: true, c1TrueHdAvailable: true, c1TrueHdReady: true }));
+  assert.deepStrictEqual([c1.els.cardTest.hidden, c1.els.btnPlayTrueHd.disabled, c1.els.sampleMp4.hidden], [false, false, true]);
+});
+
 test("Restart TV needs a second press, and moving away resets it", async function () {
   var page = await render(fx("c1-03.53.45-hd44"));
   await click(page, "btnRestart");

@@ -379,7 +379,8 @@
     return {
       show: true,
       checked: s.c1TrueHdRequested === true,
-      text: !s.c1TrueHdRequested ? "Off" : s.c1TrueHdReady ? "On" : "On, but the decoder is not registered. Press Enable, then Restart TV in More settings.",
+      desc: kind(s) === "cx" ? "Plays TrueHD as stereo. Works on a CX." : "Plays TrueHD as stereo. Not tested yet.",
+      text: !s.c1TrueHdRequested ? "Off" : s.c1TrueHdReady ? "On" : "On, not registered yet. Use Restart TV in More settings.",
       cls: s.c1TrueHdRequested ? (s.c1TrueHdReady ? "ok" : "warn") : null
     };
   }
@@ -632,6 +633,8 @@
   }
 
   function codecsFor(s) { return kind(s) === "w25" ? CODECS : CODECS.slice(0, 1); }
+  /** A C1 or CX with Decode TrueHD registered: the TrueHD sample is the only clip it plays. */
+  function thdSampleOnly(s) { return (kind(s) === "c1" || kind(s) === "cx") && s.c1TrueHdReady === true; }
   function codecOf(id) { return id === "truehd" ? CODECS[1] : CODECS[0]; }
 
   function choiceLabel(s, ch) {
@@ -789,6 +792,7 @@
     reportRows: reportRows,
     reportText: reportText,
     codecsFor: codecsFor,
+    thdSampleOnly: thdSampleOnly,
     dtsxText: dtsxText,
     dtsxView: dtsxView,
     earcMatView: earcMatView,

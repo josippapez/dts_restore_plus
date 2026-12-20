@@ -92,7 +92,8 @@ function openTest(opener) {
   $("tGuided").hidden = !guided;
   $("tSteps").hidden = !guided;
   $("tAnswers").hidden = !guided;
-  $("tNoReceiver").hidden = guided;
+  $("tNoReceiver").hidden = guided || k === "cx";
+  $("tThdOnly").hidden = k !== "cx";
   $("tAuto").hidden = !canTest;
   openScreen("test", opener);
   if (!canTest) { clipsOpen(true); }

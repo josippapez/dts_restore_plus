@@ -133,6 +133,8 @@ function renderStatus(s) {
   // C2/G2 has MP4 self-test/play only. W25 additionally has TS/M2TS and A/B.
   var canTest = profile === "webos25-armel-gst124" || profile === "webos22-o22-gst118";
   var canW25Test = profile === "webos25-armel-gst124";
+  // A C1 or CX plays the TrueHD sample once Decode TrueHD is registered, and no other.
+  var thdSample = V.thdSampleOnly(s);
   renderHero(s, verdict, canTest);
 
   /* Hide whole cards a generation can never use, rather than showing them greyed.
@@ -151,7 +153,7 @@ function renderStatus(s) {
   $("cardGain").hidden = !canW25Test;
   $("tileVolume").hidden = !canW25Test;
   var testCard = $("cardTest");
-  if (testCard) testCard.hidden = !canTest;
+  if (testCard) testCard.hidden = !(canTest || thdSample);
   $("btnTest").disabled = !canTest;
   $("btnPlayMp4").disabled = !canTest;
   // TS/M2TS is no longer webOS-25-only: the C2 profile gets them when its optional
@@ -160,7 +162,11 @@ function renderStatus(s) {
   $("btnPlayTs").disabled = !canTsTest;
   $("btnPlayM2ts").disabled = !canTsTest;
   // TrueHD is webOS-25 only: the C2/G2 payload ships no TrueHD decoder at all.
-  $("btnPlayTrueHd").disabled = !canW25Test;
+  $("btnPlayTrueHd").disabled = !(canW25Test || thdSample);
+  // Where the TrueHD sample is all this TV can play, the rest is left out rather than greyed.
+  ["tSelfTestText", "tSelfTestRow", "sampleMp4", "sampleTs", "sampleM2ts", "tRtruehd"].forEach(function (id) {
+    $(id).hidden = !canTest;
+  });
 
   // Showing DTS tracks in apps: webOS 25 only, and shown only there so the card
   // does not advertise a switch the C2/G2 path cannot honour.
@@ -249,8 +255,9 @@ function renderHero(s, verdict, canTest) {
   $("heroText").textContent = h.text;
   // "On" and "Off" only repeat the title; the other readings (paused, untested, turning on at boot) add to it.
   $("stActive").hidden = /^(On|Off)$/.test($("stActive").textContent);
-  // The check is the guided receiver test (webOS 25, C1) or the self-test (webOS 25, C2).
-  show("btnCheck", h.state === "on" && (canTest || k === "w25" || k === "c1"));
+  // The check is the guided receiver test (webOS 25, C1), the self-test (webOS 25, C2) or the
+  // TrueHD sample (CX).
+  show("btnCheck", h.state === "on" && (canTest || k === "w25" || k === "c1" || V.thdSampleOnly(s)));
   show("btnEnable", h.state === "off" || h.state === "refresh");
   $("btnEnable").textContent = h.state === "refresh" ? "Apply" : "Turn on";
   show("btnDisable", h.state === "on" || (h.state === "refresh" && !!s.active));

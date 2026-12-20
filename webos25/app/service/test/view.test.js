@@ -59,10 +59,16 @@ test("the C1's full-rate DTS-HD switch shows only while DTS-HD is picked", funct
 
 test("the C1's experimental TrueHD switch shows on the C1 profile once DTS is enabled, off by default", function () {
   var s = with_(fx("c1-03.53.45-hd44"), { c1TrueHdAvailable: true, hookInstalled: true });
-  assert.deepStrictEqual(V.receiver(s).c1TrueHd, { show: true, checked: false, text: "Off", cls: null });
+  assert.deepStrictEqual(V.receiver(s).c1TrueHd,
+    { show: true, checked: false, desc: "Plays TrueHD as stereo. Not tested yet.", text: "Off", cls: null });
   var on = V.receiver(with_(s, { c1TrueHdRequested: true, c1TrueHdReady: true })).c1TrueHd;
   assert.deepStrictEqual([on.checked, on.text, on.cls], [true, "On", "ok"]);
-  assert.strictEqual(V.receiver(with_(s, { c1TrueHdRequested: true })).c1TrueHd.cls, "warn");
+  // A restart scans the plugins afresh, which is what registered it on a CX tester's TV.
+  var pending = V.receiver(with_(s, { c1TrueHdRequested: true })).c1TrueHd;
+  assert.deepStrictEqual([pending.text, pending.cls], ["On, not registered yet. Use Restart TV in More settings.", "warn"]);
+  // CX testers have played TrueHD with it (#86); no C1 has yet.
+  assert.strictEqual(V.receiver(with_(fx("cx"), { c1TrueHdAvailable: true, hookInstalled: true })).c1TrueHd.desc,
+    "Plays TrueHD as stereo. Works on a CX.");
   assert.strictEqual(V.receiver(with_(s, { hookInstalled: false })).c1TrueHd.show, false);
   assert.strictEqual(V.receiver(fx("cx")).c1TrueHd.show, false);
   assert.strictEqual(V.receiver(fx("w25-g5-webos26")).c1TrueHd.show, false);

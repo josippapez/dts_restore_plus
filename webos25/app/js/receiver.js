@@ -111,6 +111,7 @@ function renderReceiver(s) {
   $("rxTrueHdRow").hidden = !r.c1TrueHd.show;
   if (r.c1TrueHd.show) {
     setSwitch("c1TrueHd", r.c1TrueHd.checked, receiverBusy);
+    $("sC1TrueHdDesc").textContent = r.c1TrueHd.desc;
     setSwitchState("sC1TrueHd", r.c1TrueHd.text, r.c1TrueHd.cls);
   }
   renderExtras();

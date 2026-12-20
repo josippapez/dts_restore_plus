@@ -267,6 +267,7 @@
             </div>
           </section>
           <p id="tNoReceiver" class="lead" hidden>This TV has no receiver option. The automatic check and the sample clips tell you whether DTS plays.</p>
+          <p id="tThdOnly" class="lead" hidden>Play the TrueHD sample below. Decode TrueHD plays it as stereo, on the TV speakers or Bluetooth.</p>
 
           <!-- Hidden when this TV has no patch to test: a set with native DTS has
                nothing of ours in the pipeline, and a refused one never applied anything. -->
@@ -274,22 +275,22 @@
             <button id="btnClips" class="disclose focusable" data-nav aria-expanded="false" aria-controls="clipsBody"><span id="h-clips">More test clips</span>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
             <div id="clipsBody" hidden>
-              <p class="muted">The self-test checks that DTS and TrueHD decode on this TV, no speakers needed. Play plays a short sample.</p>
-              <div class="row">
+              <p id="tSelfTestText" class="muted">The self-test checks that DTS and TrueHD decode on this TV, no speakers needed. Play plays a short sample.</p>
+              <div id="tSelfTestRow" class="row">
                 <button id="btnTest" class="btn btn--primary focusable" data-nav disabled>Run self-test</button>
               </div>
               <ul class="samples">
-                <li>
+                <li id="sampleMp4">
                   <span class="sample__name">DTS in MP4</span>
                   <span class="sample__result"><span id="tRmp4">Not run yet</span></span>
                   <button id="btnPlayMp4" class="btn btn--sm focusable" data-nav disabled aria-label="Play the DTS in MP4 sample">Play</button>
                 </li>
-                <li>
+                <li id="sampleTs">
                   <span class="sample__name">DTS in TS</span>
                   <span class="sample__result"><span id="tRts">Not run yet</span></span>
                   <button id="btnPlayTs" class="btn btn--sm focusable" data-nav disabled aria-label="Play the DTS in TS sample">Play</button>
                 </li>
-                <li>
+                <li id="sampleM2ts">
                   <span class="sample__name">DTS in M2TS</span>
                   <span class="sample__result"><span id="tRm2ts">Not run yet</span></span>
                   <button id="btnPlayM2ts" class="btn btn--sm focusable" data-nav disabled aria-label="Play the DTS in M2TS sample">Play</button>
@@ -479,7 +480,7 @@
               <button id="c1TrueHd" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">Decode TrueHD <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">Plays TrueHD as stereo. Not tested yet.</span>
+                  <span id="sC1TrueHdDesc" class="sw__desc">Plays TrueHD as stereo. Not tested yet.</span>
                   <span id="sC1TrueHd" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
