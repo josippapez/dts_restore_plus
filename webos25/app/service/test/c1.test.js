@@ -5,7 +5,7 @@ var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var {service, sh, write, exe, loadService, ROOT} = require("./helpers");
+var {service, sh, write, exe, loadService, bindStack, ROOT} = require("./helpers");
 
 /* The C1/G1 profile adds a GStreamer 1.16 dtsdec to the CX boot script. Both copies
  * of that script (the app's and the repo-root init_dts.sh) run here against a
@@ -60,9 +60,23 @@ function tv(kind, c1Kill) {
   });
   if (c1Kill) body = body.replace(/^#![^\n]*\n/, function (l) { return l + C1_KILL; });
   write(script, body, 0o755);
+  var reg = path.join(r, "registry.bin");
   return {
     root: r,
     bin: bin,
+    // Model the registry's binds (helpers.js). viaSymlink: LG's path reaches the file through
+    // a symlink, as /mnt/flash/data does on a CX, so proc/mounts lists another path.
+    bindStack: function (viaSymlink) {
+      if (viaSymlink) {
+        fs.mkdirSync(path.join(r, "mnt/lg/flash/data"), {recursive: true});
+        fs.renameSync(reg, path.join(r, "mnt/lg/flash/data/registry.bin"));
+        fs.symlinkSync("lg/flash", path.join(r, "mnt/flash"));
+        reg = path.join(r, "mnt/flash/data/registry.bin");
+      }
+      this.reg = reg;
+      return bindStack(r, bin, fs.realpathSync(reg));
+    },
+    reg: reg,
     gst116: path.join(r, s.gst116),
     thd116: path.join(r, s.thd116),
     dovip7: path.join(r, s.dovip7),
@@ -74,12 +88,40 @@ function tv(kind, c1Kill) {
     },
     run: function (env) {
       var res = sh('sh "' + script + '"', Object.assign({PATH: bin + ":" + process.env.PATH,
-        GST_REGISTRY_1_0: path.join(r, "registry.bin")}, env || {}));
+        GST_REGISTRY_1_0: reg}, env || {}));
       assert.equal(res.status, 0, res.stderr);
       return res;
     },
     read: function (p) { return fs.existsSync(path.join(r, p)) ? fs.readFileSync(path.join(r, p), "utf8") : null; },
     done: function () { fs.rmSync(r, {recursive: true, force: true}); }
+  };
+}
+
+// gst-inspect-1.0 as on a TV: LG's services run with GST_REGISTRY_UPDATE=no, which keeps a
+// registry file that is there, and a scan writes the new one by rename. Asked for dtsdec, it
+// answers whether the registry lists init_4.4.sh's.
+var RENAME_SCAN = 'if [ "${GST_REGISTRY_UPDATE:-}" = no ] && [ -f "$GST_REGISTRY_1_0" ]; then ' +
+  'case "${1:-}" in dtsdec) grep -q "/dts25/4.4" "$GST_REGISTRY_1_0"; exit $?;; esac; exit 0; fi; ' +
+  'printf "scan %s" "${GST_PLUGIN_PATH_1_0:-}" > "$GST_REGISTRY_1_0.new" && mv -f "$GST_REGISTRY_1_0.new" "$GST_REGISTRY_1_0"; exit 0';
+
+/* DTS-HD on, on a CX: init_4.4.sh staged under t's root with the registry path the app baked.
+ * Returns a function that runs it, as the boot script's last line does. */
+function hd44Stage(t) {
+  var r = t.root, dir = path.join(r, "var/lib/webosbrew/dts25/4.4");
+  write(path.join(dir, "enabled"), "");
+  write(path.join(dir, "libgstdtsdec.so"), "dtsdec-4.4");
+  write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + t.reg + '"\n');
+  exe(path.join(t.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
+  exe(path.join(t.bin, "timeout"), 'shift; exec "$@"');
+  exe(path.join(t.bin, "luna-send"), "exit 0");
+  var body = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")
+    .replace(/\/usr\/bin\/gst-inspect-1\.0/g, "gst-inspect-1.0")
+    .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/proc\/mounts|\/sys\/module|\/tmp\/|\/usr\/lib\/|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return r + p; });
+  write(path.join(dir, "init_4.4.sh"), body, 0o755);
+  return function (env) {
+    var res = sh('sh "' + dir + '/init_4.4.sh" </dev/null', Object.assign({PATH: t.bin + ":" + process.env.PATH}, env || {}));
+    assert.equal(res.status, 0, res.stderr);
+    return res;
   };
 }
 
@@ -129,6 +171,39 @@ Object.keys(SCRIPTS).forEach(function (kind) {
       assert.equal(fs.existsSync(asked), false, "nothing new was bound: LG is not asked");
       assert.equal(later.exitCode === null && later.signalCode, null);
     } finally { player.kill("SIGKILL"); if (later) later.kill("SIGKILL"); t.done(); }
+  });
+
+  // A CX tester's umediaserver (04.64.00) listed LG's TV input connector after every restart,
+  // so "nothing is loaded" never came and the first DTS-HD play still failed (#86). Only type
+  // "media" runs in starfish-media-pipeline. The entries' keys after is_foreground are the
+  // ones in umediaserver's strings: the tester's log line ends there.
+  var AVCONNECTOR = '{"resource":[{"resource":"MAIN_SCALER","index":0}],"sub_type":"card","sub_level":0,"type":"avconnector","level":2,' +
+    '"id":"_0VllCpDdqdCN7E","is_managed":false,"is_foreground":false,"policy_state":0,"is_boundary":false,"timestamp":51342,"is_focus":false}';
+  [
+    {name: "only LG's TV input connector is listed: ended", answer: "[" + AVCONNECTOR + "]", ended: true},
+    {name: "a sub_type of media is not a media pipeline: ended", answer: "[" + AVCONNECTOR.replace('"sub_type":"card"', '"sub_type":"media"') + "]", ended: true},
+    {name: "a media pipeline is listed after the connector: left running",
+      answer: "[" + AVCONNECTOR + ', {"resource": [], "sub_type": "overlay", "type": "media", "id": "_1aBcD"}]', ended: false}
+  ].forEach(function (c) {
+    test(kind + " boot script: LG's idle media player, " + c.name, async function () {
+      var t = tv(kind);
+      var player = require("node:child_process").spawn("sleep", ["10"]);
+      var ended = new Promise(function (resolve) { player.on("exit", function (code, signal) { resolve(signal); }); });
+      try {
+        exe(path.join(t.bin, "timeout"), 'shift; exec "$@"');
+        exe(path.join(t.bin, "pidof"), '[ "$1" = starfish-media-pipeline ] && echo ' + player.pid);
+        exe(path.join(t.bin, "luna-send"), 'case "$*" in *com.webos.media/getActivePipelines*) cat "' + t.root + '/answer";; esac');
+        write(path.join(t.root, "answer"), c.answer + "\n");
+        t.run();
+        if (c.ended) {
+          assert.equal(await ended, "SIGTERM");
+          assert.match(t.read(SCRIPTS[kind].log), new RegExp("ended idle media player " + player.pid + ","));
+        } else {
+          assert.equal(player.exitCode === null && player.signalCode, null);
+          assert.match(t.read(SCRIPTS[kind].log), new RegExp("media player " + player.pid + " left running, LG lists a media pipeline: \\[\\{"));
+        }
+      } finally { player.kill("SIGKILL"); t.done(); }
+    });
   });
 
   test(kind + " boot script: without the C1 dtsdec it does what it did before", function () {
@@ -197,31 +272,50 @@ Object.keys(SCRIPTS).forEach(function (kind) {
   // The stubs model both: gst-inspect writes only without a file or with updates allowed, by
   // rename, and the registry's binds go on a stack that refuses a bind over a stale top.
   test(kind + " boot script: a decoder staged after boot is registered without a restart", function () {
-    var t = tv(kind), r = t.root, live = path.join(r, "registry.bin");
-    var stale = 'stale() { n=$(cat "' + r + '/regn" 2>/dev/null || echo 0); [ "$n" -gt 0 ] || return 1; ' +
-      '! cmp -s "$(cat "' + r + '/regbind.$n.src")" "' + r + '/regbind.$n.copy"; }; ';
+    var t = tv(kind);
     try {
-      exe(path.join(t.bin, "gst-inspect-1.0"),
-        'if [ "${GST_REGISTRY_UPDATE:-}" = no ] && [ -f "$GST_REGISTRY_1_0" ]; then exit 0; fi; ' +
-        'printf "stock %s" "${GST_PLUGIN_PATH_1_0:-}" > "$GST_REGISTRY_1_0.new" && mv -f "$GST_REGISTRY_1_0.new" "$GST_REGISTRY_1_0"');
-      exe(path.join(t.bin, "mount"), stale + 's=; t=; for a in "$@"; do s=$t; t=$a; done; ' +
-        'if [ "$t" = "' + live + '" ]; then stale && { echo "mount: $t: No such file or directory" >&2; exit 1; }; ' +
-        'n=$(( $(cat "' + r + '/regn" 2>/dev/null || echo 0) + 1 )); echo $n > "' + r + '/regn"; ' +
-        'echo "$s" > "' + r + '/regbind.$n.src"; cp "$s" "' + r + '/regbind.$n.copy"; fi; ' +
-        'echo "$s $t bind 0 0" >> "' + r + '/proc/mounts"');
-      exe(path.join(t.bin, "umount"), 'for a in "$@"; do t=$a; done; [ "$t" = "' + live + '" ] || exit 1; ' +
-        'n=$(cat "' + r + '/regn" 2>/dev/null || echo 0); [ "$n" -gt 0 ] || exit 1; echo $((n - 1)) > "' + r + '/regn"; ' +
-        '[ "$n" -gt 1 ] || { grep -v " $t " "' + r + '/proc/mounts" > "' + r + '/m"; mv "' + r + '/m" "' + r + '/proc/mounts"; }');
-      exe(path.join(t.bin, "ls"), stale + 'if [ "$1" = -ld ] && [ "$2" = "' + live + '" ] && stale; then ' +
-        'echo "-rw-r--r-- 0 root root 5 Jan 1 00:00 $2"; else exec /bin/ls "$@"; fi');
+      t.bindStack();
+      exe(path.join(t.bin, "gst-inspect-1.0"), RENAME_SCAN);
       var lg = {GST_REGISTRY_UPDATE: "no"};
       t.run(lg);
       t.stageTrueHd();
       t.run(lg);
-      var n = Number(t.read("regn"));
-      assert.match(t.read("regbind." + n + ".copy"), new RegExp(t.thd116), "the registry bound on top has no truehddec");
+      assert.match(fs.readFileSync(t.reg, "utf8"), new RegExp(t.thd116), "the registry bound on top has no truehddec");
       assert.doesNotMatch(t.read(SCRIPTS[kind].log), /registry bind failed/);
     } finally { t.done(); }
+  });
+
+  // On a C1 or CX with DTS-HD on, init_4.4.sh runs after this script and binds its registry
+  // over this one's. A file bound under another bind can be neither removed nor replaced
+  // (EBUSY), so the next Enable or switch kept the old registry and bound it on top, and
+  // init_4.4.sh then could not replace its own either: a CX tester's change only took
+  // effect after a restart (#86). LG's path is a symlink on a CX and proc/mounts lists the
+  // real one, so the binds are not found there.
+  [false, true].forEach(function (viaSymlink) {
+    var where = viaSymlink ? ", LG's path a symlink as on a CX" : "";
+    test(kind + " boot script: with DTS-HD on, a later run replaces both registries" + where, function () {
+      var t = tv(kind), r = t.root;
+      try {
+        var stack = t.bindStack(viaSymlink);
+        var hd = hd44Stage(t), hdReg = path.join(r, "run/dts25/registry.bin");
+        exe(path.join(t.bin, "gst-inspect-1.0"), RENAME_SCAN);
+        var lg = {GST_REGISTRY_UPDATE: "no"};
+        var boot = function () { return t.run(lg).stderr + hd(lg).stderr; };
+        assert.equal(boot(), "");
+        assert.deepEqual(stack.sources(), [path.join(r, "tmp/gst_1_0_registry.arm.bin"), hdReg]);
+        // A switch stages a decoder and runs the boot script again.
+        t.stageTrueHd();
+        assert.equal(boot(), "", "nothing is busy");
+        assert.deepEqual(stack.sources(), [path.join(r, "tmp/gst_1_0_registry.arm.bin"), hdReg]);
+        var top = fs.readFileSync(t.reg, "utf8");
+        assert.match(top, /\/dts25\/4\.4/, "LG's player reads a registry without the 4.4 dtsdec");
+        // init_4.4.sh scans the app's TrueHD directory, not the CLI's.
+        if (kind === "app") assert.match(top, new RegExp(t.thd116), "LG's player reads a registry without truehddec");
+        assert.match(fs.readFileSync(path.join(r, "tmp/gst_1_0_registry.arm.bin"), "utf8"), new RegExp(t.thd116), "the boot script's own registry is the old one");
+        assert.doesNotMatch(t.read("var/lib/webosbrew/dtsenabler/hd-4.4.log"), /could not replace|could not bind/);
+        assert.doesNotMatch(t.read(SCRIPTS[kind].log), /registry bind failed/);
+      } finally { t.done(); }
+    });
   });
 
   // An app update on a TV that already runs the override: the rank file is bound and LG's
@@ -413,6 +507,27 @@ Object.keys(SCRIPTS).forEach(function (kind) {
 });
 
 /* The repo-root installer, run from a copy of the repository layout it expects. */
+// Disable took one registry bind off, and on a CX none: it looked the baked path up in
+// proc/mounts, which lists the real one. With DTS-HD on there are two, and a CX tester's
+// Enable after a Disable then met the stack it could not replace (#86).
+[false, true].forEach(function (viaSymlink) {
+  test("Disable takes every registry bind of ours off" + (viaSymlink ? ", LG's path a symlink as on a CX" : ""), function () {
+    var t = tv("app"), r = t.root;
+    try {
+      var stack = t.bindStack(viaSymlink), hd = hd44Stage(t);
+      exe(path.join(t.bin, "gst-inspect-1.0"), RENAME_SCAN);
+      t.run({GST_REGISTRY_UPDATE: "no"});
+      hd({GST_REGISTRY_UPDATE: "no"});
+      assert.equal(stack.count(), 2);
+      var res = sh(service.cxDisable().replace(TV_PATHS, function (p) { return r + p; }), {PATH: t.bin + ":" + process.env.PATH});
+      assert.equal(res.status, 0, res.stderr);
+      assert.match(res.stdout, /^OK$/m);
+      assert.deepEqual(stack.sources(), []);
+      assert.equal(fs.readFileSync(t.reg, "utf8"), "stock", "LG's own registry is back");
+    } finally { t.done(); }
+  });
+});
+
 function installer(gstVersion) {
   var t = tv("root");
   var src = path.join(t.root, "src"), bin = path.join(t.root, "bin");

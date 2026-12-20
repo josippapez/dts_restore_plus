@@ -258,10 +258,14 @@ DTS pad from the demuxer, so the fix is library-override-centric.
   apply now. The init script bind-mounts (read-only) the demuxer/libav libs over
   `/usr/lib/gstreamer-1.0/`, refreshes the registry, and bumps `avdec_dca`
   (a refresh after boot deletes the `/tmp` copy first: LG's `GST_REGISTRY_UPDATE=no` would keep
-  it as it was, so a switch only took effect at the next restart)
+  it as it was, so a switch only took effect at the next restart; and before that it takes
+  our registry binds off LG's path, DTS-HD's too, which `init_4.4.sh` then binds again: a
+  file bound under another bind cannot be deleted or replaced, so up to 2.109.1 Enable or a
+  switch on a TV with DTS-HD on still waited for a restart)
   `0→290` with a `[downmix]` section in `gstcool.conf`.
 - **Disable:** remove the boot hook, best-effort unmount all overrides +
-  gstcool + registry bind. LG's own files were never modified.
+  gstcool + every registry bind of ours (up to 2.109.1 one, and none on a CX, where LG's
+  registry path is a symlink). LG's own files were never modified.
 - **DTS-HD (test build):** on kernel `4.4.84-219.jcl4tvmr.6` the Sound screen offers the C1's
   DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`). Its Full-rate switch loads the
   CX's own `earc_route-4.4-cx.ko`: one CX played DTS-HD 96/24 and TrueHD Atmos with it, with
@@ -680,13 +684,16 @@ The boot-script side is `restore/init_dts25.sh`.
     The first DTS-HD play after a restart said "This video does not support audio" on a
     tester's CX: LG's umediaserver keeps one media player started ahead of use (`pool_size = 1`),
     and it had read the registry before the bind. `init_4.4.sh` ends an idle one after it
-    binds the registry, on a C1 too, and never while LG lists a pipeline. 2.108.1 waited for
+    binds the registry, on a C1 too, and never while LG lists a media pipeline. 2.108.1 waited for
     the empty list webOS 25 answers to `getActivePipelines`; a CX's umediaserver (04.64.00)
     answers an object whose `data` is `"pipeline empty"`, so nothing was ended there and the
-    first play still failed. Both answers count as idle now, any other is logged in
-    `hd-4.4.log`, and the CX boot script does the same after its own bind, so a C1 or CX
-    with DTS-HD off is covered too (after one press of Enable, which rewrites that script).
-    No TV has run this yet.
+    first play still failed. 2.109.1 took both answers as idle, and still ended nothing on
+    the tester's CX: after a restart the list there holds LG's TV input connector
+    (`"type":"avconnector"`). A player is idle now when the list has no entry of type
+    `media`, the only type `umediaserver_resource_config.txt` runs in
+    `starfish-media-pipeline`; any other answer is logged in `hd-4.4.log`. The CX boot
+    script does the same after its own bind, so a C1 or CX with DTS-HD off is covered too
+    (after one press of Enable, which rewrites that script). No TV has run this yet.
   - **Full-rate DTS-HD (experimental)**, a switch shown while a C1 or CX sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too

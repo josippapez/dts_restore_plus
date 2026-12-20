@@ -6,7 +6,7 @@ var fs = require("node:fs");
 var path = require("node:path");
 var spawnSync = require("node:child_process").spawnSync;
 var os = require("node:os");
-var {service, loadService, ROOT, sh, write, exe} = require("./helpers");
+var {service, loadService, ROOT, sh, write, exe, bindStack} = require("./helpers");
 
 var HD44_INIT = "/var/lib/webosbrew/dts25/4.4/init_4.4.sh";
 
@@ -256,6 +256,28 @@ test("init_4.4.sh takes its own and replaced registry binds off before binding a
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
+// A file bound under another bind cannot be replaced (EBUSY). Up to 2.109.1 the CX boot script
+// bound its registry on top of ours when Enable ran it with DTS-HD on, and that script stays
+// staged after an app update until Enable is pressed: a CX tester's log said "mv: can't rename
+// ... Device or resource busy" and LG's player kept the registry from the last restart (#86).
+test("init_4.4.sh replaces its registry when a CX boot script's bind is on top of it", function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r, live = tv.live;
+  var reg = path.join(r, "run/dts25/registry.bin"), cx = path.join(r, "tmp/gst_1_0_registry.arm.bin");
+  var env = {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""};
+  try {
+    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + live + '"\n');
+    var stack = bindStack(r, tv.bin, live);
+    write(cx, "cx");
+    write(reg, "from the last restart");
+    [cx, reg, cx].forEach(function (src) { assert.strictEqual(sh('mount -n --bind "' + src + '" "' + live + '"', env).status, 0); });
+    var res = sh('sh "' + r + '/init_4.4.sh"', env);
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.doesNotMatch(fs.readFileSync(path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log"), "utf8"), /could not replace/);
+    assert.strictEqual(fs.readFileSync(live, "utf8"), "with-dtsdec\n", "LG's player reads the new registry");
+    assert.deepStrictEqual(stack.sources(), [reg]);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // LG's umediaserver keeps one player started ahead of use, and it read the registry when it
 // started: before the bind at boot. A CX tester's first DTS-HD play after every restart said
 // "This video does not support audio" and the next one worked (#86).
@@ -314,6 +336,36 @@ test("init_4.4.sh ends LG's idle media player on a CX, whose umediaserver says \
     assert.match(lines, new RegExp("media player " + player.pid + ' left running, LG did not say it is idle: \\{"returnValue":false,"errorText":"Unknown method"\\}\n'));
     assert.match(lines, new RegExp("media player " + player.pid + " left running, LG did not say it is idle: no answer\n"));
     boot("echo '{\"returnValue\":true,\"errorCode\":0,\"errorText\":\"No Error\",\"mediaId\":\"<anonymous>\",\"data\":\"pipeline empty\"}'");
+    assert.strictEqual(await ended, "SIGTERM");
+    assert.match(fs.readFileSync(log, "utf8"), new RegExp("ended idle media player " + player.pid + ", started before this registry was bound\n"));
+  } finally { player.kill("SIGKILL"); fs.rmSync(r, {recursive: true, force: true}); }
+});
+
+// The same tester's CX listed LG's TV input connector after every restart, never "pipeline
+// empty", so the idle player stayed and the first play still failed (#86). Only type "media"
+// runs in starfish-media-pipeline. The keys after is_foreground are the ones in umediaserver's
+// strings: the tester's log line ends there.
+test("init_4.4.sh ends LG's idle media player when LG lists no media pipeline, only its TV input connector", async function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var player = require("node:child_process").spawn("sleep", ["10"]);
+  var ended = new Promise(function (resolve) { player.on("exit", function (code, signal) { resolve(signal); }); });
+  var connector = '{"resource":[],"sub_type":"card","sub_level":0,"type":"avconnector","level":4,"id":"_0wJRCVp8I5U4xa","is_managed":false,' +
+    '"is_foreground":false,"policy_state":0,"is_boundary":false,"timestamp":51342,"is_focus":false}';
+  var boot = function (answer) {
+    write(path.join(r, "answer"), answer + "\n");
+    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+  };
+  try {
+    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    exe(path.join(tv.bin, "pidof"), '[ "$1" = starfish-media-pipeline ] && echo ' + player.pid);
+    exe(path.join(tv.bin, "luna-send"), 'case "$*" in *com.webos.media/getActivePipelines*) cat "' + r + '/answer";; esac');
+    boot("[" + connector + ', {"resource": [], "sub_type": "overlay", "type": "media", "id": "_1aBcD"}]');
+    assert.strictEqual(player.exitCode === null && player.signalCode, null, "a media pipeline is listed: left alone");
+    assert.match(fs.readFileSync(log, "utf8"), new RegExp("media player " + player.pid + " left running, LG lists a media pipeline: \\[\\{"));
+    // A sub_type of "media" is not a media pipeline.
+    boot("[" + connector.replace('"sub_type":"card"', '"sub_type":"media"') + "]");
     assert.strictEqual(await ended, "SIGTERM");
     assert.match(fs.readFileSync(log, "utf8"), new RegExp("ended idle media player " + player.pid + ", started before this registry was bound\n"));
   } finally { player.kill("SIGKILL"); fs.rmSync(r, {recursive: true, force: true}); }

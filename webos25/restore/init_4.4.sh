@@ -91,10 +91,13 @@ hd44_hbr_reset() {
 # LG's umediaserver keeps one media player started ahead of use (pool_size = 1), and that
 # player read the registry and the ranks when it started. One from before the bind below gave
 # a CX tester "This video does not support audio" on the first DTS-HD play after every restart
-# (#86). An idle one is ended; LG starts the next a second later. None is ended while LG
-# lists a pipeline or does not answer: the same player process is the one that plays.
-# With nothing loaded a CX's umediaserver (04.64.00) answers an object whose data is
-# "pipeline empty", not the empty list webOS 25 sends, so 2.108.1 never ended one there.
+# (#86). An idle one is ended; LG starts the next a second later. It is idle when LG lists no
+# pipeline of type "media", the only type that runs in this player (bin in
+# umediaserver_resource_config.txt): webOS 25 answers an empty list, a CX's umediaserver
+# (04.64.00) an object whose data is "pipeline empty", or, as on the tester's after every
+# restart, a list with only the TV input's "avconnector" entry. One is left running when a
+# "media" entry is listed, when no entry names a type, or when LG does not answer: the same
+# player process is the one that plays.
 hd44_retire_idle_players() {
   if timeout -t 1 true 2>/dev/null; then T3='timeout -t 3'; else T3='timeout 3'; fi
   for PLAYER in $(pidof starfish-media-pipeline 2>/dev/null); do
@@ -103,6 +106,9 @@ hd44_retire_idle_players() {
       ACTIVE=$($T3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' </dev/null 2>/dev/null | tr -d '\r\n')
       case "$(printf '%s' "$ACTIVE" | tr -d ' \t')" in
         '[]'|'{'*'"data":"pipelineempty"'*) ;;
+        '['*'"type":"media"'*) hd44_log "media player $PLAYER left running, LG lists a media pipeline: $(printf '%s' "$ACTIVE" | cut -c1-160)"
+           return 0 ;;
+        '['*'"type":"'*']') ;;
         *) hd44_log "media player $PLAYER left running, LG did not say it is idle: $(printf '%s' "${ACTIVE:-no answer}" | cut -c1-160)"
            return 0 ;;
       esac
@@ -200,8 +206,17 @@ if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
     # registry from the last restart). So take off the earlier binds first: our own, or any
     # whose file was replaced since. The CX hook's live bind below stays.
     while { [ "$REG_LIVE" -ef "$REG_TMP" ] || hd44_unlinked "$REG_LIVE"; } && umount "$REG_LIVE" 2>/dev/null; do :; done
+    # Our file cannot be replaced while it is bound under another bind (EBUSY). A CX boot script
+    # that does not take our bind off before it binds leaves its own on top of ours at Enable:
+    # a CX tester's TV kept the registry from the last restart (#86), and such a script stays
+    # staged after an app update until Enable is pressed. Then the stack comes off down to LG's
+    # file, the hook's binds too: this scan lists all theirs do but the C1's own dtsdec, which
+    # ours replaces.
     # A C1 tester's swap failed without a word: the log said registered and the old file was bound.
-    if MVERR=$(mv -f "$REG_TMP.c1" "$REG_TMP" 2>&1); then
+    if MVERR=$(mv -f "$REG_TMP.c1" "$REG_TMP" 2>&1) || { [ -e "$REG_TMP" ] && {
+         while { [ "$REG_LIVE" -ef "$REG_TMP" ] || [ "$REG_LIVE" -ef /tmp/gst_1_0_registry.arm.bin ] || hd44_unlinked "$REG_LIVE"; } &&
+           umount "$REG_LIVE" 2>/dev/null; do :; done
+         MVERR=$(mv -f "$REG_TMP.c1" "$REG_TMP" 2>&1); }; }; then
       chmod 644 "$REG_TMP" && chown :compositor "$REG_TMP" 2>/dev/null
     else
       hd44_log "WARN the new registry could not replace the old one, which stays: $MVERR"

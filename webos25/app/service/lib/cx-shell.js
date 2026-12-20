@@ -36,6 +36,11 @@ var GSTCOOL_TMP = require("./cx-constants").GSTCOOL_TMP;
 var dtsxOffLines = require("./dtsx").dtsxOffLines;
 var hd44RefreshSteps = require("./hd44").hd44RefreshSteps;
 
+/* True for a bind of ours on LG's registry path: the boot script's, init_4.4.sh's, or one
+ * whose file was since replaced. Needs unlinked(). */
+var OUR_REGISTRY_BIND = 'our_registry_bind() { [ "$1" -ef /tmp/gst_1_0_registry.arm.bin ] || [ "$1" -ef /run/dts25/registry.bin ] || unlinked "$1"; }';
+var UNLINKED = 'unlinked() { set -- $(ls -ld "$1" 2>/dev/null); [ "${2:-}" = 0 ]; }';
+
 /* =======================================================================
  * CX mechanism shell builders  (mirror repo-root install.sh / init_dts.sh)
  * ===================================================================== */
@@ -62,13 +67,18 @@ function cxInitScriptBody() {
     'log() { echo "[dts_restore-cx $*]" >> "$LOG" 2>/dev/null; }',
     "# A bind of a file that has since been removed shows a link count of 0.",
     "# shellcheck disable=SC2046 # split ls -ld into its fields",
-    'unlinked() { set -- $(ls -ld "$1" 2>/dev/null); [ "${2:-}" = 0 ]; }',
+    UNLINKED,
+    "# A bind of ours on LG's registry path: this script's, init_4.4.sh's (DTS-HD), or one",
+    "# whose file was since replaced.",
+    OUR_REGISTRY_BIND,
     "# LG keeps one media player started ahead of use, and it read the registry and the ranks",
     "# when it started. The one from boot did that before the binds below and has no DTS",
     '# decoder: the first play after a restart said "This video does not support audio" (#86).',
-    "# An idle one is ended, and LG starts the next. None is ended unless LG says nothing is",
-    '# loaded: a CX (04.64.00) answers an object whose data is "pipeline empty", webOS 25 an',
-    "# empty list.",
+    "# An idle one is ended, and LG starts the next. It is idle when LG lists no pipeline of",
+    '# type "media", the only type that runs in this player: webOS 25 answers an empty list, a',
+    '# CX (04.64.00) an object whose data is "pipeline empty", or, as on a tester\'s after every',
+    '# restart, a list with only the TV input\'s "avconnector" entry. One is left running when a',
+    '# "media" entry is listed, when no entry names a type, or when LG does not answer.',
     'retire_idle_players() {',
     "  # The C1's busybox predates 1.30: its timeout takes the seconds as -t SECS.",
     "  if timeout -t 1 true 2>/dev/null; then t3='timeout -t 3'; else t3='timeout 3'; fi",
@@ -77,6 +87,8 @@ function cxInitScriptBody() {
     "      active=$($t3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' </dev/null 2>/dev/null | tr -d '\\r\\n')",
     "      case \"$(printf '%s' \"$active\" | tr -d ' \\t')\" in",
     "        '[]'|'{'*'\"data\":\"pipelineempty\"'*) ;;",
+    "        '['*'\"type\":\"media\"'*) log \"media player $player left running, LG lists a media pipeline: $(printf '%s' \"$active\" | cut -c1-160)\"; return 0 ;;",
+    "        '['*'\"type\":\"'*']') ;;",
     "        *) log \"media player $player left running, LG did not say it is idle: $(printf '%s' \"${active:-no answer}\" | cut -c1-160)\"; return 0 ;;",
     '      esac',
     '    done',
@@ -130,6 +142,14 @@ function cxInitScriptBody() {
     '      P=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH-}}',
     '      export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"',
     '    fi',
+    "    # Our binds come off first, down to LG's file. A file bound under another bind can be",
+    "    # neither removed nor replaced (EBUSY), and init_4.4.sh binds its registry over this",
+    "    # one's: on a CX tester's TV with DTS-HD on, Enable kept the registry from the last",
+    "    # restart (#86). And nothing can be bound over a bind of a file since removed (ENOENT).",
+    "    # The top bind is looked at, not /proc/mounts: that lists the real path, and LG's",
+    "    # /mnt/flash/data is a symlink on a CX. init_4.4.sh runs after this script and binds",
+    "    # its own again.",
+    '    while our_registry_bind "$REG" && umount "$REG" 2>/dev/null; do :; done',
     "    # LG runs its services with GST_REGISTRY_UPDATE=no, and GStreamer then keeps a registry",
     "    # file it finds: a decoder a switch staged after boot was only picked up at the next",
     "    # restart. Without the file it scans, as at boot.",
@@ -137,8 +157,6 @@ function cxInitScriptBody() {
     '    GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /var/tmp/gst-inspect.log 2>&1',
     '    chmod 644 "$GST_REGISTRY_1_0" 2>/dev/null',
     '    chown :compositor "$GST_REGISTRY_1_0" 2>/dev/null',
-    "    # Nothing can be bound over a bind of a file since removed (ENOENT): take those off first.",
-    '    while grep -q " $REG " /proc/mounts 2>/dev/null && unlinked "$REG" && umount "$REG" 2>/dev/null; do :; done',
     '    if mount -n --bind "$GST_REGISTRY_1_0" "$REG"; then REBOUND=1; else log "WARN: registry bind failed"; fi',
     '  fi',
     'fi',
@@ -381,8 +399,17 @@ function cxDisable() {
   });
   lines.push('cx_umount "' + GSTCOOL + '"');
   lines.push('rm -f "' + GSTCOOL_TMP + '" "' + W25_P7_DV + '" 2>/dev/null');
-  // Unmount registry bind using the baked path, if any.
-  lines.push('if [ -f "' + CX_ENV_CONF + '" ]; then . "' + CX_ENV_CONF + '"; if [ -n "${BAKED_GST_REGISTRY:-}" ]; then cx_umount "$BAKED_GST_REGISTRY"; fi; fi');
+  // Every registry bind of ours on the baked path: init_4.4.sh's is bound over the boot
+  // script's. The top bind is looked at, not /proc/mounts as cx_umount does: on a CX the
+  // baked path goes through a symlink, the mounts list the real one, and both binds stayed.
+  lines.push(UNLINKED);
+  lines.push(OUR_REGISTRY_BIND);
+  lines.push('if [ -f "' + CX_ENV_CONF + '" ]; then . "' + CX_ENV_CONF + '"; fi');
+  lines.push('while our_registry_bind "${BAKED_GST_REGISTRY:-}"; do');
+  lines.push('  if umount "$BAKED_GST_REGISTRY" 2>/dev/null; then log "unmounted $BAKED_GST_REGISTRY"');
+  lines.push('  elif umount -l "$BAKED_GST_REGISTRY" 2>/dev/null; then log "lazy-detached busy bind $BAKED_GST_REGISTRY (a live mapping held it)"');
+  lines.push('  else log "WARN could not unmount $BAKED_GST_REGISTRY, even lazily"; break; fi');
+  lines.push('done');
   lines.push('log "=== disable (cx) done ==="');
   lines.push('echo OK');
   return lines.join("\n");

@@ -157,4 +157,47 @@ function initFn(name) {
   return fn.slice(0, fn.indexOf("}") + 1).join("\n");
 }
 
-module.exports = {ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};
+/* The binds on LG's registry file, as the kernel treats them, with mount, umount, ls, rm and
+ * mv stubs in `bin`. `live` is the file's real path; a script may reach it through a symlink.
+ *  - a bind goes on top of the stack and umount takes the top one off;
+ *  - the path shows the top bind's file ([ -ef ] sees it), with a link count of 0 once that
+ *    file was removed or replaced, and nothing can be bound over such a bind (ENOENT);
+ *  - a file bound under another bind can be neither removed nor renamed over (EBUSY).
+ * Other mount points only get their line in proc/mounts, which lists the real path. */
+function bindStack(r, bin, live) {
+  var b = path.join(r, "binds"), mounts = path.join(r, "proc/mounts");
+  fs.mkdirSync(b, {recursive: true});
+  fs.mkdirSync(path.dirname(mounts), {recursive: true});
+  fs.linkSync(live, path.join(b, "0"));
+  write(path.join(b, "other"), "");
+  write(mounts, "");
+  var pre = 'B="' + b + '"; LIVE="' + live + '"; n=$(cat "$B/n" 2>/dev/null || echo 0)\n' +
+    'is_live() { [ "$(dirname "$1")" -ef "$(dirname "$LIVE")" ] && [ "$(basename "$1")" = "$(basename "$LIVE")" ]; }\n' +
+    'stale() { [ "$n" -gt 0 ] && ! [ "$B/$n" -ef "$(cat "$B/$n.src")" ]; }\n' +
+    'pinned() { i=1; while [ "$i" -lt "$n" ]; do [ "$1" -ef "$B/$i" ] && return 0; i=$((i + 1)); done; return 1; }\n' +
+    'show() { /bin/rm -f "$LIVE"; /bin/ln "$B/$n" "$LIVE"; echo "$n" > "$B/n"\n' +
+    '  { cat "$B/other"; i=1; while [ "$i" -le "$n" ]; do echo "$(cat "$B/$i.src") $LIVE bind 0 0"; i=$((i + 1)); done; } > "' + mounts + '"; }\n';
+  exe(path.join(bin, "mount"), pre + 's=; t=; for a in "$@"; do s=$t; t=$a; done\n' +
+    'if is_live "$t"; then\n' +
+    '  stale && { echo "mount: $t: No such file or directory" >&2; exit 1; }\n' +
+    '  n=$((n + 1)); /bin/ln "$s" "$B/$n" || exit 1; echo "$s" > "$B/$n.src"\n' +
+    'else echo "$s $t bind 0 0" >> "$B/other"; fi; show');
+  exe(path.join(bin, "umount"), pre + 'for a in "$@"; do t=$a; done\n' +
+    'if is_live "$t"; then [ "$n" -gt 0 ] || exit 1; /bin/rm -f "$B/$n" "$B/$n.src"; n=$((n - 1))\n' +
+    'else grep -q " $t " "$B/other" || exit 1; grep -v " $t " "$B/other" > "$B/o"; /bin/mv "$B/o" "$B/other"; fi; show');
+  exe(path.join(bin, "ls"), pre + 'if [ "$1" = -ld ] && is_live "$2" && stale; then echo "-rw-r--r-- 0 root root 5 Jan 1 00:00 $2"; else exec /bin/ls "$@"; fi');
+  exe(path.join(bin, "rm"), pre + 'for a in "$@"; do pinned "$a" && { echo "rm: can\'t remove \'$a\': Device or resource busy" >&2; exit 1; }; done; exec /bin/rm "$@"');
+  exe(path.join(bin, "mv"), pre + 's=; t=; for a in "$@"; do s=$t; t=$a; done\n' +
+    'if pinned "$t" || pinned "$s"; then echo "mv: can\'t rename \'$s\': Device or resource busy" >&2; exit 1; fi; exec /bin/mv "$@"');
+  return {
+    count: function () { return fs.existsSync(path.join(b, "n")) ? Number(fs.readFileSync(path.join(b, "n"), "utf8")) : 0; },
+    // The file each bind was made from, bottom first.
+    sources: function () {
+      var out = [];
+      for (var i = 1; i <= this.count(); i++) out.push(fs.readFileSync(path.join(b, i + ".src"), "utf8").trim());
+      return out;
+    }
+  };
+}
+
+module.exports = {bindStack, ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};
