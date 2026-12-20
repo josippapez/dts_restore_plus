@@ -18,7 +18,7 @@ webOS-25 TV — see MULTI-MODEL.md §3.1).
 ## Contents
 
 - **Overview**: [The detect and branch model](#the-detect--branch-model), [Architecture](#architecture)
-- **Mechanism per profile**: [webOS 25](#webos25-armel-gst124--decoder-inject--demux-enable-verified), [C2/G2](#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified), [CX](#cx-armv7-gst114--demuxer-override-unverified)
+- **Mechanism per profile**: [webOS 25](#webos25-armel-gst124--decoder-inject--demux-enable-verified), [C2/G2](#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified), [CX](#cx-armv7-gst114--demuxer-override)
 - **Features and opt-ins (webOS 25)**: [Make-up gain and DRC](#make-up-gain--drc-control), [A/B compare](#ab-compare-hear-the-drc-on-the-same-clip), [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in-webos-25-only), [DTS:X](#dtsx-to-an-earc-receiver-separate-opt-in-any-profile), [Kernel module](#dts-hd-passthroughs-kernel-module)
 - **Reference**: [Diagnostic log](#diagnostic-log), [Security model](#security-model), [Repository layout](#repository-layout)
 - **Build and install**: [Build and package](#build--package), [Install](#install)
@@ -247,7 +247,7 @@ B2/W22H and B3/W23H get diagnostic-only refusal profiles. C3/G3/M3 and
 C4/G4/M4/T4 have LG's own DTS decoder, so the app reports native DTS and offers
 nothing (see the table below). Other C2/G2 firmware remains unsupported/unknown.
 
-### `cx-armv7-gst114` — demuxer-override (UNVERIFIED)
+### `cx-armv7-gst114` — demuxer-override
 
 Mirrors the repo-root `install.sh` / `init_dts.sh`. CX-era firmware strips the
 DTS pad from the demuxer, so the fix is library-override-centric.
@@ -261,8 +261,10 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 - **Disable:** remove the boot hook, best-effort unmount all overrides +
   gstcool + registry bind. LG's own files were never modified.
 - **DTS-HD (test build):** on kernel `4.4.84-219.jcl4tvmr.6` the Sound screen offers the C1's
-  DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`) without the kernel module. See
-  the C1 profile below.
+  DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`). Its Full-rate switch loads the
+  CX's own `earc_route-4.4-cx.ko`, which only QEMU has run. See the C1 profile below.
+- **Decode TrueHD (experimental):** stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
+  1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. QEMU only.
 - **Uninstall:** disable + `rm -rf /var/lib/webosbrew/dtsenabler/cx`.
 
 ## Features and opt-ins (webOS 25)
@@ -596,8 +598,8 @@ Current app and service version: **2.6.0**.
 |---|---|---|---|
 | `webos25-armel-gst124` | LG C5 / G5 (webOS 25, GStreamer 1.24, armel soft-float) | decoder-inject (patched dtsdec, FFmpeg dca) + TrueHD (avdec_truehd) | **Mechanism VERIFIED playing on a real C5** (via the `restore/` CLI install): both DTS and TrueHD decode and play, LG's sink receives `audio/x-raw, S32LE` (5.1 for DTS, and 8ch/7.1 for a TrueHD Atmos title — its full base bed), persistent across reboot. NOTE: the exec-bridge **role/permission manifest is now shipped** (service `*.role.json` with `outbound:["*"]` + api/perm files — see "Exec-bridge permissions"), so the app's detect/enable/test should reach the Homebrew Channel; **on-device confirmation (auto-discovery vs. the `/var/luna-service2-dev/` fallback) is pending**. The `restore/install.sh` CLI path remains the verified route. The app now also stages the **container demuxers** and includes a **self-test + play-by-ear** for mp4/ts/m2ts. |
 | `webos22-o22-gst118` | Exact global OLED C2/G2/CS `W22O` (and the `75UR91006LA` class, `W23M`, issue #78, same plugin build, untested), firmware `04.40.93`/`04.40.93.01` (webOS `7.4.0`, GStreamer `1.18.2`) or `23.25.55`/`23.25.55.01` (webOS `9.2.2`, GStreamer `1.18.5`), soft-float | exact-gated legacy libav/Matroska/isomp4 override + `avdec_dca` rank | **EXPERIMENTAL; hardware verification NO.** Requires exact identity plus the three stock SHA-256 values and a two-step opt-in. Firmware inspection, QEMU plugin load/decode, and community reports support a tester path, but no rooted C2/G2 ran Enable, playback, reboot, Disable, or Uninstall. MP4 self-test only; MKV/MP4 capability, no TS/M2TS/TrueHD/gain/A-B. |
-| `cx-armv7-gst114` | OLED CX / BX / C1 / NanoCell (webOS 3–6, GStreamer 1.14) | demuxer-override (rebuilt LG libs + `avdec_dca` rank); plus an experimental **Decode TrueHD** switch (`payload/cx-truehd/`, a 1.14.4 build of the C1's `truehddec`, ranked 300) that is offered only after the status probe has checked the decoder loads in the TV's GStreamer, the staged matroska names TrueHD `audio/x-true-hd` and `gstcool.conf` has the `avdec_dca` line | **Carried over, UNVERIFIED by this project** — no CX hardware; the TrueHD switch was run under QEMU on a 1.14.4 core only. The payload itself is measured ELF32 ARM EABI5 soft-float; the stock CX loader/e_flags were not captured on-device. Confirm the target with `detect` before trusting field compatibility. |
-| `webos6-armel-gst116` | OLED C1 class (webOS 6, GStreamer 1.16, `ld-linux.so.3` soft-float) | same as `cx-armv7-gst114`, same payload, plus a GStreamer 1.16 `dtsdec` from `payload/c1/` ranked above `avdec_dca`; plus an opt-in DTS-HD to eARC (`payload/4.4`: a 1.16 `dtsdec` and `earc_route-4.4.ko`) on kernel `4.4.84-229.kcl4tv.6` | **UNVERIFIED by this project.** Upstream `dts_restore` 2.0, whose plugins are byte-identical to `payload/cx`, was reported working on a C1 with GStreamer 1.16.2. The `dtsdec` decodes to stereo, or with **DTS** picked in **Sound to your receiver** passes the DTS core to an optical/ARC receiver on Pass Through; a contributor verified passthrough on one C1. The DTS-HD opt-in is off by default. It sends DTS-HD inside LG's E-AC-3 passthrough, on the analysed 03.53.45 libraries only: a tester's C1 with a Denon played DTS-HD MA 5.1 and 7.1 (shown as DTS-HD HI RES). Its first route (8-channel PCM) was silent there and is withdrawn. **Decode TrueHD (experimental)** is a second opt-in, off by default: it stages `payload/c1/libgsttruehddec.so`, a GStreamer 1.16 decoder that turns TrueHD and MLP into stereo PCM. No TV has run it; it is checked under QEMU only. |
+| `cx-armv7-gst114` | OLED CX / BX / NanoCell (GStreamer 1.14) | demuxer-override (rebuilt LG libs + `avdec_dca` rank); plus an experimental **Decode TrueHD** switch (`payload/cx-truehd/`, a 1.14.4 build of the C1's `truehddec`, ranked 300) that is offered only after the status probe has checked the decoder loads in the TV's GStreamer, the staged matroska names TrueHD `audio/x-true-hd` and `gstcool.conf` has the `avdec_dca` line | **Carried over.** One CX tester (#86) ran it, with DTS-HD to a Denon. The TrueHD switch and the CX kernel module have run under QEMU only. The payload is ELF32 ARM EABI5 soft-float, like LG's own libraries in CX firmware 04.64.00. Confirm the target with `detect` before trusting field compatibility. |
+| `webos6-armel-gst116` | OLED C1 class (webOS 6, GStreamer 1.16, `ld-linux.so.3` soft-float) | same as `cx-armv7-gst114`, same payload, plus a GStreamer 1.16 `dtsdec` from `payload/c1/` ranked above `avdec_dca`; plus an opt-in DTS-HD to eARC (`payload/4.4`: a 1.16 `dtsdec` and `earc_route-4.4.ko`) on kernel `4.4.84-229.kcl4tv.6` | **UNVERIFIED by this project.** Upstream `dts_restore` 2.0, whose plugins are byte-identical to `payload/cx`, was reported working on a C1 with GStreamer 1.16.2. The `dtsdec` decodes to stereo, or with **DTS** picked in **Sound to your receiver** passes the DTS core to an optical/ARC receiver on Pass Through; a contributor verified passthrough on one C1. The DTS-HD opt-in is off by default. It sends DTS-HD inside LG's E-AC-3 passthrough, on the analysed 03.53.45 and 03.41.05 libraries: a tester's C1 with a Denon played DTS-HD MA 5.1 and 7.1 (shown as DTS-HD HI RES), and with the Full-rate switch an OLED77C1PUB with a Denon showed DTS-HD MSTR. Its first route (8-channel PCM) was silent there and is withdrawn. **Decode TrueHD (experimental)** is a second opt-in, off by default: it stages `payload/c1/libgsttruehddec.so`, a GStreamer 1.16 decoder that turns TrueHD and MLP into stereo PCM. No TV has run it; it is checked under QEMU only. |
 | C3/G3/M3 (`W23O`) | webOS 23, GStreamer 1.18.5 | **none needed** | **Native DTS — LG restored it in 2023.** `dts_audiodec` is registered and `gstcool.conf` raises it to rank 290. Only local **MKV** is gated (`enable-dts` defaults false). Owner-reported working via upstream `dts_restore`. The current `webos23-w23o-diagnostic` refusal is **wrong and pending removal** — see [`../docs/FIRMWARE-COMPATIBILITY.md`](../docs/FIRMWARE-COMPATIBILITY.md). |
 | C4/G4/M4/T4 (`W24G`, `W24O`) | webOS 24 | **none needed** | **Native DTS, local decode *and* passthrough.** Nothing for this app to add; must not be offered a mechanism, and must not report "unknown". Product/press evidence, not extracted firmware. |
 | B2/W22H, B3/W23H | webOS 22/23, GStreamer 1.18.2/1.18.5 | diagnostic only | **Explicit non-forceable refusal profiles.** B2 has no registered decoder and an unverified Realtek sink path; B3 has a distinct proprietary decoder/sink path. |
@@ -675,8 +677,8 @@ The boot-script side is `restore/init_dts25.sh`.
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too
     large for 192 kHz stay DTS-HD. On an OLED77C1PUB (03.53.45) with a Denon, the receiver
-    showed DTS-HD MSTR on over a dozen DTS-HD MA films and on 96/24 tracks, with no frames lost. On a CX
-    On also loads `earc_route-4.4-cx.ko`, which only QEMU has run. Off removes the marker.
+    showed DTS-HD MSTR on over a dozen DTS-HD MA films and on 96/24 tracks, with no frames lost. On a CX,
+    turning it on also loads `earc_route-4.4-cx.ko`, which only QEMU has run. Off removes the marker.
   - **Test it with your receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
     webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
     times. The report keeps one row per clip. **Report a problem** shows one screen to
