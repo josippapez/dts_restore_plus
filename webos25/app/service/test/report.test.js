@@ -161,3 +161,22 @@ test("the full report lists the Try anyway markers for an untested LG sink and u
   assert.ok(h.service.w25PassthroughSteps(true, true, false, true).includes(': > "/var/lib/webosbrew/dts25/try-untested-sink"'));
   assert.ok(h.service.hd44Steps(true, true).includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
 });
+
+// The count came from ps w, which a CX's procps ps answers with its own terminal's processes
+// only: 0 in every report, as if LG kept no idle player (#86).
+test("the full report lists LG's media players with when each started", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  try {
+    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+    var fn = src.slice(src.indexOf("media_players() {"), src.indexOf("bounded media_players"));
+    assert.ok(fn.length > 20 && src.indexOf("bounded media_players") !== -1);
+    h.write(path.join(r, "proc/uptime"), "300.50 100.00\n");
+    h.write(path.join(r, "proc/2491/cmdline"), "/usr/sbin/starfish-media-pipeline\0-s_pool1\0");
+    h.write(path.join(r, "proc/2491/stat"), "2491 (starfish-media-) S 1 2491 2491 0 -1 4194560 100 0 0 0 5 3 0 0 20 0 9 0 1234 5000 600 1 1 1 1 1 1 0 0 0 0 0 0 0 17 1 0 0 0 0 0\n");
+    h.exe(path.join(r, "bin/pidof"), '[ "$1" = starfish-media-pipeline ] && echo 2491');
+    h.exe(path.join(r, "bin/ps"), "exit 0");
+    var res = h.sh(fn.split("/proc/").join(r + "/proc/") + "media_players", {PATH: r + "/bin:" + process.env.PATH});
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.match(res.stdout, /^now \d{4}-\d\d-\d\d \d\d:\d\d:\d\d, up 300 s\n2491 started 12 s after boot, 288 s ago: \/usr\/sbin\/starfish-media-pipeline -s_pool1 \n$/);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});

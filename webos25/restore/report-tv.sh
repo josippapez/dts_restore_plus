@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=6"
+echo "report_version=7"
 
 echo
 echo "--- loader / ABI ---"
@@ -478,13 +478,20 @@ bounded arc_state
 echo "bypass chains:"
 bypass_chains() { grep -o -E "(rts|srcbin)_[0-9a-f]+_[0-9a-f]+_out0 -> (srcbin|lipsync)_[0-9a-f]+" /proc/aaudio/dot_module_connection 2>/dev/null; }
 bounded bypass_chains
-echo "media pipelines loaded (another app holding audio can block the route):"
-# ps reads every process's command line, which takes that process's memory lock.
-media_pipelines() { ps w 2>/dev/null | grep "[p]ipeline_process" | sed 's/.*pipeline_process//' | cut -c1-120; }
-bounded media_pipelines
-# Running with nothing playing, it makes install refuse with "media player is running".
-starfish_media() { ps w 2>/dev/null | grep -c "[s]tarfish-media"; }
-echo "starfish-media processes: $(bounded starfish_media)"
+echo "media players (another app holding audio can block the route; one from before the registry bind has no DTS decoder):"
+# Not ps w: a CX's ps is procps, which lists only its own terminal's processes that way,
+# and the count read 0 in every report (#86). The start time tells a player LG started at
+# boot from one started after our registry was bound; the 4.4 log above has that time.
+# pidof and cmdline take the process's memory lock, hence bounded.
+media_players() {
+  up=$(cut -d' ' -f1 /proc/uptime)
+  echo "now $(date '+%F %T'), up ${up%.*} s"
+  for p in $(pidof starfish-media-pipeline 2>/dev/null); do
+    args=$(tr '\000' ' ' < "/proc/$p/cmdline" | cut -c1-120)
+    awk -v up="$up" -v pid="$p" -v args="$args" '{ sub(/^.*\) /, ""); printf "%s started %.0f s after boot, %.0f s ago: %s\n", pid, $20 / 100, up - $20 / 100, args }' "/proc/$p/stat"
+  done
+}
+bounded media_players
 # What an HDMI source sends and which decoder took it, for "audio not supported"
 # banners. Each read of LG's hdmi file adds lines to the kernel log, so it comes
 # after the kernel log above.
