@@ -3,8 +3,9 @@
 #
 # Runs only while the opt-in marker exists ($HD44_DIR/enabled); the app writes it.
 #   sh init_4.4.sh          boot or apply: take the app's newer 4.4 files, bind dtsdec, start
-#                          the sound-output watcher, load earc_route-4.4.ko (it stays until
-#                          reboot: the 4.4 build has no exit)
+#                          the sound-output watcher, load earc_route-4.4.ko (a CX loads
+#                          earc_route-4.4-cx.ko, and only with Full-rate). It stays until
+#                          reboot: the 4.4 build has no exit
 #   HD44=stop sh init_4.4.sh   stop the watcher, unbind dtsdec and put Full-rate's earc_route
 #                          settings back to 0; the module stays loaded but holds nothing
 #                          without the lease, so LG's audio is stock
@@ -106,12 +107,18 @@ if [ "${HD44:-}" = stop ]; then hd44_stop; exit 0; fi
 # An app update changes the app's payload, not these staged copies, and a tester restarted
 # without pressing Enable (which copies them) and kept the old init_4.4.sh. Each goes in as a
 # new inode, so a process that maps the old .so keeps it, and so does this shell's script.
+# The C1 and the CX each have their own earc_route build. Both share one vermagic and the loader
+# takes the one module beside it, so only this kernel's build is staged.
+case "$(uname -r)" in
+  4.4.84-219.jcl4tvmr.6) KO=earc_route-4.4-cx.ko OTHER_KO=earc_route-4.4.ko ;;
+  *) KO=earc_route-4.4.ko OTHER_KO=earc_route-4.4-cx.ko ;;
+esac
 if [ -z "${HD44_REFRESHED:-}" ]; then
   APPBASE=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler
   [ -d "$APPBASE" ] || APPBASE=/usr/palm/applications/io.github.josippapez.dtsenabler
   NEW=''
   # init_4.4.sh last: the new one starts with the other new files in place.
-  for f in libgstdtsdec.so earc_route-4.4.ko earc-route-load.sh init_4.4.sh; do
+  for f in libgstdtsdec.so $KO earc-route-load.sh init_4.4.sh; do
     [ -f "$APPBASE/payload/4.4/$f" ] || continue
     cmp -s "$APPBASE/payload/4.4/$f" "$HD44_DIR/$f" 2>/dev/null && continue
     if cp -f "$APPBASE/payload/4.4/$f" "$HD44_DIR/$f.new" && mv -f "$HD44_DIR/$f.new" "$HD44_DIR/$f"; then
@@ -130,13 +137,14 @@ if [ -z "${HD44_REFRESHED:-}" ]; then
     HD44_REFRESHED=1; export HD44_REFRESHED; exec sh "$HD44_DIR/init_4.4.sh" ;;
   esac
 fi
-# A CX gets the E-AC-3 route only: earc_route-4.4.ko is built for the C1's kernel.
+# The CX's build has only run in QEMU, so a CX loads it only for Full-rate.
 case "$(uname -r)" in
   4.4.84-229.kcl4tv.6) HD44_KMOD=1 ;;
-  4.4.84-219.jcl4tvmr.6) HD44_KMOD= ;;
+  4.4.84-219.jcl4tvmr.6) HD44_KMOD=; [ -f "$HD44_DIR/hbr" ] && HD44_KMOD=1 ;;
   *) hd44_log "refused: kernel $(uname -r) is not 4.4.84-229.kcl4tv.6 (C1) or 4.4.84-219.jcl4tvmr.6 (CX)"; exit 0 ;;
 esac
 [ -f "$MYDTS" ] || { hd44_log "refused: $MYDTS missing"; exit 0; }
+rm -f "$HD44_DIR/$OTHER_KO"
 mkdir -p "$RUN" && rm -f "$RUN/stopping"
 
 # dtsdec passes the DTS core with the first marker; dtsddp also needs the second one, and

@@ -36,6 +36,7 @@ const stubs = [['AUDIO_IMC_SendCmdParam', 'harness_imc'], ['AUDIO_IMC_SendCmd', 
     ['MIXED_IP_AUDIO_SetEarcChannel', 'harness_channels'], ['KDRV_AUDIO_UpdateArcSamplingFreq', 'harness_rate'],
     ['KDRV_AUDIO_GetRendererInfoIndex', 'harness_renderer'], ['MIXED_IP_AUDIO_SetOutputClockSource', 'harness_noop'],
     ['MIXED_IP_AUDIO_SetArcFreq', 'harness_noop']];
+if (harness.get('harness_decoder_info')) stubs.push(['KDRV_AUDIO_GetDecoderInfoIndex', 'harness_decoder_info']);
 for (const [name, replacement] of stubs) {
     assert.ok(harness.get(replacement), replacement);
     copy.writeUInt32LE(0x58000050, offset(at(name)));

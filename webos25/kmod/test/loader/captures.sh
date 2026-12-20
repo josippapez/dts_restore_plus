@@ -27,6 +27,7 @@ for dir in "$@"; do
   refusal=
   case $release in
     4.4.84-229.kcl4tv.6) want=earc_route-4.4 mode=--dts-hd ;;
+    4.4.84-219.jcl4tvmr.6) want=earc_route-4.4-cx mode=--dts-hd ;;
     5.4.268-329.ptl4tv.[25]|5.4.268-320) want=earc_route-5.4 ;;
     # Realtek audio stack: none of the module's symbols, so the loader must refuse.
     6.12.*qilian*) refusal='REFUSED: kallsyms:' ;;
@@ -35,6 +36,12 @@ for dir in "$@"; do
   esac
   # C6 shares the C5's release but not its struct module; its 6.12-c6 build is not vendored.
   case $(basename "$dir") in c6-*) refusal='REFUSED: 0 of' ;; esac
+  # The C1's and the CX's 4.4 builds share one ABI, so init_4.4.sh stages only this kernel's.
+  rm -f "$BUILD/app/"earc_route-4.4*.ko
+  case $release in
+    4.4.84-219.*) cp "$KO/earc_route-4.4-cx.ko" "$BUILD/app/" ;;
+    4.4.*) cp "$KO/earc_route-4.4.ko" "$BUILD/app/" ;;
+  esac
   root=$BUILD/root; rm -rf "$root"; mkdir -p "$root/proc" "$root/lib/modules/$release"
   cp "$dir/stock-module.ko" "$root/lib/modules/$release/"
   cp "$dir/kallsyms.txt" "$root/proc/kallsyms"

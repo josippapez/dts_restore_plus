@@ -21,7 +21,10 @@ static u64 kallsyms_lookup_name(const char *name)
     return found == 1 ? address : 0;
 }
 
-#include "../../target/legacy-audio/target.h"
+#ifndef EARC_CHECK_TARGET
+#define EARC_CHECK_TARGET "../../target/legacy-audio/target.h"
+#endif
+#include EARC_CHECK_TARGET
 
 static void *read_file(const char *dir, const char *name, size_t *size)
 {

@@ -19,7 +19,8 @@ fi
 unsquashfs -q -f -d rfs "$rootfs" 'boot/*' "lib/modules/$release/kernel/aspectratiodrv.ko" \
   "usr/lib/modules/$release/kernel/aspectratiodrv.ko" >/dev/null 2>&1 || true
 case $release in
-  4.*) bsp=$(find zip -name bsppart.pak | head -n 1)
+  # EU DVB builds name it bsppart-dvb.pak (CX 04.64.00).
+  4.*) bsp=$(find zip -name 'bsppart*.pak' | head -n 1)
        unsquashfs -q -f -d rfs "$bsp" "bsp/lib/modules/$release/kernel/lnbr.ko" >/dev/null 2>&1 || true ;;
 esac
 img=rfs/boot/Image.lz4-$release

@@ -65,13 +65,14 @@ service.register("setHd44Passthrough", function (message) {
   });
 });
 
-/* setHd44Hbr: {enabled:boolean}. C1 DTS-HD at eARC's full rate, experimental. */
+/* setHd44Hbr: {enabled:boolean}. C1 or CX DTS-HD at eARC's full rate, experimental. Needs DTS-HD
+ * on, which checks the kernel. */
 service.register("setHd44Hbr", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {
-    if (d.profile !== PROFILE_C1) {
+    if (d.profile !== PROFILE_C1 && d.profile !== PROFILE_CX) {
       message.respond({ returnValue: false, profile: d.profile,
-        errorText: "Full-rate DTS-HD is only available on the C1 profile (found '" + d.profile + "')." });
+        errorText: "Full-rate DTS-HD is only available on the C1 and CX profiles (found '" + d.profile + "')." });
       return;
     }
     return rootExec(hd44HbrSteps(want)).then(function (r) {

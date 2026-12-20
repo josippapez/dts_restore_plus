@@ -90,7 +90,7 @@ jobs:
             p7-114-out) bash restore/build-p7-114.sh "$RUNNER_TEMP/p7-114-src" "$OUT" ;;
             gst116-out) bash restore/build-gst116.sh ;;
             4.4-out) bash restore/build-4.4.sh ;;
-            kmod-out) bash kmod/build.sh --generation 4.4 --generation 5.4 --generation 6.12 ;;
+            kmod-out) bash kmod/build.sh --generation 4.4 --generation 4.4-cx --generation 5.4 --generation 6.12 ;;
             *) exit 2 ;;
           esac
 

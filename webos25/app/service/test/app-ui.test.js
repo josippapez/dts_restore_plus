@@ -924,6 +924,16 @@ test("the C1's full-rate switch is disabled without the kernel module", async fu
   assert.strictEqual((await render(fx("c1-03.53.45-hd44"))).els.hbr.disabled, false);
 });
 
+test("a CX with DTS-HD on offers full-rate before its kernel module loads", async function () {
+  var page = await render(Object.assign(fx("cx"), { hd44Available: true, hd44Requested: true, hd44Ddp: true }));
+  assert.strictEqual(page.els.rxHbrRow.hidden, false);
+  assert.strictEqual(page.els.hbr.disabled, false);
+  assert.strictEqual(page.els.sHbr.textContent, "Off");
+  await click(page, "hbr");
+  assert.deepStrictEqual(serviceCalls(page), ['setHd44Hbr {"enabled":true}']);
+  assert.strictEqual((await render(Object.assign(fx("cx"), { hd44Available: true }))).els.rxHbrRow.hidden, true);
+});
+
 test("the home card offers Send a report, not Turn on, on a TV that isn't on the tested list", async function () {
   var s = Object.assign(fx("w25-c5"), { active: false, verified: false, verdict: "unverified", verdictReason: "No table match.", canForce: true });
   var p = (await render(s)).els;

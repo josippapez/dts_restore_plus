@@ -78,6 +78,7 @@ needed; both kernels have PAC on.
 | `platform/` | Per kernel ABI: `linux-5.4-6.12.h` (kprobes), `linux-4.4.h` (raw BRK hooks, webOS 6) |
 | `target/aud-hal/` | webOS 25 (LG aud_hal): `earc_route.c` (audit `mode=0`, session `mode=7`), `earc_decode.h`, `earc_hdmi.h`, `earc_probe.h` (derivations and decisions, shared with the test) |
 | `target/legacy-audio/` | LG's old AUDIO_* driver (C1, W21K; 4.4.84-229), no built-in addresses, built through `earc_route_brk.c`; experimental, ships behind the app's 4.4 DTS-HD opt-in (see [Kernel 4.4](#kernel-44-webos-6)) |
+| `target/legacy-audio-cx/` | The same hooks at the CX's offsets (04.64.00, 4.4.84-219), built as `earc_route-4.4-cx.ko`; QEMU tests only, loaded only with Full-rate DTS-HD on |
 | `build.sh`, `build.py` | Container build of every generation plus ABI, import and export checks against kernel captures |
 | `earc-route-load.sh` | TV-side loader (root, busybox sh + python3, or python 2.7 on 4.4) |
 | `test/run.sh` | Runs every suite below |
@@ -544,6 +545,14 @@ with a Denon: the receiver showed DTS-HD MSTR on over a dozen DTS-HD MA films, a
 log counted no bad, dropped or lost frames. 96/24 Master Audio tracks played fine too.
 An OLED55C1RLA on firmware 03.41.05 (webOS 6.4.0, kernel built Nov 20 2024) played DTS-HD MA
 and DTS:X at full rate over eARC to a soundbar, switching from and back to AC-3 included (#72).
+
+**CX.** `earc_route-4.4-cx.ko` is the same module for a CX (04.64.00, 4.4.84-219.jcl4tvmr.6):
+same vermagic and module ABI as the C1, so `init_4.4.sh` stages only the build for the
+running kernel. Its hooks sit at `_AUDIO_SetSRCFormat+0x64` (device at renderer+0x1a8),
+`sndout_connect_output+0xa0`, `FindOutCtrlModule+0x27c` and `FindOutModule+0xb8`. The CX's
+`FindOutCtrlModule` connects nothing for a renderer without decoder info; the DD+ carrier
+always has one. It has passed the shape check and the QEMU load test on the CX capture, and
+no CX has run it, so a CX loads it only once Full-rate DTS-HD is on.
 
 ## Building and testing
 

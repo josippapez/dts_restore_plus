@@ -667,14 +667,15 @@ The boot-script side is `restore/init_dts25.sh`.
     are not the analysed builds that press also writes `4.4/try-untested-libs`, and
     `restore/init_4.4.sh` then writes `sink-ok` and `ddp-ok` for them.
   - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`) is the C1's DTS-HD without
-    the kernel module and without Full-rate. Firmware 04.64.00's LG libraries are on the
+    the kernel module, which a CX loads only for Full-rate. Firmware 04.64.00's LG libraries are on the
     analysed list since a tester's Denon showed DTS-HD (#86); others take the second press.
     Switching from DTS-HD to an AC-3 track in the same file played stereo PCM until 2.104.0.
-  - **Full-rate DTS-HD (experimental)**, a switch shown while the C1 sends DTS-HD, calls
+  - **Full-rate DTS-HD (experimental)**, a switch shown while a C1 or CX sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too
     large for 192 kHz stay DTS-HD. On an OLED77C1PUB (03.53.45) with a Denon, the receiver
-    showed DTS-HD MSTR on over a dozen DTS-HD MA films and on 96/24 tracks, with no frames lost. Off removes the marker.
+    showed DTS-HD MSTR on over a dozen DTS-HD MA films and on 96/24 tracks, with no frames lost. On a CX
+    On also loads `earc_route-4.4-cx.ko`, which only QEMU has run. Off removes the marker.
   - **Test it with your receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
     webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
     times. The report keeps one row per clip. **Report a problem** shows one screen to

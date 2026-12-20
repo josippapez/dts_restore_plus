@@ -360,15 +360,15 @@
     };
   }
 
-  /** The C1's full-rate DTS-HD switch, shown while DTS-HD is picked. */
-  function hbrView(s, ch) {
+  /** Full-rate DTS-HD, shown while DTS-HD is picked. A CX loads its kernel module only once this is on. */
+  function hbrView(s, ch, k) {
     if (ch !== "dtshd") return { show: false };
     return lock({
       show: true,
       checked: s.hd44HbrRequested === true,
       text: !s.hd44HbrRequested ? "Off" : s.hd44HbrReady ? "On" : "On, waiting for the kernel module. Use Restart TV in More settings.",
       cls: s.hd44HbrRequested ? (s.hd44HbrReady ? "ok" : "warn") : null
-    }, !s.kmodLoaded ? "Needs the kernel module, which loads when DTS-HD is on."
+    }, !s.kmodLoaded && k === "c1" ? "Needs the kernel module, which loads when DTS-HD is on."
       : s.hd44Ddp === false ? "This TV's LG decoder build is not on the tested list, so the receiver gets plain DTS."
       : "");
   }
@@ -538,7 +538,7 @@
       notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
       multich: k === "w25" ? multichView(s) : { show: false },
       rxPlaysDtshd: rxPlaysDtshdView(s),
-      hbr: k === "c1" ? hbrView(s, ch) : { show: false },
+      hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },
       c1TrueHd: k === "c1" ? c1TrueHdView(s) : { show: false },
       routeLog: k === "w25",
       details: detailRows(s),

@@ -43,7 +43,7 @@ webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16
                               installer and C1 app profile)
                              libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
                               experimental opt-in, off by default)
-webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko (webos25/kmod, GPL-2.0-only)
+webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
 webos25/restore/4.4-out/     libgstdtsdec.so                     (kernel 4.4/webOS 6 build, GStreamer 1.16)
 ```
 
@@ -105,7 +105,9 @@ armed by `es_*`, played TrueHD Atmos, DTS-HD MA and DTS:X from another app to an
 We have no C1, so a rebuild of either is tested in QEMU against extracted C1 firmware,
 then run by a C1 tester before it is committed. The same `dtsdec` runs on an OLED CX
 (kernel `4.4.84-219.jcl4tvmr.6`) without the module: on firmware 04.64.00 a tester's Denon
-showed DTS-HD.
+showed DTS-HD. `kmod-out/earc_route-4.4-cx.ko` is the CX's own build of the module: only
+QEMU has run it, so a CX loads it only with Full-rate DTS-HD on. The C1's and the CX's builds
+share one ABI, so `init_4.4.sh` deletes the other kernel's build before the loader runs.
 
 Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a
 rebuild — but still cut a new release so the tarball/`.ipk` carry the change.
@@ -282,6 +284,7 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/p7-114-out/libgstmatroska.so                        payload/c1/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
+       ../restore/kmod-out/earc_route-4.4-cx.ko \
        ../kmod/earc-route-load.sh ../restore/init_4.4.sh                payload/4.4/
 mkdir -p payload/report
 cp -f  ../restore/report-tv.sh                                         payload/report/

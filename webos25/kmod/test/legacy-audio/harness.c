@@ -37,15 +37,42 @@ extern volatile u32 _gMainAudioIndex, gEarcOutputType[], __logm_fd_alsa_sndout, 
 
 #define ARC_TYPE (*(volatile u32 *)g_AudArcIecOutEncodedType)
 
+/* Where each LG build keeps what the tests touch (target/legacy-audio, target/legacy-audio-cx). */
+#ifdef EARC_CX
+#define CONNECT_SITE 0xa0
+#define CTRL_SITE 0x27c
+#define OUT_SITE 0xb8
+#define HBR_WORDS {0x910283e0, 0x2a1903fb, 0x294a9fe6}
+#define SRC_SITE 0x64
+#define RENDERER_DEVICE 0x1a8
+#define INFO_FLAGS 0x22c
+#define INFO_ARC_PORT 0x204
+#define INFO_ARC_ON 0x1f8
+#define INFO_ARC_BYPASS 0x292
+#define OUTPUT_TABLE 0x140
+#else
+#define CONNECT_SITE 0x94
+#define CTRL_SITE 0x22c
+#define OUT_SITE 0xc4
+#define HBR_WORDS {0x910243e0, 0x2a1903fc, 0x29489fe6}
+#define SRC_SITE 0x6c
+#define RENDERER_DEVICE 0x1b0
+#define INFO_FLAGS 0x294
+#define INFO_ARC_PORT 0x26c
+#define INFO_ARC_ON 0x260
+#define INFO_ARC_BYPASS 0x2fa
+#define OUTPUT_TABLE 0x120
+#endif
+
 static u32 captured_src[9];
 static int failures;
 static u32 stress_calls, stress_errors;
 
 /* LG's three HBR hook sites and its code there. */
-static u32 *const hbr_sites[3] = {(u32 *)sndout_connect_output + 0x94 / 4,
-                                  (u32 *)_AUDIO_ConnectOutput_FindOutCtrlModule + 0x22c / 4,
-                                  (u32 *)_AUDIO_ConnectOutput_FindOutModule + 0xc4 / 4};
-static const u32 hbr_words[3] = {0x910243e0, 0x2a1903fc, 0x29489fe6};
+static u32 *const hbr_sites[3] = {(u32 *)sndout_connect_output + CONNECT_SITE / 4,
+                                  (u32 *)_AUDIO_ConnectOutput_FindOutCtrlModule + CTRL_SITE / 4,
+                                  (u32 *)_AUDIO_ConnectOutput_FindOutModule + OUT_SITE / 4};
+static const u32 hbr_words[3] = HBR_WORDS;
 
 /* What LG's code passed to the stubbed functions below. */
 static struct { u32 calls, index, type, sub; } lookup;
@@ -53,7 +80,7 @@ static struct { void *device; u32 index, output; } connected;
 static struct { u32 index, mode; } decoder;
 static struct { u32 out, mode, channels, set_channels, rate_in, rate_out, bypass; } es;
 static void *es_device;  /* LG's lookup finds this device */
-static u8 device[0x298], output_table[0x120];
+static u8 device[0x298], output_table[OUTPUT_TABLE];
 
 void *memset(void *target, int value, unsigned long length)
 {
@@ -141,6 +168,18 @@ void *harness_renderer(u32 index)
     return device;
 }
 
+#ifdef EARC_CX
+/* The CX connects an ES renderer to eARC only with decoder info: state 0, codec 1, 48 kHz, as LG's
+ * DD+ decoder has for the carrier. */
+static u32 decoder_info[0x40] = {[0x20 / 4] = 1, [0xd8 / 4] = 48000};
+
+void *harness_decoder_info(u32 index)
+{
+    (void)index;
+    return decoder_info;
+}
+#endif
+
 static void check(int condition, const char *what)
 {
     if (!condition) {
@@ -206,8 +245,10 @@ static int mix(u32 expected)
 static u32 src(u32 device_index, u32 rate, u32 channels, u32 bits)
 {
     u8 renderer[512] = {0}, device[256] = {0};
-    *(u8 **)(renderer + 0x1b0) = device;
+    *(u8 **)(renderer + RENDERER_DEVICE) = device;
+#ifndef EARC_CX
     *(u32 *)(renderer + 0x1a8) = 1;
+#endif
     *(u32 *)(device + 0x8c) = device_index;
     _AUDIO_SetSRCFormat(renderer, 0x789, rate, channels, bits, 0, 0);
     return captured_src[5] == 192000 && captured_src[6] == 8 && captured_src[7] == 16;
@@ -219,14 +260,14 @@ static u32 bypass(void)
 {
     volatile u8 *info = gAlsaSndoutOutputInfo;
     volatile u32 *earc = sndout_earc_state;
-    *(volatile u32 *)(info + 0x294) = 0x20;
-    *(volatile u32 *)(info + 0x26c) = 0;
-    info[0x260] = 1;
-    info[0x2fa] = 0;
+    *(volatile u32 *)(info + INFO_FLAGS) = 0x20;
+    *(volatile u32 *)(info + INFO_ARC_PORT) = 0;
+    info[INFO_ARC_ON] = 1;
+    info[INFO_ARC_BYPASS] = 0;
     earc[2] = 2; earc[3] = 6; earc[4] = 8; earc[5] = 192000; earc[6] = 1;
     lookup.calls = 0;
     sndout_connect_output(0);
-    return info[0x2fa];
+    return info[INFO_ARC_BYPASS];
 }
 
 /* LG's eARC connect steps for an ES renderer, device type 7: the es-out, channels and rate it sends. */
@@ -269,7 +310,7 @@ static int stress_worker(void *argument)
                 u8 renderer[512], device[256];
                 memset(renderer, 0, sizeof renderer);
                 memset(device, 0, sizeof device);
-                *(u8 **)(renderer + 0x1b0) = device;
+                *(u8 **)(renderer + RENDERER_DEVICE) = device;
                 _AUDIO_SetSRCFormat(renderer, 0x789, 48000, 2, 16, 0, 0);
             } else if (kind == 3) {
                 _AUDIO_ConnectOutput_FindOutModule(0, device, 3);
@@ -450,7 +491,7 @@ static void policy_tests(void)
     check(sys_init_module(real_module, real_module_end - real_module, "") == -17, "second load refused");
     sites[0] = *(volatile u32 *)((u32 *)AUDIO_SetIecOutEncodedType);
     sites[1] = *(volatile u32 *)((u32 *)sndout_earc_output_type);
-    sites[2] = *(volatile u32 *)(((u32 *)_AUDIO_SetSRCFormat) + 0x6c / 4);
+    sites[2] = *(volatile u32 *)(((u32 *)_AUDIO_SetSRCFormat) + SRC_SITE / 4);
     check(sites[0] == 0xd4298620 && sites[1] == 0xd4298620 && sites[2] == 0xd4298620, "three BRK sites armed");
     printk("\0016LEGACY_AUDIO: counters hits=%u overrides=%u mix_clears=%u src_fixes=%u\n",
            param("hits"), param("overrides"), param("mix_clears"), param("src_fixes"));

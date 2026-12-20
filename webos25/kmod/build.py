@@ -52,7 +52,12 @@ GENERATIONS = {
     '4.4': {'vermagic': '4.4.84 SMP preempt mod_unload aarch64', 'abi': (0x300, 0x158, 0x2d8),
                'printk': 'printk', 'source': 'earc_route_brk.c', 'flags': BRK_FLAGS + [
                    '-DEARC_PLATFORM="platform/linux-4.4.h"', '-DEARC_TARGET="target/legacy-audio/target.h"'],
-               'imports': BRK_IMPORTS, 'exports': 'absolute', 'exit': None},
+               'imports': BRK_IMPORTS, 'exports': 'absolute', 'exit': None, 'release': '4.4.84-229.'},
+    # CX (2020, 04.64.00): the C1's vermagic and stock ABI, another LG audio build.
+    '4.4-cx': {'vermagic': '4.4.84 SMP preempt mod_unload aarch64', 'abi': (0x300, 0x158, 0x2d8),
+               'printk': 'printk', 'source': 'earc_route_brk.c', 'flags': BRK_FLAGS + [
+                   '-DEARC_PLATFORM="platform/linux-4.4.h"', '-DEARC_TARGET="target/legacy-audio-cx/target.h"'],
+               'imports': BRK_IMPORTS, 'exports': 'absolute', 'exit': None, 'release': '4.4.84-219.'},
     '5.4': {'vermagic': '5.4.268 SMP preempt mod_unload aarch64', 'abi': (0x380, 0x150, 0x338),
             'printk': 'printk', 'kprobe': (0x88, 0x80), **AUD_HAL},
     '6.12': {'vermagic': '6.12.44 SMP preempt mod_unload aarch64', 'abi': (0x4c0, 0x138, 0x480),
@@ -149,10 +154,12 @@ def define(name, value):
 
 def generation_of(capture):
     stock = module_abi(capture / 'stock-module.ko')
+    image = (capture / 'kernel.bin').read_bytes()
     for name, generation in GENERATIONS.items():
         expected = {'size': generation['abi'][0], 'vermagic': [generation['vermagic']],
                     'init_module': generation['abi'][1], 'cleanup_module': generation['abi'][2]}
-        if stock == expected:
+        release = generation.get('release')
+        if stock == expected and (not release or b'Linux version ' + release.encode() in image):
             # A module without exit leaves no relocation at the exit offset.
             built = dict(expected, cleanup_module=generation.get('exit', expected['cleanup_module']))
             return name, built

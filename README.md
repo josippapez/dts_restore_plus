@@ -269,7 +269,7 @@ can still install (the installer just warns first), using the same binaries.
 
 | Model family | webOS | GStreamer | Status |
 |---|---|---|---|
-| **OLED CX** | 5.x | 1.14.4 | **Reference target.** DTS to stereo. Experimental DTS-HD to an eARC receiver on firmware 04.64.00 (E-AC-3 route only, no kernel module). No TrueHD |
+| **OLED CX** | 5.x | 1.14.4 | **Reference target.** DTS to stereo. Experimental DTS-HD to an eARC receiver on firmware 04.64.00 (E-AC-3 route). Experimental Full-rate DTS-HD with its own kernel module, untested on a CX. No TrueHD |
 | OLED BX | 5.x | 1.14-class | Same generation as CX |
 | OLED A1 / C1 / G1 | 6.x | 1.16.2 | Community-confirmed on a C1 and an A1. Also gets a GStreamer 1.16 `dtsdec` with receiver passthrough ([above](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)). Experimental: DTS-HD to an eARC receiver, with a Full-rate switch for DTS-HD MA and DTS:X, confirmed on a C1 only. TrueHD decode to stereo is an experimental switch no TV has run. A G1 is untested |
 | OLED C2 / G2 | "22" | stock **1.18.2**; legacy payload 1.14.4 | The root CX installer still only warns and applies its one legacy recipe. The DTS Enabler app instead offers a fail-closed, exact-firmware **experimental opt-in** for the analysed global `W22O` firmware; firmware/QEMU evidence only, **not hardware-verified** ([firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md)) |

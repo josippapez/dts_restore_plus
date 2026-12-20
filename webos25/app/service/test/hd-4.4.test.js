@@ -59,6 +59,7 @@ test("full-rate DTS-HD needs DTS-HD on, then sets earc_route up through init_4.4
     set(true, "HBR_SET=\nOK\n").then(function (res) { assert.match(res.summary, /didn't take it. Restart the TV/); }),
     set(true, "ERROR=Turn DTS-HD on first.\n").then(function (res) { assert.strictEqual(res.errorText, "Turn DTS-HD on first."); }),
     set(false, "OK\n").then(function (res) { assert.match(res.summary, /^Full-rate DTS-HD off/); }),
+    set(true, "HBR_SET=1\nOK\n", "cx-armv7-gst114").then(function (res) { assert.match(res.summary, /^Full-rate DTS-HD on/); }),
     set(true, "OK\n", "webos25-armel-gst124").then(function (res) { assert.strictEqual(res.returnValue, false); })
   ]);
 });
@@ -117,7 +118,7 @@ test("init_4.4.sh: off by default, exact kernel, never writes /usr, exits 0", fu
   assert.strictEqual(spawnSync("sh", ["-n", "-c", script], { encoding: "utf8" }).status, 0);
   var gate = script.indexOf('\n[ -f "$HD44_DIR/enabled" ] || exit 0\n');
   assert.ok(gate >= 0 && gate < script.indexOf('earc-route-load.sh" --dts-hd'), "the marker gates the module load");
-  assert.ok(script.includes('  4.4.84-229.kcl4tv.6) HD44_KMOD=1 ;;\n  4.4.84-219.jcl4tvmr.6) HD44_KMOD= ;;\n'));
+  assert.ok(script.includes('  4.4.84-229.kcl4tv.6) HD44_KMOD=1 ;;\n  4.4.84-219.jcl4tvmr.6) HD44_KMOD=; [ -f "$HD44_DIR/hbr" ] && HD44_KMOD=1 ;;\n'));
   assert.ok(!/remount,rw|> *\/usr\//.test(script), "LG's /usr stays untouched");
   assert.ok(!/rmmod/.test(script));
   var lines = script.trim().split("\n");
@@ -511,30 +512,44 @@ test("init_4.4.sh takes untested LG libraries only with the Try anyway marker, n
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
-// A CX runs the E-AC-3 route only: earc_route-4.4.ko is built for the C1's kernel.
-test("init_4.4.sh on a CX: dtsddp with Try anyway, never the kernel module or Full-rate", function () {
+// A CX has its own earc_route build, which has only run in QEMU: it loads only for Full-rate.
+test("init_4.4.sh on a CX: dtsddp with Try anyway, its own kernel module only with Full-rate", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var gc = path.join(r, "tmp/gstcool.conf"), params = path.join(r, "sys/module/earc_route/parameters");
   var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var dir = path.join(r, "var/lib/webosbrew/dts25/4.4"), app = path.join(r, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload/4.4");
+  var boot = function () {
+    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+    return fs.readFileSync(log, "utf8");
+  };
   try {
     exe(path.join(tv.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
     exe(path.join(tv.bin, "sha256sum"), '[ -f "$1" ] || exit 1; printf "%s  %s\\n" "$(cat "$1")" "$1"');
     ["gstreamer-1.0/libgstlxaudiosink.so", "gstreamer-1.0/libgstlxaudiodec.so", "liblxa.so.2.0.0"].forEach(function (name) {
       write(path.join(r, "usr/lib", name), "cx " + name);
     });
-    write(path.join(r, "var/lib/webosbrew/dts25/4.4/try-untested-libs"), "");
-    write(path.join(r, "var/lib/webosbrew/dts25/4.4/hbr"), "");
+    write(path.join(dir, "try-untested-libs"), "");
+    // The app ships both builds; the C1's, staged by an older app, goes.
+    ["earc_route-4.4.ko", "earc_route-4.4-cx.ko"].forEach(function (f) { write(path.join(app, f), "app " + f); });
+    write(path.join(dir, "earc_route-4.4.ko"), "old C1 build");
     write(path.join(params, "es_out"), "0\n");
     write(gc, "[rank]\ndecproxy=300\n");
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
-    assert.strictEqual(res.status, 0, res.stderr);
+    var text = boot();
     assert.ok(fs.existsSync(path.join(r, "run/dts25/ddp-ok")));
     assert.match(fs.readFileSync(gc, "utf8"), /^dtsddp=310$/m);
-    assert.doesNotMatch(fs.readFileSync(gc, "utf8"), /^truehdddp=/m, "no earc_route on CX -> no truehdddp rank");
-    var text = fs.readFileSync(log, "utf8");
+    assert.doesNotMatch(fs.readFileSync(gc, "utf8"), /^truehdddp=/m, "no Full-rate -> no earc_route -> no truehdddp rank");
     assert.match(text, /DTS-HD tried anyway on untested LG libraries/);
-    assert.doesNotMatch(text, /refused|earc_route/);
+    assert.doesNotMatch(text, /refused|earc_route:/);
     assert.strictEqual(fs.readFileSync(path.join(params, "es_out"), "utf8"), "0\n", "Full-rate left alone");
+    assert.strictEqual(fs.readFileSync(path.join(dir, "earc_route-4.4-cx.ko"), "utf8"), "app earc_route-4.4-cx.ko", "the CX's own build is staged");
+    assert.ok(!fs.existsSync(path.join(dir, "earc_route-4.4.ko")), "the C1's build is not, so the loader finds one");
+    write(path.join(dir, "hbr"), "");
+    fs.rmSync(path.join(r, "sys/module/earc_route"), {recursive: true});
+    assert.match(boot(), /earc_route: loaded/, "Full-rate loads the CX's module");
+    write(path.join(params, "es_out"), "0\n");
+    assert.match(boot(), /high bitrate set/, "and sets it up once it is there");
+    assert.ok(!fs.existsSync(path.join(dir, "earc_route-4.4.ko")));
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
@@ -584,7 +599,7 @@ test("setHd44Passthrough passes the libraries opt-in to the steps", async functi
   assert.ok(!ran[1].includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
 });
 
-test("init_4.4.sh ranks truehdddp only on C1 with ddp-ok, ddp-test != 0 and hbr, and HD44=stop clears it", function () {
+test("init_4.4.sh ranks truehdddp only with ddp-ok, ddp-test != 0 and hbr, and HD44=stop clears it", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var gc = path.join(r, "tmp/gstcool.conf");
   var hbr = path.join(r, "var/lib/webosbrew/dts25/4.4/hbr");
@@ -618,9 +633,14 @@ test("init_4.4.sh ranks truehdddp only on C1 with ddp-ok, ddp-test != 0 and hbr,
     write(gc, GSTCOOL);
     write(marker, "2\n");
     exe(path.join(tv.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
+    fs.unlinkSync(hbr);
     boot();
-    assert.ok(!fs.readFileSync(gc, "utf8").includes("truehdddp="), "CX kernel without earc_route skips truehdddp even with hbr");
+    assert.ok(!fs.readFileSync(gc, "utf8").includes("truehdddp="), "a CX without Full-rate has no earc_route, so no truehdddp");
     assert.ok(fs.readFileSync(gc, "utf8").includes("dtsddp=310"), "CX still ranks dtsddp=310");
+    write(gc, GSTCOOL);
+    write(hbr, "");
+    boot();
+    assert.strictEqual(fs.readFileSync(gc, "utf8"), withThd, "a CX with Full-rate loads earc_route and ranks truehdddp");
     write(gc, withThd);
     boot("HD44=stop");
     assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL, "HD44=stop removes truehdddp too");
