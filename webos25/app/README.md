@@ -669,7 +669,7 @@ The boot-script side is `restore/init_dts25.sh`.
   - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`) is the C1's DTS-HD without
     the kernel module and without Full-rate. Firmware 04.64.00's LG libraries are on the
     analysed list since a tester's Denon showed DTS-HD (#86); others take the second press.
-    Known issue: switching from DTS-HD to an AC-3 track in the same file plays stereo PCM.
+    Switching from DTS-HD to an AC-3 track in the same file played stereo PCM until 2.104.0.
   - **Full-rate DTS-HD (experimental)**, a switch shown while the C1 sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too
