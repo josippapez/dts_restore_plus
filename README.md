@@ -333,8 +333,10 @@ reboot** because `/tmp` is volatile. A remote-button toggle can be wired via
 ### Troubleshooting older TVs
 
 - **"This video does not support audio" on the first play after boot**: close the video and
-  play it again. The LG player is sometimes slow to re-detect DTS. (Reportedly no longer occurs
-  on newer webOS.)
+  play it again. LG keeps one media player started ahead of use, and the one from boot read
+  the plugin list before the restore was applied; the next one reads the new list. With
+  DTS-HD on (C1, CX) the app ends that idle player itself. (Reportedly no longer occurs on
+  newer webOS.)
 - **DV+HDR MKV shows a black screen after seeking / resuming**: the file's DV mastering is
   incompatible with LG's DV engine on a non-zero start. Use the `/tmp/dv_disable` switch to play
   it as HDR.

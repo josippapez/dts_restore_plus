@@ -256,6 +256,41 @@ test("init_4.4.sh takes its own and replaced registry binds off before binding a
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
+// LG's umediaserver keeps one player started ahead of use, and it read the registry when it
+// started: before the bind at boot. A CX tester's first DTS-HD play after every restart said
+// "This video does not support audio" and the next one worked (#86).
+test("init_4.4.sh ends LG's idle media player after the bind, and none while LG lists a pipeline", async function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log"), asked = path.join(r, "asked");
+  var player = require("node:child_process").spawn("sleep", ["10"]);
+  var ended = new Promise(function (resolve) { player.on("exit", function (code, signal) { resolve(signal); }); });
+  // What LG answers to each getActivePipelines call, in order; the last one repeats.
+  var boot = function (answers, mount) {
+    write(path.join(r, "answers"), answers.join("\n") + "\n");
+    fs.rmSync(asked, {force: true});
+    if (mount) exe(path.join(tv.bin, "mount"), mount);
+    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+  };
+  try {
+    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    exe(path.join(tv.bin, "pidof"), '[ "$1" = starfish-media-pipeline ] && echo ' + player.pid);
+    exe(path.join(tv.bin, "luna-send"), 'case "$*" in *com.webos.media/getActivePipelines*) ;; *) exit 0;; esac\n' +
+      'echo x >> "' + asked + '"; n=$(grep -c . "' + asked + '"); a=$(sed -n "${n}p" "' + r + '/answers")\n' +
+      '[ -n "$a" ] || a=$(tail -n 1 "' + r + '/answers"); [ "$a" = fail ] && exit 1; printf "%s\\n" "$a"');
+    boot(['[{"id":"_abc","pid":' + player.pid + '}]']);
+    boot(["[]", '[{"id":"_abc"}]']);
+    boot(["fail"]);
+    boot(["[]"], "exit 1");
+    assert.strictEqual(player.exitCode === null && player.signalCode, null, "playing, no answer, or no new bind: left alone");
+    assert.doesNotMatch(fs.readFileSync(log, "utf8"), /ended idle media player/);
+    boot(["[]", "[ ]"], 'exit 0');
+    assert.strictEqual(await ended, "SIGTERM");
+    assert.strictEqual(fs.readFileSync(asked, "utf8"), "x\nx\n", "LG is asked twice");
+    assert.match(fs.readFileSync(log, "utf8"), new RegExp("ended idle media player " + player.pid + ", started before this registry was bound\n"));
+  } finally { player.kill("SIGKILL"); fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // dtsddp drives LG's E-AC-3 decoder: only the analysed firmware reaches it. A C1 tester's DTS-HD
 // played with it, so it no longer waits for the test marker.
 test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and a tester can turn it off", function () {

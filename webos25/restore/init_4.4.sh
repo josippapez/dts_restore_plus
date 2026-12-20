@@ -88,6 +88,23 @@ hd44_hbr_reset() {
   hd44_log "earc_route: high bitrate reset (es_out 0, es_rate 0, es_ch 0)"
 }
 
+# LG's umediaserver keeps one media player started ahead of use (pool_size = 1), and that
+# player read the registry and the ranks when it started. One from before the bind below gave
+# a CX tester "This video does not support audio" on the first DTS-HD play after every restart
+# (#86). An idle one is ended; LG starts the next a second later. None is ended while LG
+# lists a pipeline or does not answer: the same player process is the one that plays.
+hd44_retire_idle_players() {
+  if timeout -t 1 true 2>/dev/null; then T3='timeout -t 3'; else T3='timeout 3'; fi
+  for PLAYER in $(pidof starfish-media-pipeline 2>/dev/null); do
+    for _ in 1 2; do
+      # shellcheck disable=SC2086 # T3 is the command and its options
+      ACTIVE=$($T3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' </dev/null 2>/dev/null) || return 0
+      [ "$(printf '%s' "$ACTIVE" | tr -d ' \t\r\n')" = '[]' ] || return 0
+    done
+    kill -TERM "$PLAYER" 2>/dev/null && hd44_log "ended idle media player $PLAYER, started before this registry was bound"
+  done
+}
+
 hd44_stop() {
   : > "$RUN/stopping" 2>/dev/null
   P=$(cat "$RUN/watcher.pid" 2>/dev/null)
@@ -163,6 +180,7 @@ fi
 
 # LG ships no dtsdec on webOS 6. As on webOS 25, the registry is rescanned with our directory
 # added and bound over LG's, so the read-only /usr is never written.
+REBOUND=
 if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
   # The C1's busybox predates 1.30: its timeout takes the seconds as -t SECS.
   if timeout -t 1 true 2>/dev/null; then T60='timeout -t 60'; else T60='timeout 60'; fi
@@ -184,6 +202,7 @@ if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
     fi
     if mount -n --bind "$REG_TMP" "$REG_LIVE"; then
       hd44_log "registered dtsdec in $REG_LIVE"
+      REBOUND=1
       if [ -n "$DOVIP7" ] && grep -q '^dovip7parse=' /tmp/gstcool.conf 2>/dev/null &&
          GST_REGISTRY_1_0="$REG_LIVE" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 dovip7parse >/dev/null 2>&1; then
         : > "$RUN/p7-dv"
@@ -228,6 +247,8 @@ if [ -n "$HD44_KMOD" ] && [ -f "$RUN/ddp-ok" ] && [ -f "$HD44_DIR/hbr" ] && [ "$
   grep -q '^truehdddp=310$' "$GC_TMP" && hd44_log "truehdddp ranked 310, above truehddec" \
     || hd44_log "WARN could not rank truehdddp in $GC_TMP"
 fi
+# After the ranks: the next player reads them as it starts.
+[ -z "$REBOUND" ] || hd44_retire_idle_players
 
 P=$(cat "$RUN/watcher.pid" 2>/dev/null)
 if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch ) </dev/null >/dev/null 2>&1 & fi

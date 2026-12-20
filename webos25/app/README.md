@@ -673,6 +673,10 @@ The boot-script side is `restore/init_dts25.sh`.
     the kernel module, which a CX loads only for Full-rate. Firmware 04.64.00's LG libraries are on the
     analysed list since a tester's Denon showed DTS-HD (#86); others take the second press.
     Switching from DTS-HD to an AC-3 track in the same file played stereo PCM until 2.104.0.
+    The first DTS-HD play after a restart said "This video does not support audio" on a
+    tester's CX: LG's umediaserver keeps one media player started ahead of use (`pool_size = 1`),
+    and it had read the registry before the bind. `init_4.4.sh` now ends an idle one after it
+    binds the registry, on a C1 too, and never while LG lists a pipeline.
   - **Full-rate DTS-HD (experimental)**, a switch shown while a C1 or CX sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too
