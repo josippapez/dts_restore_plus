@@ -78,7 +78,7 @@ needed; both kernels have PAC on.
 | `platform/` | Per kernel ABI: `linux-5.4-6.12.h` (kprobes), `linux-4.4.h` (raw BRK hooks, webOS 6) |
 | `target/aud-hal/` | webOS 25 (LG aud_hal): `earc_route.c` (audit `mode=0`, session `mode=7`), `earc_decode.h`, `earc_hdmi.h`, `earc_probe.h` (derivations and decisions, shared with the test) |
 | `target/legacy-audio/` | LG's old AUDIO_* driver (C1, W21K; 4.4.84-229), no built-in addresses, built through `earc_route_brk.c`; experimental, ships behind the app's 4.4 DTS-HD opt-in (see [Kernel 4.4](#kernel-44-webos-6)) |
-| `target/legacy-audio-cx/` | The same hooks at the CX's offsets (04.64.00, 4.4.84-219), built as `earc_route-4.4-cx.ko`; QEMU tests only, loaded only with Full-rate DTS-HD on |
+| `target/legacy-audio-cx/` | The same hooks at the CX's offsets (04.64.00, 4.4.84-219), built as `earc_route-4.4-cx.ko`; loaded only with Full-rate DTS-HD on, its current build QEMU-tested only |
 | `build.sh`, `build.py` | Container build of every generation plus ABI, import and export checks against kernel captures |
 | `earc-route-load.sh` | TV-side loader (root, busybox sh + python3, or python 2.7 on 4.4) |
 | `test/run.sh` | Runs every suite below |
@@ -553,8 +553,25 @@ same vermagic and module ABI as the C1, so `init_4.4.sh` stages only the build f
 running kernel. Its hooks sit at `_AUDIO_SetSRCFormat+0x64` (device at renderer+0x1a8),
 `sndout_connect_output+0xa0`, `FindOutCtrlModule+0x27c` and `FindOutModule+0xb8`. The CX's
 `FindOutCtrlModule` connects nothing for a renderer without decoder info; the DD+ carrier
-always has one. It has passed the shape check and the QEMU load test on the CX capture, and
-no CX has run it, so a CX loads it only once Full-rate DTS-HD is on.
+always has one. A CX loads it only once Full-rate DTS-HD is on.
+
+On the CX the `sndout_earc_output_type` hook also holds LG's PCM word. LG's `audiooutputd`
+(`libumi`'s `setEArcOutputType`) writes "Sndout EARC Outputtype" again, without comparing, at
+every audio or video info message of the player and every eARC status of the receiver. It
+takes the codec from the selected track, and the player reports a DTS or TrueHD track as
+`pcm`, so in Pass Through the word is `2,1,0,0,mix`. LG's handler reconnects eARC whenever
+the word changes, and liblxa connects no ES renderer while it is PCM. `dtsddp` writes
+`2,5,0,0,0` back at most three times per stream. While the leased renderer is LG's main
+audio, the hook turns a PCM word (`st` 2, `ct` 1) into `2,5,0,0,0`, which LG's handler
+ignores as unchanged, and keeps the last one (`word_holds` counts them); any other word
+except `2,5,0,0,0` passes and replaces the kept one. When the lease's file is closed, the
+module calls LG's handler with the kept word, so what plays next gets the word LG asked for.
+
+Status: with the build before this hook, an OLED55CX6LA (04.64.00, Denon over eARC, app
+2.109.0) played DTS-HD MA 96/24 as DTS-HD and TrueHD Atmos as TrueHD, but lost sound once
+mid-file (LG wrote the PCM word a fourth time) and sometimes after a start or a track switch
+(#86). The build with the hook has passed the shape check and the QEMU tests on the CX
+capture; no CX has run it.
 
 ## Building and testing
 

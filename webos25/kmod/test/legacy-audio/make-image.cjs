@@ -25,7 +25,8 @@ const entry = at('BASE_Init'), target = harness.get('harness_entry');
 assert.ok(target >= at('GFX_InitCfg') && target < at('GFX_InitCfg') + 64n, 'harness not linked at GFX_InitCfg');
 const code = fs.readFileSync(work + '/harness.bin');
 const covered = symbols.filter(s => s.address >= target && s.address < harness.get('harness_bss_end'));
-const unused = s => /gfx|gpio/i.test(s.name);
+// isExistFile sits inside the GPIO driver; its one caller is print_gpio_status_proc_fops.
+const unused = s => /gfx|gpio/i.test(s.name) || s.name === 'isExistFile';
 assert.ok(covered.every(unused), 'harness overwrites other code: ' + covered.filter(s => !unused(s)).map(s => s.name));
 assert.equal(original.readUInt32LE(offset(entry)), 0xa9b87bfd, 'BASE_Init does not start with stp x29, x30, [sp, #-128]!');
 copy.writeUInt32LE((0x14000000 | (Number((target - entry) / 4n) & 0x3ffffff)) >>> 0, offset(entry));

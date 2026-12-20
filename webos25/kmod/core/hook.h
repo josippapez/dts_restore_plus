@@ -30,6 +30,9 @@ enum earc_action {
                           * resume at function + jump instead of the replaced instruction; counts overrides */
     EARC_ES_FORCE,       /* u32s at sp + a and sp + a + 8 = es_out and es_ch, each only when set; counts overrides */
     EARC_ES_RATE,        /* x[reg] = es_rate, only when set; counts overrides */
+    EARC_HOLD_WORD,      /* EARC_CLEAR_U64 on the mix flag of the eARC word at x[reg] + a (st, ct, cn, sr, mo as
+                          * u64), but a PCM word (st 2, ct 1) becomes 2,5,0,0,0 and is kept for the lease's end;
+                          * counts word_holds. Only for a target that defines EARC_TARGET_HOLD_WORD */
 };
 
 #define WHEN_EARC_PORT(r, v) .when = EARC_WHEN_EARC_PORT, .when_reg = r, .when_value = v
@@ -38,6 +41,7 @@ enum earc_action {
 #define WHEN_HBR() .when = EARC_WHEN_HBR
 #define SET_REG(r, v) .action = EARC_SET_REG, .reg = r, .value = v
 #define CLEAR_U64(r, x) .action = EARC_CLEAR_U64, .reg = r, .a = x
+#define HOLD_WORD(r, x) .action = EARC_HOLD_WORD, .reg = r, .a = x
 #define CARRIER(x) .action = EARC_CARRIER, .a = x
 #define ES_FORCE(x) .action = EARC_ES_FORCE, .a = x
 #define ES_RATE(r) .action = EARC_ES_RATE, .reg = r

@@ -264,7 +264,8 @@ DTS pad from the demuxer, so the fix is library-override-centric.
   gstcool + registry bind. LG's own files were never modified.
 - **DTS-HD (test build):** on kernel `4.4.84-219.jcl4tvmr.6` the Sound screen offers the C1's
   DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`). Its Full-rate switch loads the
-  CX's own `earc_route-4.4-cx.ko`, which only QEMU has run. See the C1 profile below.
+  CX's own `earc_route-4.4-cx.ko`: one CX played DTS-HD 96/24 and TrueHD Atmos with it, with
+  dropouts, and the build with the fix for those has only run in QEMU. See the C1 profile below.
 - **Decode TrueHD (experimental):** stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
   Once it is registered, Check it works offers the bundled TrueHD sample and nothing else.
@@ -691,7 +692,10 @@ The boot-script side is `restore/init_dts25.sh`.
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too
     large for 192 kHz stay DTS-HD. On an OLED77C1PUB (03.53.45) with a Denon, the receiver
     showed DTS-HD MSTR on over a dozen DTS-HD MA films and on 96/24 tracks, with no frames lost. On a CX,
-    turning it on also loads `earc_route-4.4-cx.ko`, which only QEMU has run. Off removes the marker.
+    turning it on also loads `earc_route-4.4-cx.ko`. On an OLED55CX6LA (04.64.00) with a Denon it
+    played DTS-HD 96/24 as DTS-HD and TrueHD Atmos, but sound dropped out mid-file and after some
+    starts and track switches; the module now keeps LG's PCM eARC word off the playing stream, a
+    change only QEMU has run. Off removes the marker.
   - **Test it with your receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
     webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
     times. The report keeps one row per clip. **Report a problem** shows one screen to

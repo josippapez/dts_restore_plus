@@ -21,6 +21,13 @@ _Static_assert(sizeof earc_hooks / sizeof earc_hooks[0] <= EARC_SLOT_MAX, "too m
 __asm__(".pushsection .text\n.balign 8\nearc_slots:\n.fill 16, 4, 0\n.popsection\n");
 extern u32 earc_slots[EARC_SLOT_MAX][2];
 #define EARC_LEASE_COPY_BYTE(to, from) earc_platform_copy_byte(to, from)
+#ifdef EARC_TARGET_HOLD_WORD
+/* The PCM word LG last asked for under the lease: bit 63, mix << 40, channels << 32, rate. 0: none. */
+static u64 earc_held_word;
+static u32 earc_word_holds;
+static void earc_word_release(void);
+#define EARC_LEASE_RELEASED(previous) earc_word_release()
+#endif
 #include "lease.h"
 
 static int earc_hbr(void)
@@ -50,6 +57,23 @@ static int earc_hook_wanted(const struct earc_hook *hook, const struct target_pt
     return 0;
 }
 
+#ifdef EARC_TARGET_HOLD_WORD
+/* The lease is gone (lease.h, the holder's close): LG's own handler now takes the word it was
+ * not given. It reads its second argument's five values only. Process context. */
+static void earc_word_release(void)
+{
+    u64 request[14], held = __atomic_exchange_n(&earc_held_word, 0, __ATOMIC_ACQ_REL);
+    if (!held)
+        return;
+    request[9] = 2;
+    request[10] = 1;
+    request[11] = (held >> 32) & 0xff;
+    request[12] = (u32)held;
+    request[13] = (held >> 40) & 1;
+    ((int (*)(void *, u64 *))earc_fns[EARC_TARGET_HOLD_WORD].address)(0, request);
+}
+#endif
+
 /* Returns the address to resume at instead of the resume slot, or 0. */
 static u64 earc_hook_apply(const struct earc_hook *hook, struct target_pt_regs *regs, u32 leased)
 {
@@ -68,6 +92,29 @@ static u64 earc_hook_apply(const struct earc_hook *hook, struct target_pt_regs *
             __atomic_add_fetch(&earc_mix_clears, 1, __ATOMIC_RELAXED);
         }
         break;
+#ifdef EARC_TARGET_HOLD_WORD
+    case EARC_HOLD_WORD:
+        field = regs->regs[hook->reg] ? (u64 *)(regs->regs[hook->reg] + hook->a) : 0;
+        if (!field)
+            break;
+        if ((u32)field[0] == 2 && (u32)field[1] == 1 && (u32)field[2] <= 8 && (u32)field[3] <= 192000
+            && (u32)field[4] <= 1) {
+            __atomic_store_n(&earc_held_word, 1UL << 63 | (u64)(u32)field[4] << 40 | (u64)(u32)field[2] << 32
+                             | (u32)field[3], __ATOMIC_RELEASE);
+            field[1] = 5;
+            field[2] = field[3] = field[4] = 0;
+            __atomic_add_fetch(&earc_word_holds, 1, __ATOMIC_RELAXED);
+            break;
+        }
+        /* Any other word is LG's for what plays next, except the route's own 2,5,0,0,0. */
+        if ((u32)field[0] != 2 || (u32)field[1] != 5 || field[2] || field[3] || field[4])
+            __atomic_store_n(&earc_held_word, 0, __ATOMIC_RELEASE);
+        if (field[4]) {
+            field[4] = 0;
+            __atomic_add_fetch(&earc_mix_clears, 1, __ATOMIC_RELAXED);
+        }
+        break;
+#endif
     case EARC_CARRIER:
         format = (u32 *)(regs->sp + hook->a);
         if (format[0] == 192000 && format[1] == 8 && format[2] == 16) {
@@ -317,6 +364,9 @@ EARC_PARAM_TABLE = {
     EARC_PARAM_UINT("mix_clears", 0444, earc_mix_clears),
     EARC_PARAM_UINT("overrides", 0444, earc_overrides),
     EARC_PARAM_UINT("src_fixes", 0444, earc_src_fixes),
+#ifdef EARC_TARGET_HOLD_WORD
+    EARC_PARAM_UINT("word_holds", 0444, earc_word_holds),
+#endif
 };
 EARC_MODINFO(, "");
 

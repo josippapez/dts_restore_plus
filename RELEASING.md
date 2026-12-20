@@ -121,8 +121,10 @@ armed by `es_*`, played TrueHD Atmos, DTS-HD MA and DTS:X from another app to an
 We have no C1, so a rebuild of either is tested in QEMU against extracted C1 firmware,
 then run by a C1 tester before it is committed. The same `dtsdec` runs on an OLED CX
 (kernel `4.4.84-219.jcl4tvmr.6`) without the module: on firmware 04.64.00 a tester's Denon
-showed DTS-HD. `kmod-out/earc_route-4.4-cx.ko` is the CX's own build of the module: only
-QEMU has run it, so a CX loads it only with Full-rate DTS-HD on. The C1's and the CX's builds
+showed DTS-HD. `kmod-out/earc_route-4.4-cx.ko` is the CX's own build of the module, loaded only with
+Full-rate DTS-HD on. Its first build played DTS-HD 96/24 and TrueHD Atmos on that CX, with
+sound dropping out; the committed build, which keeps LG's PCM eARC word off the playing
+stream, has only run in QEMU. The C1's and the CX's builds
 share one ABI, so `init_4.4.sh` deletes the other kernel's build before the loader runs.
 
 Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a

@@ -26,13 +26,19 @@
 #include "../../core/code.h"
 
 enum { EARC_HBR_FUNCTION = EF__AUDIO_ConnectOutput_FindOutModule, EARC_HBR_HOOK = 3 };
+/* LG's handler of the eARC word, which core.h calls at the lease's end (EARC_HOLD_WORD). */
+#define EARC_TARGET_HOLD_WORD EF_sndout_earc_output_type
 
 /* Encoded types as on the C1: 3 = ARC port, 6 = MAT (the CX accepts 0 to 6). Pinned offsets:
  * renderer + 0x1a8 = device (the C1's 0x1b0) and device + 0x8c = index (_AUDIO_ConnectRenderer),
  * request + 0x68 = mix flag, _AUDIO_SetSRCFormat's format at sp + 0x40. */
 static const struct earc_hook earc_hooks[] = {
     {EF_AUDIO_SetIecOutEncodedType, 0, 0xa9bd7bfd, WHEN_EARC_PORT(0, 3), SET_REG(1, 6)},
-    {EF_sndout_earc_output_type, 0, 0xd10203ff, WHEN_LEASE(), CLEAR_U64(1, 0x68)},
+    /* audiooutputd (libumi) writes the word again at every audio or video info message of the
+     * player and every eARC status of the receiver, and for a DTS track it is PCM (2,1,0,0,mix):
+     * a changed word reconnects eARC, and liblxa connects no ES renderer while it is PCM. The
+     * leased stream keeps 2,5,0,0,0; LG's handler takes the PCM word when the lease ends. */
+    {EF_sndout_earc_output_type, 0, 0xd10203ff, WHEN_LEASE(), HOLD_WORD(1, 0x48)},
     /* x20 = renderer here. */
     {EF__AUDIO_SetSRCFormat, 0x64, 0x52800400, WHEN_LEASE_DEVICE(20, 0x1a8, 0x8c), CARRIER(0x40)},
     /* HBR. At `add x0, sp, #0xa0`, before it asks for the main audio, into LG's bypass branch at

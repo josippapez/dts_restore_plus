@@ -242,6 +242,57 @@ static int mix(u32 expected)
     return sndout_earc_output_type((void *)0, request) ? -1 : (int)request[13];
 }
 
+#ifdef EARC_CX
+/* LG's handler given st 2, ct, mo; the word LG then has applied, as ct * 2 + mo. */
+static u32 word(u32 ct, u32 mo)
+{
+    volatile u32 *applied = gEarcOutputType + 1;
+    u64 request[24] = {0};
+    request[9] = 2; request[10] = ct; request[13] = mo;
+    sndout_earc_output_type((void *)0, request);
+    return applied[0] == 2 && !applied[2] && !applied[3] ? applied[1] * 2 + applied[4] : ~0U;
+}
+
+/* A lease on the main audio that starts with the route's 2,5,0,0,0 applied. */
+static long hold_lease(void)
+{
+    long holder = sys_open("/dev/earc_route", 2, 0);
+    sys_write(holder, "1", 1);
+    word(5, 0);
+    return holder;
+}
+
+static u32 hold_end(long holder)
+{
+    volatile u32 *applied = gEarcOutputType + 1;
+    sys_close(holder);
+    flush_delayed_fput();
+    return applied[0] == 2 && !applied[2] && !applied[3] ? applied[1] * 2 + applied[4] : ~0U;
+}
+
+/* audiooutputd's PCM word for a DTS track must not reach LG's handler while the lease is held. */
+static void hold_tests(void)
+{
+    long holder;
+    u32 holds = param("word_holds");
+    _gMainAudioIndex = 0;
+    holder = hold_lease();
+    check(word(1, 1) == 10 && word(1, 0) == 10 && param("word_holds") - holds == 2, "lease: LG's PCM word is not applied");
+    check(hold_end(holder) == 2 && param("lease") == 0, "lease end: LG's handler gets the last PCM word");
+    holder = hold_lease();
+    check(word(1, 1) == 10 && word(5, 0) == 10 && hold_end(holder) == 3, "lease: the route's own word keeps the held one");
+    holder = hold_lease();
+    check(word(1, 0) == 10 && word(2, 1) == 4 && hold_end(holder) == 4, "lease: LG's later non-PCM word is applied and stays");
+    holder = hold_lease();
+    check(hold_end(holder) == 10, "lease end without a held word writes nothing");
+    holder = hold_lease();
+    _gMainAudioIndex = 1;
+    check(word(1, 1) == 3, "lease for renderer 0 while main audio is 1: LG's PCM word applies");
+    _gMainAudioIndex = 0;
+    check(hold_end(holder) == 3 && word(5, 0) == 10 && word(1, 1) == 3, "no lease: LG's PCM word applies");
+}
+#endif
+
 static u32 src(u32 device_index, u32 rate, u32 channels, u32 bits)
 {
     u8 renderer[512] = {0}, device[256] = {0};
@@ -487,6 +538,9 @@ static void policy_tests(void)
     sys_close(first);
     flush_delayed_fput();
 
+#ifdef EARC_CX
+    hold_tests();
+#endif
     check(sys_delete_module("earc_route", 0) == -16, "rmmod refused: module is permanent (no exit)");
     check(sys_init_module(real_module, real_module_end - real_module, "") == -17, "second load refused");
     sites[0] = *(volatile u32 *)((u32 *)AUDIO_SetIecOutEncodedType);
