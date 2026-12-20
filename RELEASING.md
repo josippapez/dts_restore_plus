@@ -43,6 +43,8 @@ webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16
                               installer and C1 app profile)
                              libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
                               experimental opt-in, off by default)
+webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14.4 TrueHD/MLP decoder, CX:
+                              experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
 webos25/restore/4.4-out/     libgstdtsdec.so                     (kernel 4.4/webOS 6 build, GStreamer 1.16)
 ```
@@ -63,7 +65,8 @@ Never edit a generated `payload/**` binary.
   `gstadecswitch.c`, `gstadecswitch.h`; `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
   `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5);
-  `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, see below)
+  `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
+  `gst114-out/`, see below)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
@@ -72,7 +75,7 @@ Never edit a generated `payload/**` binary.
   `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`, and
   `webos25/restore/src/gstdovip7.c`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -95,6 +98,17 @@ module does: nothing stages, scans or ranks it until the user turns on **Decode 
 C1 install is the same as before it existed (`c1.test.js` checks the rank file, the scan
 path and the binds). After changing its source, rebuild, commit the binary and the report
 with the source, and have it played on a C1 before the switch loses its experimental label.
+
+**The CX TrueHD decoder is the same kind of opt-in.** `gst114-out/libgsttruehddec.so` is
+`gsttruehddec116.c` built by `build-gst114.sh` against LG's GStreamer 1.14.4 headers (a 1.16
+plugin is refused by a 1.14 core). Debian 11's libm exports `exp`, `exp2`, `log` and `pow` as
+`GLIBC_2.29`, which the CX's glibc 2.28 lacks, so the script pins them to `GLIBC_2.4` and fails
+the build on any symbol newer than 2.28. Its BUILD-REPORT.txt holds the ABI report and the QEMU
+tests (matroskademux 1.14.4 into truehddec, bit-exact against the same reference mix). It goes
+into `payload/cx-truehd/` (not `payload/cx`, which the C2 profile shares). The app offers the
+switch only after the status probe passes on the TV, and `install.sh --truehd` runs the same
+check. Have it played on a CX before the switch loses its experimental label. Rebuilding
+`gsttruehddec116.c` changes both `gst116-out/` and `gst114-out/`.
 
 **The kernel 4.4 (webOS 6) DTS-HD binaries are verified on a C1, not the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4.ko` go into `payload/4.4/` with
@@ -282,6 +296,8 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/gst116-out/libgsttruehddec.so \
        ../restore/p7-114-out/libgstdovip7.so \
        ../restore/p7-114-out/libgstmatroska.so                        payload/c1/
+mkdir -p payload/cx-truehd
+cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
        ../restore/kmod-out/earc_route-4.4-cx.ko \
