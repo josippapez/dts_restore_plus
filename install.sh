@@ -170,9 +170,10 @@ case "$GST_VERSION" in
       # Stage it only where it works: a matroska demuxer that names a TrueHD track
       # audio/x-true-hd, the rank line to put it after, and a decoder this TV's own
       # GStreamer loads (a scan of that one file into a registry nobody else reads).
-      THD_PROBE=/tmp/dts_restore_thd_probe
-      rm -rf "$THD_PROBE"; mkdir -p "$THD_PROBE" "$THD_PROBE/plugin"
-      if [ -f "$THD114_SO" ] && cp -f "$THD114_SO" "$THD_PROBE/plugin/" &&
+      # A private mktemp -d directory: /tmp is open to every user, and a fixed name
+      # there would let another user plant a plugin this root scan then loads.
+      THD_PROBE=$(mktemp -d 2>/dev/null) && mkdir "$THD_PROBE/plugin" || THD_PROBE=
+      if [ -n "$THD_PROBE" ] && [ -f "$THD114_SO" ] && cp -f "$THD114_SO" "$THD_PROBE/plugin/" &&
          grep -q "audio/x-true-hd" "$GST_SRC/libgstmatroska.so" && grep -q "^avdec_dca=" /etc/gst/gstcool.conf &&
          GST_REGISTRY_1_0="$THD_PROBE/registry.bin" GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes \
          GST_PLUGIN_SYSTEM_PATH_1_0="$THD_PROBE" GST_PLUGIN_SYSTEM_PATH="$THD_PROBE" \
@@ -180,7 +181,7 @@ case "$GST_VERSION" in
          mkdir -p "$PAYLOAD_DIR/truehd116" && cp -f "$THD114_SO" "$PAYLOAD_DIR/truehd116/"; then
         echo "TrueHD decoding is on (experimental)"
       else rm -rf "$PAYLOAD_DIR/truehd116"; echo "WARNING: TrueHD decoding is not available on this TV - TrueHD stays silent"; fi
-      rm -rf "$THD_PROBE"
+      [ -z "$THD_PROBE" ] || rm -rf "$THD_PROBE"
     fi
     ;;
   *) [ "$TRUEHD" -eq 1 ] && echo "WARNING: --truehd needs webOS 5 or 6 (GStreamer 1.14 or 1.16) - ignored" ;;

@@ -768,6 +768,13 @@ test("CX TrueHD: the switch refuses, before it stages anything, where its prereq
   });
 });
 
+test("CX TrueHD: the probe scans from a private mktemp -d directory, never a fixed /tmp path", function () {
+  var app = service.cxStatusProbe(), root = fs.readFileSync(path.join(ROOT, "install.sh"), "utf8");
+  assert.match(app, /THD_PROBE=\$\(mktemp -d/);
+  assert.match(root, /THD_PROBE=\$\(mktemp -d/);
+  [app, root].forEach(function (script) { assert.doesNotMatch(script, /thd-probe|thd_probe/); });
+});
+
 test("CX TrueHD: the status probe says whether the switch can work, and only a CX is offered it", async function () {
   var probe = service.cxStatusProbe();
   assert.ok(probe.includes('echo "THD_CX_OK=$CXTHD_OK"'));

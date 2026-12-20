@@ -408,16 +408,17 @@ function c1TrueHdSteps(on, cx) {
  *  the TV's own GStreamer loads the decoder (ELF ABI, plugin version and glibc symbols all
  *  have to fit) from a scan of that one file into a registry nobody else reads. */
 function cxTrueHdPrereq() {
-  var probe = '/tmp/dtsenabler-thd-probe';
+  // A private mktemp -d directory: /tmp is open to every user, and a fixed name there
+  // would let another user plant a plugin this root scan then loads.
   return [
     APPBASE_PRELUDE,
     'CXTHD_OK=0',
     'if [ -f "' + PAYLOAD_CX_THD + '/libgsttruehddec.so" ] && [ -f "' + PAYLOAD_CX + '/libgstmatroska.so" ] &&',
-    '   grep -q "audio/x-true-hd" "' + PAYLOAD_CX + '/libgstmatroska.so" && grep -q "^avdec_dca=" "' + GSTCOOL + '" 2>/dev/null; then',
-    '  rm -rf ' + probe + ' && mkdir -p ' + probe,
-    '  if GST_REGISTRY_1_0=' + probe + '/registry.bin GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes GST_PLUGIN_SYSTEM_PATH_1_0=' + probe + ' \\',
-    '     GST_PLUGIN_SYSTEM_PATH=' + probe + ' GST_PLUGIN_PATH_1_0="' + PAYLOAD_CX_THD + '" /usr/bin/gst-inspect-1.0 truehddec >/dev/null 2>&1; then CXTHD_OK=1; fi',
-    '  rm -rf ' + probe,
+    '   grep -q "audio/x-true-hd" "' + PAYLOAD_CX + '/libgstmatroska.so" && grep -q "^avdec_dca=" "' + GSTCOOL + '" 2>/dev/null &&',
+    '   THD_PROBE=$(mktemp -d 2>/dev/null) && [ -d "$THD_PROBE" ]; then',
+    '  if GST_REGISTRY_1_0="$THD_PROBE/registry.bin" GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes GST_PLUGIN_SYSTEM_PATH_1_0="$THD_PROBE" \\',
+    '     GST_PLUGIN_SYSTEM_PATH="$THD_PROBE" GST_PLUGIN_PATH_1_0="' + PAYLOAD_CX_THD + '" /usr/bin/gst-inspect-1.0 truehddec >/dev/null 2>&1; then CXTHD_OK=1; fi',
+    '  rm -rf "$THD_PROBE"',
     'fi'
   ].join("\n");
 }
