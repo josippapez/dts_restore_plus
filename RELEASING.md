@@ -109,7 +109,7 @@ minus its first 640 frames: LG's 1.14.4 matroskademux drops an audio block that 
 first video key frame, and TrueHD needs the next major sync, so a CX loses the first 13 ms). It goes
 into `payload/cx-truehd/` (not `payload/cx`, which the C2 profile shares). The app offers the
 switch only after the status probe passes on the TV, and `install.sh --truehd` runs the same
-check. Have it played on a CX before the switch loses its experimental label. Rebuilding
+check. One CX (OLED55CX6LA, 04.64.00) has played TrueHD with it, as PCM 2.0 on a Denon (#86). Rebuilding
 `gsttruehddec116.c` changes both `gst116-out/` and `gst114-out/`.
 
 **The kernel 4.4 (webOS 6) DTS-HD binaries are verified on a C1, not the C5.**
