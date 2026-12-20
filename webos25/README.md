@@ -435,11 +435,13 @@ no receiver attached.
 theater only when the HDMI input's TrueHD SAD has bit 0 of byte 3 set (MAT). On Pass
 Through LG copies the receiver's TrueHD SAD to the HDMI inputs, and a Samsung Q700A
 lists `677f00`, so the Xbox refuses Atmos. On Auto the inputs get LG's own `670407` and
-the Xbox offers it. With the DTS:X card on, `touch /var/lib/webosbrew/dts25/earc-mat`
-and turn the card off and on, and the library also sets that bit. The verdict gets a
-second line: `mat 677f00->677f01` or `mat: the receiver lists no TrueHD`. Delete the
-file and turn the card off and on to undo. The hook loads with the file on a C5 with
-no receiver; nobody has tried it with one yet.
+the Xbox offers it. The app's **Dolby Atmos for HDMI devices** switch, under the DTS:X
+one, writes `/var/lib/webosbrew/dts25/earc-mat` and restarts arccontroller, and the
+library also sets that bit. It needs the DTS:X switch on, and turning that off removes
+the file too. The verdict gets a second line: `mat 677f00->677f01` or `mat: the receiver
+lists no TrueHD`. Verified with the file on a C2 (33.31.68) with a Q700A: an Xbox Series X
+and a PS5 Pro on an HDMI input both offered Dolby Atmos on Pass Through, and the bar
+showed Dolby Atmos.
 
 The library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
 C1 on 03.53.45 has glibc 2.28, and a build that needed `GLIBC_2.34` never loaded there.

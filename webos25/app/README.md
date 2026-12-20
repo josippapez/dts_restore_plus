@@ -397,6 +397,12 @@ someone else's, and takes it back out when arccontroller does not load the libra
 Turn off and Uninstall remove it again. The card shows wherever arccontroller reads that
 env file. Details: `../README.md` § "DTS:X to an eARC receiver".
 
+**Dolby Atmos for HDMI devices** sits under it and is greyed out until the DTS:X hook is
+loaded. It calls `setEarcMat`, which writes or removes `/var/lib/webosbrew/dts25/earc-mat`
+and restarts arccontroller, so the hook also sets the MAT bit on the receiver's TrueHD
+entry. An Xbox or PS5 on an HDMI input then offers Dolby Atmos on Pass Through. Turning
+DTS:X off removes the file. Issue #104.
+
 ### DTS-HD passthrough's kernel module
 
 DTS-HD to a receiver needs the `earc_route` kernel module (see `../kmod/README.md`): it forces

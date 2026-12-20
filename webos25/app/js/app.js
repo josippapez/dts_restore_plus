@@ -68,6 +68,7 @@ function init() {
   $("btnPlayTrueHd").addEventListener("click", function () { doPlay("truehd"); });
   wireSwitch("appDts", doAppDts);
   wireSwitch("dtsx", doDtsx);
+  wireSwitch("earcMat", doEarcMat);
   wireSwitch("dvFull", doDvFull);
   wireSwitch("dvHdr10", doDvHdr10);
   $("btnRouteLog").addEventListener("click", function () {

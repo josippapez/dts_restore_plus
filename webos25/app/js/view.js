@@ -480,6 +480,25 @@
     return { disabled: !s.dtsxAvailable || !!s.dtsxForeign };
   }
 
+  /** Dolby Atmos for HDMI devices: the DTS:X hook sets the bit, so it needs that switch on.
+   * Shown with the DTS:X card; while on it can always be turned off. */
+  function earcMatView(s) {
+    var on = s.earcMatRequested === true;
+    var hooked = s.dtsxRequested === true && s.dtsxActive === true;
+    var state = s.earcMatState || "";
+    return {
+      show: s.dtsxAvailable === true,
+      checked: on,
+      disabled: !on && !hooked,
+      text: !on ? (hooked ? "Off" : "Off. Needs DTS:X to the receiver on")
+        : !hooked ? "On, but it needs DTS:X to the receiver on"
+        : state.indexOf("mat ") === 0 ? "On. HDMI devices see Dolby Atmos now"
+        : state.indexOf("mat:") === 0 ? "On, but the receiver lists no TrueHD"
+        : "On. Waiting for an eARC receiver",
+      cls: !on ? null : hooked && state.indexOf("mat:") !== 0 ? "ok" : "warn"
+    };
+  }
+
   /** Show DTS tracks in apps. Only the factory forms w25_appdts_target in init_dts25.sh knows get a DTS form. */
   function appDtsView(s) {
     s = s || {};
@@ -772,6 +791,7 @@
     codecsFor: codecsFor,
     dtsxText: dtsxText,
     dtsxView: dtsxView,
+    earcMatView: earcMatView,
     appDtsView: appDtsView,
     volumeView: volumeView,
     dvL5FullView: dvL5FullView,

@@ -1,5 +1,5 @@
 /* Luna methods for the opt-in switches: HD 4.4 passthrough, C1 TrueHD, passthrough,
- * multichannel, full-frame Dolby Vision, Dolby Vision as HDR10, receiver, App-DTS and DTS:X. Split out of service.js; the code is
+ * multichannel, full-frame Dolby Vision, Dolby Vision as HDR10, receiver, App-DTS, DTS:X and MAT. Split out of service.js; the code is
  * moved as it was. */
 "use strict";
 
@@ -14,6 +14,8 @@ var detectProfile = require("./detect").detectProfile;
 var addDtsxFields = require("./dtsx").addDtsxFields;
 var dtsxSteps = require("./dtsx").dtsxSteps;
 var dtsxSummary = require("./dtsx").dtsxSummary;
+var earcMatSteps = require("./dtsx").earcMatSteps;
+var earcMatSummary = require("./dtsx").earcMatSummary;
 var hd44HbrSteps = require("./hd44").hd44HbrSteps;
 var hd44Steps = require("./hd44").hd44Steps;
 var logActionResult = require("./logging").logActionResult;
@@ -341,6 +343,19 @@ service.register("setDtsx", function (message) {
     var ok = !kv.ERROR && (kv.DTSX_ENV === "ours") === want && (kv.DTSX_HOOKED === "1") === want;
     logActionResult("dtsx", "", ok ? "ok" : "failed", r.stdout);
     message.respond(addDtsxFields({ returnValue: ok, enabled: want, summary: dtsxSummary(want, kv) }, kv));
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setEarcMat: {enabled:boolean}. Wherever the DTS:X hook is loaded: it sets the bit. */
+service.register("setEarcMat", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  rootExec(earcMatSteps(want)).then(function (r) {
+    var kv = parseKv(r.stdout);
+    var ok = !kv.ERROR && (kv.EARC_MAT === "1") === want;
+    logActionResult("earc-mat", "", ok ? "ok" : "failed", r.stdout);
+    message.respond(addDtsxFields({ returnValue: ok, enabled: want, summary: earcMatSummary(want, kv) }, kv));
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });

@@ -79,6 +79,10 @@ var W25_INIT_SCRIPT = W25_DEST + "/init_dts25.sh";
 var DTSX_LIB   = W25_DEST + "/libearcdtsx.so";
 var ARC_ENV    = "/var/systemd/system/env/arccontroller.env";
 var DTSX_STATE = "/run/dts25/earcdtsx";
+/* While this exists, the same hook also sets the MAT bit on the receiver's TrueHD SAD,
+ * so an Xbox on an HDMI input offers Dolby Atmos on Pass Through (issue #104). Spelled
+ * as EARCDTSX_MAT_FLAG in restore/src/earcdtsx.h. */
+var EARC_MAT_FLAG = W25_DEST + "/earc-mat";
 /* State files the boot script owns. Spelled out here rather than reached for
  * through the shell variables W25_COMPAT_SH happens to define ($FP,
  * $CLI_MARKER): a builder that splices that block is doing so for its helper
@@ -175,6 +179,7 @@ module.exports = {
   DTSX_LIB: DTSX_LIB,
   ARC_ENV: ARC_ENV,
   DTSX_STATE: DTSX_STATE,
+  EARC_MAT_FLAG: EARC_MAT_FLAG,
   W25_STOCK_FP: W25_STOCK_FP,
   W25_CLI_MARKER: W25_CLI_MARKER,
   W25_HOOK: W25_HOOK,

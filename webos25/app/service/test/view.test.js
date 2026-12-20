@@ -513,6 +513,21 @@ test("DTS:X to the receiver is greyed while another arccontroller.env is in plac
   assert.match(V.dtsxText({ dtsxForeign: true })[0], /isn't the app's/);
 });
 
+test("Dolby Atmos for HDMI devices is greyed until DTS:X to the receiver is on (issue #104)", function () {
+  var off = V.earcMatView({ dtsxAvailable: true });
+  assert.deepStrictEqual([off.show, off.checked, off.disabled, off.text], [true, false, true, "Off. Needs DTS:X to the receiver on"]);
+  var hooked = { dtsxAvailable: true, dtsxRequested: true, dtsxActive: true };
+  assert.strictEqual(V.earcMatView(hooked).disabled, false);
+  assert.strictEqual(V.earcMatView(with_(hooked, { earcMatRequested: true, earcMatState: "mat 677f00->677f01" })).text,
+    "On. HDMI devices see Dolby Atmos now");
+  var none = V.earcMatView(with_(hooked, { earcMatRequested: true, earcMatState: "mat: the receiver lists no TrueHD" }));
+  assert.deepStrictEqual([none.text, none.cls], ["On, but the receiver lists no TrueHD", "warn"]);
+  // Left on without the hook: it can still be turned off.
+  var stray = V.earcMatView({ dtsxAvailable: true, earcMatRequested: true });
+  assert.deepStrictEqual([stray.disabled, stray.cls], [false, "warn"]);
+  assert.strictEqual(V.earcMatView({ dtsxAvailable: false }).show, false);
+});
+
 test("A/B Render needs the staged decoder", function () {
   var s = with_(fx("w25-c5"), { dtsPayloadStaged: false });
   var v = V.volumeView(s);

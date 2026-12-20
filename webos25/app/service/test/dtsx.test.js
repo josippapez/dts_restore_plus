@@ -12,6 +12,7 @@ var h = require("./helpers");
 var ENV = "/var/systemd/system/env/arccontroller.env";
 var LIB = "/var/lib/webosbrew/dts25/libearcdtsx.so";
 var STATE = "/run/dts25/earcdtsx";
+var MAT = "/var/lib/webosbrew/dts25/earc-mat";
 var APP = "/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
 
 function tv() {
@@ -28,6 +29,8 @@ function tv() {
     '    if [ -z "${NO_LOAD:-}" ] && grep -q "$R' + LIB + '" "$R' + ENV + '" 2>/dev/null && [ -f "$R' + LIB + '" ]; then',
     '      echo "00030000-00040000 r-xp $R' + LIB + '" > "$R/proc/1234/maps"',
     '      mkdir -p "$R/run/dts25"; echo "${VERDICT:-dtsx 5f5401->5f5403}" > "$R' + STATE + '"',
+    // Like the library: a second line while the MAT flag is there.
+    '      [ -f "$R' + MAT + '" ] && echo "mat 677f00->677f01" >> "$R' + STATE + '"',
     '    else echo "00010000-00020000 r-xp /usr/sbin/arccontroller" > "$R/proc/1234/maps"; fi ;;',
     'esac'].join("\n"));
   return {root: root, bin: bin,
@@ -146,4 +149,58 @@ test("a tester's report lists the MAT flag file the eARC hook reads (issue #104)
   var report = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
   assert.match(report, /^D=\/var\/lib\/webosbrew\/dts25$/m);
   assert.match(report, /^for f in passthrough .*\bearc-mat\b[^;]*; do$/m);
+});
+
+test("Dolby Atmos for HDMI devices needs the DTS:X hook loaded (issue #104)", function () {
+  var t = tv();
+  var kv = t.run(h.service.earcMatSteps(true));
+  assert.equal(kv.ERROR, "dtsx");
+  assert.equal(t.read(MAT), null);
+  assert.equal(t.restarts(), 0);
+});
+
+test("Dolby Atmos for HDMI devices writes the flag and restarts arccontroller so the hook reads it", function () {
+  var t = tv();
+  t.run(h.service.dtsxSteps(true));
+  var kv = t.run(h.service.earcMatSteps(true));
+  assert.equal(kv.ERROR, undefined);
+  assert.equal(t.read(MAT), "");
+  assert.equal(t.restarts(), 2);
+  assert.deepEqual([kv.EARC_MAT, kv.EARC_MAT_STATE, kv.DTSX_STATE, kv.DTSX_HOOKED],
+    ["1", "mat 677f00->677f01", "dtsx 5f5401->5f5403", "1"]);
+
+  kv = t.run(h.service.earcMatSteps(false));
+  assert.equal(t.read(MAT), null);
+  assert.equal(t.restarts(), 3);
+  assert.deepEqual([kv.EARC_MAT, kv.EARC_MAT_STATE, kv.DTSX_HOOKED], ["0", "", "1"]);
+});
+
+test("Turning DTS:X off takes the MAT flag with it, so its folder still goes", function () {
+  var t = tv();
+  t.run(h.service.dtsxSteps(true));
+  t.run(h.service.earcMatSteps(true));
+  var kv = t.run(h.service.dtsxSteps(false));
+  assert.equal(t.read(MAT), null);
+  assert.equal(fs.existsSync(t.file("/var/lib/webosbrew/dts25")), false);
+  assert.equal(kv.EARC_MAT, "0");
+});
+
+function matAnswer(want, stdout) {
+  var s = h.loadService({rootExec: function () { return Promise.resolve({stdout: stdout}); }});
+  return new Promise(function (resolve) { s.handlers.setEarcMat({payload: {enabled: want}, respond: resolve}); });
+}
+
+test("setEarcMat says whether HDMI devices see Dolby Atmos now", async function () {
+  var on = "DTSX_UNIT=1\nDTSX_ENV=ours\nDTSX_HOOKED=1\nDTSX_STATE=dtsx 5f5401->5f5403\nEARC_MAT=1\n";
+  var r = await matAnswer(true, on + "EARC_MAT_STATE=mat 677f00->677f01\n");
+  assert.deepEqual([r.returnValue, r.earcMatRequested, r.earcMatState], [true, true, "mat 677f00->677f01"]);
+  assert.match(r.summary, /can pick Dolby Atmos now/);
+  r = await matAnswer(true, on + "EARC_MAT_STATE=mat: the receiver lists no TrueHD\n");
+  assert.match(r.summary, /lists no TrueHD/);
+  r = await matAnswer(true, "ERROR=dtsx\nDTSX_HOOKED=0\nEARC_MAT=0\n");
+  assert.equal(r.returnValue, false);
+  assert.match(r.summary, /Turn on DTS:X to the receiver first/);
+  r = await matAnswer(false, "DTSX_HOOKED=1\nEARC_MAT=0\n");
+  assert.equal(r.returnValue, true);
+  assert.match(r.summary, /receiver's own TrueHD entry/);
 });

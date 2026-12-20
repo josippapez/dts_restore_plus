@@ -5,6 +5,7 @@ var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
 var ARC_ENV = require("./constants").ARC_ENV;
 var DTSX_LIB = require("./constants").DTSX_LIB;
 var DTSX_STATE = require("./constants").DTSX_STATE;
+var EARC_MAT_FLAG = require("./constants").EARC_MAT_FLAG;
 var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var W25_DEST = require("./constants").W25_DEST;
 var W25_RX_PLAYS_DTSHD_FLAG = require("./w25-optin").W25_RX_PLAYS_DTSHD_FLAG;
@@ -17,7 +18,9 @@ function dtsxProbeLines() {
     'echo "DTSX_ENV=$(if [ ! -e ' + ARC_ENV + ' ]; then echo none; elif grep -q libearcdtsx ' + ARC_ENV + '; then echo ours; else echo other; fi)"',
     'echo "DTSX_HOOKED=$(grep -q libearcdtsx /proc/$(pidof arccontroller | cut -d" " -f1)/maps 2>/dev/null && echo 1 || echo 0)"',
     'echo "DTSX_STATE=$(head -n1 ' + DTSX_STATE + ' 2>/dev/null)"',
-    'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"'
+    'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "EARC_MAT=$([ -f ' + EARC_MAT_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "EARC_MAT_STATE=$(sed -n 2p ' + DTSX_STATE + ' 2>/dev/null)"'
   ];
 }
 function addDtsxFields(res, kv) {
@@ -27,6 +30,8 @@ function addDtsxFields(res, kv) {
   res.dtsxActive = kv.DTSX_HOOKED === "1";
   res.dtsxState = kv.DTSX_STATE || "";
   res.rxPlaysDtshd = kv.RX_PLAYS_DTSHD === "1";
+  res.earcMatRequested = kv.EARC_MAT === "1";
+  res.earcMatState = kv.EARC_MAT_STATE || "";
   return res;
 }
 
@@ -38,6 +43,8 @@ function dtsxOffLines() {
   return [DTSX_HOOKED_FN,
     'if grep -q libearcdtsx ' + ARC_ENV + ' 2>/dev/null; then rm -f ' + ARC_ENV + '; fi',
     'if dtsx_hooked; then systemctl restart arccontroller; fi',
+    // The MAT bit needs the hook, so it goes off with it.
+    'rm -f ' + EARC_MAT_FLAG,
     // rmdir: a TV with LG's own DTS has nothing else of ours in there.
     'dtsx_hooked || { rm -f ' + DTSX_LIB + ' ' + DTSX_STATE + '; rmdir ' + W25_DEST + ' 2>/dev/null; }'];
 }
@@ -59,6 +66,34 @@ function dtsxSteps(on) {
     lines = lines.concat(dtsxOffLines());
   }
   return lines.concat(dtsxProbeLines(), ["exit 0"]).join("\n");
+}
+
+/* The MAT switch rides on the DTS:X hook, which checks the flag whenever arccontroller
+ * reads the receiver's capability data. A restart makes it read that again. */
+function earcMatSteps(on) {
+  var lines = ["set -u", DTSX_HOOKED_FN];
+  if (on) {
+    lines.push('if ! dtsx_hooked; then echo ERROR=dtsx',
+      'elif ! { mkdir -p ' + W25_DEST + ' && : > ' + EARC_MAT_FLAG + '; }; then echo ERROR=write');
+  } else {
+    lines.push('if ! rm -f ' + EARC_MAT_FLAG + '; then echo ERROR=write',
+      'elif ! dtsx_hooked; then :');
+  }
+  lines.push('else',
+    '  rm -f ' + DTSX_STATE + '; systemctl restart arccontroller',
+    '  i=0; while [ "$i" -lt 10 ]; do case $(cat ' + DTSX_STATE + ' 2>/dev/null) in dtsx*|off:*) break ;; esac; i=$((i + 1)); sleep 1; done',
+    'fi');
+  return lines.concat(dtsxProbeLines(), ["exit 0"]).join("\n");
+}
+
+function earcMatSummary(want, kv) {
+  if (kv.ERROR === "dtsx") return "Turn on DTS:X to the receiver first. This works through it.";
+  if (kv.ERROR === "write") return "Could not write " + EARC_MAT_FLAG + ".";
+  if (!want) return "Off: HDMI devices get the receiver's own TrueHD entry again.";
+  var state = kv.EARC_MAT_STATE || "";
+  if (state.indexOf("mat ") === 0) return "On: HDMI devices can pick Dolby Atmos now. Restart the console if its menu doesn't change.";
+  if (state.indexOf("mat:") === 0) return "On, but the receiver lists no TrueHD, so there is nothing to change.";
+  return "On. It applies once an eARC receiver sends its capabilities.";
 }
 
 function dtsxSummary(want, kv) {
@@ -84,5 +119,7 @@ module.exports = {
   addDtsxFields: addDtsxFields,
   dtsxOffLines: dtsxOffLines,
   dtsxSteps: dtsxSteps,
-  dtsxSummary: dtsxSummary
+  dtsxSummary: dtsxSummary,
+  earcMatSteps: earcMatSteps,
+  earcMatSummary: earcMatSummary
 };

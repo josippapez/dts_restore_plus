@@ -194,6 +194,10 @@ function renderStatus(s) {
   setSwitch("dtsx", s.dtsxRequested === true, V.dtsxView(s).disabled);
   var dtsx = V.dtsxText(s);
   setSwitchState("sDtsx", dtsx[0], dtsx[1]);
+  var mat = V.earcMatView(s);
+  $("cardEarcMat").hidden = !mat.show;
+  setSwitch("earcMat", mat.checked, mat.disabled);
+  setSwitchState("sEarcMat", mat.text, mat.cls);
   renderTested(s);
   renderReceiver(s);
   renderHome(s);

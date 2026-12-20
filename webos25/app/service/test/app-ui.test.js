@@ -611,6 +611,23 @@ test("the DTS:X switch shows on any TV whose arccontroller reads an env file, a 
   assert.strictEqual(none.els.cardDtsx.hidden, true);
 });
 
+test("Dolby Atmos for HDMI devices sits under the DTS:X switch and calls setEarcMat (issue #104)", async function () {
+  var off = await render(Object.assign({}, fx("w25-c5"), { dtsxAvailable: true, dtsxRequested: false, dtsxActive: false }));
+  assert.strictEqual(off.els.cardEarcMat.hidden, false);
+  assert.strictEqual(off.els.sEarcMat.textContent, "Off. Needs DTS:X to the receiver on");
+  await click(off, "earcMat");
+  assert.deepStrictEqual(serviceCalls(off).filter(function (c) { return /^setEarcMat /.test(c); }), []);
+
+  var on = await render(Object.assign({}, fx("w25-c5"), { dtsxAvailable: true, dtsxRequested: true, dtsxActive: true,
+    dtsxState: "dtsx 5f5401->5f5403" }));
+  assert.strictEqual(on.els.earcMat.attrs["aria-checked"], "false");
+  await click(on, "earcMat");
+  assert.deepStrictEqual(serviceCalls(on).filter(function (c) { return /^setEarcMat /.test(c); }), ['setEarcMat {"enabled":true}']);
+
+  var none = await render(fx("w25-c5"));
+  assert.strictEqual(none.els.cardEarcMat.hidden, true);
+});
+
 // App jails keep their own copy of our binds until a reboot: a tester's HBO Max kept failing after Uninstall.
 test("Disable and Uninstall ask for a TV reboot", async function () {
   var page = await render(fx("w25-c5"));
