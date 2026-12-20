@@ -4,7 +4,7 @@
 
 The shipped `.so` are **vendored, committed, and on-device-verified**, and they are
 the source of truth. The release GitHub Action **packages** them on a version tag —
-it does **not** rebuild from source. Two obligations follow:
+it does **not** rebuild from source. Three obligations follow:
 
 1. **Keep the committed binaries in sync with their source.** If you change a
    binary-affecting file, you MUST rebuild, re-verify on a real webOS-25 TV, and
@@ -33,7 +33,18 @@ it does **not** rebuild from source. Two obligations follow:
    The app's `webos25/app/payload/**` `.so` are git-ignored and copied from
    `webos25/restore/**` at package time — never edit them there.
 
-2. **Publish by tagging.** After any change you want released (binary, installer,
+2. **Keep the user-facing docs in sync, in the same change.** A change to what a TV gets (a
+   feature, switch, opt-in, profile, or what has been tested and where) updates every place
+   that states it:
+   - `README.md`: the **Which TVs** table, the app screens table, **Supported models**, and the
+     section for that TV generation
+   - `webos25/app/README.md`: the profile's section and the profile table's mechanism and status
+   - `webos25/README.md` for webOS 25, `webos25/kmod/README.md` for the kernel module, and
+     `RELEASING.md` for binaries
+   Before committing, search them for the old claim (for example `rg -n 'No TrueHD'`) so no
+   row still says it.
+
+3. **Publish by tagging.** After any change you want released (binary, installer,
    or app), cut a release: `git tag webos25-<X.Y.Z> && git push origin webos25-<X.Y.Z>`.
    The **Release (webOS 25)** workflow builds the CLI tarball + the `.ipk` and
    publishes them. Confirm the run is green and both assets are attached.

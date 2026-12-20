@@ -344,5 +344,6 @@ goes in `payload/c2-ts/` because `payload/cx/` is shared with the CX profile.
 - [ ] `sh webos25/restore/check-glibc-floor.sh` passes (the test workflow runs it):
       `edid-out/libearcdtsx.so` also loads on webOS 6, whose glibc is 2.28
 - [ ] `appinfo.json` and `service/package.json` both carry the tag's MAJOR.MINOR.PATCH
-- [ ] Docs updated (`webos25/README.md`, this file)
+- [ ] Docs updated: `README.md` (Which TVs, app screens, Supported models), `webos25/app/README.md`,
+      `webos25/README.md`, `webos25/kmod/README.md` where the module changed, and this file
 - [ ] Tag pushed → release workflow green → assets present on the release

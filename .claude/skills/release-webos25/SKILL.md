@@ -48,8 +48,9 @@ rebuild — but still cut a release so the assets carry the change.
    decodes to nothing.
 3. Pick MAJOR.MINOR.PATCH (fix → PATCH, feature → MINOR, breaking → MAJOR) and set
    it in `webos25/app/appinfo.json` and `webos25/app/service/package.json`; the tag
-   is `webos25-` plus the same number. The workflow refuses a mismatch. Update
-   `webos25/README.md` / `RELEASING.md` as needed.
+   is `webos25-` plus the same number. The workflow refuses a mismatch. Check the docs
+   match what ships, per the docs rule in `.claude/rules/releasing.md`: the
+   `README.md` tables, `webos25/app/README.md`, `webos25/README.md`, `RELEASING.md`.
 4. Ensure everything is committed and on `main`.
 5. **Tag to release:**
    ```sh
