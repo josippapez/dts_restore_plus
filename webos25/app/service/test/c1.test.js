@@ -125,6 +125,91 @@ function hd44Stage(t) {
   };
 }
 
+/* The app's switches as a tester presses them, then a restart: Enable writes the boot script,
+ * DTS-HD on stages init_4.4.sh and may add to the boot script, and boot runs what is on disk.
+ * init_4.4.sh is a stub that counts the runs that find the marker, as the real one's gate does.
+ * Steps and boot move the TV's paths under a temp root; a path already moved stays. */
+var HD44_RUN = "sh /var/lib/webosbrew/dts25/4.4/init_4.4.sh </dev/null";
+function hd44Flow() {
+  var t = tv("app"), r = t.root, runs = path.join(r, "hd44.runs");
+  var esc = r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  var paths = new RegExp("(?<!" + esc + ")(?:" + TV_PATHS.source + "|/media/developer)", "g");
+  function map(s) { return s.replace(paths, function (p) { return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : r + p; }); }
+  var payload = path.join(r, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload/4.4");
+  require("../lib/constants").HD44_FILES.split(" ").forEach(function (f) { write(path.join(payload, f), f); });
+  write(path.join(payload, "init_4.4.sh"), '[ -f "' + r + '/var/lib/webosbrew/dts25/4.4/enabled" ] && echo run >> "' + runs + '"\nexit 0\n');
+  write(path.join(r, "var/lib/webosbrew/init.d/restore_dts"), "");
+  exe(path.join(t.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
+  var bootScript = path.join(r, SCRIPTS.app.dir, "init_dts.sh");
+  function step(script) {
+    script = map(script);
+    if (process.platform === "darwin") script = script.split('sed -i "').join("sed -i '' \"");
+    var res = sh("log() { :; }\n" + script, {PATH: t.bin + ":" + process.env.PATH});
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+  }
+  return {
+    // Only the write: in Enable more lines follow, so its last test is not Enable's status.
+    enable: function () { step(service.cxInitScriptWrite().join("\n") + "\n:"); },
+    hd44: function (on) { step(service.hd44Steps(on)); },
+    // The boot script as an older app's Enable left it: its last line replaced.
+    legacy: function (last) {
+      var lines = service.cxInitScriptBody().split("\n");
+      lines[lines.length - 1] = last;
+      write(bootScript, lines.join("\n") + "\n", 0o755);
+    },
+    // Restart: the boot script on disk runs. Returns how many times init_4.4.sh did its work.
+    boot: function () {
+      fs.rmSync(runs, {force: true});
+      var copy = path.join(r, "boot.sh");
+      write(copy, map(fs.readFileSync(bootScript, "utf8")), 0o755);
+      var res = sh('sh "' + copy + '"', {PATH: t.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: t.reg});
+      assert.equal(res.status, 0, res.stderr);
+      return fs.existsSync(runs) ? fs.readFileSync(runs, "utf8").trim().split("\n").length : 0;
+    },
+    done: t.done
+  };
+}
+
+// A CX tester on 2.109.2 pressed Enable, then DTS-HD on: the switch found init_4.4.sh named in
+// the boot script's comments, never added the run, and every restart played stereo PCM.
+test("boot runs DTS-HD once after Enable, then DTS-HD on", function () {
+  var f = hd44Flow();
+  try {
+    f.enable(); f.hd44(true);
+    assert.strictEqual(f.boot(), 1);
+  } finally { f.done(); }
+});
+
+test("boot runs DTS-HD once after DTS-HD on, then Enable again (an app update)", function () {
+  var f = hd44Flow();
+  try {
+    f.enable(); f.hd44(true); f.enable();
+    assert.strictEqual(f.boot(), 1);
+    f.hd44(true);
+    assert.strictEqual(f.boot(), 1);
+  } finally { f.done(); }
+});
+
+test("boot skips DTS-HD after DTS-HD off", function () {
+  var f = hd44Flow();
+  try {
+    f.enable(); f.hd44(true); f.hd44(false);
+    assert.strictEqual(f.boot(), 0);
+  } finally { f.done(); }
+});
+
+test("an older app's boot script runs DTS-HD once after DTS-HD on, and after Enable", function () {
+  [HD44_RUN + "; exit 0", "exit 0"].forEach(function (last) {
+    var f = hd44Flow();
+    try {
+      f.legacy(last); f.hd44(true);
+      assert.strictEqual(f.boot(), 1, last);
+      f.enable();
+      assert.strictEqual(f.boot(), 1, last);
+    } finally { f.done(); }
+  });
+});
+
 Object.keys(SCRIPTS).forEach(function (kind) {
   test(kind + " boot script: the C1 dtsdec is scanned and ranked above avdec_dca", function () {
     var t = tv(kind);

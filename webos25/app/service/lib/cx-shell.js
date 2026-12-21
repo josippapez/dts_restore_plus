@@ -306,19 +306,21 @@ function cxInitScriptBody() {
     'fi',
     "# A non-zero webosbrew init script trips the failsafe that disables ALL root",
     "# customisations on the next boot, so always succeed.",
-    "exit 0"
+    "# DTS-HD runs last, over this script's binds. It does nothing without its marker, so the",
+    "# switch never edits this file. One line, so an older app's DTS-HD switch finds no bare",
+    "# exit 0 to add its own run to.",
+    '[ -f "' + HD44_INIT_SCRIPT + '" ] && sh "' + HD44_INIT_SCRIPT + '" </dev/null; exit 0'
   ].join("\n");
 }
 
-/** Write the CX boot script from this app version. The 4.4 DTS-HD opt-in chains its own
- *  boot script; a rewrite keeps it. */
+/** Write the CX boot script from this app version. Its last line runs the 4.4 DTS-HD
+ *  opt-in's boot script. */
 function cxInitScriptWrite() {
   return [
     'base64 -d > "' + CX_INIT_SCRIPT + '" <<\'B64EOF\'',
     Buffer.from(cxInitScriptBody(), "utf8").toString("base64"),
     "B64EOF",
-    'chmod 0755 "' + CX_INIT_SCRIPT + '" && log "wrote ' + CX_INIT_SCRIPT + '"',
-    '[ -f "' + HD44_DIR + '/enabled" ] && sed -i "s|^exit 0$|sh ' + HD44_INIT_SCRIPT + ' </dev/null; exit 0|" "' + CX_INIT_SCRIPT + '"'
+    'chmod 0755 "' + CX_INIT_SCRIPT + '" && log "wrote ' + CX_INIT_SCRIPT + '"'
   ];
 }
 

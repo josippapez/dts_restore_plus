@@ -40,7 +40,7 @@ function loadService(mocks) {
     w25Disable: get("w25Disable"), w25Uninstall: get("w25Uninstall"), dtsxSteps: get("dtsxSteps"), earcMatSteps: get("earcMatSteps"),
     w25KmodReason: get("w25KmodReason"), KeepAlive: get("KeepAlive"), rootExec: get("rootExec"),
     compareVersions: get("compareVersions"), w25StatusProbe: get("w25StatusProbe"), cxStatusProbe: get("cxStatusProbe"),
-    cxInitScriptBody: get("cxInitScriptBody"), cxEnable: get("cxEnable"), c1PtReceiver: get("c1PtReceiver"), c1PassthroughSteps: get("c1PassthroughSteps"), c1WatcherStop: get("c1WatcherStop"),
+    cxInitScriptBody: get("cxInitScriptBody"), cxInitScriptWrite: get("cxInitScriptWrite"), cxEnable: get("cxEnable"), c1PtReceiver: get("c1PtReceiver"), c1PassthroughSteps: get("c1PassthroughSteps"), c1WatcherStop: get("c1WatcherStop"),
     c1TrueHdSteps: get("c1TrueHdSteps"), hd44Steps: get("hd44Steps"), hd44RefreshSteps: get("hd44RefreshSteps"), hd44HbrSteps: get("hd44HbrSteps"), cxDisable: get("cxDisable"), cxUninstall: get("cxUninstall"),
     constants: {C2: get("PROFILE_C2"),
     sets: get("C2_EXPECTED_SETS"), matchSet: get("c2MatchSet"),
