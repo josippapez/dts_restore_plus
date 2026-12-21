@@ -117,37 +117,55 @@ hd44_retire_idle_players() {
   done
 }
 
-# A report runs only once the tester has left the film, so it never shows what LG sent while a
-# play went wrong: a CX tester's first Full-rate plays reached the Denon as PCM or silent while
-# the route log read the same as for a good play (#86). A few seconds into each play, this saves
-# what feeds eARC and how LG set it up, and the report prints the last PLAYS_KEPT. No amixer
-# here: LG's driver has locked up a report at its first amixer read.
+# Full-rate on a CX: LG connects eARC by looking for its bitstream renderer. When that is not
+# there yet it sends its own decoded sound as Dolby MAT, with the same output state, and connects
+# nothing again. That is the likely cause of a tester's plays that reached the Denon as Dolby
+# Surround, or silent, until a fast-forward or a second start (#86). LG connects the outputs again
+# at every write of "Sndout MainAudio Output", also of the value it has. Any other value would
+# move LG's main audio, so it must already name the decoder that plays.
+hd44_reconnect() { # $1=the play's armed line
+  [ -f "$HD44_DIR/hbr" ] || { echo "not reconnected: Full-rate is off"; return 0; }
+  INDEX=${1#*armed on ADEC}
+  MAIN=$(amixer -c0 cget name='Sndout MainAudio Output' 2>/dev/null | sed -n 's/.*: values=//p')
+  [ "$MAIN" = "1,${INDEX%%,*}" ] || { echo "not reconnected: LG's main audio is ${MAIN:-unknown}"; return 0; }
+  if amixer -c0 cset name='Sndout MainAudio Output' "$MAIN" >/dev/null 2>&1; then echo "eARC reconnected"
+  else echo "LG refused to reconnect eARC"; fi
+}
+# A report runs only once the tester has left the film, so each play is saved while it plays,
+# before and after the reconnect, and the report prints the last PLAYS_KEPT.
 PLAYS=$RUN/plays
 PLAYS_KEPT=8
+hd44_play_state() {
+  echo "$(date +%T) LG's output: $(sed -n '/^\[ARC\]/,/^$/p; /^\[EARC\]/,/^$/p' /proc/lgtv-driver/audio/sndout 2>/dev/null | tr '\n' ' ')"
+  printf 'earc_route: '
+  for p in /sys/module/earc_route/parameters/*; do [ -f "$p" ] && printf '%s=%s ' "${p##*/}" "$(cat "$p" 2>/dev/null)"; done
+  echo
+}
 hd44_last_armed() { grep ' ddp: armed on ' "$RUN/lgroute.log" 2>/dev/null | tail -n 1; }
-# One check: a new play is saved once LG has set it up, unless it stopped by then.
+hd44_playing() { # $1=the armed line; true once that play has started, until it stops
+  [ "$(hd44_last_armed)" = "$1" ] || return 1
+  case "$(grep -E ' ddp: (armed on|stopped after) |\(PLAYING\)$' "$RUN/lgroute.log" 2>/dev/null | tail -n 1)" in
+    *"(PLAYING)") return 0 ;;
+  esac
+  return 1
+}
 hd44_play_tick() {
-  armed=$(hd44_last_armed)
-  [ -n "$armed" ] && [ "$armed" != "$PLAY_SEEN" ] || return 0
-  PLAY_SEEN=$armed
-  sleep 5
-  [ "$(grep -E ' ddp: (armed on|stopped after) ' "$RUN/lgroute.log" 2>/dev/null | tail -n 1)" = "$armed" ] || return 0
+  ARMED=$(hd44_last_armed)
+  [ -n "$ARMED" ] && [ "$ARMED" != "$PLAY_SEEN" ] && hd44_playing "$ARMED" || return 0
+  # dtsddp logs PLAYING just before LG's sink starts its renderers.
+  sleep 1
+  hd44_playing "$ARMED" || return 0
+  PLAY_SEEN=$ARMED
   mkdir -p "$PLAYS" || return 0
   PLAY_N=$((PLAY_N + 1))
-  f=$PLAYS/$(printf %04d "$PLAY_N")
   {
-    echo "play $PLAY_N, saved $(date +%T): $armed"
-    grep ' ddp: eARC output ' "$RUN/lgroute.log" 2>/dev/null | tail -n 1
-    echo "LG's output state: $(sed -n '/^\[ARC\]/,/^$/p; /^\[EARC\]/,/^$/p' /proc/lgtv-driver/audio/sndout 2>/dev/null | tr '\n' ' ')"
-    printf 'earc_route: '
-    for p in /sys/module/earc_route/parameters/*; do [ -f "$p" ] && printf '%s=%s ' "${p##*/}" "$(cat "$p" 2>/dev/null)"; done
-    echo
-    grep -H -E '^(Connect|Start|UserCodec)=' /proc/lgtv-driver/audio/adec.p0 /proc/lgtv-driver/audio/adec.p1 2>/dev/null | tr '\n' ' '
-    echo
-  } > "$f.txt"
-  head -n 150 /proc/aaudio/dot_module_connection > "$f.graph" 2>/dev/null
-  f=$PLAYS/$(printf %04d $((PLAY_N - PLAYS_KEPT)))
-  rm -f "$f.txt" "$f.graph"
+    echo "play $PLAY_N: $ARMED"
+    hd44_play_state
+    hd44_reconnect "$ARMED"
+    sleep 3
+    hd44_play_state
+  } > "$PLAYS/$(printf %04d "$PLAY_N").txt"
+  rm -f "$PLAYS/$(printf %04d $((PLAY_N - PLAYS_KEPT))).txt"
 }
 hd44_record_plays() {
   read -r RPID _ < /proc/self/stat
@@ -215,7 +233,7 @@ if [ -z "${HD44_REFRESHED:-}" ]; then
     HD44_REFRESHED=1; export HD44_REFRESHED; exec sh "$HD44_DIR/init_4.4.sh" ;;
   esac
 fi
-# The CX's build has only run in QEMU, so a CX loads it only for Full-rate.
+# A CX loads its build only for Full-rate; plain DTS-HD plays there without it.
 case "$(uname -r)" in
   4.4.84-229.kcl4tv.6) HD44_KMOD=1 ;;
   4.4.84-219.jcl4tvmr.6) HD44_KMOD=; [ -f "$HD44_DIR/hbr" ] && HD44_KMOD=1 ;;

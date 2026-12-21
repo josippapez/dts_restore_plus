@@ -762,47 +762,84 @@ test("init_4.4.sh ranks truehdddp only with ddp-ok, ddp-test != 0 and hbr, and H
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
-// A report runs once the tester has left the film, so a CX tester's bad first Full-rate plays
-// never showed what LG sent to their Denon (#86). The boot script saves each play a few seconds in.
-function playRecorder(r) {
-  var src = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8");
-  var fns = src.slice(src.indexOf("PLAYS=$RUN/plays\n"), src.indexOf("hd44_record_plays() {"));
-  assert.ok(fns.includes("hd44_play_tick() {"));
-  return fns.replace(/\/proc\/lgtv-driver|\/proc\/aaudio|\/sys\/module/g, function (p) { return r + p; });
-}
-test("init_4.4.sh saves each new DTS-HD play a few seconds in, skips one that stopped, keeps the last 8", function () {
+// A CX tester's Full-rate plays reached their Denon as Dolby Surround or silent until a
+// fast-forward or a second start: LG had connected eARC before its bitstream renderer was there
+// (#86). The boot script has LG connect it again once a play runs, and saves what it saw.
+function playTv() {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-plays-")));
-  var run = path.join(r, "run/dts25"), log = path.join(run, "lgroute.log"), plays = path.join(run, "plays");
-  var adec = path.join(r, "proc/lgtv-driver/audio/adec.p0");
+  var run = path.join(r, "run/dts25"), hd44 = path.join(r, "4.4");
+  var src = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8");
+  var fns = src.slice(src.indexOf("hd44_reconnect() {"), src.indexOf("hd44_record_plays() {"));
+  assert.ok(fns.includes("hd44_play_tick() {"));
+  exe(path.join(r, "bin/sleep"), "exit 0");
+  // LG's control: reads give the main audio, a write counts one more connection.
+  exe(path.join(r, "bin/amixer"), 'echo "$*" >> "' + r + '/amixer"; [ "$3" = "name=Sndout MainAudio Output" ] || exit 1\n' +
+    'case "$2" in cget) echo "numid=9,iface=MIXER,name=\'Sndout MainAudio Output\'"; echo "  ; type=INTEGER,access=rw------,values=2,min=0,max=12,step=0"; echo "  : values=$(cat "' + r + '/main")" ;;\n' +
+    'cset) [ ! -f "' + r + '/refuse" ] || exit 1; echo 7 > "' + r + '/sys/module/earc_route/parameters/overrides" ;; esac');
+  write(path.join(r, "main"), "1,0\n");
+  write(path.join(hd44, "hbr"), "");
+  write(path.join(r, "proc/lgtv-driver/audio/sndout"),
+    "[SPK] Open=1\n\n[ARC] OutputCodec=Pass-Through\n\n[EARC] Codec_type=5\n\n[OTHER] x=1\n");
+  write(path.join(r, "sys/module/earc_route/parameters/overrides"), "4\n");
+  write(path.join(run, "lgroute.log"), "");
+  return {
+    r: r, hd44: hd44, plays: path.join(run, "plays"),
+    // armed NAME, playing NAME and stopped add the lines dtsddp logs; tick is one check.
+    sh: function (steps) {
+      var res = sh('set -u\nRUN="' + run + '" HD44_DIR="' + hd44 + '" PLAY_SEEN= PLAY_N=0\n' +
+        fns.replace(/\/proc\/lgtv-driver|\/sys\/module/g, function (p) { return r + p; }) +
+        'L="$RUN/lgroute.log"\narmed() { echo "$1 ddp: armed on ADEC0, mode 2" >> "$L"; }\n' +
+        'playing() { echo "$1 ddp: eARC output 2,5,0,0,0 (PLAYING)" >> "$L"; }\n' +
+        'stopped() { echo "t ddp: stopped after 9 groups" >> "$L"; }\ntick() { hd44_play_tick; }\n' + steps,
+        {PATH: path.join(r, "bin") + ":" + process.env.PATH});
+      assert.strictEqual(res.status, 0, res.stderr);
+      assert.strictEqual(res.stderr, "");
+    },
+    writes: function () {
+      var log = path.join(r, "amixer");
+      return fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(function (l) { return / cset /.test(l); }) : [];
+    },
+    play: function (n) { return fs.readFileSync(path.join(run, "plays", ("000" + n).slice(-4) + ".txt"), "utf8"); }
+  };
+}
+test("init_4.4.sh has LG reconnect eARC once per play, after it started and never once it stopped", function () {
+  var tv = playTv();
   try {
-    exe(path.join(r, "bin/sleep"), "exit 0");
-    write(path.join(r, "proc/lgtv-driver/audio/sndout"),
-      "[SPK] Open=1\n\n[ARC] OutputCodec=Pass-Through OutputChannel=2\n\n[EARC] Set_type=2 Codec_type=5\n\n[OTHER] x=1\n");
-    write(adec, "Connect=ATP0\nStart=1\nUserCodec=AC3\nOther=1\n");
-    write(path.join(r, "proc/aaudio/dot_module_connection"), "digraph {\nes_rend -> earc_out\n}\n");
-    write(path.join(r, "sys/module/earc_route/parameters/lease"), "1\n");
-    write(path.join(r, "sys/module/earc_route/parameters/word_holds"), "6\n");
-    write(log, "t0 ddp: armed on ADEC0, mode 2\nt0 ddp: eARC output 2,1,0,0,0 (PLAYING)\n");
-    var script = 'RUN="' + run + '"\n' + playRecorder(r) +
-      'play() { printf "%s ddp: armed on ADEC0, mode 2\\n%s ddp: eARC output 2,5,0,0,0 (PLAYING)\\n" "$1" "$1" >> "' + log + '"; }\n' +
-      'PLAY_SEEN=$(hd44_last_armed) PLAY_N=0\n' +
-      'hd44_play_tick\n' +
-      'play t1; hd44_play_tick; hd44_play_tick\n' +
-      'play t2; echo "t2 ddp: stopped after 0 groups" >> "' + log + '"; hd44_play_tick\n' +
-      'for i in 3 4 5 6 7 8 9 10 11; do play t$i; hd44_play_tick; done\n';
-    var res = sh(script, {PATH: path.join(r, "bin") + ":" + process.env.PATH});
-    assert.strictEqual(res.status, 0, res.stderr);
-    var names = [];
-    for (var n = 3; n <= 10; n++) names.push(("000" + n).slice(-4) + ".graph", ("000" + n).slice(-4) + ".txt");
-    assert.deepStrictEqual(fs.readdirSync(plays).sort(), names.sort(),
-      "the play from before and the stopped one are not saved, and only the last 8 stay");
-    assert.match(fs.readFileSync(path.join(plays, "0010.txt"), "utf8"), new RegExp("^play 10, saved \\d\\d:\\d\\d:\\d\\d: t11 ddp: armed on ADEC0, mode 2\n" +
-      "t11 ddp: eARC output 2,5,0,0,0 \\(PLAYING\\)\n" +
-      "LG's output state: \\[ARC\\] OutputCodec=Pass-Through OutputChannel=2  \\[EARC\\] Set_type=2 Codec_type=5  \n" +
-      "earc_route: lease=1 word_holds=6 \n" +
-      adec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":Connect=ATP0 .*:Start=1 .*:UserCodec=AC3 \n$"));
-    assert.strictEqual(fs.readFileSync(path.join(plays, "0010.graph"), "utf8"), "digraph {\nes_rend -> earc_out\n}\n");
-  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+    tv.sh("tick; armed a; tick");
+    assert.deepStrictEqual(tv.writes(), [], "not before the play starts");
+    tv.sh("playing a; tick; tick; playing a; tick");
+    assert.deepStrictEqual(tv.writes(), ["-c0 cset name=Sndout MainAudio Output 1,0"], "once, not again after a seek");
+    assert.match(tv.play(1), new RegExp("^play 1: a ddp: armed on ADEC0, mode 2\n" +
+      "\\d\\d:\\d\\d:\\d\\d LG's output: \\[ARC\\] OutputCodec=Pass-Through  \\[EARC\\] Codec_type=5  \nearc_route: overrides=4 \n" +
+      "eARC reconnected\n\\d\\d:\\d\\d:\\d\\d LG's output: .*\nearc_route: overrides=7 \n$"));
+    tv.sh("armed b; playing b; stopped; tick");
+    assert.strictEqual(tv.writes().length, 1, "a play that stopped is left alone");
+  } finally { fs.rmSync(tv.r, {recursive: true, force: true}); }
+});
+test("init_4.4.sh leaves eARC alone without Full-rate, on another main audio, and says when LG refuses", function () {
+  var tv = playTv();
+  try {
+    fs.unlinkSync(path.join(tv.hd44, "hbr"));
+    tv.sh("armed a; playing a; tick");
+    assert.match(tv.play(1), /^not reconnected: Full-rate is off$/m);
+    write(path.join(tv.hd44, "hbr"), "");
+    write(path.join(tv.r, "main"), "16,0\n");
+    tv.sh("armed b; playing b; tick");
+    assert.match(tv.play(1), /^not reconnected: LG's main audio is 16,0$/m);
+    assert.deepStrictEqual(tv.writes(), []);
+    write(path.join(tv.r, "main"), "1,0\n");
+    write(path.join(tv.r, "refuse"), "");
+    tv.sh("armed c; playing c; tick");
+    assert.match(tv.play(1), /^LG refused to reconnect eARC$/m);
+  } finally { fs.rmSync(tv.r, {recursive: true, force: true}); }
+});
+test("init_4.4.sh keeps the last 8 plays for the report", function () {
+  var tv = playTv();
+  try {
+    tv.sh("for i in 1 2 3 4 5 6 7 8 9 10; do armed t$i; playing t$i; tick; stopped; done");
+    assert.deepStrictEqual(fs.readdirSync(tv.plays).sort(),
+      ["0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"].map(function (n) { return n + ".txt"; }));
+  } finally { fs.rmSync(tv.r, {recursive: true, force: true}); }
 });
 
 test("init_4.4.sh starts the play recorder on a CX only, and HD44=stop ends it",

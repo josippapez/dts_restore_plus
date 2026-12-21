@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=9"
+echo "report_version=10"
 
 echo
 echo "--- loader / ABI ---"
@@ -361,24 +361,9 @@ for f in /run/dts25/* /run/dtsc1/*; do
     *) echo "$f: $(head -c 200 "$f" 2>/dev/null | tr '\n' ' ')" ;;
   esac
 done
-# Saved by init_4.4.sh on a CX a few seconds into each DTS-HD play, while it played: by the
-# time this runs, the tester has left the film (#86). A graph like the one before is not repeated.
-plays() {
-  prev=
-  for t in /run/dts25/plays/*.txt; do
-    [ -f "$t" ] || continue
-    cat "$t"
-    g=${t%.txt}.graph
-    sum=
-    [ -s "$g" ] && sum=$(md5sum < "$g")
-    if [ -z "$sum" ]; then echo "audio graph: none"
-    elif [ "$sum" = "$prev" ]; then echo "audio graph: same as the play before"
-    else echo "audio graph:"; cat "$g"
-    fi
-    prev=$sum
-  done
-}
-[ -d /run/dts25/plays ] && { echo "plays since the restart, a few seconds in:"; bounded plays; }
+# Saved by init_4.4.sh on a CX while each play ran, before and after it had LG reconnect eARC:
+# by the time this runs, the tester has left the film (#86).
+[ -d /run/dts25/plays ] && { echo "plays since the restart:"; cat /run/dts25/plays/*.txt 2>/dev/null; }
 
 # DTS-HD needs this module, and every refusal so far needed these by hand.
 echo
@@ -496,17 +481,14 @@ bounded arc_state
 echo "bypass chains:"
 bypass_chains() { grep -o -E "(rts|srcbin)_[0-9a-f]+_[0-9a-f]+_out0 -> (srcbin|lipsync)_[0-9a-f]+" /proc/aaudio/dot_module_connection 2>/dev/null; }
 bounded bypass_chains
-# On a CX or C1 (kernel 4.4) the chains above never match. The whole graph shows what feeds
-# eARC: our ES renderer, or LG's MAT encoder on the mixer, a candidate for a CX tester's
-# Denon showing "PCM 5.1" on a first Full-rate play (#86). Capped: reports go in comments.
-audio_graph() {
+# On a CX or C1 (kernel 4.4) the chains above never match, and the graph leaves out the
+# modules that feed eARC (a CX tester's reports, #86), so only LG's output state is printed.
+output_state() {
   case "$(uname -r)" in 4.4.*) ;; *) return 0 ;; esac
-  echo "audio graph:"
-  head -n 150 /proc/aaudio/dot_module_connection 2>/dev/null
   echo "LG's output state:"
   head -n 80 /proc/lgtv-driver/audio/sndout 2>/dev/null
 }
-bounded audio_graph
+bounded output_state
 echo "media players (another app holding audio can block the route; one from before the registry bind has no DTS decoder):"
 # Not ps w: a CX's ps is procps, which lists only its own terminal's processes that way,
 # and the count read 0 in every report (#86). The start time tells a player LG started at

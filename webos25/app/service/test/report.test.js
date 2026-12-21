@@ -181,48 +181,36 @@ test("the full report lists LG's media players with when each started", function
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
-// A CX tester's first Full-rate play reached their Denon as "PCM 5.1": the graph shows which
-// module fed eARC, and the bypass chains printed nothing on a CX (#86).
-test("the full report prints LG's audio graph and output state on a kernel 4.4 TV only", function () {
+// Asked for by a CX tester's Full-rate plays that reached their Denon as "PCM 5.1" (#86).
+test("the full report prints LG's output state on a kernel 4.4 TV only", function () {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
   try {
     var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
-    var fn = src.slice(src.indexOf("audio_graph() {"), src.indexOf("bounded audio_graph"));
-    assert.ok(fn.length > 20 && src.indexOf("bounded audio_graph") !== -1);
-    h.write(path.join(r, "proc/aaudio/dot_module_connection"), "digraph {\nmat_enc -> earc_out\n}\n");
+    var fn = src.slice(src.indexOf("output_state() {"), src.indexOf("bounded output_state"));
+    assert.ok(fn.length > 20 && src.indexOf("bounded output_state") !== -1);
     h.write(path.join(r, "proc/lgtv-driver/audio/sndout"), "[SPK] Open=1\n\n[EARC] Codec_type=5\n");
     var run = function (kernel) {
       h.exe(path.join(r, "bin/uname"), 'echo "' + kernel + '"');
-      var res = h.sh(fn.split("/proc/").join(r + "/proc/") + "audio_graph", {PATH: r + "/bin:" + process.env.PATH});
+      var res = h.sh(fn.split("/proc/").join(r + "/proc/") + "output_state", {PATH: r + "/bin:" + process.env.PATH});
       assert.strictEqual(res.status, 0, res.stderr);
       return res.stdout;
     };
-    assert.strictEqual(run("4.4.84-219.jcl4tvmr.6"),
-      "audio graph:\ndigraph {\nmat_enc -> earc_out\n}\nLG's output state:\n[SPK] Open=1\n\n[EARC] Codec_type=5\n");
+    assert.strictEqual(run("4.4.84-219.jcl4tvmr.6"), "LG's output state:\n[SPK] Open=1\n\n[EARC] Codec_type=5\n");
     assert.strictEqual(run("5.4.250"), "");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
-// The report runs once the tester has left the film, so it prints the plays init_4.4.sh saved
-// while they played (#86). A graph like the one before is said once, so a report fits a comment.
-test("the full report prints the saved plays, each audio graph only when it changed", function () {
+// The report runs once the tester has left the film, so it prints the plays init_4.4.sh saved (#86).
+test("the full report prints the saved plays in order, and nothing on a TV that saves none", function () {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
   try {
-    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
-    var fn = src.slice(src.indexOf("plays() {"), src.indexOf("[ -d /run/dts25/plays ]"));
-    assert.ok(fn.length > 20 && src.includes("bounded plays"));
-    var dir = path.join(r, "run/dts25/plays");
-    h.write(path.join(dir, "0007.txt"), "play 7\n");
-    h.write(path.join(dir, "0007.graph"), "es -> earc\n");
-    h.write(path.join(dir, "0008.txt"), "play 8\n");
-    h.write(path.join(dir, "0008.graph"), "es -> earc\n");
-    h.write(path.join(dir, "0009.txt"), "play 9\n");
-    h.write(path.join(dir, "0009.graph"), "mat -> earc\n");
-    h.write(path.join(dir, "0010.txt"), "play 10\n");
-    h.write(path.join(dir, "0010.graph"), "");
-    var res = h.sh(fn.split("/run/dts25/").join(r + "/run/dts25/") + "plays");
-    assert.strictEqual(res.status, 0, res.stderr);
-    assert.strictEqual(res.stdout, "play 7\naudio graph:\nes -> earc\nplay 8\naudio graph: same as the play before\n" +
-      "play 9\naudio graph:\nmat -> earc\nplay 10\naudio graph: none\n");
+    var line = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8").split("\n")
+      .filter(function (l) { return l.indexOf("[ -d /run/dts25/plays ]") === 0; });
+    assert.strictEqual(line.length, 1);
+    var run = function () { return h.sh(line[0].split("/run/dts25/").join(r + "/")).stdout; };
+    assert.strictEqual(run(), "");
+    h.write(path.join(r, "plays/0010.txt"), "play 10\n");
+    h.write(path.join(r, "plays/0009.txt"), "play 9\n");
+    assert.strictEqual(run(), "plays since the restart:\nplay 9\nplay 10\n");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });

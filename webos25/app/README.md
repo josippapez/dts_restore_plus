@@ -268,8 +268,9 @@ DTS pad from the demuxer, so the fix is library-override-centric.
   registry path is a symlink). LG's own files were never modified.
 - **DTS-HD (test build):** on kernel `4.4.84-219.jcl4tvmr.6` the Sound screen offers the C1's
   DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`). Its Full-rate switch loads the
-  CX's own `earc_route-4.4-cx.ko`: one CX played DTS-HD 96/24 and TrueHD Atmos with it, with
-  dropouts, and the build with the fix for those has only run in QEMU. See the C1 profile below.
+  CX's own `earc_route-4.4-cx.ko`: one CX plays DTS-HD 96/24 and TrueHD Atmos with it.
+  Some plays there started as Dolby or silent, and the fix for those has run on no TV yet. See
+  the C1 profile below.
 - **Decode TrueHD (experimental):** stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
   Once it is registered, Check it works offers the bundled TrueHD sample and nothing else.
@@ -702,7 +703,11 @@ The boot-script side is `restore/init_dts25.sh`.
     turning it on also loads `earc_route-4.4-cx.ko`. On an OLED55CX6LA (04.64.00) with a Denon it
     played DTS-HD 96/24 as DTS-HD and TrueHD Atmos, but sound dropped out mid-file and after some
     starts and track switches; the module now keeps LG's PCM eARC word off the playing stream, a
-    change only QEMU has run. Off removes the marker.
+    change the same CX has since played without dropouts. Some plays there still started as Dolby
+    Surround or silent until a fast-forward or a second start. LG had probably connected eARC before
+    its bitstream renderer was there, so on a CX `init_4.4.sh` now has LG connect it again one to
+    three seconds into each play, by writing `Sndout MainAudio Output` its own value. No TV has run
+    that yet. Off removes the marker.
   - **Test it with your receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
     webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
     times. The report keeps one row per clip. **Report a problem** shows one screen to
@@ -715,8 +720,8 @@ The boot-script side is `restore/init_dts25.sh`.
     `/<token>/report.txt`, and exits after 10 minutes. A new report stops the old server.
     The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
     A report runs only after the film is left, so on a CX with DTS-HD on `init_4.4.sh` saves
-    LG's audio graph, its eARC output state and `earc_route`'s counters 5 seconds into each
-    DTS-HD play, the last 8 in `/run/dts25/plays`, and the report prints them (#86).
+    LG's eARC output state and `earc_route`'s counters while each DTS-HD or TrueHD play runs, the
+    last 8 in `/run/dts25/plays`, and the report prints them (#86).
 - The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD, so
   TrueHD still goes to it and DTS is decoded. Some receivers play DTS-HD without listing it
   (a Samsung HW-Q70T, issue #71), so **My receiver plays DTS-HD anyway** in the receiver card
