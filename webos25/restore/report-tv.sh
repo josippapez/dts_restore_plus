@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=7"
+echo "report_version=8"
 
 echo
 echo "--- loader / ABI ---"
@@ -478,6 +478,17 @@ bounded arc_state
 echo "bypass chains:"
 bypass_chains() { grep -o -E "(rts|srcbin)_[0-9a-f]+_[0-9a-f]+_out0 -> (srcbin|lipsync)_[0-9a-f]+" /proc/aaudio/dot_module_connection 2>/dev/null; }
 bounded bypass_chains
+# On a CX or C1 (kernel 4.4) the chains above never match. The whole graph shows what feeds
+# eARC: our ES renderer, or LG's MAT encoder on the mixer, a candidate for a CX tester's
+# Denon showing "PCM 5.1" on a first Full-rate play (#86). Capped: reports go in comments.
+audio_graph() {
+  case "$(uname -r)" in 4.4.*) ;; *) return 0 ;; esac
+  echo "audio graph:"
+  head -n 150 /proc/aaudio/dot_module_connection 2>/dev/null
+  echo "LG's output state:"
+  head -n 80 /proc/lgtv-driver/audio/sndout 2>/dev/null
+}
+bounded audio_graph
 echo "media players (another app holding audio can block the route; one from before the registry bind has no DTS decoder):"
 # Not ps w: a CX's ps is procps, which lists only its own terminal's processes that way,
 # and the count read 0 in every report (#86). The start time tells a player LG started at

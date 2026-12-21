@@ -180,3 +180,25 @@ test("the full report lists LG's media players with when each started", function
     assert.match(res.stdout, /^now \d{4}-\d\d-\d\d \d\d:\d\d:\d\d, up 300 s\n2491 started 12 s after boot, 288 s ago: \/usr\/sbin\/starfish-media-pipeline -s_pool1 \n$/);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
+
+// A CX tester's first Full-rate play reached their Denon as "PCM 5.1": the graph shows which
+// module fed eARC, and the bypass chains printed nothing on a CX (#86).
+test("the full report prints LG's audio graph and output state on a kernel 4.4 TV only", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  try {
+    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+    var fn = src.slice(src.indexOf("audio_graph() {"), src.indexOf("bounded audio_graph"));
+    assert.ok(fn.length > 20 && src.indexOf("bounded audio_graph") !== -1);
+    h.write(path.join(r, "proc/aaudio/dot_module_connection"), "digraph {\nmat_enc -> earc_out\n}\n");
+    h.write(path.join(r, "proc/lgtv-driver/audio/sndout"), "[SPK] Open=1\n\n[EARC] Codec_type=5\n");
+    var run = function (kernel) {
+      h.exe(path.join(r, "bin/uname"), 'echo "' + kernel + '"');
+      var res = h.sh(fn.split("/proc/").join(r + "/proc/") + "audio_graph", {PATH: r + "/bin:" + process.env.PATH});
+      assert.strictEqual(res.status, 0, res.stderr);
+      return res.stdout;
+    };
+    assert.strictEqual(run("4.4.84-219.jcl4tvmr.6"),
+      "audio graph:\ndigraph {\nmat_enc -> earc_out\n}\nLG's output state:\n[SPK] Open=1\n\n[EARC] Codec_type=5\n");
+    assert.strictEqual(run("5.4.250"), "");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
