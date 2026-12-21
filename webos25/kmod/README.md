@@ -78,7 +78,7 @@ needed; both kernels have PAC on.
 | `platform/` | Per kernel ABI: `linux-5.4-6.12.h` (kprobes), `linux-4.4.h` (raw BRK hooks, webOS 6) |
 | `target/aud-hal/` | webOS 25 (LG aud_hal): `earc_route.c` (audit `mode=0`, session `mode=7`), `earc_decode.h`, `earc_hdmi.h`, `earc_probe.h` (derivations and decisions, shared with the test) |
 | `target/legacy-audio/` | LG's old AUDIO_* driver (C1, W21K; 4.4.84-229), no built-in addresses, built through `earc_route_brk.c`; experimental, ships behind the app's 4.4 DTS-HD opt-in (see [Kernel 4.4](#kernel-44-webos-6)) |
-| `target/legacy-audio-cx/` | The same hooks at the CX's offsets (04.64.00, 4.4.84-219), built as `earc_route-4.4-cx.ko`; loaded only with Full-rate DTS-HD on, its current build QEMU-tested only |
+| `target/legacy-audio-cx/` | The same hooks at the CX's offsets (04.64.00, 4.4.84-219), built as `earc_route-4.4-cx.ko`; loaded only with Full-rate DTS-HD on, run on one CX |
 | `build.sh`, `build.py` | Container build of every generation plus ABI, import and export checks against kernel captures |
 | `earc-route-load.sh` | TV-side loader (root, busybox sh + python3, or python 2.7 on 4.4) |
 | `test/run.sh` | Runs every suite below |
@@ -570,8 +570,8 @@ module calls LG's handler with the kept word, so what plays next gets the word L
 Status: with the build before this hook, an OLED55CX6LA (04.64.00, Denon over eARC, app
 2.109.0) played DTS-HD MA 96/24 as DTS-HD and TrueHD Atmos as TrueHD, but lost sound once
 mid-file (LG wrote the PCM word a fourth time) and sometimes after a start or a track switch
-(#86). The build with the hook has passed the shape check and the QEMU tests on the CX
-capture; no CX has run it.
+(#86). With the hook (app 2.109.1) the same CX played 96/24 for 10 minutes and switched tracks
+several times without losing sound.
 
 ## Building and testing
 

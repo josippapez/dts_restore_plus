@@ -124,7 +124,7 @@ then run by a C1 tester before it is committed. The same `dtsdec` runs on an OLE
 showed DTS-HD. `kmod-out/earc_route-4.4-cx.ko` is the CX's own build of the module, loaded only with
 Full-rate DTS-HD on. Its first build played DTS-HD 96/24 and TrueHD Atmos on that CX, with
 sound dropping out; the committed build, which keeps LG's PCM eARC word off the playing
-stream, has only run in QEMU. The C1's and the CX's builds
+stream, then played there for over 10 minutes and through track switches without that. The C1's and the CX's builds
 share one ABI, so `init_4.4.sh` deletes the other kernel's build before the loader runs.
 
 Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a
