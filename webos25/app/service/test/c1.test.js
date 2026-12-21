@@ -132,9 +132,13 @@ function hd44Stage(t) {
 var HD44_RUN = "sh /var/lib/webosbrew/dts25/4.4/init_4.4.sh </dev/null";
 function hd44Flow() {
   var t = tv("app"), r = t.root, runs = path.join(r, "hd44.runs");
-  var esc = r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  var paths = new RegExp("(?<!" + esc + ")(?:" + TV_PATHS.source + "|/media/developer)", "g");
-  function map(s) { return s.replace(paths, function (p) { return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : r + p; }); }
+  // The root stands in as \0 while mapping: on Linux it is under /tmp/, a TV path itself.
+  var paths = new RegExp("(?<!\0)(?:" + TV_PATHS.source + "|/media/developer)", "g");
+  function map(s) {
+    return s.split(r).join("\0").replace(paths, function (p) {
+      return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : "\0" + p;
+    }).split("\0").join(r);
+  }
   var payload = path.join(r, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload/4.4");
   require("../lib/constants").HD44_FILES.split(" ").forEach(function (f) { write(path.join(payload, f), f); });
   write(path.join(payload, "init_4.4.sh"), '[ -f "' + r + '/var/lib/webosbrew/dts25/4.4/enabled" ] && echo run >> "' + runs + '"\nexit 0\n');
