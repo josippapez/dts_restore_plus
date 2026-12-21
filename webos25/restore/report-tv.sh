@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=8"
+echo "report_version=9"
 
 echo
 echo "--- loader / ABI ---"
@@ -361,6 +361,24 @@ for f in /run/dts25/* /run/dtsc1/*; do
     *) echo "$f: $(head -c 200 "$f" 2>/dev/null | tr '\n' ' ')" ;;
   esac
 done
+# Saved by init_4.4.sh on a CX a few seconds into each DTS-HD play, while it played: by the
+# time this runs, the tester has left the film (#86). A graph like the one before is not repeated.
+plays() {
+  prev=
+  for t in /run/dts25/plays/*.txt; do
+    [ -f "$t" ] || continue
+    cat "$t"
+    g=${t%.txt}.graph
+    sum=
+    [ -s "$g" ] && sum=$(md5sum < "$g")
+    if [ -z "$sum" ]; then echo "audio graph: none"
+    elif [ "$sum" = "$prev" ]; then echo "audio graph: same as the play before"
+    else echo "audio graph:"; cat "$g"
+    fi
+    prev=$sum
+  done
+}
+[ -d /run/dts25/plays ] && { echo "plays since the restart, a few seconds in:"; bounded plays; }
 
 # DTS-HD needs this module, and every refusal so far needed these by hand.
 echo

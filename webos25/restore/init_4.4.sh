@@ -117,11 +117,60 @@ hd44_retire_idle_players() {
   done
 }
 
+# A report runs only once the tester has left the film, so it never shows what LG sent while a
+# play went wrong: a CX tester's first Full-rate plays reached the Denon as PCM or silent while
+# the route log read the same as for a good play (#86). A few seconds into each play, this saves
+# what feeds eARC and how LG set it up, and the report prints the last PLAYS_KEPT. No amixer
+# here: LG's driver has locked up a report at its first amixer read.
+PLAYS=$RUN/plays
+PLAYS_KEPT=8
+hd44_last_armed() { grep ' ddp: armed on ' "$RUN/lgroute.log" 2>/dev/null | tail -n 1; }
+# One check: a new play is saved once LG has set it up, unless it stopped by then.
+hd44_play_tick() {
+  armed=$(hd44_last_armed)
+  [ -n "$armed" ] && [ "$armed" != "$PLAY_SEEN" ] || return 0
+  PLAY_SEEN=$armed
+  sleep 5
+  [ "$(grep -E ' ddp: (armed on|stopped after) ' "$RUN/lgroute.log" 2>/dev/null | tail -n 1)" = "$armed" ] || return 0
+  mkdir -p "$PLAYS" || return 0
+  PLAY_N=$((PLAY_N + 1))
+  f=$PLAYS/$(printf %04d "$PLAY_N")
+  {
+    echo "play $PLAY_N, saved $(date +%T): $armed"
+    grep ' ddp: eARC output ' "$RUN/lgroute.log" 2>/dev/null | tail -n 1
+    echo "LG's output state: $(sed -n '/^\[ARC\]/,/^$/p; /^\[EARC\]/,/^$/p' /proc/lgtv-driver/audio/sndout 2>/dev/null | tr '\n' ' ')"
+    printf 'earc_route: '
+    for p in /sys/module/earc_route/parameters/*; do [ -f "$p" ] && printf '%s=%s ' "${p##*/}" "$(cat "$p" 2>/dev/null)"; done
+    echo
+    grep -H -E '^(Connect|Start|UserCodec)=' /proc/lgtv-driver/audio/adec.p0 /proc/lgtv-driver/audio/adec.p1 2>/dev/null | tr '\n' ' '
+    echo
+  } > "$f.txt"
+  head -n 150 /proc/aaudio/dot_module_connection > "$f.graph" 2>/dev/null
+  f=$PLAYS/$(printf %04d $((PLAY_N - PLAYS_KEPT)))
+  rm -f "$f.txt" "$f.graph"
+}
+hd44_record_plays() {
+  read -r RPID _ < /proc/self/stat
+  echo "$RPID" > "$RUN/recorder.pid"
+  trap 'rm -f "$RUN/recorder.pid"' EXIT
+  trap 'exit 0' INT TERM HUP
+  # The play that is on the log now was before this started. A new recorder numbers on.
+  PLAY_SEEN=$(hd44_last_armed)
+  PLAY_N=$(ls "$PLAYS" 2>/dev/null | sed -n 's/^0*\([0-9][0-9]*\)\.txt$/\1/p' | tail -n 1)
+  PLAY_N=${PLAY_N:-0}
+  while [ -f "$HD44_DIR/enabled" ] && [ ! -e "$RUN/stopping" ]; do
+    sleep 2
+    hd44_play_tick
+  done
+}
+
 hd44_stop() {
   : > "$RUN/stopping" 2>/dev/null
-  P=$(cat "$RUN/watcher.pid" 2>/dev/null)
-  [ -n "$P" ] && kill "$P" 2>/dev/null
-  rm -f "$RUN/sound-output" "$RUN/watcher.pid" "$RUN/sink-ok" "$RUN/ddp-ok" /var/lib/webosbrew/dts25/passthrough \
+  for f in watcher.pid recorder.pid; do
+    P=$(cat "$RUN/$f" 2>/dev/null)
+    [ -n "$P" ] && kill "$P" 2>/dev/null
+  done
+  rm -f "$RUN/sound-output" "$RUN/watcher.pid" "$RUN/recorder.pid" "$RUN/sink-ok" "$RUN/ddp-ok" /var/lib/webosbrew/dts25/passthrough \
     /var/lib/webosbrew/dts25/passthrough-hd
   [ -f /tmp/gstcool.conf ] && sed '/^dtsdec=/d;/^dtsddp=/d;/^truehdddp=/d' /tmp/gstcool.conf > "$RUN/gstcool.conf" \
     && cat "$RUN/gstcool.conf" > /tmp/gstcool.conf; rm -f "$RUN/gstcool.conf"
@@ -139,8 +188,8 @@ if [ "${HD44:-}" = stop ]; then hd44_stop; exit 0; fi
 # The C1 and the CX each have their own earc_route build. Both share one vermagic and the loader
 # takes the one module beside it, so only this kernel's build is staged.
 case "$(uname -r)" in
-  4.4.84-219.jcl4tvmr.6) KO=earc_route-4.4-cx.ko OTHER_KO=earc_route-4.4.ko ;;
-  *) KO=earc_route-4.4.ko OTHER_KO=earc_route-4.4-cx.ko ;;
+  4.4.84-219.jcl4tvmr.6) KO=earc_route-4.4-cx.ko OTHER_KO=earc_route-4.4.ko CX=1 ;;
+  *) KO=earc_route-4.4.ko OTHER_KO=earc_route-4.4-cx.ko CX= ;;
 esac
 if [ -z "${HD44_REFRESHED:-}" ]; then
   APPBASE=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler
@@ -273,6 +322,8 @@ fi
 
 P=$(cat "$RUN/watcher.pid" 2>/dev/null)
 if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch ) </dev/null >/dev/null 2>&1 & fi
+P=$(cat "$RUN/recorder.pid" 2>/dev/null)
+if [ -n "$CX" ] && { [ -z "$P" ] || [ ! -d "/proc/$P" ]; }; then ( hd44_record_plays ) </dev/null >/dev/null 2>&1 & fi
 
 if [ -n "$HD44_KMOD" ] && [ ! -d /sys/module/earc_route ]; then
   OUT=$(sh "$HD44_DIR/earc-route-load.sh" --dts-hd 2>&1 </dev/null)

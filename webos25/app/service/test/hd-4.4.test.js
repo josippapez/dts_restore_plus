@@ -761,3 +761,70 @@ test("init_4.4.sh ranks truehdddp only with ddp-ok, ddp-test != 0 and hbr, and H
     assert.strictEqual(fs.readFileSync(gc, "utf8"), GSTCOOL, "HD44=stop removes truehdddp too");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
+
+// A report runs once the tester has left the film, so a CX tester's bad first Full-rate plays
+// never showed what LG sent to their Denon (#86). The boot script saves each play a few seconds in.
+function playRecorder(r) {
+  var src = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8");
+  var fns = src.slice(src.indexOf("PLAYS=$RUN/plays\n"), src.indexOf("hd44_record_plays() {"));
+  assert.ok(fns.includes("hd44_play_tick() {"));
+  return fns.replace(/\/proc\/lgtv-driver|\/proc\/aaudio|\/sys\/module/g, function (p) { return r + p; });
+}
+test("init_4.4.sh saves each new DTS-HD play a few seconds in, skips one that stopped, keeps the last 8", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-plays-")));
+  var run = path.join(r, "run/dts25"), log = path.join(run, "lgroute.log"), plays = path.join(run, "plays");
+  var adec = path.join(r, "proc/lgtv-driver/audio/adec.p0");
+  try {
+    exe(path.join(r, "bin/sleep"), "exit 0");
+    write(path.join(r, "proc/lgtv-driver/audio/sndout"),
+      "[SPK] Open=1\n\n[ARC] OutputCodec=Pass-Through OutputChannel=2\n\n[EARC] Set_type=2 Codec_type=5\n\n[OTHER] x=1\n");
+    write(adec, "Connect=ATP0\nStart=1\nUserCodec=AC3\nOther=1\n");
+    write(path.join(r, "proc/aaudio/dot_module_connection"), "digraph {\nes_rend -> earc_out\n}\n");
+    write(path.join(r, "sys/module/earc_route/parameters/lease"), "1\n");
+    write(path.join(r, "sys/module/earc_route/parameters/word_holds"), "6\n");
+    write(log, "t0 ddp: armed on ADEC0, mode 2\nt0 ddp: eARC output 2,1,0,0,0 (PLAYING)\n");
+    var script = 'RUN="' + run + '"\n' + playRecorder(r) +
+      'play() { printf "%s ddp: armed on ADEC0, mode 2\\n%s ddp: eARC output 2,5,0,0,0 (PLAYING)\\n" "$1" "$1" >> "' + log + '"; }\n' +
+      'PLAY_SEEN=$(hd44_last_armed) PLAY_N=0\n' +
+      'hd44_play_tick\n' +
+      'play t1; hd44_play_tick; hd44_play_tick\n' +
+      'play t2; echo "t2 ddp: stopped after 0 groups" >> "' + log + '"; hd44_play_tick\n' +
+      'for i in 3 4 5 6 7 8 9 10 11; do play t$i; hd44_play_tick; done\n';
+    var res = sh(script, {PATH: path.join(r, "bin") + ":" + process.env.PATH});
+    assert.strictEqual(res.status, 0, res.stderr);
+    var names = [];
+    for (var n = 3; n <= 10; n++) names.push(("000" + n).slice(-4) + ".graph", ("000" + n).slice(-4) + ".txt");
+    assert.deepStrictEqual(fs.readdirSync(plays).sort(), names.sort(),
+      "the play from before and the stopped one are not saved, and only the last 8 stay");
+    assert.match(fs.readFileSync(path.join(plays, "0010.txt"), "utf8"), new RegExp("^play 10, saved \\d\\d:\\d\\d:\\d\\d: t11 ddp: armed on ADEC0, mode 2\n" +
+      "t11 ddp: eARC output 2,5,0,0,0 \\(PLAYING\\)\n" +
+      "LG's output state: \\[ARC\\] OutputCodec=Pass-Through OutputChannel=2  \\[EARC\\] Set_type=2 Codec_type=5  \n" +
+      "earc_route: lease=1 word_holds=6 \n" +
+      adec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":Connect=ATP0 .*:Start=1 .*:UserCodec=AC3 \n$"));
+    assert.strictEqual(fs.readFileSync(path.join(plays, "0010.graph"), "utf8"), "digraph {\nes_rend -> earc_out\n}\n");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
+test("init_4.4.sh starts the play recorder on a CX only, and HD44=stop ends it",
+    {skip: !fs.existsSync("/proc/self/stat") && "needs Linux /proc"}, function () {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r;
+  var pid = path.join(r, "run/dts25/recorder.pid");
+  var run = function (prefix) {
+    var res = sh((prefix || "") + 'sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    assert.strictEqual(res.status, 0, res.stderr);
+  };
+  var waitFor = function (file) {
+    for (var i = 0; i < 30 && !fs.existsSync(file); i++) spawnSync("sleep", ["0.1"]);
+    return fs.existsSync(file);
+  };
+  try {
+    run();
+    assert.ok(waitFor(path.join(r, "run/dts25/watcher.pid")), "the watcher started, so a recorder would have too");
+    assert.ok(!fs.existsSync(pid), "no recorder on a C1");
+    exe(path.join(tv.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
+    run();
+    assert.ok(waitFor(pid), "a CX starts one");
+    run("HD44=stop ");
+    assert.ok(!fs.existsSync(pid));
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});

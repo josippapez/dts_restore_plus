@@ -202,3 +202,27 @@ test("the full report prints LG's audio graph and output state on a kernel 4.4 T
     assert.strictEqual(run("5.4.250"), "");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
+
+// The report runs once the tester has left the film, so it prints the plays init_4.4.sh saved
+// while they played (#86). A graph like the one before is said once, so a report fits a comment.
+test("the full report prints the saved plays, each audio graph only when it changed", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  try {
+    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+    var fn = src.slice(src.indexOf("plays() {"), src.indexOf("[ -d /run/dts25/plays ]"));
+    assert.ok(fn.length > 20 && src.includes("bounded plays"));
+    var dir = path.join(r, "run/dts25/plays");
+    h.write(path.join(dir, "0007.txt"), "play 7\n");
+    h.write(path.join(dir, "0007.graph"), "es -> earc\n");
+    h.write(path.join(dir, "0008.txt"), "play 8\n");
+    h.write(path.join(dir, "0008.graph"), "es -> earc\n");
+    h.write(path.join(dir, "0009.txt"), "play 9\n");
+    h.write(path.join(dir, "0009.graph"), "mat -> earc\n");
+    h.write(path.join(dir, "0010.txt"), "play 10\n");
+    h.write(path.join(dir, "0010.graph"), "");
+    var res = h.sh(fn.split("/run/dts25/").join(r + "/run/dts25/") + "plays");
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.strictEqual(res.stdout, "play 7\naudio graph:\nes -> earc\nplay 8\naudio graph: same as the play before\n" +
+      "play 9\naudio graph:\nmat -> earc\nplay 10\naudio graph: none\n");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});

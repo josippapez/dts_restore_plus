@@ -714,6 +714,9 @@ The boot-script side is `restore/init_dts25.sh`.
     `/<32 hex token>` (a page with Download, Copy and a link to new issues) and
     `/<token>/report.txt`, and exits after 10 minutes. A new report stops the old server.
     The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
+    A report runs only after the film is left, so on a CX with DTS-HD on `init_4.4.sh` saves
+    LG's audio graph, its eARC output state and `earc_route`'s counters 5 seconds into each
+    DTS-HD play, the last 8 in `/run/dts25/plays`, and the report prints them (#86).
 - The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD, so
   TrueHD still goes to it and DTS is decoded. Some receivers play DTS-HD without listing it
   (a Samsung HW-Q70T, issue #71), so **My receiver plays DTS-HD anyway** in the receiver card
