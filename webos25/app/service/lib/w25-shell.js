@@ -149,6 +149,11 @@ function w25Enable(force) {
     'else',
     '  rm -f "$MYPARSE" || log "WARN: could not remove the previously staged Profile 7 parser"',
     'fi',
+    // Optional CMv4.0 helper and pair fingerprint, staged by rename with P7.
+    'rm -f /run/dts25/cmv40-ready',
+    'for f in libnative_cmv40.so cmv40.sha256; do',
+    '  if [ -f "' + PAYLOAD_W25_DMX + '/$f" ]; then replace_file "' + PAYLOAD_W25_DMX + '/$f" "' + W25_DMX_DEST + '/$f" && log "installed $f" || log "WARN: staging $f failed"; else rm -f "' + W25_DMX_DEST + '/$f"; fi',
+    'done',
     // 2d. Seed first-run audio defaults (only when no config exists yet).
     w25GainConfSeedScript(DTS_GAIN_CONF),
     w25GainConfSeedScript(THD_GAIN_CONF),

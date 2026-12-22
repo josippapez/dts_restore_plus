@@ -193,6 +193,14 @@ function doDvFull(on) {
   }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
 }
 
+function doDvCmv40(mode) {
+  toast("Saving…", "busy");
+  callService("setDvCmv40", { mode: mode }).then(function (res) {
+    toast(res.summary || res.errorText || "Could not change it", res.returnValue ? "ok" : "err");
+    return refreshStatus();
+  }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+}
+
 function doDvHdr10(on) {
   toast(on ? "Turning on…" : "Turning off…", "busy");
   callService("setDvHdr10", { enabled: on }).then(function (res) {

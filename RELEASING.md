@@ -223,6 +223,8 @@ link ffmpeg statically. The only GPL artifacts are the kernel module and its loa
 cd webos25/restore
 ./build.sh          # -> out/libgstdtsdec.so, out/lgroute-control
 ./build-4.4.sh      # -> 4.4-out/libgstdtsdec.so
+# Set CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_LINKER to the relocated webOS SDK gcc.
+./build-native-cmv40.sh "$PWD/demux-out"
 ./build-demux.sh <gstreamer-webos-25 checkout> demux-out
                     # -> demux-out/libgst{isomp4,mpegtsdemux,matroska,mpegpsdemux,videoparsersbad}.so
 ```
@@ -314,7 +316,8 @@ cp -Pf ../restore/truehd-out/libgstlibav.so ../restore/truehd-out/libav*.so* \
        ../restore/truehd-out/libsw*.so*                                 payload/webos25-truehd/
 cp -f  ../restore/demux-out/libgstisomp4.so ../restore/demux-out/libgstmpegtsdemux.so \
        ../restore/demux-out/libgstmatroska.so ../restore/demux-out/libgstmpegpsdemux.so \
-       ../restore/demux-out/libgstvideoparsersbad.so payload/webos25-demux/
+       ../restore/demux-out/libgstvideoparsersbad.so ../restore/demux-out/libnative_cmv40.so \
+       ../restore/demux-out/cmv40.sha256 payload/webos25-demux/
 mkdir -p payload/webos25-hdmi
 cp -f  ../restore/kmod-out/earc_route-5.4.ko ../restore/kmod-out/earc_route-6.12.ko \
        ../kmod/earc-route-load.sh                                     payload/webos25-hdmi/

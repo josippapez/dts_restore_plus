@@ -8,6 +8,7 @@ on:
       - '.github/workflows/build.yml'
       - '.github/scripts/compare-build.py'
       - 'webos25/restore/src/**'
+      - 'webos25/restore/native-cmv40/**'
       - 'webos25/restore/build*.sh'
       - 'webos25/restore/patch-*.py'
       - 'webos25/restore/out/**'
@@ -23,6 +24,7 @@ on:
       - '.github/workflows/build.yml'
       - '.github/scripts/compare-build.py'
       - 'webos25/restore/src/**'
+      - 'webos25/restore/native-cmv40/**'
       - 'webos25/restore/build*.sh'
       - 'webos25/restore/patch-*.py'
       - 'webos25/restore/out/**'
@@ -70,6 +72,27 @@ jobs:
           uname -a
           docker version
 
+      # Exact SDK release and Rust compiler used in the C2 prototype.
+      - name: Prepare CMv4.0 cross toolchain
+        if: matrix.output == 'demux-out'
+        env:
+          SDK_URL: https://github.com/openlgtv/buildroot-nc4/releases/download/2026.11-webos/arm-webos-linux-gnueabi_sdk-buildroot-aarch64.tar.gz
+          SDK_SHA256: fc7cee86b37bb10b0ba649e6d755ed36480fdc24b148c9be4823bb7203eef43a
+          RUST_VERSION: "1.100.1"
+        run: |
+          set -euo pipefail
+          : "${SDK_URL:?Set the pinned arm64 webOS SDK URL}"
+          : "${SDK_SHA256:?Set its SHA256}"
+          : "${RUST_VERSION:?Set the verified Rust toolchain version}"
+          curl --fail --location --proto '=https' "$SDK_URL" -o "$RUNNER_TEMP/webos-sdk.tar.gz"
+          printf '%s  %s\n' "$SDK_SHA256" "$RUNNER_TEMP/webos-sdk.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/webos-sdk"
+          tar -xf "$RUNNER_TEMP/webos-sdk.tar.gz" -C "$RUNNER_TEMP/webos-sdk" --strip-components=1
+          ( cd "$RUNNER_TEMP/webos-sdk" && ./relocate-sdk.sh )
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target armv7-unknown-linux-gnueabi
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_LINKER=$RUNNER_TEMP/webos-sdk/bin/arm-webos-linux-gnueabi-gcc" >> "$GITHUB_ENV"
+
       - name: Build from source
         working-directory: webos25
         run: |
@@ -85,7 +108,10 @@ jobs:
                 -v "$OUT:/out" debian:11-slim \
                 bash -euc 'mkdir -p /build; bash /build-truehd.sh'
               ;;
-            demux-out) bash restore/build-demux.sh "$GITHUB_WORKSPACE/.ci-gstreamer" "$OUT" ;;
+            demux-out)
+              bash restore/build-native-cmv40.sh "$OUT"
+              bash restore/build-demux.sh "$GITHUB_WORKSPACE/.ci-gstreamer" "$OUT"
+              ;;
             ts114-out) bash restore/build-ts114.sh "$RUNNER_TEMP/ts114-src" "$OUT" ;;
             p7-114-out) bash restore/build-p7-114.sh "$RUNNER_TEMP/p7-114-src" "$OUT" ;;
             gst116-out) bash restore/build-gst116.sh ;;

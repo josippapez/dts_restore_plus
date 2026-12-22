@@ -71,6 +71,9 @@ function init() {
   wireSwitch("earcMat", doEarcMat);
   wireSwitch("dvFull", doDvFull);
   wireSwitch("dvHdr10", doDvHdr10);
+  Array.prototype.forEach.call(document.querySelectorAll("[data-cmv40]"), function (el) {
+    el.addEventListener("click", function () { doDvCmv40(el.getAttribute("data-cmv40")); });
+  });
   $("btnRouteLog").addEventListener("click", function () {
     var box = $("routeLog");
     box.hidden = false;

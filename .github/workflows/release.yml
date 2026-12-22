@@ -63,7 +63,7 @@ jobs:
                    switch-out/libgstadecswitch.so edid-out/libedidaudio.so edid-out/libearcdtsx.so \
                    demux-out/libgstisomp4.so demux-out/libgstmpegtsdemux.so \
                    demux-out/libgstmatroska.so demux-out/libgstmpegpsdemux.so \
-                   demux-out/libgstvideoparsersbad.so \
+                   demux-out/libgstvideoparsersbad.so demux-out/libnative_cmv40.so demux-out/cmv40.sha256 \
                    gst116-out/libgstdtsdec.so gst116-out/libgsttruehddec.so \
                    gst114-out/libgsttruehddec.so \
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
@@ -72,6 +72,7 @@ jobs:
                    4.4-out/libgstdtsdec.so; do
             [ -f "$f" ] || { echo "MISSING committed binary: $f"; exit 1; }
           done
+          ( cd demux-out && sha256sum -c cmv40.sha256 )
           echo "all prebuilt binaries present"
 
       - name: Verify the boot script's three copies are in sync
@@ -142,7 +143,8 @@ jobs:
           cp -Pf ../restore/truehd-out/libav*.so* ../restore/truehd-out/libsw*.so* payload/webos25-truehd/
           cp -f  ../restore/demux-out/libgstisomp4.so ../restore/demux-out/libgstmpegtsdemux.so \
                  ../restore/demux-out/libgstmatroska.so ../restore/demux-out/libgstmpegpsdemux.so \
-                 ../restore/demux-out/libgstvideoparsersbad.so \
+                 ../restore/demux-out/libgstvideoparsersbad.so ../restore/demux-out/libnative_cmv40.so \
+                 ../restore/demux-out/cmv40.sha256 \
                  payload/webos25-demux/
           # earc_route for both kernel generations, used by HDMI and app DTS-HD passthrough.
           mkdir -p payload/webos25-hdmi

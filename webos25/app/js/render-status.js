@@ -189,6 +189,14 @@ function renderStatus(s) {
   $("cardDvFull").hidden = !dvFull.show;
   setSwitch("dvFull", dvFull.checked, !dvFull.show);
   setSwitchState("sDvFull", dvFull.text, dvFull.cls);
+  var cmv40 = V.dvCmv40View(s);
+  $("cardDvCmv40").hidden = !cmv40.show;
+  $("sDvCmv40").textContent = cmv40.text;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-cmv40]"), function (el) {
+    var mode = el.getAttribute("data-cmv40");
+    el.setAttribute("aria-checked", String(mode === cmv40.mode));
+    el.disabled = !cmv40.ready && mode !== "off";
+  });
   // Dolby Vision MKVs as HDR10: the opt-in marker our MKV reader checks per stream (issue #104).
   var dvHdr10 = V.dvHdr10View(s);
   $("cardDvHdr10").hidden = !dvHdr10.show;

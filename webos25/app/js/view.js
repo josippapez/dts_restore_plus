@@ -348,6 +348,20 @@
     };
   }
 
+  /** Saved mode is distinct from parser readiness; no live-stream claim. */
+  function dvCmv40View(s) {
+    var mode = ["all", "no-l2"].indexOf(s.dvCmv40Mode) >= 0 ? s.dvCmv40Mode : "off";
+    var ready = s.dvCmv40Ready === true && s.p7DolbyVision === true &&
+      (s.payloadStaleFiles || []).indexOf("libgstvideoparsersbad.so") < 0 &&
+      (s.payloadStaleFiles || []).indexOf("libnative_cmv40.so") < 0 &&
+      (s.payloadStaleFiles || []).indexOf("cmv40.sha256") < 0 &&
+      (s.payloadMissingFiles || []).indexOf("libnative_cmv40.so") < 0 &&
+      (s.payloadMissingFiles || []).indexOf("cmv40.sha256") < 0;
+    return { show: kind(s) === "w25" && (ready || mode !== "off"),
+      mode: mode, ready: ready,
+      text: ready ? "Applies from the next video." : "Verified CMv4.0 parser not in use." };
+  }
+
   /** More settings: Dolby Vision MKVs as HDR10. Shown where our MKV reader is bound, and
    * while it is on so it can be turned off again. Right after an app update, until Apply,
    * the staged reader is still the old one, which ignores the flag. */
@@ -809,6 +823,7 @@
     appDtsView: appDtsView,
     volumeView: volumeView,
     dvL5FullView: dvL5FullView,
+    dvCmv40View: dvCmv40View,
     dvHdr10View: dvHdr10View,
     isWebos26: isWebos26,
     DISPLAY: DISPLAY,

@@ -1,0 +1,1 @@
+libdovi (dolby_vision 3.3.2, MIT, https://github.com/quietvoid/dovi_tool) and its dependencies statically linked into libnative_cmv40.so. Exact versions: webos25/restore/native-cmv40/Cargo.lock.

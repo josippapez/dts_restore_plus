@@ -82,6 +82,8 @@ var W25_MULTICH_FLAG = W25_DEST + "/multich";
 /* The Dolby Vision parser rewrites every L5 active area to the full frame, and also takes
  * profile 8, for streams that start while this exists (dovi-rpu-normalize.h). */
 var W25_DV_L5_FULL_FLAG = W25_DEST + "/dv-l5-full";
+var W25_DV_CMV40_FLAG = W25_DEST + "/dv-cmv40";
+var W25_DV_CMV40_READY = "/run/dts25/cmv40-ready";
 /* Our MKV reader leaves the Dolby Vision caps fields off profile 7 and 8.1 tracks that
  * start while this exists, so LG plays their HDR10 base layer (build-demux.sh, issue #104). */
 var W25_DV_HDR10_FLAG = W25_DEST + "/dv-hdr10";
@@ -198,6 +200,45 @@ function w25DvL5FullSteps(on) {
   ].join("\n");
 }
 
+/* A verified CMv4 parser/helper pair must be staged by the boot/apply gate.
+ * This command never stages binaries, mounts anything, or restarts a service. */
+function w25DvCmv40StatusSteps() {
+  return [
+    'M=off; F=' + W25_DV_CMV40_FLAG,
+    'if [ -f "$F" ] && [ ! -L "$F" ]; then',
+    '  case "$(stat -c %u:%a:%s "$F" 2>/dev/null)" in',
+    '    0:644:4) [ "$(cat "$F")" != all ] || M=all ;;',
+    '    0:644:6) [ "$(cat "$F")" != no-l2 ] || M=no-l2 ;;',
+    '  esac',
+    'fi',
+    'echo "DV_CMV40=$M"',
+    'echo "DV_CMV40_READY=$([ -f ' + W25_DV_CMV40_READY + ' ] && [ ! -L ' + W25_DV_CMV40_READY + ' ] && [ -f ' + W25_P7_DV + ' ] && echo 1 || echo 0)"'
+  ].join("\n");
+}
+
+function w25DvCmv40Steps(mode) {
+  if (["off", "all", "no-l2"].indexOf(mode) < 0) throw new Error("Invalid CMv4.0 mode");
+  var steps = ["set -eu", "F=" + W25_DV_CMV40_FLAG, "D=" + W25_DEST];
+  if (mode === "off") {
+    steps.push('if [ -d "$D" ] && [ ! -L "$D" ] && [ "$(stat -c %u "$D")" = 0 ]; then rm -f "$F"; fi');
+  } else {
+    steps.push(
+      '[ -f ' + W25_DV_CMV40_READY + ' ] && [ ! -L ' + W25_DV_CMV40_READY + ' ] && [ -f ' + W25_P7_DV + ' ] || { echo "ERROR=Verified CMv4.0 parser not active"; exit 0; }',
+      '[ -d "$D" ] && [ ! -L "$D" ] && [ "$(stat -c %u "$D")" = 0 ] || { echo "ERROR=Settings directory unavailable"; exit 0; }',
+      'case "$(stat -c %a "$D")" in 700|750|755) ;; *) echo "ERROR=Unsafe settings directory"; exit 0 ;; esac',
+      '[ ! -L "$F" ] && { [ ! -e "$F" ] || [ -f "$F" ]; } || { echo "ERROR=Unsafe settings file"; exit 0; }',
+      'umask 077',
+      'T=$(mktemp "$D/.dv-cmv40.XXXXXX")',
+      "trap 'rm -f \"$T\"' EXIT",
+      mode === "all" ? 'printf "all\n" > "$T"' : 'printf "no-l2\n" > "$T"',
+      'chmod 644 "$T"',
+      'mv -f "$T" "$F"'
+    );
+  }
+  steps.push(w25DvCmv40StatusSteps(), "exit 0");
+  return steps.join("\n");
+}
+
 /* Read by our MKV reader when a stream starts, like dv-l5-full by the parser. */
 function w25DvHdr10Steps(on) {
   return ["set -u",
@@ -264,6 +305,8 @@ module.exports = {
   w25PassthroughSteps: w25PassthroughSteps,
   w25MultichSteps: w25MultichSteps,
   w25DvL5FullSteps: w25DvL5FullSteps,
+  w25DvCmv40Steps: w25DvCmv40Steps,
+  w25DvCmv40StatusSteps: w25DvCmv40StatusSteps,
   w25DvHdr10Steps: w25DvHdr10Steps,
   w25RxPlaysDtshdSteps: w25RxPlaysDtshdSteps,
   w25MultichOutput: w25MultichOutput,

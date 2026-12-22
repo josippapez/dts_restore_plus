@@ -349,6 +349,8 @@ var DETECT_PROBE = [
   "w25_pd_cmp \"" + PAYLOAD_W25_DMX + "/libgstmatroska.so\" \"" + W25_DMX_DEST + "/libgstmatroska.so\" libgstmatroska.so",
   "w25_pd_cmp \"" + PAYLOAD_W25_DMX + "/libgstmpegpsdemux.so\" \"" + W25_DMX_DEST + "/libgstmpegpsdemux.so\" libgstmpegpsdemux.so",
   "w25_pd_cmp \"" + PAYLOAD_W25_DMX + "/libgstvideoparsersbad.so\" \"" + W25_DMX_DEST + "/libgstvideoparsersbad.so\" libgstvideoparsersbad.so",
+  "w25_pd_cmp \"" + PAYLOAD_W25_DMX + "/libnative_cmv40.so\" \"" + W25_DMX_DEST + "/libnative_cmv40.so\" libnative_cmv40.so",
+  "w25_pd_cmp \"" + PAYLOAD_W25_DMX + "/cmv40.sha256\" \"" + W25_DMX_DEST + "/cmv40.sha256\" cmv40.sha256",
   "# The ffmpeg libs move as a set with libgstlibav.so, so one representative is",
   "# enough to detect a TrueHD payload swap without hashing a dozen files.",
   "w25_pd_cmp \"" + PAYLOAD_W25_THD + "/libavcodec.so.58\" \"" + W25_THD_LIBS + "/libavcodec.so.58\" libavcodec.so.58",
@@ -531,6 +533,7 @@ function payloadStaleness(profile, kv) {
   var out = {
     payloadStale: false,
     payloadStaleFiles: drift,
+    payloadMissingFiles: missing,
     payloadStaleReason: ""
   };
   // Nothing staged at all => this TV was never enabled (or was uninstalled).
@@ -550,20 +553,20 @@ function payloadStaleness(profile, kv) {
   if (drift.length && missing.length) {
     out.payloadStale = true;
     out.payloadStaleReason = "The staged payload differs from this app build (" + drift.join(", ") +
-      ") and is missing " + missing.join(", ") + ". Press Enable to re-stage it.";
+      ") and is missing " + missing.join(", ") + ". Press Apply (or Turn on) to re-stage it.";
     return out;
   }
   if (drift.length) {
     out.payloadStale = true;
     out.payloadStaleReason = "This app build ships newer " + drift.join(", ") +
-      " than the copy staged on this TV. Press Enable to re-stage it.";
+      " than the copy staged on this TV. Press Apply (or Turn on) to re-stage it.";
     return out;
   }
   if (missing.length) {
     out.payloadStale = true;
     out.payloadStaleReason = "This app build ships " + missing.join(", ") +
-      (missing.length > 1 ? ", which are not staged on this TV. Press Enable to stage them."
-                          : ", which is not staged on this TV. Press Enable to stage it.");
+      (missing.length > 1 ? ", which are not staged on this TV. Press Apply (or Turn on) to stage them."
+                          : ", which is not staged on this TV. Press Apply (or Turn on) to stage it.");
     return out;
   }
   out.payloadStaleReason = "The staged payload matches this app build.";
@@ -576,6 +579,7 @@ function addPayloadFields(res, p) {
   res.payloadStale = p.payloadStale;
   res.payloadStaleReason = p.payloadStaleReason;
   res.payloadStaleFiles = p.payloadStaleFiles;
+  res.payloadMissingFiles = p.payloadMissingFiles;
   return res;
 }
 

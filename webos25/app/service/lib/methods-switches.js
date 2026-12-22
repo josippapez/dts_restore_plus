@@ -31,6 +31,7 @@ var w25HdReason = require("./w25-optin").w25HdReason;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
 var w25MultichOutput = require("./w25-optin").w25MultichOutput;
 var w25DvL5FullSteps = require("./w25-optin").w25DvL5FullSteps;
+var w25DvCmv40Steps = require("./w25-optin").w25DvCmv40Steps;
 var w25DvHdr10Steps = require("./w25-optin").w25DvHdr10Steps;
 var w25MultichSteps = require("./w25-optin").w25MultichSteps;
 var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
@@ -274,6 +275,33 @@ service.register("setDvL5Full", function (message) {
         summary: !want ? "Full-frame Dolby Vision off, from the next video."
           : kv.P7DV === "1" ? "Full-frame Dolby Vision on, from the next video."
           : "Full-frame Dolby Vision on. It starts once the Dolby Vision parser is in use, after the next restart." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setDvCmv40: {mode:"off"|"all"|"no-l2"}; no free-form shell text. */
+service.register("setDvCmv40", function (message) {
+  var mode = message.payload && message.payload.mode;
+  if (["off", "all", "no-l2"].indexOf(mode) < 0) {
+    message.respond({ returnValue: false, errorText: "Invalid CMv4.0 mode." });
+    return;
+  }
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, supported: false,
+        errorText: "CMv4.0 append requires the compatible Dolby Vision parser." });
+      return;
+    }
+    return rootExec(w25DvCmv40Steps(mode)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.DV_CMV40 !== mode || (mode !== "off" && kv.DV_CMV40_READY !== "1")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("dv-cmv40", d.profile, mode, "ready=" + (kv.DV_CMV40_READY || ""));
+      message.respond({ returnValue: true, mode: mode, summary: "Saved. Applies from the next video." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

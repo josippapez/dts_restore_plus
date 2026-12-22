@@ -25,6 +25,9 @@ CTX=$(mktemp -d)
 SNAPSHOT=20250601T000000Z   # last debian snapshot with armel in bullseye/main
 
 mkdir -p "$OUT" "$CTX/src"
+# The Rust helper uses the webOS SDK, not the Debian GStreamer build sysroot.
+[ -s "$OUT/libnative_cmv40.so" ] || { echo "Build libnative_cmv40.so with build-native-cmv40.sh first" >&2; exit 1; }
+rm -f "$OUT/cmv40.sha256"
 for p in gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad; do
   rsync -a "$MONOREPO/subprojects/$p" "$CTX/src/"
 done
@@ -259,6 +262,7 @@ echo "=== DV7 MP4 patch OK (P7 -> Dolby Vision in qtdemux) ==="
 
 # Normalize the RPU in the shared HEVC parser after the demuxer has set P7 caps.
 python3 "$(dirname "$0")/patch-p7-rpu-state.py" "$CTX/src"
+python3 "$(dirname "$0")/patch-cmv40.py" "$CTX/src"
 
 # Minimal patch for an LG meson bug: gst-libs/gst/mpdclient/meson.build uses
 # gstmpdclient/pkg_name outside the "if xml2_dep.found()" guard, which breaks
@@ -389,4 +393,11 @@ EOF
 
 docker build --build-arg SNAPSHOT=$SNAPSHOT -t demux-armel "$CTX"
 docker run --rm -v "$CTX/src":/src:ro -v "$OUT":/out demux-armel /build-inside.sh
+( cd "$OUT"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum libgstvideoparsersbad.so libnative_cmv40.so
+  else
+    shasum -a 256 libgstvideoparsersbad.so libnative_cmv40.so
+  fi
+) > "$OUT/cmv40.sha256"
 echo "Artifacts in $OUT"
