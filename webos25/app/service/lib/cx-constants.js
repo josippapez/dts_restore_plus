@@ -47,7 +47,9 @@ var C1_PT_RUN       = "/run/dtsc1";
 var C1_DOVIP7       = CX_STATE + "/dovip7";
 var C1_DOVIP7_RANK  = "130";
 var C1_RPU_LIB      = "/usr/lib/librpu_m.so";
-var C1_RPU_SHA256   = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3";
+// A shell case pattern: webOS 6.4.0, then 6.5.3 (03.53.45, #107).
+var C1_RPU_SHA256   = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|" +
+                      "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2";
 var C2_STATE       = "/var/lib/webosbrew/dtsenabler/c2";
 var C2_GST         = C2_STATE + "/gst";
 var C2_OWNER       = C2_STATE + "/owner";

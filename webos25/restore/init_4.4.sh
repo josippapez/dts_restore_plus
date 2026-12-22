@@ -37,12 +37,14 @@ REG_LIVE=${BAKED_GST_REGISTRY:-${GST_REGISTRY_1_0:-}}
 # directories, so it is named too, or turning DTS-HD on would take TrueHD away.
 THD116=/var/lib/webosbrew/dtsenabler/cx/truehd116
 [ -f "$THD116/libgsttruehddec.so" ] || THD116=
-# The C1's Dolby Vision P7 wrapper, gated on verified librpu_m.so SHA-256.
+# The C1's Dolby Vision P7 wrapper, gated on verified librpu_m.so SHA-256: webOS 6.4.0 and
+# 6.5.3 (03.53.45, #107).
 DOVIP7=/var/lib/webosbrew/dtsenabler/cx/dovip7
 RPU_SHA=$(sha256sum /usr/lib/librpu_m.so 2>/dev/null)
-if [ ! -f "$DOVIP7/libgstdovip7.so" ] || [ "${RPU_SHA%% *}" != 2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3 ]; then
-  DOVIP7=
-fi
+case "${RPU_SHA%% *}" in
+  2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2) [ -f "$DOVIP7/libgstdovip7.so" ] || DOVIP7= ;;
+  *) DOVIP7= ;;
+esac
 
 # hd44_known SHA LIST: SHA is one of the space-separated LIST.
 hd44_known() { [ -n "$1" ] && case " $2 " in *" $1 "*) true ;; *) false ;; esac; }

@@ -65,13 +65,14 @@ PT_RUN=/run/dtsc1
 # In a directory of its own, so it is scanned with or without the dtsdec above.
 THD116=""
 [ -f "$PAYLOAD_DIR/truehd116/libgsttruehddec.so" ] && THD116="$PAYLOAD_DIR/truehd116"
-# webOS 6 Dolby Vision Profile 7 wrapper: gated on verified librpu_m.so SHA-256.
+# webOS 6 Dolby Vision Profile 7 wrapper: gated on verified librpu_m.so SHA-256, a C1's
+# webOS 6.4.0 and 6.5.3 (03.53.45, #107).
 P7_DV=/run/dts25/p7-dv
 DOVIP7=""
 if [ -f "$PAYLOAD_DIR/dovip7/libgstdovip7.so" ]; then
   rpu_sha=$(sha256sum /usr/lib/librpu_m.so 2>/dev/null)
   case "${rpu_sha%% *}" in
-    2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3) DOVIP7="$PAYLOAD_DIR/dovip7" ;;
+    2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2) DOVIP7="$PAYLOAD_DIR/dovip7" ;;
     *) log "P7 parser skipped: unrecognized librpu_m.so (${rpu_sha%% *})" ;;
   esac
 fi

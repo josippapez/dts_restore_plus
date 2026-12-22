@@ -913,19 +913,23 @@ test("setC1TrueHd runs on the C1 and CX profiles only", function () {
   ]);
 });
 
+// webOS 6.4.0, then 6.5.3 (firmware 03.53.45, #107).
 var C1_RPU_SHA = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3";
+var C1_RPU_SHAS = [C1_RPU_SHA, "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2"];
 
 Object.keys(SCRIPTS).forEach(function (kind) {
   test(kind + " boot script: C1 dovip7parse is scanned, ranked and creates p7-dv only on verified librpu_m.so", function () {
-    var t = tv(kind);
-    try {
-      t.stage();
-      t.stageDoviP7(C1_RPU_SHA);
-      t.run({GST_PLUGIN_PATH: "/lg/extra"});
-      assert.equal(t.read("inspect.path"), t.gst116 + ":" + t.dovip7 + ":/lg/extra\n");
-      assert.equal(t.read("run/dts25/p7-dv"), "");
-      assert.match(t.read("tmp/gstcool.conf"), /^dovip7parse=130$/m);
-    } finally { t.done(); }
+    C1_RPU_SHAS.forEach(function (sha) {
+      var t = tv(kind);
+      try {
+        t.stage();
+        t.stageDoviP7(sha);
+        t.run({GST_PLUGIN_PATH: "/lg/extra"});
+        assert.equal(t.read("inspect.path"), t.gst116 + ":" + t.dovip7 + ":/lg/extra\n", sha);
+        assert.equal(t.read("run/dts25/p7-dv"), "", sha);
+        assert.match(t.read("tmp/gstcool.conf"), /^dovip7parse=130$/m, sha);
+      } finally { t.done(); }
+    });
   });
 
   test(kind + " boot script: C1 dovip7parse stays off when librpu_m.so hash does not match", function () {
