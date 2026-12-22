@@ -66,6 +66,7 @@ jobs:
                    demux-out/libgstvideoparsersbad.so \
                    gst116-out/libgstdtsdec.so gst116-out/libgsttruehddec.so \
                    gst114-out/libgsttruehddec.so \
+                   gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
                    kmod-out/earc_route-5.4.ko kmod-out/earc_route-4.4.ko kmod-out/earc_route-4.4-cx.ko \
                    4.4-out/libgstdtsdec.so; do
@@ -162,7 +163,7 @@ jobs:
           for f in libgstdtsdec.so libgsttruehddec.so libgstdovip7.so libgstmatroska.so; do
             [ -s "payload/c1/$f" ] || { echo "MISSING C1 payload: $f"; exit 1; }
           done
-          # CX-only GStreamer 1.14.4 truehddec. Kept OUT of payload/cx because that
+          # GStreamer 1.14.4 truehddec, for the CX and the C2 profile. Kept OUT of payload/cx because that
           # directory is shared with the C2 profile, and out of payload/c1 because
           # the C1 runs GStreamer 1.16.
           mkdir -p payload/cx-truehd
@@ -175,6 +176,12 @@ jobs:
           mkdir -p payload/c2-ts
           cp -f ../restore/ts114-out/libgstmpegtsdemux.so payload/c2-ts/
           [ -s "payload/c2-ts/libgstmpegtsdemux.so" ] || { echo "MISSING C2 TS payload"; exit 1; }
+          # C2-only GStreamer 1.18 decoders with 5.1 PCM output, EXPERIMENTAL and off by default.
+          mkdir -p payload/c2-51
+          cp -f ../restore/gst118-out/libgstdtsdec51.so ../restore/gst118-out/libgsttruehddec51.so payload/c2-51/
+          for f in libgstdtsdec51.so libgsttruehddec51.so; do
+            [ -s "payload/c2-51/$f" ] || { echo "MISSING C2 5.1 payload: $f"; exit 1; }
+          done
           # Kernel 4.4 (webOS 6) DTS-HD, EXPERIMENTAL and off by default: staged on the TV only
           # when the user turns it on (setHd44Passthrough).
           mkdir -p payload/4.4
@@ -206,7 +213,7 @@ jobs:
           # ipkUrl is a bare filename: repogen urljoin()s it against manifestUrl,
           # so it resolves to the same release the manifest is hosted in.
           cat > webos25/app/dist/io.github.josippapez.dtsenabler.manifest.json <<EOF
-          {"id":"io.github.josippapez.dtsenabler","version":"$VER","type":"web","title":"DTS Enabler","appDescription":"Restores DTS and Dolby TrueHD sound on rooted LG TVs with webOS 25 or 26 firmware, in MKV, MP4, TS and M2TS. Also restores DTS on OLED A1, C1 and G1 (webOS 6) and OLED CX (webOS 5), with TrueHD as an experimental switch. On OLED C2, G2 and CS with webOS 22 to 24 firmware it offers experimental DTS, on exact firmware only. Needs root and the Homebrew Channel.","iconUri":"https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/assets/icon160.png","sourceUrl":"https://github.com/josippapez/dts_restore_plus","rootRequired":true,"ipkUrl":"$IPK_NAME","ipkSize":$SIZE,"ipkHash":{"sha256":"$SHA"}}
+          {"id":"io.github.josippapez.dtsenabler","version":"$VER","type":"web","title":"DTS Enabler","appDescription":"Restores DTS and Dolby TrueHD sound on rooted LG TVs with webOS 25 or 26 firmware, in MKV, MP4, TS and M2TS. Also restores DTS on OLED A1, C1 and G1 (webOS 6) and OLED CX (webOS 5), with TrueHD as an experimental switch. On OLED C2, G2 and CS with webOS 22 to 24 firmware it offers experimental DTS, on exact firmware only, with TrueHD and 5.1 to an eARC receiver as experimental switches not tested on a TV yet. Needs root and the Homebrew Channel.","iconUri":"https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/assets/icon160.png","sourceUrl":"https://github.com/josippapez/dts_restore_plus","rootRequired":true,"ipkUrl":"$IPK_NAME","ipkSize":$SIZE,"ipkHash":{"sha256":"$SHA"}}
           EOF
           cat webos25/app/dist/io.github.josippapez.dtsenabler.manifest.json
 
@@ -225,8 +232,8 @@ jobs:
             ${{ steps.changelog.outputs.log }}
 
             ## What it does
-            DTS and Dolby TrueHD for rooted LG TVs: webOS 25 and 26 firmware, OLED A1/C1/G1 and
-            OLED CX. [Which TVs](https://github.com/josippapez/dts_restore_plus#which-tvs) lists
+            DTS and Dolby TrueHD for rooted LG TVs: webOS 25 and 26 firmware, OLED A1/C1/G1,
+            OLED CX, and OLED C2/G2/CS on webOS 22 to 24. [Which TVs](https://github.com/josippapez/dts_restore_plus#which-tvs) lists
             what each one gets and what has been tested.
 
             **On webOS 25 and 26 firmware:**

@@ -17,7 +17,8 @@ description: |
   - **OLED A1, C1 and G1** (webOS 6): DTS. TrueHD is an experimental switch
   - **OLED CX** (webOS 5): DTS. TrueHD is an experimental switch
   - **OLED C2, G2 and CS** on webOS 22 to 24 firmware: experimental DTS, on exact
-    firmware only
+    firmware only. TrueHD and 5.1 to an eARC receiver are experimental switches, not tested on
+    a TV yet
 
   [Which TVs](https://github.com/josippapez/dts_restore_plus#which-tvs) lists what each one
   gets and what has been tested. A TV nobody has tested is refused, or needs a second press

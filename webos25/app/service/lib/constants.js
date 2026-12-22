@@ -28,7 +28,8 @@ var PAYLOAD_W25_KMOD = APP_INSTALL + "/payload/webos25-hdmi";    // earc_route-5
 var W25_KMOD_DEST = "/var/lib/webosbrew/dts25/hdmi";
 var PAYLOAD_CX      = APP_INSTALL + "/payload/cx";               // CX demuxer/libav .so set
 var PAYLOAD_C1      = APP_INSTALL + "/payload/c1";               // GStreamer 1.16 dtsdec (C1 only)
-var PAYLOAD_CX_THD  = APP_INSTALL + "/payload/cx-truehd";        // GStreamer 1.14.4 truehddec (CX only; payload/cx is shared with C2)
+var PAYLOAD_C2_51   = APP_INSTALL + "/payload/c2-51";             // GStreamer 1.18 dtsdec51 and truehddec51 (C2/G2/CS)
+var PAYLOAD_CX_THD  = APP_INSTALL + "/payload/cx-truehd";        // GStreamer 1.14.4 truehddec (CX, and C2/G2/CS)
 // C2-only, deliberately NOT in payload/cx: that directory is shared with the
 // cx-armv7-gst114 profile, and adding a TS demuxer there would change CX behaviour.
 var PAYLOAD_C2_TS   = APP_INSTALL + "/payload/c2-ts";            // LG 1.14.4 TS demuxer (C2 only)
@@ -143,6 +144,9 @@ var W25_GC_AWK = [
 /* The service directory (package.json and report-server.js live there); this file is one level down. */
 var SERVICE_DIR = require("path").join(__dirname, "..");
 
+/* Reads LG's sound output once into $S, for example "external_arc passThrough". */
+var READ_SOUND_OUTPUT = 'R=$(timeout 3 luna-send -n 1 -w 3000 luna://com.webos.settingsservice/getSystemSettings \'{"category":"sound","keys":["soundOutput","soundOutputDigital"]}\' </dev/null 2>/dev/null); O=$(echo "$R" | sed -n \'s/.*"soundOutput" *: *"\\([^"]*\\)".*/\\1/p\'); D=$(echo "$R" | sed -n \'s/.*"soundOutputDigital" *: *"\\([^"]*\\)".*/\\1/p\'); [ -n "$O" ] && [ -n "$D" ] && S="$O $D"';
+
 module.exports = {
   PKG_ID: PKG_ID,
   HBC_EXEC: HBC_EXEC,
@@ -156,6 +160,8 @@ module.exports = {
   W25_KMOD_DEST: W25_KMOD_DEST,
   PAYLOAD_CX: PAYLOAD_CX,
   PAYLOAD_C1: PAYLOAD_C1,
+  PAYLOAD_C2_51: PAYLOAD_C2_51,
+  READ_SOUND_OUTPUT: READ_SOUND_OUTPUT,
   PAYLOAD_CX_THD: PAYLOAD_CX_THD,
   PAYLOAD_C2_TS: PAYLOAD_C2_TS,
   PAYLOAD_TESTS: PAYLOAD_TESTS,

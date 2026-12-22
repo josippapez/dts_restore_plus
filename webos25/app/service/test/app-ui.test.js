@@ -394,7 +394,7 @@ test("the DTS tile warns about noise on webOS 26 only", async function () {
   }
 });
 
-test("5.1 PCM is a switch in the receiver card on webOS 25 only", async function () {
+test("5.1 PCM is a switch on webOS 25, and on a C2 that can do it", async function () {
   var off = (await render(fx("w25-c5"))).els;
   assert.strictEqual(off.rxMultichRow.hidden, false);
   assert.strictEqual(off.multich.attrs["aria-checked"], "false");
@@ -403,6 +403,12 @@ test("5.1 PCM is a switch in the receiver card on webOS 25 only", async function
   assert.strictEqual(on.multich.attrs["aria-checked"], "true");
   assert.strictEqual(on.sMultich.textContent, "On");
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxMultichRow.hidden, true);
+  assert.strictEqual((await render(fx("c2"))).els.rxMultichRow.hidden, true);
+  var c2 = await render(Object.assign(fx("c2"), { active: true, hookInstalled: true, multichAvailable: true }));
+  assert.strictEqual(c2.els.rxMultichRow.hidden, false);
+  assert.match(c2.els.sMultichDesc.textContent, /Not tested on a TV yet\.$/);
+  await click(c2, "multich");
+  assert.deepStrictEqual(serviceCalls(c2), ['setMultich {"enabled":true}']);
 });
 
 test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by default, calls the service", async function () {

@@ -234,6 +234,16 @@ service.register("status", function (message) {
         base.containersActive = hook && allBinds;
         base.active = hook && kv.INIT === "exact" && owned && kv.BASELINE === "1" && kv.RECOVERY !== "1" && allBinds;
         base.recovery = kv.RECOVERY === "1";
+        // Both switches refresh the install, which only this verdict allows (c2Switch).
+        var canRefresh = !!c && c.verdict === "forced";
+        base.c1TrueHdAvailable = canRefresh && (kv.THD_OK === "1" || kv.THD_FLAG === "1");
+        base.c1TrueHdRequested = kv.THD_FLAG === "1";
+        base.c1TrueHdReady = kv.THD_REG === "1";
+        base.multichAvailable = canRefresh && (kv.MC_OK === "1" || kv.MC_FLAG === "1");
+        base.multichRequested = kv.MC_FLAG === "1";
+        base.multichReady = kv.MC_REG === "1";
+        base.multichToReceiver = base.multichReady && w25MultichOutput(kv.SOUND_OUT);
+        base.soundOutputNow = kv.SOUND_OUT || "";
         base.ownershipRefusal = kv.INSPECT !== "1" ? (kv.REASON || "ambiguous C2 ownership") : "";
         base.verified = false;
         message.respond(base);
@@ -281,7 +291,7 @@ service.register("test", function (message) {
         // demuxer is bound, so an unbound TV yields just mp4 and the UI keeps
         // showing "-" for the containers it was never given.
         var results = {};
-        var files = {mp4: "DTS-in-mp4.mp4", ts: "DTS-HD-MA-5.1.ts", m2ts: "DTS-HD-MA-5.1.m2ts"};
+        var files = {mp4: "DTS-in-mp4.mp4", ts: "DTS-HD-MA-5.1.ts", m2ts: "DTS-HD-MA-5.1.m2ts", truehd: "TrueHD-5.1.mkv"};
         Object.keys(files).forEach(function (k) {
           if (!kv[k]) return;
           var parts = String(kv[k]).split(":");

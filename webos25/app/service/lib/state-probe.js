@@ -9,6 +9,7 @@ var HD44_CX_KERNEL = require("./constants").HD44_CX_KERNEL;
 var HD44_DIR = require("./constants").HD44_DIR;
 var HD44_TRY_FLAG = require("./constants").HD44_TRY_FLAG;
 var PAYLOAD_44 = require("./constants").PAYLOAD_44;
+var READ_SOUND_OUTPUT = require("./constants").READ_SOUND_OUTPUT;
 var W25_CFG_LIVE = require("./constants").W25_CFG_LIVE;
 var W25_DEST = require("./constants").W25_DEST;
 var W25_DMX_DEST = require("./constants").W25_DMX_DEST;
@@ -88,7 +89,7 @@ function w25StatusProbe() {
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
     // PT_OUT is empty while the watcher is off: read the output once, as the watcher does but without subscribing.
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); S=; [ -n "$P" ] && [ -d /proc/$P ] && S=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)',
-    'if [ -z "$S" ]; then R=$(timeout 3 luna-send -n 1 -w 3000 luna://com.webos.settingsservice/getSystemSettings \'{"category":"sound","keys":["soundOutput","soundOutputDigital"]}\' </dev/null 2>/dev/null); O=$(echo "$R" | sed -n \'s/.*"soundOutput" *: *"\\([^"]*\\)".*/\\1/p\'); D=$(echo "$R" | sed -n \'s/.*"soundOutputDigital" *: *"\\([^"]*\\)".*/\\1/p\'); [ -n "$O" ] && [ -n "$D" ] && S="$O $D"; fi; echo "SOUND_OUT=$S"',
+    'if [ -z "$S" ]; then ' + READ_SOUND_OUTPUT + '; fi; echo "SOUND_OUT=$S"',
     // The same hash the watcher checks at start, which only runs while passthrough is on.
     'SINK_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null)',
     'echo "PT_SINK_OK=$(w25_pt_sink_verified "${SINK_SHA%% *}" && echo 1 || echo 0)"',

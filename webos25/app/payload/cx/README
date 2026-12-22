@@ -36,7 +36,8 @@ The profiles share only these immutable package files:
 
 All four files must be present in the package. C2 binds libgstisomp4_1_8.so only
 when that stock target exists. On firmware 13.30.5x it binds the demuxers only and
-keeps LG's own decoder. TS and M2TS come from payload/c2-ts/. C2 has no TrueHD.
+keeps LG's own decoder. TS and M2TS come from payload/c2-ts/, the optional TrueHD
+decoder from payload/cx-truehd/, the optional 5.1 decoders from payload/c2-51/.
 
 WARNING: applying these 1.14 libraries to an unmatched target can break media
 playback. The service refuses every identity/version/hash mismatch, every

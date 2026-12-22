@@ -96,6 +96,7 @@ function renderReceiver(s) {
   $("rxMultichRow").hidden = !r.multich.show;
   if (r.multich.show) {
     setSwitch("multich", r.multich.checked, r.multich.disabled || receiverBusy);
+    $("sMultichDesc").textContent = r.multich.desc;
     setSwitchState("sMultich", r.multich.text, r.multich.cls, r.multich.note);
   }
   $("rxPlaysDtshdRow").hidden = !r.rxPlaysDtshd.show;

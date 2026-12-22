@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=11"
+echo "report_version=12"
 
 echo
 echo "--- loader / ABI ---"
@@ -235,6 +235,12 @@ grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
 for f in passthrough passthrough-hd try-untested-sink multich rx-plays-dtshd appdts.enabled dv-l5-full dv-hdr10 earc-mat; do
   [ -e "$D/$f" ] && echo "optin_$f=on" || echo "optin_$f=off"
 done
+for f in truehd multich; do
+  [ -e "/var/lib/webosbrew/dtsenabler/c2/$f.on" ] && echo "optin_c2_$f=on" || echo "optin_c2_$f=off"
+done
+echo "C2 decoders: $(ls /var/lib/webosbrew/dtsenabler/c2/decoders 2>/dev/null | tr '\n' ' ')"
+echo "C2 5.1 log:"
+tail -n 40 /run/dtsc2/51.log 2>/dev/null
 sound_output() {
   luna-send -n 1 -w 3000 luna://com.webos.settingsservice/getSystemSettings \
     '{"category":"sound","keys":["soundOutput","soundOutputDigital"]}' </dev/null 2>/dev/null \

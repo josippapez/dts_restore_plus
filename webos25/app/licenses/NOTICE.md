@@ -56,9 +56,10 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | `payload/cx/libgstmatroska.so`, `libgstisomp4.so`, `libgstisomp4_1_8.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt files inherited from [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore), LG GStreamer 1.14.4 gst-plugins-good; DTS demux restored, with the inherited Matroska Dolby Vision changes |
 | `payload/cx/libgstlibav.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt file inherited from `lgstreamer/dts_restore`, LG GStreamer 1.14.4 gst-libav; dca decode with the inherited forced stereo-integer downmix |
 | `payload/cx-truehd/libgsttruehddec.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | the same `gsttruehddec116.c` built against LG's GStreamer 1.14.4 headers, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst114.sh` |
+| `payload/c2-51/libgstdtsdec51.so`, `libgsttruehddec51.so` (CLI: `gst118-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst118/gstpcm51dec.c`, built twice, with FFmpeg's `dca`, `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst118.sh` |
 | `payload/c2-ts/libgstmpegtsdemux.so` (CLI: `ts114-out/`) | LGPL-2.1-or-later | LG GStreamer 1.14.4 gst-plugins-bad, unpatched; built by `restore/build-ts114.sh` |
 
-Every `libgstdtsdec.so` and `libgsttruehddec.so` here contains a statically linked copy of FFmpeg
+Every `libgstdtsdec.so`, `libgsttruehddec.so`, `libgstdtsdec51.so` and `libgsttruehddec51.so` here contains a statically linked copy of FFmpeg
 (LGPL-2.1-or-later). As LGPL-2.1 section 6 requires, the complete source of the plugin and of
 FFmpeg, and the script that builds and links them, are available under the offer below, so you can
 modify FFmpeg and relink the plugin.

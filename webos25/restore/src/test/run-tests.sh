@@ -491,5 +491,14 @@ else
 fi
 
 echo
+echo "=== 19. C2 decoders with 5.1 PCM output: dtsdec51 and truehddec51 (Linux, GStreamer, FFmpeg) ==="
+if [ "$(uname -s)" = Linux ] && command -v ffmpeg >/dev/null \
+    && pkg-config --exists gstreamer-audio-1.0 gstreamer-base-1.0 libavformat libavcodec libavutil 2>/dev/null; then
+  sh "$HERE/run-pcm51.sh"
+else
+  echo "skip  Linux, GStreamer, ffmpeg and FFmpeg development files required"
+fi
+
+echo
 echo "=== ALL CHECKS PASSED ==="
 exit 0

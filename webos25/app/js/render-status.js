@@ -161,8 +161,7 @@ function renderStatus(s) {
   var canTsTest = canW25Test || (canTest && !!s.tsBound);
   $("btnPlayTs").disabled = !canTsTest;
   $("btnPlayM2ts").disabled = !canTsTest;
-  // TrueHD is webOS-25 only: the C2/G2 payload ships no TrueHD decoder at all.
-  $("btnPlayTrueHd").disabled = !(canW25Test || thdSample);
+  $("btnPlayTrueHd").disabled = !V.canPlayThd(s);
   // Where the TrueHD sample is all this TV can play, the rest is left out rather than greyed.
   ["tSelfTestText", "tSelfTestRow", "sampleMp4", "sampleTs", "sampleM2ts", "tRtruehd"].forEach(function (id) {
     $(id).hidden = !canTest;

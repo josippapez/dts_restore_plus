@@ -43,8 +43,10 @@ webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16
                               installer and C1 app profile)
                              libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
                               experimental opt-in, off by default)
-webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14.4 TrueHD/MLP decoder, CX:
-                              experimental opt-in, off by default)
+webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14.4 TrueHD/MLP decoder, CX
+                              and C2/G2/CS: experimental opt-in, off by default)
+webos25/restore/gst118-out/  libgstdtsdec51.so, libgsttruehddec51.so (GStreamer 1.18 decoders with 5.1 PCM output,
+                              C2/G2/CS: experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
 webos25/restore/4.4-out/     libgstdtsdec.so                     (kernel 4.4 build: webOS 6 C1/G1 and the CX)
 ```
@@ -61,14 +63,15 @@ Never edit a generated `payload/**` binary.
   `gstdtsdec.c`, `gstdtsdec.h`, `dtsdec-track.h` (the DTS patch);
   `lgroute.c`, `lgroute.h`, `lgroute-graph.h` (linked into `libgstdtsdec.so`);
   `lgroute-control.c`, `lgroute-control.h` (linked into `libgstdtsdec.so` and
-  `libgstadecswitch.so`, and built alone as `out/lgroute-control`).
+  `libgstadecswitch.so`, and built alone as `out/lgroute-control`; both `gst118-out/` files link
+  `lgroute-control.c` too).
   `4.4-out/libgstdtsdec.so` is built from `gstdtsdec.c`, `lgroute-control.c` and most of these
   headers too, so rebuild it with `build-4.4.sh` when they change;
   `gstadecswitch.c`, `gstadecswitch.h`; `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
   `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
-  `gst114-out/`, see below)
+  `gst114-out/`, see below); `gst118/gstpcm51dec.c` (both files in `gst118-out/`, see below)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
 - the TrueHD/AC-3 tsdemux patch in `webos25/restore/patch-hdmv-truehd-ac3.py`
@@ -78,7 +81,7 @@ Never edit a generated `payload/**` binary.
   `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`, and
   `webos25/restore/src/gstdovip7.c`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -109,11 +112,19 @@ the build on any symbol newer than 2.28. Its BUILD-REPORT.txt holds the ABI repo
 tests (matroskademux 1.14.4 into truehddec, bit-exact against the same reference mix
 minus its first 640 frames: LG's 1.14.4 matroskademux drops an audio block that comes before the
 first video key frame, and TrueHD needs the next major sync, so a CX loses the first 13 ms). It goes
-into `payload/cx-truehd/` (not `payload/cx`, which the C2 profile shares). The app offers the
+into `payload/cx-truehd/` (not `payload/cx`, which the C2 profile shares). The
+[C2/G2/CS profile](webos25/app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in) has the same
+switch and uses this file unchanged. No TV of that profile has run it. The app offers the
 switch only after the status probe passes on the TV, and `install.sh --truehd` runs the same
 check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM 2.0 on a Denon
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
+
+**The C2/G2/CS 5.1 decoders are an opt-in no TV has run.** `gst118-out/libgstdtsdec51.so` and
+`libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. Its QEMU
+tests cover the stereo output on a 1.18.4 core, bit-exact against FFmpeg. The 5.1 output, its
+timing and the fall back to stereo are tested on the host by `src/test/run-pcm51.sh`, against a
+stand-in for LG's sink. Neither shows what a receiver plays.
 
 **The kernel 4.4 DTS-HD binaries run on testers' C1 and CX TVs, not on the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4*.ko` go into `payload/4.4/` with
@@ -312,6 +323,9 @@ cp -f  ../../gst/libgstlibav.so ../../gst/libgstisomp4.so \
        ../../gst/libgstmatroska.so ../../gst/libgstisomp4_1_8.so          payload/cx/
 mkdir -p payload/c2-ts
 cp -f  ../restore/ts114-out/libgstmpegtsdemux.so                       payload/c2-ts/
+mkdir -p payload/c2-51
+cp -f  ../restore/gst118-out/libgstdtsdec51.so \
+       ../restore/gst118-out/libgsttruehddec51.so                     payload/c2-51/
 mkdir -p payload/c1
 cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/gst116-out/libgsttruehddec.so \

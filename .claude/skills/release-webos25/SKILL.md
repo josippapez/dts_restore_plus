@@ -62,7 +62,7 @@ rebuild — but still cut a release so the assets carry the change.
    needs.
    ```sh
    for i in demux-armel ts114-armel dts-gst116-build dts-kmod-native earc-fw \
-     dts25-dtsdec-build dts25-dtsdec-4.4-build dts25-gst114-armel dts25-p7-114-armel \
+     dts25-dtsdec-build dts25-dtsdec-4.4-build dts25-gst114-armel dts25-gst118-armel dts25-p7-114-armel \
      dts25-ddp-test dts25-host-tests-legacy dts25-host-tests-modern; do
      docker image rm "$i" >/dev/null 2>&1 || true
    done

@@ -71,6 +71,9 @@ what the app's **DTS** choice sends undecoded.
 LG plays 8 channels as 5.1. On the CS, every speaker played with a 5.1 track, but the side
 surrounds were silent with 7.1. `adecswitch` therefore folds the sides into the rears.
 
+A C2, G2 or CS before webOS 25 needs the same two things, with the LFE before the centre:
+[how our decoders do it there](DESIGN-C2-MULTICHANNEL.md).
+
 ## "Can we just re-enable the TV's native DTS, or port a C4's?" — no, settled
 
 Asked because the 2024 sets (C4/G4/M4/T4) keep full native DTS while the 2025 sets

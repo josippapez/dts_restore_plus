@@ -55,7 +55,7 @@
   function outputOf(s) {
     s = s || {};
     if ((kind(s) === "c1" || kind(s) === "cx") && s.hd44Requested) return s.hd44Output || "";
-    return s.passthroughOutput || "";
+    return s.passthroughOutput || (kind(s) === "c2" && s.soundOutputNow) || "";
   }
 
   function splitOutput(out) {
@@ -120,7 +120,9 @@
     if (k === "c2") {
       return [
         row("DTS on the TV", "warn", "Experimental. Works on a CS. No C2 or G2 owner has reported yet"),
-        row("DTS to a receiver", "no", "Not available on this TV yet")
+        row("DTS to a receiver", "no", "Not available on this TV yet"),
+        row("TrueHD on the TV", "warn", "Not tested on a TV yet"),
+        row("5.1 PCM to a receiver", "warn", "Not tested on a TV yet")
       ];
     }
     if (k === "native") return [row("DTS on the TV", "ok", "Built into this TV. Nothing to turn on")];
@@ -304,10 +306,14 @@
   }
 
   function multichView(s) {
+    var c2 = kind(s) === "c2";
+    if (c2 ? !s.multichAvailable : kind(s) !== "w25") return { show: false };
     return lock({
       show: true,
       checked: s.multichRequested === true,
+      desc: "Needs eARC. 7.1 is mixed down to 5.1." + (c2 ? " Not tested on a TV yet." : ""),
       text: !s.multichRequested ? "Off"
+        : c2 && !s.multichReady ? "On, not registered yet. Use Restart TV in More settings."
         : s.multichToReceiver ? "On"
         : "On, waiting for an eARC receiver with Digital Sound Output on Auto or Pass Through",
       cls: s.multichRequested ? (s.multichToReceiver ? "ok" : "warn") : null
@@ -374,13 +380,13 @@
       : "");
   }
 
-  /** The TrueHD decoder switch of a C1 or CX, with DTS enabled. */
+  /** The TrueHD decoder switch of a C1, CX or C2/G2/CS, with DTS enabled. */
   function c1TrueHdView(s) {
     if (!s.c1TrueHdAvailable || !s.hookInstalled) return { show: false };
     return {
       show: true,
       checked: s.c1TrueHdRequested === true,
-      desc: kind(s) === "cx" ? "Plays TrueHD as stereo. Works on a CX." : "Plays TrueHD as stereo. Not tested yet.",
+      desc: "Plays TrueHD as stereo. " + (kind(s) === "cx" ? "Works on a CX." : kind(s) === "c2" ? "Not tested on a TV yet." : "Not tested yet."),
       text: !s.c1TrueHdRequested ? "Off" : s.c1TrueHdReady ? "On" : "On, not registered yet. Use Restart TV in More settings.",
       cls: s.c1TrueHdRequested ? (s.c1TrueHdReady ? "ok" : "warn") : null
     };
@@ -538,10 +544,10 @@
       listen: listening(s),
       now: nowLine(s, ch),
       notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
-      multich: k === "w25" ? multichView(s) : { show: false },
+      multich: multichView(s),
       rxPlaysDtshd: rxPlaysDtshdView(s),
       hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },
-      c1TrueHd: k === "c1" || k === "cx" ? c1TrueHdView(s) : { show: false },
+      c1TrueHd: c1TrueHdView(s),
       routeLog: k === "w25",
       details: detailRows(s),
       // The test plays DTS and TrueHD clips, which nothing of ours decodes or sends while it is off.
@@ -636,13 +642,15 @@
   function codecsFor(s) { return kind(s) === "w25" ? CODECS : CODECS.slice(0, 1); }
   /** A C1 or CX with Decode TrueHD registered: the TrueHD sample is the only clip it plays. */
   function thdSampleOnly(s) { return (kind(s) === "c1" || kind(s) === "cx") && s.c1TrueHdReady === true; }
+  /** Can this TV play the TrueHD sample: webOS 25, or a set with Decode TrueHD registered. */
+  function canPlayThd(s) { return s.profile === W25 || s.c1TrueHdReady === true; }
   function codecOf(id) { return id === "truehd" ? CODECS[1] : CODECS[0]; }
 
   function choiceLabel(s, ch) {
     var k = kind(s);
     var base = ch === "dtshd" ? (k === "w25" ? "DTS-HD and TrueHD to the receiver" : "DTS-HD to the receiver")
       : ch === "dts" ? "DTS to the receiver" : "Nothing. The TV decodes it";
-    return k === "w25" && s.multichRequested ? base + ", decoded sound as 5.1 PCM" : base;
+    return s.multichRequested ? base + ", decoded sound as 5.1 PCM" : base;
   }
 
   /** What the guided test checks, for the pill at the top of its screen. where: rx or tv, as in listening(). */
@@ -794,6 +802,7 @@
     reportText: reportText,
     codecsFor: codecsFor,
     thdSampleOnly: thdSampleOnly,
+    canPlayThd: canPlayThd,
     dtsxText: dtsxText,
     dtsxView: dtsxView,
     earcMatView: earcMatView,

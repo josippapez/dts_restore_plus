@@ -466,7 +466,12 @@ package metadata. They do not establish that the executable module is identical,
 licensed for either product, reachable at runtime, or functional on the CS/C2. The
 factory, caps, rank, and six-channel capability entry are likewise static declarations.
 
-**What decides whether DTS plays is still unknown.** On this firmware a C3 sent DTS from MP4 and
+**For MKV, another project names what stops DTS.**
+[webos-lghd](https://github.com/File48/webos-lghd) reports that on a C2 with `23.25.55` LG's stock
+`matroskademux` hands DTS out as `audio/x-unknown, codec-id=A_DTS`. LG's `dts_audiodec` doesn't
+accept that, so MKV DTS is silent without our demuxer.
+
+**What decides it for MP4 and TS is still unknown.** On this firmware a C3 sent DTS from MP4 and
 TS to a receiver without the app (issue #68). For the CS in issue #1, playback before the app was
 not recorded. On webOS 23 (`13.30.56`), DTS did not play on a CS9 until its owner replaced the
 demuxers, and then LG's decoder played it (issue #37). Nobody has reported trying the demuxers

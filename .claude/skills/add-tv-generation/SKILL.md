@@ -115,8 +115,8 @@ Model on the closest existing script rather than writing a new one:
 - `webos25/restore/build-demux.sh` — demuxers, meson, `debian:11-slim`, armel
 - `webos25/restore/build-truehd.sh` — a `libgstlibav.so` with its own shared ffmpeg libraries
 - `webos25/restore/build.sh` — a decoder with ffmpeg linked in statically (webOS 25)
-- `webos25/restore/build-gst116.sh`, `build-gst114.sh` — the same for GStreamer 1.16 (C1) and
-  1.14.4 (CX)
+- `webos25/restore/build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh` — the same for
+  GStreamer 1.16 (C1), 1.14.4 (CX) and 1.18 (C2/G2/CS)
 - `webos25/restore/build-4.4.sh` — the webOS 6 DTS-HD decoder
 - `webos25/restore/build-ts114.sh` — a 1.14.4 tree built for an older ABI
 

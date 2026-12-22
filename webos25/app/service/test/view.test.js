@@ -111,6 +111,24 @@ test("a receiver without DTS-HD: DTS-HD stays picked and the card says DTS is de
   assert.deepStrictEqual([r.multich.show, r.multich.checked, r.multich.text], [true, true, "On"]);
 });
 
+test("a C2 shows Decode TrueHD and 5.1 only where the service offers them", function () {
+  var s = with_(fx("c2"), { active: true, hookInstalled: true, soundOutputNow: "external_arc auto" });
+  assert.deepStrictEqual([V.receiver(s).c1TrueHd.show, V.receiver(s).multich.show, V.canPlayThd(s)], [false, false, false]);
+
+  var offered = with_(s, { c1TrueHdAvailable: true, multichAvailable: true });
+  var r = V.receiver(offered);
+  assert.deepStrictEqual([r.c1TrueHd.text, r.c1TrueHd.desc], ["Off", "Plays TrueHD as stereo. Not tested on a TV yet."]);
+  assert.deepStrictEqual([r.multich.text, r.multich.checked, r.multich.disabled, r.multich.desc],
+    ["Off", false, false, "Needs eARC. 7.1 is mixed down to 5.1. Not tested on a TV yet."]);
+
+  function multich(extra) { var m = V.receiver(with_(offered, extra)).multich; return [m.checked, m.text, m.cls]; }
+  assert.deepStrictEqual(multich({ multichRequested: true }), [true, "On, not registered yet. Use Restart TV in More settings.", "warn"]);
+  assert.deepStrictEqual(multich({ multichRequested: true, multichReady: true }),
+    [true, "On, waiting for an eARC receiver with Digital Sound Output on Auto or Pass Through", "warn"]);
+  assert.deepStrictEqual(multich({ multichRequested: true, multichReady: true, multichToReceiver: true }), [true, "On", "ok"]);
+  assert.strictEqual(V.canPlayThd(with_(offered, { c1TrueHdReady: true })), true);
+});
+
 test("DTS-HD is greyed out with the reason when it cannot work", function () {
   var base = with_(fx("w25-c5"), { passthroughRequested: true });
   var cases = [

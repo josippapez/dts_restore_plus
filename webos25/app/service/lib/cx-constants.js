@@ -60,6 +60,13 @@ var C2_ENV_CONF    = C2_STATE + "/env.conf";
 var C2_HOOK_SOURCE = C2_STATE + "/hook.sh";
 var C2_GSTCOOL_SRC = C2_STATE + "/gstcool.conf";
 var C2_REGISTRY_SRC = C2_STATE + "/registry.arm.bin";
+/* Our own decoders on a C2, G2 or CS: the markers of the switches that turn them on (Decode
+ * TrueHD, and 5.1 when the TV decodes), and a folder that holds only them, because the registry
+ * scan reads that folder whole. */
+var C2_DEC         = C2_STATE + "/decoders";
+var C2_THD_FLAG    = C2_STATE + "/truehd.on";
+var C2_MC_FLAG     = C2_STATE + "/multich.on";
+var C2_RUN         = "/run/dtsc2";   // where the 5.1 decoders write 51.log
 var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
 /* Accepted C2/G2 stock artifact SETS. Each entry is one exact firmware -- the gate
  * stays exact-match; this is a list of known sets, NOT a loosened check.
@@ -147,6 +154,10 @@ module.exports = {
   C2_HOOK_SOURCE: C2_HOOK_SOURCE,
   C2_GSTCOOL_SRC: C2_GSTCOOL_SRC,
   C2_REGISTRY_SRC: C2_REGISTRY_SRC,
+  C2_DEC: C2_DEC,
+  C2_THD_FLAG: C2_THD_FLAG,
+  C2_MC_FLAG: C2_MC_FLAG,
+  C2_RUN: C2_RUN,
   C2_HOOK: C2_HOOK,
   C2_EXPECTED_SETS: C2_EXPECTED_SETS,
   C2_NATIVE_SETS: C2_NATIVE_SETS,

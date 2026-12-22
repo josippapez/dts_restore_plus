@@ -185,8 +185,8 @@ the same reason the gate-version nag never rewrites the script by itself.
 
 For OLED C2, G2 and CS TVs before webOS 25, and the `75UR91006LA` class, which has the
 same plugins. It is app-only: the root installer and the webOS 25 CLI don't use it. It
-reuses the legacy files in `payload/cx/` and adds a TS demuxer from `payload/c2-ts/`, with
-its own state, boot hook and recovery.
+reuses the legacy files in `payload/cx/` and adds a TS demuxer from `payload/c2-ts/` and two
+optional sets of decoders, with its own state, boot hook and recovery.
 
 **What has been tested:**
 
@@ -223,10 +223,36 @@ Details:
   for a guarded teardown.
 - **Disable and Uninstall** still work if the TV's identity changes after the install. They
   remove only mounts and files the app owns.
-- **Not included:** TrueHD, make-up gain, DRC, A/B compare and sending DTS to a receiver.
+- **Decode TrueHD** (experimental, off by default) is under **More settings**, the same switch
+  a CX has. It plays TrueHD in MKV as stereo. TrueHD in TS, M2TS or MP4 doesn't play. It uses
+  the CX's decoder file unchanged, `payload/cx-truehd/libgsttruehddec.so` (built into
+  `webos25/restore/gst114-out/`).
+- **5.1 when the TV decodes** (experimental, off by default) is under **More settings**,
+  **Receiver extras**. Decoded DTS, and TrueHD with **Decode TrueHD** on, goes to an eARC receiver
+  as 5.1 PCM. 7.1 is mixed down to 5.1. It uses two decoders of our own, `payload/c2-51/`
+  (built into `webos25/restore/gst118-out/`), which replace the stereo ones while it is on.
+  [How it works](../docs/DESIGN-C2-MULTICHANNEL.md).
+  - Digital Sound Output has to be on Auto or Pass Through, not PCM.
+  - Without an eARC receiver, or when the TV keeps the receiver on stereo, the decoders mix to
+    stereo. DTS is then quieter than with the switch off, by about 7 dB in an offline test.
+  - They log to `/run/dtsc2/51.log`, which **Make the full report** includes.
+- **Both switches** appear once DTS is on, and only if the TV's own GStreamer can load the
+  decoder (for 5.1, also only if LG's sound output has the multichannel setting). The choices
+  are the markers `truehd.on` and `multich.on` in `/var/lib/webosbrew/dtsenabler/c2`, and the
+  decoders are staged in `decoders/` there. If one can't load or breaks the plugin registry, it is
+  dropped and DTS keeps working. **Turn off** keeps the choices, **Remove from TV** deletes them.
+  Turn both off before you install an app version older than 2.110.0, which refuses to remove a
+  setup that has these files.
+  - **Not tested on a TV yet.** Both ran offline on the real `23.25.55` (webOS 24) system files
+    under QEMU: install, switches on, reboot, playback through LG's `decodebin`, switches off
+    and uninstall. They haven't run against `13.30.5x` or `04.40.93` system files.
+  - Another project, [webos-lghd](https://github.com/File48/webos-lghd), plays TrueHD and sends
+    5.1 PCM on an `OLED55C24LA` with `23.25.55`.
+- **Not included:** make-up gain, DRC, A/B compare and sending DTS or TrueHD itself to a receiver.
 - **Self-test:** decodes the MP4 sample, and the TS and M2TS samples when the TS demuxer is
-  bound. On the `native` set it checks only that the demuxers hand out DTS. It doesn't prove
-  what comes out of the speakers.
+  bound. With **Decode TrueHD** registered it also decodes the TrueHD sample. It uses the
+  decoders LG's player would pick. On the `native` set with 5.1 off, the DTS part checks only
+  that the demuxers hand out DTS. The self-test doesn't prove what comes out of the speakers.
 
 How the evidence was gathered: [firmware evidence](../docs/FIRMWARE-COMPATIBILITY.md) and
 [the TS demuxer](../docs/DESIGN-C2-TS-DEMUX.md).
@@ -255,6 +281,7 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 - **Decode TrueHD** (experimental) stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
   Once it is registered, Check it works offers the bundled TrueHD sample and nothing else.
+  The [C2/G2/CS profile](#webos22-o22-gst118-c2-g2-and-cs-opt-in) uses the same file.
 - **Uninstall:** disable + `rm -rf /var/lib/webosbrew/dtsenabler/cx`.
 
 ## Features and opt-ins (webOS 25)
@@ -508,7 +535,7 @@ service for all root work.
 | Profile | TVs | What it does | Tested |
 |---|---|---|---|
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
-| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present | Three CS sets play DTS. No C2 or G2 yet ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
+| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes | Three CS sets play DTS. No C2 or G2 yet. No TV has run the experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs |
 | `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. No TV has run Decode TrueHD. A G1 is untested |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | Nothing. LG's own decoder is there, and the app says so | Not needed |
@@ -622,7 +649,8 @@ The boot-script side is `restore/init_dts25.sh`.
   webOS 25. It writes the `multich` flag and starts the sound-output watcher, whatever the
   receiver choice. While the output is ARC/eARC with Digital Sound Output on Pass Through or
   Auto, `adecswitch` sends decoded 5.1 and 7.1 as multichannel PCM instead of LG's stereo
-  copy. 7.1 is mixed down to 5.1.
+  copy. 7.1 is mixed down to 5.1. A C2, G2 or CS before webOS 25 has
+  [its own version](#webos22-o22-gst118-c2-g2-and-cs-opt-in).
 - **Show receiver log**: prints the last 80 lines of `/run/dts25/lgroute.log`, for
   testers without SSH.
 - **Try anyway (risky)**: on the home card, only for an untested TV the service says can be

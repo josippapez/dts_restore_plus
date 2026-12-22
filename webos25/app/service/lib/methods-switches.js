@@ -5,11 +5,14 @@
 
 var HBC_REBOOT = require("./constants").HBC_REBOOT;
 var PROFILE_C1 = require("./constants").PROFILE_C1;
+var PROFILE_C2 = require("./constants").PROFILE_C2;
 var PROFILE_CX = require("./constants").PROFILE_CX;
 var PROFILE_W25 = require("./constants").PROFILE_W25;
+var c2Enable = require("./c2-shell").c2Enable;
 var c1PassthroughSteps = require("./cx-shell").c1PassthroughSteps;
 var c1PtReceiver = require("./cx-shell").c1PtReceiver;
 var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
+var compatVerdict = require("./detect").compatVerdict;
 var detectProfile = require("./detect").detectProfile;
 var addDtsxFields = require("./dtsx").addDtsxFields;
 var dtsxSteps = require("./dtsx").dtsxSteps;
@@ -105,31 +108,60 @@ service.register("rebootTv", function (message) {
   });
 });
 
-/* setC1TrueHd: {enabled:boolean}. TrueHD decoded to stereo on a C1 or a CX, experimental. */
+/* setC1TrueHd: {enabled:boolean}. TrueHD decoded to stereo on a C1, a CX or a C2/G2/CS, experimental. */
 service.register("setC1TrueHd", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {
+    if (d.profile === PROFILE_C2) return c2Switch(message, d, { truehd: want }, "TrueHD decoding");
     if (d.profile !== PROFILE_C1 && d.profile !== PROFILE_CX) {
       message.respond({ returnValue: false, profile: d.profile,
-        errorText: "TrueHD decoding is only available on the C1 and CX profiles (found '" + d.profile + "')." });
+        errorText: "TrueHD decoding is only available on the C1, CX and C2/G2/CS profiles (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(c1TrueHdSteps(want, d.profile === PROFILE_CX)).then(function (r) {
-      var kv = parseKv(r.stdout);
-      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
-        message.respond({ returnValue: false, errorText: kv.ERROR || "TrueHD decoding could not be changed." });
-        return;
-      }
-      logActionResult("c1-truehd", d.profile, want ? "on" : "off", "registry=" + (kv.THD_REG || ""));
-      message.respond({ returnValue: true, profile: d.profile, enabled: want,
-        summary: !want ? "TrueHD decoding off. Restart the TV to finish."
-          : kv.THD_REG === "1" ? "TrueHD decoding on (experimental). Restart the TV, then play a TrueHD video."
-          : "TrueHD decoding is on, but the decoder did not register. Restart the TV and check again." });
-    });
+    return rootExec(c1TrueHdSteps(want, d.profile === PROFILE_CX)).then(function (r) { trueHdAnswer(message, d, want, r); });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });
 });
+
+function trueHdAnswer(message, d, want, r) {
+  var kv = parseKv(r.stdout);
+  if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+    message.respond({ returnValue: false, errorText: kv.ERROR || "TrueHD decoding could not be changed." });
+    return;
+  }
+  logActionResult("c1-truehd", d.profile, want ? "on" : "off", "registry=" + (kv.THD_REG || ""));
+  message.respond({ returnValue: true, profile: d.profile, enabled: want,
+    summary: !want ? "TrueHD decoding off. Restart the TV to finish."
+      : kv.THD_REG === "1" ? "TrueHD decoding on (experimental). Restart the TV, then play a TrueHD video."
+      : "TrueHD decoding is on, but " + (kv.THD_SKIP || "the decoder did not register") + ". Restart the TV and check again." });
+}
+
+/* Decode TrueHD and 5.1 PCM on a C2, G2 or CS. Both refresh the whole install, so they need the
+ * same go-ahead as Enable: a refresh on changed firmware would take DTS off. */
+function c2Switch(message, d, switches, name) {
+  var compat = compatVerdict(d.profile, d.probes || {});
+  if (!compat || compat.verdict !== "forced") {
+    message.respond({ returnValue: false, profile: d.profile,
+      errorText: compat && compat.verdict === "drift" ? compat.verdictReason : "Enable DTS first." });
+    return;
+  }
+  return rootExec(c2Enable(false, undefined, switches)).then(function (r) {
+    var kv = parseKv(r.stdout);
+    var truehd = "truehd" in switches;
+    var want = truehd ? switches.truehd : switches.multich;
+    if (truehd && !kv.REASON) return trueHdAnswer(message, d, want, r);
+    if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+      message.respond({ returnValue: false, errorText: kv.ERROR || name + " could not be changed" + (kv.REASON ? ": " + kv.REASON : ".") });
+      return;
+    }
+    logActionResult("multich", d.profile, want ? "on" : "off", "registry=" + (kv.MC_REG || ""));
+    message.respond({ returnValue: true, profile: d.profile, enabled: want,
+      summary: !want ? "5.1 PCM off. Restart the TV to finish."
+        : kv.MC_REG === "1" ? "5.1 PCM on (experimental). Restart the TV, then play a DTS video."
+        : "5.1 PCM is on, but " + (kv.MC_SKIP || "the decoder did not register") + ". Restart the TV and check again." });
+  });
+}
 
 service.register("setPassthrough", function (message) {
   var want = !!(message.payload && message.payload.enabled);
@@ -195,13 +227,14 @@ service.register("setPassthrough", function (message) {
   });
 });
 
-/* setMultich: {enabled:boolean}. webOS 25 only: adecswitch is in no other payload. */
+/* setMultich: {enabled:boolean}. adecswitch does it on webOS 25, decoders of our own on a C2. */
 service.register("setMultich", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {
+    if (d.profile === PROFILE_C2) return c2Switch(message, d, { multich: want }, "5.1 PCM");
     if (d.profile !== PROFILE_W25) {
       message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "5.1 PCM is only available on the webOS 25 profile (found '" + d.profile + "')." });
+        errorText: "5.1 PCM is only available on the webOS 25 and C2/G2/CS profiles (found '" + d.profile + "')." });
       return;
     }
     return rootExec(w25MultichSteps(want)).then(function (r) {
