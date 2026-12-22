@@ -8,7 +8,8 @@ in ../webos25/). Drop these cross-built ARM soft-float (armel, EABI5) binaries
 HERE before packaging the .ipk:
 
     libgstlibav.so              gst-libav 1.18 with avdec_truehd / avdec_mlp
-    libavcodec.so.*  (+soname symlinks)   minimal ffmpeg n4.4.4 (truehd+mlp only)
+    libavcodec.so.*  (+soname symlinks)   ffmpeg n4.4.4: truehd, mlp and every
+                                          decoder LG's own libav has
     libavutil.so.*   (+soname symlinks)
     libavformat.so.* (+soname symlinks)
     libavfilter.so.* (+soname symlinks)
@@ -20,8 +21,10 @@ chain libgstlibav -> libavcodec -> libavutil resolves by soname, and every real
 
 Where they come from
 --------------------
+They are committed in webos25/restore/truehd-out/. To rebuild them, use the
+container command under "Reproduce" in webos25/restore/src/TRUEHD-BUILD.md.
+
     cd webos25/restore
-    ./build-truehd.sh          # -> truehd-out/libgstlibav.so + libav*/libsw*
     cp -P truehd-out/libgstlibav.so truehd-out/libav*.so* truehd-out/libsw*.so* \
        ../app/payload/webos25-truehd/
 

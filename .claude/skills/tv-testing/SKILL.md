@@ -39,8 +39,8 @@ The rest of this file was written on the C2. On the C5 use `c5` for `webos-tv`.
 | `restore/out/libgstdtsdec.so` | copy to `/var/lib/webosbrew/dts25/libgstdtsdec.so.new`, then `mv` it over `libgstdtsdec.so`. It is found through the registry, not bind-mounted, and a process can have the old one mapped. Keep a copy to put back |
 | `restore/init_dts25.sh` | `/var/lib/webosbrew/dts25/init_dts25.sh` (the boot hook `/var/lib/webosbrew/init.d/restore_dts25` runs it) |
 | `kmod-out/*.ko`, `kmod/earc-route-load.sh` | `/var/lib/webosbrew/dts25/hdmi/` |
-| app `index.html`, `js/app.js` | `/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/` |
-| app `service.js` | `/media/developer/apps/usr/palm/services/io.github.josippapez.dtsenabler.service/`, then `pkill -f io.github.josippapez.dtsenabler.service` |
+| app `index.html`, `css/`, every changed `js/*.js` | `/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/` |
+| app `service/service.js`, `report-server.js`, every changed `lib/*.js` | `/media/developer/apps/usr/palm/services/io.github.josippapez.dtsenabler.service/`, then `pkill -f io.github.josippapez.dtsenabler.service` |
 
 Copy with `scp -O FILE webos-tv:/tmp/x`, or `ssh HOST 'cat > /tmp/x' < FILE`, then
 `cat /tmp/x > TARGET`. Whole-product install is `sh install.sh` from
@@ -80,7 +80,7 @@ Run modes with `</dev/null`, detached ones with `setsid`.
 3. Click a sample with [cdp.py](cdp.py) (needs `websocket-client`):
    `python3 cdp.py 'document.getElementById("btnPlayTs").click()'`.
    Buttons: `btnPlayTs` (DTS-HD MA 5.1 .ts), `btnPlayTrueHd`. Read UI state the same way
-   (`document.getElementById("sHd").textContent`). After replacing `index.html`, run
+   (`document.getElementById("tileSoundSum").textContent`). After replacing `index.html`, run
    `location.reload(true)`.
 
 ## Check the result
@@ -91,10 +91,11 @@ Run modes with `</dev/null`, detached ones with `setsid`.
   `Pass-Through` = bypass, `PCM`/codec name = mixed.
 - Module: `lsmod | grep earc`, `/sys/module/earc_route/parameters/*`
   (`app_overrides`, `overrides`), `dmesg | grep earc_route:`, loader output
-  `/run/dts25/hdmi-watch.out`, holder pid `/run/dts25/hdmi.pid`.
+  `/run/dts25/hdmi-watch.out`, unit `systemctl status dts25-earc`.
 - Sound output: `/run/dts25/sound-output` (`<pid> external_arc passThrough`). HD needs
   Digital Sound Output on Pass Through.
-- Boot script and app action log: `/tmp/dts25.log`.
+- Boot script log: `/tmp/dts25.log`. App log: `/var/lib/webosbrew/dtsenabler/dtsenabler.log`,
+  with the raw shell output in `/tmp/dtsenabler.log`.
 
 ## Rules
 

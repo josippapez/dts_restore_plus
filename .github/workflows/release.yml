@@ -4,7 +4,7 @@ name: Release (webOS 25)
 # prebuilt binaries into release assets — it does NOT rebuild the .so from source
 # (the cross-compiled armel binaries are vendored in the repo and verified
 # on-device before commit; see RELEASING.md). Assets published:
-#   - dts_restore_plus-webos25-restore-<tag>.tar.gz  (the CLI: restore/ with
+#   - dts_restore_plus-restore-<tag>.tar.gz  (the CLI: restore/ with
 #     out/ + truehd-out/ + demux-out/ + install.sh — one-command install)
 #   - io.github.josippapez.dtsenabler_<ver>_all.ipk         (the Homebrew app)
 #
@@ -206,7 +206,7 @@ jobs:
           # ipkUrl is a bare filename: repogen urljoin()s it against manifestUrl,
           # so it resolves to the same release the manifest is hosted in.
           cat > webos25/app/dist/io.github.josippapez.dtsenabler.manifest.json <<EOF
-          {"id":"io.github.josippapez.dtsenabler","version":"$VER","type":"web","title":"DTS Enabler","appDescription":"Restore DTS and Dolby TrueHD/MLP audio on rooted LG webOS 25 TVs, including DTS and TrueHD in MKV, MP4, TS and M2TS. Also offers exact-firmware experimental DTS support for C2/G2 via explicit opt-in. Requires the Homebrew Channel + root.","iconUri":"https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/assets/icon160.png","sourceUrl":"https://github.com/josippapez/dts_restore_plus","rootRequired":true,"ipkUrl":"$IPK_NAME","ipkSize":$SIZE,"ipkHash":{"sha256":"$SHA"}}
+          {"id":"io.github.josippapez.dtsenabler","version":"$VER","type":"web","title":"DTS Enabler","appDescription":"Restores DTS and Dolby TrueHD sound on rooted LG TVs with webOS 25 or 26 firmware, in MKV, MP4, TS and M2TS. Also restores DTS on OLED A1, C1 and G1 (webOS 6) and OLED CX (webOS 5), with TrueHD as an experimental switch. On OLED C2, G2 and CS with webOS 22 to 24 firmware it offers experimental DTS, on exact firmware only. Needs root and the Homebrew Channel.","iconUri":"https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/assets/icon160.png","sourceUrl":"https://github.com/josippapez/dts_restore_plus","rootRequired":true,"ipkUrl":"$IPK_NAME","ipkSize":$SIZE,"ipkHash":{"sha256":"$SHA"}}
           EOF
           cat webos25/app/dist/io.github.josippapez.dtsenabler.manifest.json
 
@@ -224,33 +224,34 @@ jobs:
             ## What changed in ${{ steps.rel.outputs.name }}
             ${{ steps.changelog.outputs.log }}
 
-            Prebuilt, **on-device-verified** DTS restore for rooted **LG webOS 25** TVs
-            (C5 class — 32-bit ARM soft-float, GStreamer 1.24). Not for CX/webOS 3–6
-            (use upstream `lgstreamer/dts_restore` for those).
+            ## What it does
+            DTS and Dolby TrueHD for rooted LG TVs: webOS 25 and 26 firmware, OLED A1/C1/G1 and
+            OLED CX. [Which TVs](https://github.com/josippapez/dts_restore_plus#which-tvs) lists
+            what each one gets and what has been tested.
 
-            ## What works
-            - **DTS** — MKV **and** `.mp4` / `.ts` / `.m2ts` (patched demuxers with
-              `dts_support` enabled). DTS and DTS-HD MA (lossless, **up to 7.1**) decode
-              to discrete S32LE, bit-exact against desktop ffmpeg — **no stereo downmix**.
-            - **Dolby TrueHD / MLP** — in MKV, with TrueHD also supported in MP4, TS and M2TS.
-            - **Dolby Vision Profile 7** — the optional HEVC parser normalizes RPU
-              metadata for base-layer playback when the TV's native RPU library matches
-              the supported fingerprint.
-            - No firmware modified — everything is bind-mounts, reverted by uninstall/reboot.
+            **On webOS 25 and 26 firmware:**
+            - DTS, DTS-HD MA (lossless, up to 7.1) and TrueHD are decoded in MKV, MP4, TS and M2TS.
+              A receiver gets decoded sound as stereo unless **5.1 when the TV decodes** is on.
+            - DTS-HD and TrueHD can go to an eARC receiver untouched on tested TVs.
+
+            **Dolby Vision profile 7** plays as Dolby Vision on tested webOS 25 and 26 firmware
+            (MKV and MP4), and on a C1 with webOS 6.4.0 or firmware 03.53.45 (MKV). On other
+            firmware of those TVs it plays as HDR10.
+
+            LG's firmware files are not edited. The restore stays on after a restart. **Turn off**
+            in the app, or `uninstall.sh`, undoes it.
 
             ## Assets
-            - **`dts_restore_plus-restore-<tag>.tar.gz`** — the CLI (no app needed):
+            The TV needs root and the
+            [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel).
+
+            - **`io.github.josippapez.dtsenabler_<ver>_all.ipk`** is the app, DTS Enabler.
+            - **`dts_restore_plus-restore-<tag>.tar.gz`** is the command line for webOS 25. Unpack
+              it, then:
               ```sh
-              scp -r webos25/restore root@<TV-IP>:/tmp/dtsrestore
+              scp -r restore root@<TV-IP>:/tmp/dtsrestore
               ssh root@<TV-IP> 'cd /tmp/dtsrestore && sh install.sh'
               ```
-            - **`io.github.josippapez.dtsenabler_<ver>_all.ipk`** — the DTS Enabler Homebrew app:
-              enable / disable / uninstall, a **self-test** (decodes a sample per container
-              → PASS/FAIL), and **play-by-ear**. Requires a rooted TV + Homebrew Channel.
-
-            ## Requirements
-            Rooted webOS-25 TV with the Homebrew Channel. See `webos25/README.md`;
-            maintainers see `RELEASING.md`.
           files: |
             dts_restore_plus-restore-*.tar.gz
             webos25/app/dist/*.ipk

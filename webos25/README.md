@@ -7,13 +7,16 @@ stock GStreamer plugin registry if it was replaced. Unverified configurations
 require an explicit experimental opt-in. See the verified TV sets under
 [Compatibility gate, reversibility, and self-heal](#compatibility-gate-reversibility-and-self-heal).
 
+In this file **Enable**, **Disable** and **Uninstall** are the app's **Turn on** (or **Apply** after an
+update), **Turn off** and **Remove from TV**.
+
 ## Contents
 
-- **Using it**: [Quick install](#quick-install-prebuilt--no-build-needed), [Install the app](#install-the-app-via-the-homebrew-channel-no-ssh), [Reporting a TV](#reporting-a-tv)
+- **Using it**: [Quick install](#quick-install-prebuilt--no-build-needed), [Install the app](#install-the-app-no-ssh), [Reporting a TV](#reporting-a-tv)
 - **How it works**: [Folder layout](#folder-layout), [Root cause](#root-cause-verified-on-device), [Target ABI](#target-abi-the-other-crux), [How the fix works](#how-the-fix-works), [Per-codec status](#per-codec-status), [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-and-mp4)
 - **Optional features**: [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in), [DTS:X to an eARC receiver](#dtsx-to-an-earc-receiver-opt-in-issue-51), [Send DTS to a receiver](#send-dts-to-a-receiver-passthrough-opt-in), [Make-up gain and DRC](#make-up-gain--drc-dtstruehd-quieter-and-less-dynamically-managed-than-native)
 - **Safety**: [Compatibility gate, reversibility, and self-heal](#compatibility-gate-reversibility-and-self-heal)
-- **Building and maintaining**: [Build](#build), [Install (on the TV, as root)](#install-on-the-tv-as-root)
+- **Building and maintaining**: [Build](#build)
 
 ## Using it
 
@@ -38,38 +41,26 @@ scp -r restore root@<TV-IP>:/tmp/dtsrestore
 cd /tmp/dtsrestore && sh install.sh
 ```
 
-That one command stages both decoders, applies the routing overrides (all
-bind-mounts), installs the reboot-persistent boot hook, and activates it now —
-then play a DTS or TrueHD file. To revert: `sh uninstall.sh`.
+That one command stages both decoders, applies the overrides, installs the boot hook
+that applies them again after every restart, and turns everything on. Then play a DTS
+or TrueHD file. It logs to `/tmp/dts25.log`. To revert: `sh uninstall.sh`, then restart
+the TV for a fully clean state.
 
-### Install the app via the Homebrew Channel (no SSH)
+### Install the app (no SSH)
 
-Prefer a GUI? Add this repository in the Homebrew Channel
-(**Settings → Add repository**):
+The **DTS Enabler** app does the same from the TV. Install steps are in the
+[quick start](../README.md#quick-start).
 
-```
-https://josippapez.github.io/dts_restore_plus/api/apps.json
-```
-
-Then install **DTS Enabler** from the list (Enable / Disable / Uninstall + a
-self-test and play-by-ear). The `.ipk` is pulled from the GitHub release and
-sha256-verified; updates flow automatically. Requires a rooted TV with the
-Homebrew Channel. (The CLI `restore/install.sh` above remains the SSH-based route.)
-
-The app package also contains an **app-only experimental C2/G2 profile** named
-`webos22-o22-gst118`. It is selected only for the exact analyzed global `W22O`
-identity, firmware, ABI, GStreamer version, and stock plugin SHA-256 set; even then,
-Enable requires the explicit two-step experimental opt-in and the UI says hardware
-verification **NO**. It restores only the legacy MKV/MP4 DTS path (no TS/M2TS,
-TrueHD, gain controls, or A/B compare). The webOS-25 CLI does not install this
-profile. See [`app/README.md`](app/README.md#webos22-o22-gst118--exact-firmware-legacy-override-experimental-not-hardware-verified)
-and [`docs/FIRMWARE-COMPATIBILITY.md`](docs/FIRMWARE-COMPATIBILITY.md#implemented-c2-app-policy-version-260).
+The app also covers TVs this CLI doesn't: the
+[C2, G2 and CS before webOS 25](app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in) and
+[webOS 5 and 6 TVs](app/README.md#cx-armv7-gst114--demuxer-override).
 
 ### Reporting a TV
 
-To report an unsupported or refused TV, open **Report a problem** in the app, press
-**Make the full report** and scan the QR code with your phone. Without the app, run this
-on the TV as root and paste the whole output into a GitHub issue:
+For a playback problem, open **Report a problem** in the app (on the **Sound** and **Check it
+works** screens), press **Make the full report** and scan the QR code with your phone. For a TV
+the app refuses, or without the app, run this on the TV as root and paste the whole output
+into a GitHub issue:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/webos25/restore/report-tv.sh | sh
@@ -90,13 +81,12 @@ restart: the route log and the kernel log start over at every boot.
 
 ### Folder layout
 
-- `restore/` — the CLI tool: prebuilt decoders (`out/`, `truehd-out/`) + container
-  demuxers (`demux-out/`) + `install.sh`/`uninstall.sh` + the `build*.sh` scripts to
-  rebuild them (Docker).
+- `restore/` — the CLI tool: prebuilt binaries (`out/` and the `*-out/` folders),
+  `install.sh`/`uninstall.sh` and the `build*.sh` scripts that rebuild them.
 - `app/` — the "DTS Enabler" webOS homebrew app (GUI enable/disable/uninstall).
 - `docs/` — design notes (`MULTI-MODEL.md`), firmware evidence and proof labels
-  (`FIRMWARE-COMPATIBILITY.md`), the target-detection probe (`detect-target.sh`),
-  background (`WEBOS25-DTS.md`), and `experimental/`.
+  (`FIRMWARE-COMPATIBILITY.md`), the target-detection probe (`detect-target.sh`), and
+  TS container coverage and loudness (`WEBOS25-DTS.md`).
 
 ### Root cause (verified on-device)
 
@@ -150,7 +140,9 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
    untargetable fourcc. Video pads (H.264/HEVC/DV) are untouched. A patched
    `libgstmatroska.so` is staged and bound the same way; with the patched
    `libgstisomp4.so` it plays Dolby Vision profile 7 in MKV and MP4 (see
-   "Dolby Vision profile 7 (MKV and MP4)" below).
+   "Dolby Vision profile 7 (MKV and MP4)" below). `libgstvideoparsersbad.so` (the HEVC
+   parser profile 7 needs) is bound only on firmware whose Dolby Vision library was tested.
+   `libgstmpegpsdemux.so` adds DTS in `.vob` files. No TV has played one with it yet.
 
 3. **Codec capability** — `TRUEHD` + `MLP` audio-codec objects are added to
    `/etc/umediaserver/device_codec_capability_config.json` so `umediaserver`
@@ -257,9 +249,10 @@ TrueHD 5.1 + AC-3 previously exposed only the AC-3 tracks, and now reports
 AC-3's rear-pair (`0x003f`) proving it is the TrueHD substream. DTS in `.ts`/`.m2ts` re-checked
 unchanged.
 
-For MP4, the patched `qtdemux` exposes `mlpa` tracks as framed TrueHD. It accepts
-`moov` boxes up to 128 MiB and compacts compatible TrueHD sample tables within the
-existing sample-index memory limit while preserving declared sync points.
+For MP4, the [patched](restore/patch-mp4-truehd.py) `qtdemux` exposes `mlpa` tracks as framed
+TrueHD. It accepts `moov` boxes up to 128 MiB and groups contiguous samples within each chunk
+of compatible, nonfragmented tracks, within the existing sample-index memory limit. Declared
+sync points are kept.
 
 **Caveats (honest):**
 - **Discrete 5.1 reaches LG's sink — confirmed in real playback, no downmix in the pipeline.**
@@ -272,8 +265,8 @@ existing sample-index memory limit while preserving declared sync points.
   GStreamer path** (unlike the CX/upstream tool, which force-downmixes to 2.0). A BD-LPCM re-frame is
   therefore **not needed** to reach a multichannel sink. **What happens after the sink is LG's:** the
   internal speakers fold 5.1 into the built-in array, and a receiver gets a stereo copy, over eARC
-  too (measured on a G2 with a Denon). For 5.1 PCM over eARC, turn on the app's **Send decoded sound
-  as 5.1 PCM** ([how it works](docs/PASSTHROUGH.md#multichannel-pcm--already-delivered-to-the-sink-bd-lpcm-reframe-not-needed)).
+  too (measured on a G2 with a Denon). For 5.1 PCM over eARC, turn on the app's **5.1 when the TV
+  decodes** ([how it works](docs/PASSTHROUGH.md#multichannel-pcm)).
   Optical/S-PDIF is a two-channel PCM link and cannot carry 5.1 PCM. The app's **DTS** choice sends
   the DTS 5.1 core as a bitstream there instead.
 - **DTS-HD:** since webos25-2.43 `dtsdec` uses ffmpeg's `dca` decoder, which decodes DTS-HD MA
@@ -369,7 +362,7 @@ On webOS 26, LG's config service refuses `tv.model.edidType` to web apps (error 
 seen on a G5 on 43.21.77), so the opt-in can't reach apps that run as web pages there.
 The app says so under the switch on webOS 26.
 
-The app's **Show DTS tracks in apps** card flips it to `TrueHD+dts`, or to `ac3+dts` on
+The app's **Show DTS tracks in apps** switch flips it to `TrueHD+dts`, or to `ac3+dts` on
 sets that report `ac3` (a UR7500 does). It is deliberately **not** part of Enable and
 defaults to off.
 
@@ -421,7 +414,8 @@ Some receivers play DTS:X but list DTS-HD without the DTS:X bit. An LG SN8Y list
 and the soundbar gets no DTS:X. With the bit set (`5f5403`), LG picks DTS:X itself
 (`2,11,0,0,0`) for any source.
 
-The app's **DTS:X to an eARC receiver** card turns it on. It copies `libearcdtsx.so`
+The app's **DTS:X to the receiver** switch (**More settings**, **Receiver extras**) turns it
+on. It copies `libearcdtsx.so`
 (`src/earcdtsx.c`, built by `build-edid.sh`) to `/var/lib/webosbrew/dts25/`, writes
 `/var/systemd/system/env/arccontroller.env` with an `LD_PRELOAD` for it, and restarts
 `arccontroller`. The library sets the bit on the receiver's DTS-HD SAD in the one
@@ -457,8 +451,8 @@ then passes DTS:X unmixed is not tested yet.
 ### Send DTS to a receiver (passthrough, opt-in)
 
 LG sends any non-Dolby PCM to an ARC/eARC or optical receiver as a 2-channel 16-bit
-copy, so decoded DTS 5.1 reaches a receiver as stereo. Picking **DTS** in the app's
-**Sound to your receiver** makes `dtsdec` send the DTS core as IEC 61937 inside that 16-bit stereo stream
+copy, so decoded DTS 5.1 reaches a receiver as stereo. Picking **DTS** on the app's
+**Sound** screen makes `dtsdec` send the DTS core as IEC 61937 inside that 16-bit stereo stream
 instead of decoding it, and the receiver decodes real DTS 5.1. Tested on a G2 with a
 Denon AVC-X3800H over eARC: the receiver showed DTS in Plex Direct Play and in the
 Media Player, through seeking, pausing and volume changes. Also tested over optical
@@ -474,26 +468,32 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   nothing more: DTS-HD MA, DTS:X and TrueHD need eARC.
 - **Core by default.** The experimental **DTS-HD and TrueHD** eARC choice uses
   LG-managed routing on an exact allowlist of LG audio sink builds
-  (`w25_pt_sink_verified` in `restore/init_dts25.sh`: five builds). Reported working:
-  a C2 with a Samsung Q995GF (DTS-HD and TrueHD; the code does not say which listed build that is); a G2
-  (OLED55G26LA, 33.22.95) with a Denon AVR-S770H (DTS-HD and TrueHD 7.1 bitstream); a G3
-  (OLED77G36LA, 33.31.68) with a Marantz receiver (TrueHD Atmos reported by the tester); a C3
-  (OLED55C32LA, 43.21.71, webOS 26) with a Denon DHT-S517 (TrueHD Atmos); a G5
-  (OLED65G56LS, 43.21.77, webOS 26) with a Sonos Beam Gen 2 (TrueHD 5.1, 7.1 and Atmos);
-  and the same model on 43.21.96 with a Sonos Beam Gen 2 (TrueHD bitstream, reported by
-  its owner (issue #53) — DTS was decoded on the TV there, so 43.21.96 has no DTS-core
-  passthrough report); and a C4 (OLED83C47LA, 43.22.04, webOS 26) with a Denon AVR-X4400H
-  (DTS-HD MA and TrueHD Atmos, issue #98).
-  Separately, a CS (33.31.68) with a Samsung HW-Q930F played DTS, DTS-HD and DTS:X
-  demos with app 2.7.71 or later (discussion #17).
+  (`w25_pt_sink_verified` in `restore/init_dts25.sh`: five builds). Reported working by
+  their owners:
+
+  | TV | Firmware | Receiver | What reached it |
+  |---|---|---|---|
+  | C2 | not given | Samsung Q995GF | DTS-HD, TrueHD |
+  | C2 OLED65C24LA | 33.31.68 | Denon AVR-X2800H | DTS-HD, TrueHD Atmos (issue #103) |
+  | CS | 33.31.68 | Samsung HW-Q930F | DTS, DTS-HD and DTS:X demos (discussion #17) |
+  | G2 OLED55G26LA | 33.22.95 | Denon AVR-S770H | DTS-HD, TrueHD 7.1 |
+  | C3 OLED55C32LA | 43.21.71 | Denon DHT-S517 | TrueHD Atmos |
+  | C3 OLED55C35LA | 33.31.68 | Denon AVR-X1700H | DTS-HD, TrueHD (issue #68) |
+  | G3 OLED77G36LA | 33.31.68 | Marantz | TrueHD Atmos |
+  | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
+  | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
+  | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
+
+  Other TV and receiver combinations are unverified.
+
   On any other sink build the boot script does not write `/run/dts25/sink-ok`, the app
   reports "This TV's LG audio sink build is not on the tested list", and HD is refused
   (core and decode still work). The only things that read `/run/dts25/sink-ok` are the app's readiness check and the
   plugin, and they test only that the file exists. A second press on **DTS-HD and TrueHD**
   writes `/var/lib/webosbrew/dts25/try-untested-sink`, and while it exists the boot script
   writes `sink-ok` for any sink build it can hash. That is untested. It lifts only the sink
-  list: the kernel module keeps its own refusals. Picking DTS or Off, or Remove, deletes it.
-  Other TV/receiver combinations are unverified.
+  list: the kernel module keeps its own refusals. Picking **DTS** or **Let the TV decode it**, or
+  **Remove from TV**, deletes it.
 - **Receivers without DTS-HD.** The boot script follows arccontroller's `getARCState` and
   writes the marker `/var/lib/webosbrew/dts25/decode-dts` when the receiver's audio
   descriptors have no DTS-HD (format code 11), and removes it when they do. An empty list
@@ -548,9 +548,6 @@ for the mechanism (including the DRC model and the LG evidence behind it) and
 [`restore/TUNING-RUNBOOK.md`](restore/TUNING-RUNBOOK.md) for the by-ear tuning
 steps and the test/rebuild/verify/release loop.
 
-*(To rebuild the binaries instead of using the bundled ones, see
-`restore/build.sh` (DTS) and `restore/build-truehd.sh` (TrueHD) — requires Docker.)*
-
 ## Safety
 
 ### Compatibility gate, reversibility, and self-heal
@@ -566,6 +563,7 @@ GStreamer major.minor version:
 | LG G5 OLED77G55LW (webOS 10.3.1) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `57fe57060774f248c05af5a411fc9a8f` | `9b84a95cf29bc025553c7dee829b7cc1` |
 | LG G3 OLED77G36LA (webOS 10.3.1, firmware 33.31.68) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG G2 OLED77G26LA/OLED77G29LA (webOS 10.3.1) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
+| LG G2 OLED55G26LA (webOS 10.2.2) | 1.24.0 | `ff330d3578ce83da402d686f4b5ad5c4` | `09d6385016be02c4552e719f3a01ef52` | `b0380d3c66d382c15504b81b09ff94bd` |
 | LG C2 OLED55C21LA (webOS 10.3.1) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG CS OLED55CS6LA (webOS 10.3.1) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG C4 OLED77C4PUA (webOS 10.3.1, firmware 33.31.69) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
@@ -585,7 +583,7 @@ GStreamer major.minor version:
 
 A TV whose stock hashes are **not** in the table is refused by default — Enable/the boot
 hook show the probed values so they can be reported for a future entry — with an explicit
-two-step **"Try anyway (experimental)"** opt-in that applies the override only if the
+two-step **Try anyway (risky)** opt-in that applies the override only if the
 payload's own dynamic dependencies actually resolve on that TV. This is deliberately **not**
 a soname-equality check against stock: the verified C5's **stock** `libgstlibav.so` links
 **ffmpeg 5.x** (`libavcodec.so.59`, `libavformat.so.59`, `libavutil.so.57`,
@@ -657,7 +655,7 @@ registry outlives our files, which is what broke other apps' audio on a real C5 
 regenerates the stock registry. The two container demuxers stay **optional** — a build without
 `demux-out/` is a normal MKV-only install, not a fault.
 
-**Forcing from the CLI.** The app's two-step "Try anyway (experimental)" only ever offers itself for
+**Forcing from the CLI.** The app's two-step **Try anyway (risky)** only ever offers itself for
 an `unverified` verdict. The CLI equivalent is explicit:
 
 ```sh
@@ -685,9 +683,9 @@ installed script carries a gate-version stamp, and `detect`/`status` expose `hoo
 `hookStaleReason`, `hookGateVersion`, `appGateVersion`, `hookScriptInstalled` and `hookNewer`. The
 comparison is numeric and directional: an installed script *newer* than the app (a CLI tarball ahead of
 the Homebrew Channel, which is normal — the two tracks are independent) reports `hookNewer` and advises
-updating the app, never "press Enable", because pressing Enable there would overwrite the newer gate
-with the older one. A deliberately Disabled TV is not nagged either. The gate stamp shipped with this
-release is `2`. The stamp is versioned
+updating the app, never Enable, because that would overwrite the newer gate
+with the older one. A deliberately Disabled TV is not nagged either. The stamp is
+`W25_GATE_VERSION` in `restore/init_dts25.sh`. It is versioned
 independently of the app version on purpose: a cosmetic app release must not invalidate a current hook,
 and a gate change must not hide behind an unchanged app version. The app additionally md5-compares what
 Enable *would* write against what is installed, so an un-bumped stamp is still caught.
@@ -718,59 +716,15 @@ trip the Homebrew Channel failsafe, and every refusal/abort path posts a fail-sa
 and `exit 0`s.
 
 **Config overrides are generated on the TV at install time** by editing the TV's
-own live `/etc` files (see below) — this package **ships no LG config file**.
+own live `/etc` files (steps 3 and 4 of [How the fix works](#how-the-fix-works)). This package
+**ships no LG config file**.
 
 ## Building and maintaining
 
 ### Build
 
-Both builds are reproducible Docker / cross-builds and print an ABI report
-(ELF class, `e_flags`, `NEEDED`/`RPATH`, max GLIBC symbol) so you can confirm
-soft-float `0x05000200` before deploying.
-
-```sh
-./build.sh          # -> out/libgstdtsdec.so                      (patched dtsdec + static ffmpeg dca)
-./build-truehd.sh   # -> truehd-out/libgstlibav.so + libav*/libsw* (gst-libav + ffmpeg n4.4.4)
-./build-demux.sh    # -> demux-out/libgst{isomp4,mpegtsdemux,matroska}.so   (container DTS, MP4/TS TrueHD, Dolby Vision P7)
-```
-
-`build.sh` needs Docker with arm64 emulation
-(`docker run --privileged --rm tonistiigi/binfmt --install arm64` once).
-`build-truehd.sh` runs inside `debian:11-slim --platform linux/arm64`. See
-`src/gstdtsdec.c` (DTS patch) and `src/TRUEHD-BUILD.md` (TrueHD recipe notes).
-
-The built `.so` artifacts are committed under `restore/out/` and
-`restore/truehd-out/` so `install.sh` can deploy without a rebuild.
-
-### Install (on the TV, as root)
-
-Copy the `restore/` folder (with populated `out/` and `truehd-out/`) to
-the TV, then:
-
-```sh
-sh install.sh
-```
-
-`install.sh` stages both payloads, **generates both config overrides by editing
-the TV's live /etc files**:
-
-- capability config: `awk` inserts the `TRUEHD` + `MLP` objects **after the DTSE
-  entry** of `/etc/umediaserver/device_codec_capability_config.json`;
-- gstcool: `awk` inserts `avdec_truehd=310` + `avdec_mlp=310` **right after the
-  `[sw_decoder]` header** of `/etc/gst/gstcool.conf`;
-
-writes the edited copies under `/var/lib/webosbrew/truehd/`, installs the
-canonical `init_dts25.sh`, symlinks the boot hook, applies everything now, and
-restarts `starfish-media-pipeline`. It is idempotent, guarded, logs to
-`/tmp/dts25.log`, and always exits 0 (safe as a boot hook).
-
-Remove everything with:
-
-```sh
-sh uninstall.sh     # unmounts all binds (capability, gstcool, libav, isomp4,
-                    # mpegtsdemux — with a lazy-detach fallback if one is busy),
-                    # regenerates a clean stock registry, removes the state dirs + hook
-```
-
-A reboot after uninstall guarantees a fully clean state.
-
+The binaries are committed, so `install.sh` works without a build. Which script makes which
+file, how to run each one, and what to test before committing the result are in
+[`RELEASING.md`](../RELEASING.md). Every build prints an ABI report (ELF class, `e_flags`,
+`NEEDED`/`RPATH`, highest GLIBC symbol). Check that it says soft-float `0x05000200` before you
+copy anything to a TV.

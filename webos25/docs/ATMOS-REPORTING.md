@@ -70,7 +70,9 @@ the audio sink and native element decoder, superseding the August
 conclusion. The subsequent firmware comparison established that all five
 HD passthrough allowlisted sink builds report `immersive=ATMOS` when
 the `atmos` caps field contains a readable boolean, irrespective of its
-value. This is the sink-side finding underlying the MAT carrier caps proposal in #91; it does not establish end-to-end reporting on either carrier route.
+value. The `atmos` field the MAT carrier now sends (see
+[Scope of the implementation investigation](#scope-of-the-implementation-investigation))
+rests on this finding.
 
 The wider investigation also identified a separate native element
 decoder-to-sink metadata path, including on CX and C1. Unlike the
@@ -133,8 +135,6 @@ with the same caps contract (C2/C4 on webOS 24 and C6 on webOS 26) are not
 allowlisted. See [Firmware evidence](#firmware-evidence) for binary identities.
 
 All five allowlisted sink builds have the same examined caps-to-immersive assignment. A hash match establishes sink identity, not the remaining installation or runtime requirements.
-Adding older sink builds to the allowlist or extending MAT transport to
-them is outside the scope of this change.
 
 ## GStreamer Atmos reporting
 
@@ -537,7 +537,14 @@ The following additional implementation findings apply to C4/C5
 
 ## Scope of the implementation investigation
 
-The proposed implementation is tracked separately in [#91](https://github.com/josippapez/dts_restore_plus/pull/91). The static sink findings do not establish whether the project's native ES or PCM carrier route delivers the field to the sink, or whether a caps update triggers a notification in either route. No change to the project implementation is described or required by this document.
+The static sink findings do not establish whether the project's native ES or PCM carrier
+route delivers the field to the sink, or whether a caps update triggers a notification in
+either route.
+
+The code that sends the field was proposed in
+[#91](https://github.com/josippapez/dts_restore_plus/pull/91), which was closed without
+merging. A changed version ships since webos25-2.99.5, on the native ES route only:
+[TrueHD Atmos notification](PASSTHROUGH.md#truehd-atmos-notification).
 
 ## Firmware evidence
 

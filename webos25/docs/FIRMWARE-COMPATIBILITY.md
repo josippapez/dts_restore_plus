@@ -1,6 +1,6 @@
-# Firmware-derived compatibility evidence for LG webOS (webOS 22–25)
+# Firmware-derived compatibility evidence for LG webOS (webOS 6 and 22 to 26)
 
-Investigation date: 2026-08-19
+Started: 2026-08-19
 
 This report evaluates the firmware-analysis suggestion from
 [`webosbrew/apps-repo#206`](https://github.com/webosbrew/apps-repo/pull/206#issuecomment-5337054774):
@@ -12,42 +12,14 @@ identify additional models worth testing.
 
 ## Verdict
 
-The workflow is useful and worked across the analyzed webOS 22, 23, and 25 firmware. It can establish a
-strong **firmware-only compatibility candidate**, but it cannot turn an untested TV
+The workflow is useful and worked across the analyzed webOS 6 and 22 to 26 firmware. It can
+establish a strong **firmware-only compatibility candidate**, but it cannot turn an untested TV
 into a hardware-verified target.
 
-- **Correction (2026-08-21): C3 and C4/G4 do not need this project at all.** LG
-  removed DTS for 2021–22 (C1/G1, C2/G2), **restored it for 2023** (C3/G3/M3), kept
-  it for **2024** (C4/G4/M4/T4 — full local decode *and* passthrough), then dropped
-  it again for **2025** (C5/G5). The original pass read LG's "DTS:X (by-pass only)"
-  spec wording as absence of local decode; that was wrong for both families. C4/G4
-  need no profile; C3's only real gap is the MKV `enable-dts` demux gate. The
-  remaining genuinely unsupported generations are **C1/G1 and C2/G2** (decoder
-  absent) and **C5/G5 onward** (decoder removed).
-- **C1/G1 is now analyzed (2026-08-21) and is the same case as C2/G2.** Both have an
-  un-nerfed demuxer, an LG decoder that accepts `audio/x-dtsl` only, and no compiled
-  ffmpeg `dca` decoder -- so both need a decoder INJECTED, and the shipped C2
-  legacy-payload approach is the right shape. `avdec_dca=0` in their `gstcool.conf`
-  looks like a one-line rank fix but is a leftover entry for an element that does not
-  exist. Neither is verified on hardware.
-- **G5/M5 (`o24n`, `W25O`) is the strongest next test target.** Its extracted
-  firmware has the same ABI and byte-identical copies of all five analyzed stock
-  artifacts (including the three plugin hashes used by the current gate). Its common media control
-  path is also byte-identical to the C5. This is strong evidence that the payload is
-  binary-compatible, but playback has not been run on a G5/M5.
-- **B5 and the associated `k24n` sets (`W25H`) are plausible but materially
-  different.** They use the same 32-bit ARM soft-float GStreamer 1.24 ABI and the
-  same MP4/TS demuxer binaries, but have a different stock `libgstlibav.so`,
-  different capability/rank configuration, and a Realtek-specific decoder/sink
-  path. They must remain experimental until tested on-device.
-- **`k25lp` (`W25P`) was mapped but not extracted in this pass.** It remains
-  unknown, not equivalent to the analyzed B5 merely because both are Realtek
-  families.
-- **The analyzed global C2/G2 set now has a deliberately narrow app tester
-  profile.** DTS Enabler 2.6.0 selects `webos22-o22-gst118` only after exact
-  identity, firmware, ABI, GStreamer, and stock SHA-256 checks. It still requires
-  a two-step experimental opt-in and remains **Firmware analyzed**, never
-  hardware verified; regional variants and other firmware are refused.
+This page holds what the firmware images show. For what runs on real TVs, see the
+[tested webOS 25 list](../README.md#compatibility-gate-reversibility-and-self-heal), the
+[C2/G2/CS profile](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in) and
+[Which TVs](../../README.md#which-tvs).
 
 The safe evidence labels are:
 
@@ -58,23 +30,22 @@ The safe evidence labels are:
 | **Firmware analyzed** | ABI, packages, dependencies, and configuration were inspected, but one or more relevant artifacts or paths differ. |
 | **Unknown** | No extracted firmware and no on-device evidence. |
 
-Only the first label should produce the user-facing verdict `verified`. The C2
-profile deliberately reports "firmware matched, hardware verification NO" even
-after its exact artifact gate and userspace self-test pass.
+Only the first label should produce the user-facing verdict `verified`.
 
 ## webOS 25 target families
 
 The generated model data in
-[`@webosbrew/caniroot`](https://github.com/webosbrew/caniroot) separates webOS 25
-into four machine/OTA families. Marketing year and webOS release are not sufficient
-compatibility keys.
+[`@webosbrew/caniroot`](https://github.com/webosbrew/caniroot) separates the TVs that
+shipped with webOS 25 into four machine/OTA families. Marketing year and webOS release
+are not sufficient compatibility keys. Boards from 2022 to 2024 that LG updated to webOS 25
+keep their own OTA ID, like the G2 [below](#g2-upgraded-to-webos-25-w22o-on-platform-1031).
 
-| Machine | OTA ID | Representative models | SoC family | Status here |
+| Machine | OTA ID | Representative models | SoC family | Firmware result |
 |---|---|---|---|---|
-| `o22n3` | `HE_DTV_W25G_AFABATAA` | OLED C5, QNED9M | LG/LX | C5 hardware verified |
-| `o24n` | `HE_DTV_W25O_AFABATAA` | OLED G5, M5 | LG/LX | G5 firmware match |
-| `k24n` | `HE_DTV_W25H_AFADATAA` | OLED B5, higher QNED/LCD | Realtek | B5 firmware analyzed |
-| `k25lp` | `HE_DTV_W25P_AFADATAA` | lower QNED, NanoCell, UA/LCD | Realtek | Not extracted |
+| `o22n3` | `HE_DTV_W25G_AFABATAA` | OLED C5, QNED9M | LG/LX | C5: the hardware baseline |
+| `o24n` | `HE_DTV_W25O_AFABATAA` | OLED G5, M5 | LG/LX | G5: same artifacts as the C5. No M5 has been tested |
+| `k24n` | `HE_DTV_W25H_AFADATAA` | OLED B5, higher QNED/LCD | Realtek | B5: its own libav, configs and audio path |
+| `k25lp` | `HE_DTV_W25P_AFADATAA` | lower QNED, NanoCell, UA/LCD | Realtek | Not extracted here. A UA73 is in the tested list |
 
 There are separate Japanese OTA variants. Region/tuner variants should remain in
 the manifest even when their rootfs artifacts later prove identical.
@@ -83,8 +54,8 @@ the manifest even when their rootfs artifacts later prove identical.
 
 LG's current `downloadFile` endpoint returned `403`/`NoAuthority` during this pass.
 The images were therefore obtained through the independent
-[EPK Firmware Archive](https://lg.slada.sk/), whose
-[`processed_fw.json`](https://lg.slada.sk/processed_fw.json) records firmware
+[EPK Firmware Archive](https://tv.slada.sk/), whose
+[`processed_fw.json`](https://tv.slada.sk/processed_fw.json) records firmware
 metadata and checksums. Every downloaded ZIP or direct EPK recorded below matched the
 index checksum.
 
@@ -114,24 +85,9 @@ identity key. SHA-256 should also be retained in any generated analysis manifest
 | `device_codec_capability_config.json` | `b3a197a9e8d17f6bb8db7a2845b1d3cf` | **same** | `51321be9bc6639e51b9d348e1a2b4068` |
 | `gstcool.conf` | `37d568cec3b7ace6e171a71a76210b42` | **same** | `e9b440e8162eb2352a9ef364ff9903e4` |
 
-This has an immediate consequence for the current implementation. The verified-set
-table in `app/service/service.js` and `restore/init_dts25.sh` keys only on GStreamer
-major/minor and the three plugin MD5 values. The extracted G5 therefore matches the
-C5 row and would currently be reported as `verified` with the C5 label, despite no
-G5 hardware test having occurred.
-
-As of gate version 18, the C5 row's post-bind registry proof also requires
-`adecswitch` (track A's same-family stream-switch bin, compiled rank 320, ahead of
-`decproxy`'s rank 300) — see `../README.md`. Other rows are unchanged until verified.
-
-That is a valid **binary-set match**, but it is not a valid **hardware-verification
-claim**. These concepts should be represented separately.
-
-> **Known unsafe label in the current implementation:** until the gate also checks an
-> approved target family, its `verified` result means only "matches the C5 artifact
-> set." On an untested G5/M5 it must be interpreted and presented as **Firmware
-> match**, never as target hardware verification. This report does not promote G5/M5,
-> and the existing experimental opt-in remains required for hardware recruitment.
+The gate matches the GStreamer version, the three plugin MD5 values and the product ID. A TV
+that matches only the hashes is reported as untested and needs the two-step opt-in, so a
+firmware match is never shown as a hardware test.
 
 ### ABI and package evidence
 
@@ -206,21 +162,20 @@ mkdir -p /tmp/h/root && mount -o rbind /home/root /tmp/h/root && touch /tmp/h/no
 
 A restart undoes it.
 
-## Older generations (webOS 22 / 23 / 24): C2 / C3 and the Realtek B2 / B3
+## Older generations (webOS 6 / 22 / 23 / 24)
 
-Same machine/OTA keying and evidence labels as above. None of these targets has
-been hardware-verified; the strongest claims here are `Firmware analyzed`.
+Same machine/OTA keying and evidence labels as above. The last column is what the images
+show, not what was tested on a TV.
 
-| Machine | OTA ID | Representative models | SoC family | Status here |
+| Machine | OTA ID | Representative models | SoC family | Firmware result |
 |---|---|---|---|---|
-| `o22` | `HE_DTV_W22O_AFABATAA` | OLED C2 / G2, LX1Q/LX3Q, ART90 | LG/LX | Firmware analyzed; exact experimental app profile for global C2/G2 firmware, hardware unverified |
-| `o22n` | `HE_DTV_W23O_AFABATAA` | OLED C3 / G3, M3 | LG/LX | **Native DTS (LG restored it in 2023)**; only the MKV `enable-dts` gate blocks local MKV. Owner-reported working via upstream `dts_restore`. Do not refuse. |
-| `o20n` | `HE_DTV_W21O_AFABATAA` | OLED C1 / G1 | LG/LX | **Extracted 2026-08-21.** Decoder absent (LG's takes `audio/x-dtsl` only; ffmpeg `dca` not compiled). Needs an injected decoder. GStreamer 1.16.2; never upgraded past webOS 6.5.3. |
-| `o22` | `HE_DTV_W22O_AFABATAA` | OLED C2 / G2, LX1Q/LX3Q, ART90 | LG/LX | **Re-extracted 2026-08-21** (`04.40.90.01`, 7.4.0, GStreamer 1.18.2), confirming the shipped exact-gated experimental profile. Same shape as C1. |
-| `o22n2` | `HE_DTV_W24G_AFABATAA` | OLED C4 | LG/LX | **Native DTS, decode + passthrough — no action needed.** Not extracted; product/press evidence. |
-| `o24` | `HE_DTV_W24O_AFABATAA` | OLED G4 / M4 / T4 | LG/LX | **Native DTS, decode + passthrough — no action needed.** Not extracted; product/press evidence. |
-| `k8hp` | `HE_DTV_W22H_AFADATAA` (analyzed global image `AFABATPU`) | OLED B2, QNED8x, UQ7x/9x | Realtek | Firmware analyzed (stock GStreamer 1.18.2) |
-| `k8hpp` | `HE_DTV_W23H_AFADATAA` | OLED B3, QNED8x, UR8x | Realtek | Firmware analyzed (stock GStreamer 1.18.5) |
+| `o20n` | `HE_DTV_W21O_AFABATAA` | OLED C1 / G1 | LG/LX | No usable DTS decoder: LG's takes `audio/x-dtsl` only, and ffmpeg `dca` is not compiled in. GStreamer 1.16.2. Newest build is webOS 6.5.3 |
+| `o22` | `HE_DTV_W22O_AFABATAA`, `HE_DTV_W22O_AFABATPU` | OLED C2 / G2 / CS, LX1Q/LX3Q, ART90 | LG/LX | No DTS decoder on webOS 22 (`04.40.90` and `04.40.93`, GStreamer 1.18.2). webOS 24 (`23.25.55`, GStreamer 1.18.5) registers LG's |
+| `o22n` | `HE_DTV_W23O_AFABATAA` | OLED C3 / G3, M3 | LG/LX | LG's DTS decoder is registered. The stock demuxers do not hand it DTS by default |
+| `o22n2` | `HE_DTV_W24G_AFABATAA` | OLED C4 | LG/LX | Native DTS by product and press evidence. The decoder was not checked here |
+| `o24` | `HE_DTV_W24O_AFABATAA` | OLED G4 / M4 / T4 | LG/LX | Native DTS by product and press evidence. The decoder was not checked here |
+| `k8hp` | `HE_DTV_W22H_AFADATAA` (analyzed global image `AFABATPU`) | OLED B2, QNED8x, UQ7x/9x | Realtek | No DTS decoder (GStreamer 1.18.2) |
+| `k8hpp` | `HE_DTV_W23H_AFADATAA` | OLED B3, QNED8x, UR8x | Realtek | Registers `omxdtsdec1` at rank 0 (GStreamer 1.18.5) |
 
 ### Firmware inputs (older generations)
 
@@ -246,8 +201,8 @@ after checksums and results were recorded. Images are not committed to this repo
 - Payload compatibility test: the repository's GStreamer 1.14.4 Matroska and libav
   plugins both load in the stock 1.18.2 rootfs under QEMU. The patched demuxer emits
   six-channel `audio/x-dts`, and `avdec_dca` decodes it to six-channel S32LE. This is
-  userspace compatibility evidence, not an on-device playback test; the existing C2
-  hardware status remains a community report.
+  userspace compatibility evidence, not a playback test. No TV on this firmware has
+  reported yet.
 - Product evidence: [RTINGS' C2 review](https://www.rtings.com/tv/reviews/lg/c2-oled)
   reports that the TV does not support DTS formats.
 
@@ -258,44 +213,11 @@ Selected artifact SHA-256: `libgstlgaudiodec.so`
 `libgstisomp4.so` `163007136c14e5373f8b47c6bef530a6730b61d68a28213bf01feccb6d5dbff7`;
 `libgstmpegtsdemux.so` `5a0200daf8d1676b6ca4cf51b5cdfa68b417736a4e36aba8fc1f23486ba7b092`.
 
-#### Implemented C2 app policy (version 2.6.0)
+The app has a two-step opt-in for this firmware and for later C2/G2/CS builds up to webOS 24. Its gate,
+mechanism and test results are in
+[`webos22-o22-gst118`](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in).
 
-The Homebrew app, not either CLI installer, implements the resulting tester path.
-Detection selects `webos22-o22-gst118` only when all of these are true:
-
-- hardware/OTA ID is exactly `HE_DTV_W22O_AFABATAA`;
-- the product ID identifies an OLED C2 or G2 and `board_type` is known;
-- firmware is `04.40.93` or `04.40.93.01`, webOS is `7.4.0`;
-- GStreamer is exactly `1.18.2`; and
-- the loader is `/lib/ld-linux.so.3` and the inspected GStreamer userspace is
-  ELF32 ARM EABI5 soft-float.
-
-The verdict additionally requires a functioning SHA-256 tool and exact pristine
-hashes for stock libav, isomp4, and Matroska (the three values immediately above).
-`sha256sum` and `busybox sha256sum` are the only accepted tools. A Japanese or
-other regional OTA ID, another firmware version, an invalid/unavailable digest,
-or any artifact mismatch produces a non-forceable refusal. GStreamer 1.18.2 by
-itself can never select or authorize the profile.
-
-An exact match is still `unverified` until the user confirms the two-step
-experimental opt-in. Enable stages the four tracked legacy files from root
-`gst/`, checks their dynamic dependencies without executing plugin code, and
-uses dedicated `/var/lib/webosbrew/dtsenabler/c2` state plus the authenticated
-regular hook `/var/lib/webosbrew/init.d/restore_dts_c2`. Complete mount-source
-ownership, persisted stock/config identity, and recovery markers protect boot,
-refresh, Disable, and Uninstall; the app never adopts the CX hook or foreign
-mounts/state.
-
-The packaged legacy set restores the Matroska and MP4 paths and has no MPEG-TS
-demuxer. The executable C2 self-test is therefore MP4-only and decodes through
-the app-owned registry with `qtdemux ! avdec_dca`. A PASS upgrades none of the
-hardware claims in this report: Media Player selection, sink/HAL output, audible
-playback, reboot behavior, Disable, and Uninstall still require a rooted C2/G2.
-B2 and B3 receive family-specific diagnostic refusals with no force option. **C3 and
-C4/G4 were both misclassified in the original pass and are corrected below: they have
-native DTS and must not be refused.**
-
-### C3 (`o22n` / `W23O`) — native DTS, restored by LG; only the MKV demux gate remains
+### C3 (`o22n` / `W23O`): LG's decoder is there, the demuxers hide DTS from it
 
 - Runtime: GStreamer `1.18.5-1185.webos4tv.8`, ELF32 ARM EABI5 soft-float.
 - Decoder: `libgstlgaudiodec.so` registers `dts_audiodec` (rank 128, `gstcool.conf`
@@ -310,30 +232,20 @@ native DTS and must not be refused.**
   and DTS caps/parser paths, but no text configuration value was found — app
   control is binary-evidence only, runtime value not proven.
 - Product evidence: [LG documents C3](https://www.lg.com/us/tvs/lg-oled65c3pua-oled-4k-tv)
-  as **DTS:X (by-pass only)** — but that page is unreliable here. LG **restored DTS in
-  the 2023 line** after removing it for 2021–22, and the artifact evidence above
-  agrees: `gstcool.conf` actively *raises* `dts_audiodec` to rank 290, which is not
-  something you do to a decoder you intend to keep unreachable.
+  as **DTS:X (by-pass only)**. The files say otherwise: `gstcool.conf` *raises*
+  `dts_audiodec` to rank 290.
 
-**Corrected verdict (supersedes the earlier diagnostic refusal).** C3/G3/M3 have
-native DTS and must not be refused. The one real gap is the container gate: stock
-Matroska emits `audio/x-unknown, codec-id=A_DTS` because `enable-dts` defaults
-**false**, so MKV local playback stays blocked while passthrough and the other paths
-work natively.
+Two owner reports:
 
-Owner report (2026-08-21): upstream `lgstreamer/dts_restore` was run on a real C3 and
-DTS playback worked. That is direct hardware evidence against the refusal. The TV is
-no longer available, so this cannot be re-probed; treat the mechanism as
-owner-reported rather than measured by this project.
+- An owner ran upstream `lgstreamer/dts_restore` on a C3 and DTS played. Which containers
+  were blocked before was not recorded.
+- An OLED55C35LA on webOS 24 (`23.25.55`) sent DTS from an MP4 and a TS
+  file to a receiver without this app (issue #68). MKV was not reported.
 
-Best explanation consistent with all of it — LG restored DTS on C3, but left the
-Matroska demux gate off, and overriding the demuxer is what unblocked MKV. Marked as
-**inference**: no one has measured which containers were affected on that TV.
-
-Note the gate is the same mechanism this project already flips for webOS 25. In LG's
-own webOS-25 `matroska-demux.c` the property is literally `enable-dts` backing a
-`dts_support` field defaulting FALSE (`:279`, `:363`, gated at `:8479-8489`) — the
-same lineage, so no new mechanism would be needed for C3.
+The gate is the one this project already flips for webOS 25. In LG's published webOS 25
+`matroska-demux.c` the `enable-dts` property backs a `dts_support` field that defaults to
+false. The plan for a C3 still on webOS 23 is in
+[`DESIGN-C3-PROFILE.md`](DESIGN-C3-PROFILE.md).
 
 Selected artifact SHA-256: `libgstlgaudiodec.so`
 `698d578f00a50164770c30f5d1058f90c5824bf720b87ea6b9486ae8e00e90e9`;
@@ -396,49 +308,41 @@ Selected artifact SHA-256: `libgstomx.so`
 `libgstmpegtsdemux.so` `bd15f72db07b9d75b6446aa406e16e74af268c4fb1283ceed725a4c2e0810dac`;
 `libgstrtkalsa.so` `a8e2f51a2c7278bab405083178624c373f3e6c1062d9da8919c3a8b96c6d4f38`.
 
-### C4 / G4 / M4 / T4 (`o22n2` / `W24G`; `o24` / `W24O`) — native DTS, no action needed
+### C4 / G4 / M4 / T4 (`o22n2` / `W24G`; `o24` / `W24O`): native DTS on webOS 24
 
-webOS 24. Still not extracted, but the earlier "bypass-only" reading of LG's
-[C4 specification](https://www.lg.com/us/tvs/lg-oled65c4pua-oled-4k-tv) was **wrong**
-and is corrected here: the 2024 sets **retain full DTS support**, both local decoding
-and passthrough. DTS:X inside DTS-HD MA decodes to the internal speakers and DTS
-passes through over HDMI; only DTS:X IMAX Enhanced is absent.
+LG's [C4 specification](https://www.lg.com/us/tvs/lg-oled65c4pua-oled-4k-tv) says
+"bypass-only", but the 2024 sets have full DTS support by press and product evidence: local
+decoding and passthrough. DTS:X inside DTS-HD MA decodes to the internal speakers and DTS
+passes through over HDMI. Only DTS:X IMAX Enhanced is absent. So on webOS 24 the app offers
+nothing.
 
-**These models need no profile and no payload.** They must not be offered a
-mechanism, and they must not be reported as "unknown" either — the correct verdict is
-"your TV already decodes DTS natively; this app has nothing to add".
+### LG's DTS support by year
 
-This sits in a clear generational pattern, which is the useful frame for the whole
-project:
-
-| Year | Models | Native DTS | Needs this project |
+| Year | Models | LG's own DTS | What this project adds |
 |---|---|---|---|
-| 2020 | CX | removed by firmware update | yes — upstream `dts_restore`'s original target |
-| 2021 | C1 / G1 | **absent** | yes — never analyzed; the real untouched gap |
-| 2022 | C2 / G2 | **absent** | yes — the exact-firmware experimental profile |
-| 2023 | C3 / G3 / M3 | **restored by LG** | no, except the MKV demux gate below |
-| 2024 | C4 / G4 / M4 / T4 | **full support (decode + passthrough)** | **no** |
-| 2025 | C5 / G5 and later | **dropped again** | yes — the main webOS-25 work |
+| 2020 | CX | removed by a firmware update | the root installer or the app |
+| 2021 | C1 / G1 | absent | the app's webOS 6 profile, or the root installer |
+| 2022 | C2 / G2 / CS | absent on webOS 22 (`04.40.93`). On a CS with webOS 23 (`13.30.50` or `13.30.56`) LG's decoder plays once the demuxers are replaced (issues #37 and #61) | [an opt-in](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in) |
+| 2023 | C3 / G3 / M3 | restored | nothing on webOS 23 and 24, where the demuxers can still hide DTS |
+| 2024 | C4 / G4 / M4 / T4 | full decode and passthrough | nothing on webOS 24 |
+| 2025 | C5 / G5 and later | dropped again | the webOS 25 profile |
 
-Basis: LG restored DTS in the 2023 line after removing it for 2021–22, kept it for
-2024, and dropped it again for 2025. Sources:
+A 2022 to 2024 TV that was updated to webOS 25 or later uses the webOS 25 profile.
+
+Sources for the years:
 [HDTVTest](https://www.hdtvtest.co.uk/news/lg-quitely-drops-support-for-dts-sound-on-its-2025-t-vs),
 [FlatpanelsHD](https://www.flatpanelshd.com/news.php?subaction=showfull&id=1743140114),
 [HomeCineSolutions](https://en.homecinesolutions.fr/blog/posts/871-lg-drops-dts-support-on-its-2025-tvs-what-you-lose-and-what-stays-the-same).
-This is product/press evidence, not firmware extraction — but it is corroborated by
-the extracted C3 artifacts below, which show LG actively *raising* `dts_audiodec`'s
-rank rather than removing it.
+The extracted C3 files agree with them.
 
-**Method note worth carrying forward:** "LG's spec page says bypass-only" turned out
-to be unreliable for both C3 and C4. Marketing copy conflates passthrough with
-decode. Prefer extracted artifacts, or an owner's on-device report, over the spec
-sheet.
+LG's spec page says "bypass-only" for both C3 and C4, and both decode DTS. Trust extracted
+files or an owner's report over the spec sheet.
 
-## C1/G1 (`o20n` / `W21O`) — extracted 2026-08-21; the blocker is decoder RANK only
+### C1/G1 (`o20n` / `W21O`): the decoder is missing
 
-The generation that had never been analyzed. Extracted from
+Read from
 `lib32-starfish-global-secured-o20n-koli-47-03.53.45_prodkey_usb_V3_SECURED.epk`
-(latest LG build, 1.4 GB).
+(1.4 GB).
 
 Identity, for a gate:
 
@@ -451,17 +355,17 @@ Identity, for a gate:
 | kernel | `4.4.84-223` |
 | starfish release | `Rockhopper release 6.0.1-4529 (kisscurl-kalaupapa)` (earliest build) |
 
-**C1 never received the webOS 25 upgrade** — its newest build is still platform 6.5.3.
-Unlike an upgraded C3 it therefore cannot fall through to `webos25-armel-gst124`; it is
-genuinely isolated on GStreamer 1.16.2.
+The C1 never got webOS 25: its newest build is still platform 6.5.3. So it has its own app
+profile, `webos6-armel-gst116`, with a `dtsdec` built for GStreamer 1.16. For what works on real
+TVs, see [Which TVs](../../README.md#which-tvs).
 
-What is actually broken, layer by layer (all *read* from the extracted rootfs):
+What is missing, layer by layer (all *read* from the extracted rootfs):
 
 | layer | state |
 |---|---|
 | `libgstmatroska.so` | **not nerfed** — `A_DTS` present, `audio/x-dts` caps present, no `enable-dts` gate property |
 | `libgstlxaudiodec.so` (LG's decoder, LX-generation name) | sink caps accept `audio/x-dtsl` **only** — no `audio/x-dts`, `x-dtsh`, `x-dtse`, `x-dtsx`. Retains `LXADEC_CODEC_DTS_CD` / `LXADEC_CODEC_DTS_EXPRESS` enums and the same vestigial `isDtsCoreless` / `isDTSSeamless` fields seen on the C5 |
-| `/etc/gst/gstcool.conf` | `dts_audiodec=290` (line 30), **`avdec_dca=0`** (line 43) |
+| `/etc/gst/gstcool.conf` | `dts_audiodec=290`, **`avdec_dca=0`** |
 
 So the demuxer already emits `audio/x-dts`, and LG's own decoder will not accept it.
 `gstcool.conf` also carries `avdec_dca=0` -- the exact string upstream
@@ -480,94 +384,52 @@ binary -- AAC internals are plainly present (`channel element %d.%d duplicate`,
 technique works on this file. Against that control, **no DCA internals appear at all**
 (and none for MLP/TrueHD either).
 
-C2 makes the same point more bluntly: its `libgstlibav.so` contains **no DCA string
-whatsoever**, not even the descriptor. That matches the original pass's "no registered
-decoder" reading for C2.
+The C2's `libgstlibav.so` on `04.40.90` contains **no DCA string whatsoever**, not even the
+descriptor.
 
-### Owner report: OLED55CS6LA on webOS 9.2.2 — `libgstlibav.so` is a 128 KB stub
+### CS on webOS 24 (`W22O`, firmware `23.25.55`): LG's decoder is registered
 
-An owner of an `OLED55CS6LA` (`HE_DTV_W22O_AFABATPU`, firmware `23.25.55`, webOS
-`9.2.2`, GStreamer `1.18.5`) hit the app's `gated` verdict. That exact build was
-extracted (`23.25.55.01-HE_DTV_W22O_AFABATPU`) and it sharpens the C2-family picture:
+Read from `23.25.55.01-HE_DTV_W22O_AFABATPU` (webOS `9.2.2`, GStreamer `1.18.5`), the build on
+the `OLED55CS6LA` in issue #1.
 
 | layer | state |
 |---|---|
 | `gstcool.conf` | `dts_audiodec=290`, `avdec_dca=0` |
-| `libgstlibav.so` | **128 KB stub** — compare 2.4 MB on C1 and 12.5 MB on C5. Links `libavfilter.so.7` and exports `gst_plugin_libav_register`, but no decoder internals: even an AAC positive control (`channel element %d.%d duplicate`) finds nothing |
-| `libgstlgaudiodec.so` | `audio/x-dtsl` only, as on C1/C2 |
-| `libgstmatroska.so` | not nerfed — `A_DTS` and `audio/x-dts` both present |
+| `libgstlibav.so` | 128 KB, compared with 2.4 MB on the C1. Exports `gst_plugin_libav_register` and links `libavfilter.so.7`. The string check used on the C1 file says nothing here: AAC internals are not in this file either |
+| `libgstlgaudiodec.so` | registers `dts_audiodec`. Caps: `audio/x-dts`, `audio/x-dtse`, `audio/x-dtsh`, `audio/x-dtsl`, `audio/x-dtsx`, `audio/x-private1-dts`. Five `LGADEC_CODEC_DTS_*` enums (`DTS_CD`, `DTS_EXPRESS`, `DTS_HD`, `DTS_HD_DTS`, `DTS_M6`) |
+| `libgstmatroska.so`, `libgstisomp4.so`, `libgstmpegtsdemux.so` | DTS is not stripped, but it is gated by `dts-support` |
 
-So `avdec_dca=0` is a dead entry for a decoder **absent from the build**, which is the
-strongest evidence yet that the C2 family is not a rank-fix target. It also means the
-demuxer is not the obstacle either: the only missing piece is a decoder.
+`avdec_dca=0` is a dead entry here too. `gst-inspect-1.0` finds no `avdec_dca` on a C3 with the
+same plugin files (issue #68), so raising the rank does nothing.
 
-This corrected the app's `gated` wording, which had claimed the decoder was "switched
-off" and "fixable — raising the rank and overriding the demuxers". Neither is true
-here: there is nothing to switch on.
+LG's element registers here, so detection could take this TV for one with native DTS. The C2
+profiles therefore win over that check, in `app/service/lib/detect.js` and in
+`restore/report-tv.sh`. `restore/check-report-sync.sh` and `app/service/test/profile.test.js`
+keep the two in step.
 
-**And the wording was only half the bug.** The classification was wrong too, which
-issue #1 exposed: `DETECT_PROBE` relabels any set with a registered `dts_audiodec`
-as `native-dts` / `native-dts-gated`, and that override ran *after* profile
-selection, so this owner matched all eleven C2 gates and still landed on the
-`gated` screen with no opt-in offered. On the C2 family the element registers over
-the 128 KB stub, so the behavioral signal lies. The override now yields to an exact
-C2 match (`service.js`; mirrored in `restore/report-tv.sh`, both pinned by
-`restore/check-report-sync.sh` and by a regression test in
-`app/service/test/profile.test.js`). It still fires for C3/C4, where the
-decoder is real and the demuxer gate is the actual problem. Note the C2 zstd-compressed squashfs needs a
-zstd-capable `unsquashfs` (Homebrew `squashfs`); epk2extract's bundled one silently
-emits only the `.pak` files.
+### G2 upgraded to webOS 25 (`W22O` on platform 10.3.1)
 
-### G2 upgraded to webOS 25 (`W22O` on platform 10.3.1) — VERIFIED, shipped in `webos25-2.22`
-
-An `OLED77G26LA` owner (issue #2) reported the `webos25-armel-gst124` profile working
-via "Try anyway" with all self-tests passing. This is a **2022 panel upgraded to
-webOS 25**: the KR mirror names the package `ReNEW25@22_O22_33.31.68` and the EPK is
+An `OLED77G26LA` (issue #2) is a **2022 panel upgraded to webOS 25**. The KR mirror names the
+package `ReNEW25@22_O22_33.31.68` and the EPK is
 `starfish-global-secured-o22-papikonda-3006-33.31.68`.
 
 Identity: `HE_DTV_W22O_AFABATPU`, firmware `33.31.68.01`, platform `10.3.1`,
-GStreamer `1.24.0` — the same OTA ID as the CS/C2 above, but a webOS-25 build, so the
-W25 profile applies rather than the C2 one.
+GStreamer `1.24.0`. That is the same OTA ID as the CS above, but a webOS 25 build, so the
+webOS 25 profile applies.
 
-Stock md5s, read from the image (`932cc5196c8b…`), **matching the owner's report
-exactly**:
+The stock `libgstlibav.so` is byte-identical to the C5's, and both demuxers differ. The hashes
+are in the tested list. The C2 (`OLED55C21LA`, issue #4) has the same three files and its own
+row.
 
-```
-libgstlibav.so        0fd6d65ac9e3a78b393a615eaff8ac0b   <- same as the C5/G5 row
-libgstisomp4.so       cf4d9bb9e3c3ad83f1a75a399d2f0b93   <- differs from C5/G5
-libgstmpegtsdemux.so  772fb3b29e224423035eec9e93615b23   <- differs from C5/G5
-```
+The capability config here lists **AC3, EAC3, DTS, DTSH and DTSE only, no TRUEHD or MLP**, so
+TrueHD depends on the override `install.sh` generates, as on the C5. To test TrueHD, use a file
+with one TrueHD track and no AC-3 track: with a normal Blu-ray track the AC-3 fallback sounds
+fine either way.
 
-So the libav is byte-identical to the verified C5/G5 build while both demuxers differ,
-which is why the exact-set gate reported `unverified` and the owner had to force.
+### CS/C2 vs C3 at the same release: selected userspace artifacts match
 
-Both conditions the table rule asks for were then met on hardware, so the
-`OLED*G2*` row shipped in [`webos25-2.22`](https://github.com/josippapez/dts_restore_plus/releases/tag/webos25-2.22):
-
-- **DTS** — all three self-test containers passed (issue #2).
-- **TrueHD** — the owner remuxed a file down to video plus one TrueHD track and it
-  played with no stutter or lag (issue #2, 2026-08-31). That matters because the
-  capability config here lists **AC3, EAC3, DTS, DTSH, DTSE only, no TRUEHD or MLP**,
-  so TrueHD depends entirely on the override `install.sh` generates, exactly as on the
-  C5. A TrueHD-only remux is the right test precisely because it removes the AC-3
-  fallback that makes a normal BD track sound fine either way.
-- After the row shipped, the same owner confirmed the TV reads `verified` and enables
-  without the opt-in (2026-09-12). That closes it: the row was
-  [missing for two weeks](https://github.com/josippapez/dts_restore_plus/issues/2)
-  after the analysis above was written, which is the failure this note now guards.
-
-`gstcool.conf` carries `dts_audiodec=290` and `avdec_dca=0`, the same leftover pair as
-the CS/C2.
-
-**The C2 shares this exact binary set** (`OLED55C21LA`, issue #4) but has no TrueHD
-report, so it still matches by hashes only and stays on the opt-in path. One playback
-test is all that row needs.
-
-### CS/C2 vs C3 at the same release: selected userspace artifacts match (2026-08-25)
-
-Prompted by an owner asking why C3's GStreamer files could not simply be injected into
-a CS/C2, since both run GStreamer 1.18.x. Both images were extracted at the same
-release/version, `23.25.55.01`, platform `9.2.2`,
+Can C3's GStreamer files be copied to a CS/C2, since both run GStreamer 1.18.x? Both images were
+extracted at the same release, `23.25.55.01`, platform `9.2.2`,
 `Rockhopper release 9.2.2-61 (ombre-okapi)`:
 
 - CS/C2 `23.25.55.01-HE_DTV_W22O_AFABATPU` (`o22`)
@@ -576,6 +438,7 @@ release/version, `23.25.55.01`, platform `9.2.2`,
 | artifact | result |
 |---|---|
 | `libgstlgaudiodec.so` (holds `dts_audiodec`) | **byte-identical**, md5 `500d52b8a0b7…`, 1,139,012 B |
+| `libgstlibav.so`, `libgstisomp4.so` | **byte-identical**, SHA-256 `499d56a598bd…` and `f84fd5b7af3e…` (owner reports in issues #1 and #68) |
 | `libgstmatroska.so` | **byte-identical**, md5 `d909e2441511…` |
 | `libgstmpegtsdemux.so` | **byte-identical**, md5 `4fe99d5b70d6…` |
 | `gstcool.conf` DTS ranks | identical: `dts_audiodec=290`, `avdec_dca=0` |
@@ -585,8 +448,8 @@ release/version, `23.25.55.01`, platform `9.2.2`,
 
 There is therefore no obvious replacement among these selected userspace artifacts.
 That narrower result must not be expanded to "every DTS component is identical": the
-capability files and DSP firmware are not byte-identical, and MP4 was not recorded in
-this same-version comparison table. Additional common media binaries were checked:
+capability files and DSP firmware are not byte-identical. Additional common media binaries
+were checked:
 
 | layer | result |
 |---|---|
@@ -594,6 +457,7 @@ this same-version comparison table. Additional common media binaries were checke
 | `libplayerAPIs.so.1.0.0` | **byte-identical** |
 | `usr/sbin/starfish-media-pipeline` | **byte-identical** |
 | `etc/palm/audiooutputd-hwdata/audioPackages.json` | neither lists a DTS package (`lgse`, `pulseAudio`, `ms12` only) |
+| `usr/lib/aa/libaa_dtsx.so` (10 KB, read on the CS/C2) | `dtsx_src`, `mod_dtsxsrc`, `DTSHDHDR`: a hook to the DSP, far too small to be a codec |
 | capability config | differs only in a copyright year |
 | DSP blob | different files, but both contain the metadata strings `DTSX2 Decoder 6.019.101.0`, package `DTSX_TV_Hybrid_32fx_HiFi3_SS_SPFPU_7`, Xperi SDK commit `a95204d5363204154db0c8feb4a3825de778a2c8` |
 
@@ -602,61 +466,24 @@ package metadata. They do not establish that the executable module is identical,
 licensed for either product, reachable at runtime, or functional on the CS/C2. The
 factory, caps, rank, and six-channel capability entry are likewise static declarations.
 
-**The blocker is still unknown.** Published webOS-25 source shows the demuxers asking
-for `dts-support` through a custom query on the connected pipeline. It does not show
-which component answers, and a `platformSupportDTS` string in `libpf` does not prove
-that `libpf` supplies the value. No rootfs text key was found, but that does not prove
-per-unit provisioning, NVRAM, or any other particular source. Equal binaries can also
-branch on model/runtime inputs. The source is GStreamer 1.24, not the exact 1.18.5
-binary under comparison.
+**What decides whether DTS plays is still unknown.** On this firmware a C3 sent DTS from MP4 and
+TS to a receiver without the app (issue #68). For the CS in issue #1, playback before the app was
+not recorded. On webOS 23 (`13.30.56`), DTS did not play on a CS9 until its owner replaced the
+demuxers, and then LG's decoder played it (issue #37). Nobody has reported trying the demuxers
+alone on a CS or C2 with `23.25.55`.
 
-Consequence for the DTS-restore mechanism: changing a demuxer's default may be
-overwritten when a query responder returns a value, but the exact 1.18.5 behavior and
-responder need an on-device trace. Even making a demuxer emit DTS caps would prove only
-stream exposure; it would not prove that `dts_audiodec` can run or that it wins
-selection.
+Published webOS 25 source shows the demuxers asking for `dts-support` through a custom query on
+the connected pipeline (a "Smart property"). It does not show which component answers, and a
+`platformSupportDTS` string in `libpf` does not prove that `libpf` supplies the value. No text
+key was found in the rootfs. Equal binaries can also branch on model or runtime inputs. The
+source is GStreamer 1.24, not the exact 1.18.5 binary compared here.
 
-Two earlier claims in this document are **wrong for this image** and were derived from
-the original C2 (`04.40.93` / webOS `7.4.0`), not the upgraded 9.2.2 one:
+So changing a demuxer's default may be overwritten when something answers the query. A live test
+on `23.25.55` must identify the selected decoder, prove that the DSP path works, capture the
+negotiated channel count, and tell local decoding from bitstream passthrough. The static files
+cannot show multichannel output or LG's loudness handling.
 
-- "`libgstlgaudiodec.so` | `audio/x-dtsl` only" — this image exposes the full set:
-  `audio/x-dts`, `audio/x-dtse`, `audio/x-dtsh`, `audio/x-dtsl`, `audio/x-dtsx`,
-  `audio/x-private1-dts`, plus five `LGADEC_CODEC_DTS_*` enums
-  (`DTS_CD`, `DTS_EXPRESS`, `DTS_HD`, `DTS_HD_DTS`, `DTS_M6`).
-- "matroska demuxer not nerfed" — it is not stripped, but it *is* gated: all three
-  demuxers carry `dts-support`, and the 1.24 source shows it is a **"Smart property"**
-  that can be populated from a custom-query response. The responder is unknown.
-
-What this leaves open is an experiment, not a predicted outcome. If `dts-support` can
-be influenced, the first result may only be a usable DTS pad. A live test must then
-identify the selected decoder, prove the DSP path is functional, capture negotiated
-channel count, and distinguish local PCM decoding from closed-HAL bitstream
-passthrough. Multichannel output and LG loudness handling cannot be inferred from the
-static artifacts.
-
-### C1 and C2 are the same case, and both need an injected decoder
-
-| layer | C1 (`o20n`, GStreamer 1.16.2) | C2 (`o22`, GStreamer 1.18.2) |
-|---|---|---|
-| matroska demuxer | not nerfed (`A_DTS`, `audio/x-dts`, no gate) | not nerfed (identical) |
-| LG's audio decoder | `libgstlxaudiodec.so`, `audio/x-dtsl` only | `libgstlgaudiodec.so`, `audio/x-dtsl` only |
-| `gstcool.conf` | `dts_audiodec=290`, `avdec_dca=0` | `dts_audiodec=290`, `avdec_dca=0` |
-| ffmpeg `dca` decoder | descriptor only, **not compiled** | **absent entirely** |
-
-So neither is a rank-only target. Both need a **decoder injected**, which is the same
-shape as CX and as the shipped `webos22-o22-gst118` profile -- so that profile's
-legacy-payload approach is correct, not over-engineered. A C1 profile would mirror it:
-exact identity gate, legacy payload, rank bump, dedicated state namespace.
-
-Neither has been verified on hardware, and no C1 or C2 has been available.
-
-Loudness consequence, unchanged: a legacy/stock `avdec_dca` applies no dialnorm or
-DRC, so a fixed C1 or C2 would play quiet exactly as webOS 25 did before the
-make-up-gain work. This project's DRC lives in decoders it builds, so giving either
-one DRC means a patched decoder for GStreamer **1.16.2** (C1) or **1.18.2** (C2) --
-two more build targets. See [`MULTI-MODEL.md` §2.6](MULTI-MODEL.md).
-
-## Extraction gotcha that cost three false negatives (2026-08-21)
+## `epk2extract`: a missing key file looks like a missing key
 
 `epk2extract` reports `ERROR: Cannot decrypt EPK content (proper AES key is missing)`
 in two completely different situations, and they look identical:
@@ -669,19 +496,12 @@ Tell them apart by the lines above the error. A real key miss prints one
 `Trying known AES keys...` followed immediately by the error and **no `[+]` lines**,
 zero keys were loaded and the verdict is meaningless.
 
-The cause is the key search path. `config_opts.config_dir` is set from the executable
-location (`src/main.c:233`), and on macOS that resolves to **the directory containing
-the binary itself**; `AES.key` is then read as `<config_dir>/AES.key`
-(`src/util_crypto.c:26`) with no `keys/` subdirectory. So for a CMake build the keys
-must be copied to `build/src/` next to the `epk2extract` binary. Putting them in
+The cause is the key search path. The config directory is the executable's own directory on
+macOS, and `AES.key` is read from there, with no `keys/` subdirectory. So for a CMake build the
+keys must be copied to `build/src/` next to the `epk2extract` binary. Putting them in
 `keys/`, in `build/`, or in `build/src/keys/` all fail silently apart from a single
 `Error: Cannot open key file.` printed *before* the banner, which is easy to dismiss
 as noise about `MTK.key`.
-
-This produced three false "no key available" conclusions in a row — for a C1
-(`o20n`, webOS 6.5.3) and a C3 (`o22n`, webOS 25) — and briefly supported a wrong
-conclusion that LG's current `_SECURED` prodkey images were undecryptable in general.
-They are not: once the keys were placed correctly the C1 image extracted completely.
 
 Related, and still true: the key is per **chipset/OS combo**, and for a combo with no
 public key the only known recovery route is root access on that unit
@@ -692,15 +512,25 @@ an old board running a new webOS is a fresh combo and may genuinely be unkeyed.
 ## Firmware archive
 
 Images beyond what LG's support pages still offer come from
-[`lg.slada.sk`](https://lg.slada.sk/processed_fw.json) (follow redirects; the index is
-~3 MB of JSON). Its `fws` map is keyed by mirror path, and each entry carries
-`zipFileSha256`, `zipFileSizeBytes` and a list of `epks` with `platformVersion`,
-`firmwareversion`, `firmwareotaID`, `starfishRelease`, `kernelVersion` and
-`buildTimestamp`. That is **header metadata only** -- no rootfs contents -- but it is
-enough to pin a gate's identity fields without downloading anything, and it exposes
-the full per-board upgrade path (the C3 alone has 26 distinct builds from platform
-8.1.0 to 10.3.1). Files are fetchable directly with `curl -L`; a few entries have a
-zero byte size and are simply absent (e.g. the C2's `04.40.93.01`).
+[`tv.slada.sk`](https://tv.slada.sk/processed_fw.json) (about 4 MB of JSON). Its `fws` map
+is keyed by mirror path, and each entry carries `zipFileSha256`, `zipFileSizeBytes` and a
+list of `epks` with `platformVersion`, `firmwareversion`, `firmwareotaID`,
+`starfishRelease`, `kernelVersion` and `buildTimestamp`. That is **header metadata only** --
+no rootfs contents -- but it is enough to pin a gate's identity fields without downloading
+anything, and it exposes the full per-board upgrade path (the C3 alone has 26 distinct
+builds from platform 8.1.0 to 10.3.1). A few entries have a zero byte size and are simply
+absent (e.g. the C2's `04.40.93.01`).
+
+- **Match on `firmwareotaID`, not on the version string.** LG reuses version numbers across
+  boards: a `23.25.55` in the JP mirror is a `W23H` (Realtek B3) build, not the C2 family's.
+- Download from `https://tv.slada.sk/<relativePath>` with `curl -L --globoff`, because the file
+  names contain parentheses. Check `zipFileSha256`.
+- The CS image used here is
+  `mirror2/UK/ruM3H7hNU8VG0Tc3ChteHA---Software_File(Version_23.25.55).zip`, sha256
+  `9a732d00cc3d0ef0021f7f11b703ecb7acc6ec7e7b6f4b9bafca20e783a158ef`.
+- The C2-family rootfs is a zstd squashfs. Use a zstd-capable `unsquashfs` (Homebrew `squashfs`):
+  the one bundled with epk2extract silently emits only the `.pak` files. `unsquashfs -l
+  rootfs.pak` lists the tree without extracting it.
 
 ## Reproducible workflow
 
@@ -730,23 +560,17 @@ must parse the device path from `dpmeta.pak` instead of fixing it to `p28`.
 
 ### Kernel for the HDMI module (`webos25/kmod`)
 
-The kernel module is built per kernel release, not per firmware. Steps, in full, in
-[`kmod/README.md`](../kmod/README.md#adding-a-kernel):
-
-1. Get the user's release from `uname -r` or `KERNEL_RELEASE=` in `report-tv.sh`.
-2. In the archive index, each EPK entry has a `kernelVersion`; list the firmwares on
-   that release and match the board by `firmwareotaID`.
-3. Download from `https://tv.slada.sk/<relativePath>` and check `zipFileSha256`.
-4. Extract with epk2extract. The kernel is `/boot/Image.lz4-<release>` in the rootfs
-   (on 33.22.x the EPK has no `kernel.pak`). LG's LZ4P container needs unpacking first.
-5. The stock module is `/lib/modules/<release>/kernel/aspectratiodrv.ko` in the same
-   rootfs; the symbol table comes from `kallsyms-finder` (vmlinux-to-elf).
+The kernel module is built per kernel release, not per firmware. The steps are in
+[`kmod/README.md`](../kmod/README.md#adding-a-kernel). In an image, the kernel is
+`/boot/Image.lz4-<release>` in the rootfs, in LG's LZ4P container (33.22.x EPKs have no
+`kernel.pak`), and the stock module is
+`/lib/modules/<release>/kernel/aspectratiodrv.ko`.
 
 ## Tool assessment
 
 ### `epk2extract`
 
-Works for the six inspected EPK v3 images (G5, B5, C2, C3, B2, and B3). The tested revision was
+Works for the EPK v3 images inspected here. The tested revision was
 `94c95fdf6d189bf177cc2e126579190531d84c51`.
 
 It provides the essential decryption, package extraction, and squashfs extraction.
@@ -802,36 +626,18 @@ It cannot prove:
 - audible output, eARC behavior, or downstream downmixing; or
 - reboot, Disable, Uninstall, and firmware-drift behavior on that target.
 
-The archived DTS-retag hardware experiment is the concrete warning: source and caps
+An earlier DTS-retag experiment on a C5 is the concrete warning: source and caps
 analysis predicted a coherent path, but the real closed resource manager rejected
 the stream content before the converter could run.
 
-## Recommended compatibility policy
+## Compatibility policy
 
-1. **Separate artifact compatibility from target verification.** Keep an artifact
-   set keyed by GStreamer ABI and stock hashes, and a second target allowlist keyed
-   by OTA ID/product family plus firmware range.
-2. **Do not call a firmware-only match `verified`.** For example, G5 can be shown as
-   "firmware match: exact C5 media artifacts; hardware test pending".
-3. **Preserve default refusal for targets without hardware approval.** The C2
-   implementation demonstrates the intended policy: an exact firmware/artifact
-   match may expose the two-step tester opt-in, while a partial identity/version/hash
-   match and every diagnostic-only family remain non-forceable.
-4. **Keep on-device checks authoritative.** Loader resolution, post-bind plugin
-   inspection, registry commit gating, and drift stand-down remain required even
-   when a firmware manifest matches.
-5. **Record results by OTA ID and firmware version.** A later LG update can change
-   the rootfs without changing the marketing model.
-6. **Test one representative per machine/OTA family.** A G5 test can promote the
-   analyzed `o24n/W25O` artifact set; it must not automatically promote `k24n` or
-   `k25lp`.
-
-For the landed C2 profile, the required promotion test is an exact global C2/G2
-`W22O` on `04.40.93`/`04.40.93.01`: capture detector output and pristine SHA-256,
-run Enable plus the MP4 self-test, play real MKV and MP4 DTS, reboot, Disable, and
-Uninstall. Do not test TS/M2TS or TrueHD as if this payload supported them.
-
-For webOS 25 expansion, the next requested hardware target remains a G5/M5 on
-`W25O`, followed by a B5 or other `W25H` set under the explicit experimental
-opt-in. Capture detector output, pristine stock fingerprints, loader preflight,
-self-test, real MKV/MP4/TS DTS and TrueHD playback, Disable, and one reboot cycle.
+1. **`verified` needs playback on that model.** Matching files alone give an untested verdict
+   and the opt-in.
+2. **Refuse by default without a hardware report.** An exact firmware and artifact match may
+   offer the two-step opt-in. A partial match and every diagnostic-only family stay refused.
+3. **On-device checks decide.** Loader resolution, post-bind plugin inspection, registry commit
+   gating and drift stand-down stay required even when the firmware matches.
+4. **Record results by OTA ID and firmware version.** A later LG update can change the rootfs
+   without changing the marketing model.
+5. **Test one TV per machine/OTA family.** A result on one family does not carry over to another.

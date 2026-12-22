@@ -1,29 +1,67 @@
-# Licensing notice — DTS Enabler / dts_restore_plus (webOS 25)
+# Licensing notice: DTS Enabler / dts_restore_plus
 
 This package ships several independently licensed components. Each keeps its own license; nothing
-here relicenses anything. The full texts are alongside this file: [`LGPL-2.1.txt`](LGPL-2.1.txt) and
-[`GPL-2.0.txt`](GPL-2.0.txt).
+here relicenses anything. The full texts are alongside this file: [`LGPL-2.1.txt`](LGPL-2.1.txt),
+[`GPL-2.0.txt`](GPL-2.0.txt) and [`MIT-qrcode-generator.txt`](MIT-qrcode-generator.txt).
+
+`payload/` paths are the app's. "CLI" is the folder of the same file in `webos25/restore/` and in
+the command line archive. Sources and scripts are in `webos25/` of the repository.
+
+FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-version3` and
+`--enable-nonfree`.
+
+### Project code
 
 | Shipped artifact | License | Upstream / how it is built |
 |---|---|---|
-| App (`index.html`, `js/`, `css/`), JS service, `install.sh`, `init_dts25.sh`, `uninstall.sh`, `report-tv.sh` | LGPL-2.1-or-later | this project |
-| `js/vendor/qrcode.js` | MIT | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4 by Kazuhiko Arase, unchanged; text in [`MIT-qrcode-generator.txt`](MIT-qrcode-generator.txt) |
-| `payload/webos25-demux/libgstisomp4.so` | LGPL-2.1-or-later | gst-plugins-good, `dts_support` default flipped to TRUE, with MP4 TrueHD and Dolby Vision profile 7 patches; built by `restore/build-demux.sh` |
-| `payload/webos25-demux/libgstmpegtsdemux.so` | LGPL-2.1-or-later | gst-plugins-bad, DTS and TrueHD/AC-3 patches; built by `restore/build-demux.sh` |
-| `payload/webos25-demux/libgstmatroska.so` | LGPL-2.1-or-later | gst-plugins-good, Dolby Vision profile 7 patch; links the system libbz2; built by `restore/build-demux.sh` |
-| `payload/webos25-demux/libgstvideoparsersbad.so` | LGPL-2.1-or-later | gst-plugins-bad, Dolby Vision profile 7 RPU normalization built by `restore/build-demux.sh` and `restore/patch-p7-rpu-state.py`. Uses the TV's installed RPU library. |
-| `payload/webos25-truehd/libgstlibav.so` | LGPL-2.1-or-later | gst-libav; built by `restore/build-truehd.sh` |
-| `libavcodec.so.58`, `libavformat.so.58`, `libavfilter.so.7`, `libavutil.so.56`, `libswresample.so.3` | LGPL-2.1-or-later | ffmpeg 4.4, configured **without** `--enable-gpl` and **without** `--enable-version3`, with a make-up-gain/DRC patch to `libavcodec/mlpdec.c`; built by `restore/build-truehd.sh` |
-| `payload/webos25/libgstdtsdec.so` | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` plugin with ffmpeg n4.4.4's `dca` decoder linked in statically (ffmpeg configured **without** `--enable-gpl`, `--enable-version3` or `--enable-nonfree`); built by `restore/build.sh` |
-| `payload/c1/libgstdtsdec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | dtsdec for GStreamer 1.16 (OLED C1/G1) with ffmpeg n4.4.4's `dca` decoder linked in statically (ffmpeg configured **without** `--enable-gpl`, `--enable-version3` or `--enable-nonfree`); source `restore/src/gst116/gstdtsdec116.c`, built by `restore/build-gst116.sh` |
-| `payload/c1/libgstdovip7.so`, `libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | Dolby Vision profile 7 HEVC wrapper (`restore/src/gstdovip7.c`) and LG GStreamer 1.14.4 `gst-plugins-good` matroskademux with DV profile 7 patches; built by `restore/build-p7-114.sh` |
-| `payload/cx/libgstmatroska.so`, `libgstisomp4.so`, `libgstisomp4_1_8.so` | LGPL-2.1-or-later | legacy LG GStreamer 1.14.4 gst-plugins-good payload tracked in root `gst/`; DTS demux restored, with the inherited Matroska Dolby Vision changes |
-| `payload/cx/libgstlibav.so` | LGPL-2.1-or-later | legacy LG GStreamer 1.14.4 gst-libav payload tracked in root `gst/`; dca decode with the inherited forced stereo-integer downmix |
-| `payload/webos25-hdmi/earc_route-*.ko`, `earc-route-load.sh` (CLI: `kmod-out/`) | GPL-2.0-only | `webos25/kmod/`: kernel module derived from Glasshouse's `native/dts-forwarding`, HDMI session scripts derived from lg-g5-dts (see `webos25/kmod/NOTICE`); module built by `webos25/kmod/build.sh` |
+| App (`index.html`, `js/`, `css/`), JS service, `install.sh`, `init_dts25.sh`, `uninstall.sh`, `report-tv.sh`, `payload/4.4/init_4.4.sh` | LGPL-2.1-or-later | this project |
+| `js/vendor/qrcode.js` | MIT | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4 by Kazuhiko Arase, unchanged |
 
-`libgstdtsdec.so` contains a statically linked copy of ffmpeg (LGPL-2.1-or-later). As LGPL-2.1
-section 6 requires, the complete source of the plugin and of ffmpeg, and the script that builds and
-links them, are available under the offer below, so you can modify ffmpeg and relink the plugin.
+### webOS 25 and 26 firmware
+
+| Shipped artifact | License | Upstream / how it is built |
+|---|---|---|
+| `payload/webos25/libgstdtsdec.so` (CLI: `out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` plugin with FFmpeg's `dca` decoder and `spdif` muxer linked in statically; built by `restore/build.sh` |
+| `payload/webos25/lgroute-control` (CLI: `out/`) | LGPL-2.1-or-later | this project, `restore/src/lgroute-control.c`; built by `restore/build.sh` |
+| `payload/webos25/libgstadecswitch.so` (CLI: `switch-out/`) | LGPL-2.1-or-later | this project, `restore/src/gstadecswitch.c`; built by `restore/build-switch.sh` |
+| `payload/webos25/libedidaudio.so`, `libearcdtsx.so` (CLI: `edid-out/`) | LGPL-2.1-or-later | this project, `restore/src/edidaudio.c` and `restore/src/earcdtsx.c`; built by `restore/build-edid.sh` |
+| `payload/webos25-demux/libgstisomp4.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-good, `dts_support` default flipped to TRUE, with MP4 TrueHD and Dolby Vision profile 7 patches; built by `restore/build-demux.sh` |
+| `payload/webos25-demux/libgstmpegtsdemux.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-bad, `dts_support` default flipped to TRUE, with DTS and TrueHD/AC-3 patches; built by `restore/build-demux.sh` |
+| `payload/webos25-demux/libgstmpegpsdemux.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-bad, `dts_support` default flipped to TRUE; upstream offers this source under MPL 1.1 or the LGPL, and it is used here under the LGPL; built by `restore/build-demux.sh` |
+| `payload/webos25-demux/libgstmatroska.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-good, `dts_support` default flipped to TRUE, with a Dolby Vision profile 7 patch; links the system libbz2; built by `restore/build-demux.sh` |
+| `payload/webos25-demux/libgstvideoparsersbad.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-bad with Dolby Vision profile 7 RPU normalization (`restore/patch-p7-rpu-state.py`); uses the TV's installed RPU library; built by `restore/build-demux.sh` |
+| `payload/webos25-truehd/libgstlibav.so` (CLI: `truehd-out/`) | LGPL-2.1-or-later | gst-libav; built by `restore/build-truehd.sh` |
+| `payload/webos25-truehd/libavcodec.so*`, `libavformat.so*`, `libavfilter.so*`, `libavutil.so*`, `libswresample.so*` (CLI: `truehd-out/`) | LGPL-2.1-or-later | FFmpeg, with a make-up-gain/DRC patch to `libavcodec/mlpdec.c`; built by `restore/build-truehd.sh` |
+| `payload/webos25-hdmi/earc_route-5.4.ko`, `earc_route-6.12.ko`, `earc-route-load.sh` (CLI: `kmod-out/`) | GPL-2.0-only | kernel module and its loader, derived from Glasshouse's `native/dts-forwarding` and lg-g5-dts (see `kmod/NOTICE`); module built by `kmod/build.sh` |
+
+### OLED A1, C1 and G1 (webOS 6)
+
+| Shipped artifact | License | Upstream / how it is built |
+|---|---|---|
+| `payload/c1/libgstdtsdec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` ported to GStreamer 1.16 (`restore/src/gst116/gstdtsdec116.c`), with FFmpeg's `dca` decoder linked in statically; built by `restore/build-gst116.sh` |
+| `payload/c1/libgsttruehddec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst116/gsttruehddec116.c`, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst116.sh` |
+| `payload/c1/libgstdovip7.so`, `libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | Dolby Vision profile 7 HEVC wrapper (`restore/src/gstdovip7.c`) and LG GStreamer 1.14.4 gst-plugins-good matroskademux with Dolby Vision profile 7 patches; built by `restore/build-p7-114.sh` |
+
+### DTS-HD on kernel 4.4 (webOS 5 and 6)
+
+| Shipped artifact | License | Upstream / how it is built |
+|---|---|---|
+| `payload/4.4/libgstdtsdec.so` (CLI: `4.4-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` plugin and this project's `restore/src/gstdtsddp.c`, with FFmpeg's `dca` decoder and `spdif` muxer linked in statically; built by `restore/build-4.4.sh` |
+| `payload/4.4/earc_route-4.4.ko`, `earc_route-4.4-cx.ko`, `earc-route-load.sh` (CLI: `kmod-out/`) | GPL-2.0-only | same module source and loader as above; module built by `kmod/build.sh` |
+
+### OLED CX (webOS 5), C2, G2 and CS
+
+| Shipped artifact | License | Upstream / how it is built |
+|---|---|---|
+| `payload/cx/libgstmatroska.so`, `libgstisomp4.so`, `libgstisomp4_1_8.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt files inherited from [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore), LG GStreamer 1.14.4 gst-plugins-good; DTS demux restored, with the inherited Matroska Dolby Vision changes |
+| `payload/cx/libgstlibav.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt file inherited from `lgstreamer/dts_restore`, LG GStreamer 1.14.4 gst-libav; dca decode with the inherited forced stereo-integer downmix |
+| `payload/cx-truehd/libgsttruehddec.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | the same `gsttruehddec116.c` built against LG's GStreamer 1.14.4 headers, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst114.sh` |
+| `payload/c2-ts/libgstmpegtsdemux.so` (CLI: `ts114-out/`) | LGPL-2.1-or-later | LG GStreamer 1.14.4 gst-plugins-bad, unpatched; built by `restore/build-ts114.sh` |
+
+Every `libgstdtsdec.so` and `libgsttruehddec.so` here contains a statically linked copy of FFmpeg
+(LGPL-2.1-or-later). As LGPL-2.1 section 6 requires, the complete source of the plugin and of
+FFmpeg, and the script that builds and links them, are available under the offer below, so you can
+modify FFmpeg and relink the plugin.
 Releases before webos25-2.43 linked libdca instead, which made that plugin GPL-2.0-or-later.
 
 ## Written offer for corresponding source
@@ -33,20 +71,21 @@ control compilation and installation, is published at:
 
   https://github.com/josippapez/dts_restore_plus
 
-Specifically: `webos25/restore/build.sh` (dtsdec + static ffmpeg dca), `webos25/restore/build-gst116.sh`
-(the GStreamer 1.16 dtsdec + static ffmpeg dca), `webos25/restore/build-truehd.sh`
-(gst-libav + ffmpeg), `webos25/restore/build-demux.sh` (container demuxers and HEVC parser), and the patched
-sources under `webos25/restore/src/`. Those webOS-25 builds are containerised and reproducible from
-that repository alone. The kernel module's source and its build script are in `webos25/kmod/`. The separately packaged legacy `payload/cx/` files are generated unchanged
-from the tracked root `gst/` artifacts; their per-file LG GStreamer 1.14.4 provenance and source
-repositories are documented in the root `README.md` and `webos25/app/payload/cx/README`.
+The tables above name the source and the build script of each file. The scripts run in containers
+and need only that repository and the public sources they fetch or are given: LG's and upstream
+GStreamer, gst-libav, FFmpeg and, for `build-gst116.sh`, glib, zlib and libffi.
 
-ffmpeg is not vendored: `build.sh` and `build-truehd.sh` fetch the pinned `n4.4.4` tag from
-https://git.ffmpeg.org/ffmpeg.git (`build.sh` builds it unpatched). That source is part of this
-offer: request it via the repository above and it will be provided.
+The `payload/cx/` files are not rebuilt here: they are copied unchanged from the repository's root
+`gst/`. Their sources are LG's GStreamer 1.14.4 repositories at https://github.com/lgstreamer. See
+also `webos25/app/payload/cx/README`.
 
-This offer is valid for at least three years from the last distribution of this package. If you received this package without access to that repository, request the corresponding
-source by opening an issue there, or contact the distributor who gave you the package.
+FFmpeg is not vendored. The build scripts fetch n4.4.4 from https://git.ffmpeg.org/ffmpeg.git or
+https://github.com/FFmpeg/FFmpeg, and only `build-truehd.sh` patches it. That source is part of
+this offer: request it via the repository above and it will be provided.
+
+This offer is valid for at least three years from the last distribution of this package. If you
+received this package without access to that repository, request the corresponding source by opening
+an issue there, or contact the distributor who gave you the package.
 
 LG's GStreamer sources for webOS are published by LG at https://opensource.lge.com/ and mirrored
 under https://github.com/orgs/lgstreamer/repositories; this project builds against those.

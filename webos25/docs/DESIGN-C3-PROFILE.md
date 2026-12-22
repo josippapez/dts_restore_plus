@@ -1,58 +1,48 @@
 # DESIGN — C3/G3/M3 profile (`webos23-o22n-gst118`)
 
-Status: **DRAFT / NOT IMPLEMENTED for C3.** No C3 hardware has been available to this
-project, and the project's rule is that a bind mechanism is verified on a real TV
-before it ships. This document is the spec to implement against when one appears.
+Status: **draft, not implemented for a C3.** No C3 on webOS 23 firmware has been available, and
+a bind mechanism has to run on a real TV before it ships. This is the spec to implement against
+when one appears.
 
-**Implemented for one CS9 firmware, as an experimental opt-in.** An OLED55CS9LA on
-`13.30.56` / webOS 8.3.0 / GStreamer 1.18.5 carries this design's stock
-`libgstlibav.so` and `libgstmatroska.so` hashes. Its owner bound the four demuxers
-below by hand and DTS played in every MKV, MP4 and TS file they tried (issue #37). That
-firmware is now a third, native set in the C2 profile (`C2_EXPECTED_SETS` in
-`service.js`). It binds the demuxers and the regenerated registry, never
-`libgstlibav.so` or `gstcool.conf`. Its self-test only checks that the demuxers hand
-out `audio/x-dts`, because LG's DSP decoders hang in a plain `gst-launch` pipeline.
-Nobody has run it through the app yet, so it reports **hardware verification NO**.
+The same mechanism already ships for one C2-family firmware set. An OLED55CS9LA on `13.30.56`
+(webOS 23, GStreamer 1.18.5) has the same stock libav, MP4, Matroska and TS plugins as the C3
+image below. The app handles it, and `13.30.50`, as the `native` set of
+[`webos22-o22-gst118`](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in)
+(`C2_EXPECTED_SETS` in `app/service/lib/cx-constants.js`).
 
-Evidence base: extracted C3 webOS-23 firmware (see
-[`FIRMWARE-COMPATIBILITY.md`](FIRMWARE-COMPATIBILITY.md)), LG's own webOS GStreamer
-source, upstream `lgstreamer/dts_restore`'s implementation, and one owner report.
+Evidence base: extracted C3 webOS 23 firmware (see
+[`FIRMWARE-COMPATIBILITY.md`](FIRMWARE-COMPATIBILITY.md#c3-o22n--w23o-lgs-decoder-is-there-the-demuxers-hide-dts-from-it)),
+LG's own webOS GStreamer source, upstream `lgstreamer/dts_restore`, and owner reports.
 
-## Why C3 needs a profile at all
+## Why a C3 may need a profile
 
-C3 is the generation that is easiest to get wrong, in both directions.
+`libgstlgaudiodec.so` registers `dts_audiodec`, and `gstcool.conf` raises it from 128 to
+**rank 290**. So the decoder is there.
 
-LG **restored** DTS for the 2023 line, and the artifacts agree: `libgstlgaudiodec.so`
-registers `dts_audiodec`, and `gstcool.conf` *raises* it from 128 to **rank 290**. So
-"C3 has no DTS decoder" is false, and refusing C3 (as this app originally did) is
-wrong.
+In the webOS 23 image the stock demuxers hide DTS from it: Matroska emits
+`audio/x-unknown, codec-id=A_DTS` rather than `audio/x-dts`. One owner had to install upstream
+`dts_restore` on a C3 to get DTS playing.
 
-But "C3 works, nothing needed" is also false. The stock demuxers are nerfed: Matroska
-emits `audio/x-unknown, codec-id=A_DTS` rather than `audio/x-dts`, so nothing ever
-hands the 290-ranked decoder a stream it will accept. **DTS is present and
-unreachable.** Owner-reported (2026-08-21): upstream `dts_restore` had to be installed
-on a real C3 to get DTS playing, despite the native decoder.
+That is not true for every C3. An OLED55C35LA on webOS 24 (`23.25.55`) sent DTS from MP4
+and TS to a receiver without this app (issue #68). So ask a webOS 23 owner which files fail
+before building anything.
 
 ## The mechanism: demuxers only — and no rank change
 
-This is the part that differs from every other profile here, and it is the whole point.
+This is the part that differs from the CX profile, and it is the whole point.
 
 Upstream's `init_dts.sh` does three things: bind un-nerfed demuxers, regenerate the
 registry, and `sed "s/avdec_dca=0/avdec_dca=290/" /etc/gst/gstcool.conf`. That third
-step is correct **for CX**, which has no native DTS decoder — it promotes ffmpeg's
-`avdec_dca` so something can decode.
+step is correct **for CX**, which has no native DTS decoder.
 
 On C3 that step is unnecessary and arguably harmful. `dts_audiodec` is already at 290,
 so raising `avdec_dca` to 290 creates a tie between LG's hardware-backed decoder and a
 software one, resolved by registry order rather than intent. Routing to LG's decoder is
 strictly better:
 
-- LG's decoder brings its own dialnorm/DRC loudness handling, so the make-up-gain/DRC
-  machinery this project needs on webOS 25 is **not needed here at all** (see
-  [`MULTI-MODEL.md` §2.6](MULTI-MODEL.md))
+- LG's decoder brings its own loudness handling, so make-up gain and DRC are not needed (see
+  [`MULTI-MODEL.md` §2.6](MULTI-MODEL.md#26-why-make-up-gain--drc-is-webos-25-only-and-should-stay-that-way))
 - DSP-offloaded decode rather than CPU software decode
-- Potentially DTS:X (our `dtsdec` has decoded DTS-HD MA lossless since webos25-2.43, via
-  ffmpeg `dca`, but renders no DTS:X objects; before that libdca gave only the 5.1 core)
 - No decoder payload at all, so no ABI, soft-float, GStreamer-version or
   `DT_NEEDED` matching to get wrong
 
@@ -60,24 +50,21 @@ So: **bind demuxers, regenerate the registry, touch no ranks and no `gstcool.con
 
 ### Payload
 
-Four files, all already tracked in the repo root `gst/` and already packaged into
-`payload/cx/` by `release.yml`. **No new payload is introduced.**
+Four files, all already in the app package:
 
-| file | why |
-|---|---|
-| `libgstmatroska.so` | the confirmed blocker — MKV is where the gate bites |
-| `libgstisomp4.so` | MP4 DTS (`audio/x-gst-fourcc-dtsc` stock) |
-| `libgstisomp4_1_8.so` | the `_1_8` variant, bound only when the stock target exists |
-| `libgstmpegtsdemux.so` | `.ts`/`.m2ts` |
+| file | from | why |
+|---|---|---|
+| `libgstmatroska.so` | `payload/cx/` | MKV |
+| `libgstisomp4.so` | `payload/cx/` | MP4 DTS (`audio/x-gst-fourcc-dtsc` stock) |
+| `libgstisomp4_1_8.so` | `payload/cx/` | the `_1_8` variant, bound only when the stock target exists |
+| `libgstmpegtsdemux.so` | `payload/c2-ts/` | `.ts`/`.m2ts` |
 
 Deliberately **excluded: `libgstlibav.so`.** Binding it would inject ffmpeg's decoders
 and reintroduce the routing ambiguity this design exists to avoid. Its absence is what
 keeps decode on LG's native path.
 
-These are LG's GStreamer **1.14.4** builds being loaded by a **1.18.5** runtime. That
-is not assumed safe — it is what upstream shipped and what the owner report confirms
-worked on a real C3. It must still be gated by a loader check (below), and it is the
-single biggest reason this profile cannot ship unverified.
+These are LG's GStreamer **1.14.4** builds loaded by a **1.18.5** runtime. That works on the CS
+TVs. It must still be gated by a loader check (below).
 
 ## Gate
 
@@ -87,26 +74,22 @@ Mirror the C2 profile's exact-match posture; do not invent a looser one.
   `o22n`
 - webOS release / platform 8.3.1, firmware `03.33.25.01`
 - GStreamer `1.18.5`, `/lib/ld-linux.so.3`, soft-float
-- Stock SHA-256s from the extracted firmware: `libgstlgaudiodec.so`
-  `698d578f00a50164770c30f5d1058f90c5824bf720b87ea6b9486ae8e00e90e9`, `libgstlibav.so`
-  `99156a09fec83e869533f3e1359732fed8f83b4f70dcca44871fd5facadea2df`,
-  `libgstmatroska.so` `d07223a1cf35739690df9cc35f1a3303e3251b303085550816fbe67e8e879f6c`
+- The stock SHA-256s of that firmware, listed in
+  [`FIRMWARE-COMPATIBILITY.md`](FIRMWARE-COMPATIBILITY.md#c3-o22n--w23o-lgs-decoder-is-there-the-demuxers-hide-dts-from-it)
 - `LD_TRACE_LOADED_OBJECTS` must resolve for each bound `.so` before anything mounts
 - **Additionally, and specific to this profile:** `dts_audiodec` must be registered.
   If it is not, this is not the C3 case the design was written for — refuse. That is
   the behavioural check that makes the profile self-limiting.
 
-GStreamer 1.18.5 alone must never select it, exactly as 1.18.2 alone must never select
-C2. Two-step experimental opt-in, and it reports **hardware verification NO** until
-someone runs it.
+GStreamer 1.18.5 alone must never select it. It is a two-step experimental opt-in until someone
+runs it.
 
 ### An upgraded C3 does NOT come here
 
-A C3 upgraded to webOS 25 (firmware `33.31.x`, platform 10.3.1 — confirmed from the
-EPK header of `…o22n-papikonda-3006-33.31.68…`) reports GStreamer 1.24 and is handled
-by the existing `webos25-armel-gst124` path, where it will hash-mismatch the C5 row and
-land on `unverified` + opt-in. That is correct and needs no change. This profile is
-only for a C3 still on webOS 23.
+A C3 on webOS 25 reports GStreamer 1.24 and uses `webos25-armel-gst124`. On `33.31.68` its stock
+plugins match the tested G2 set, but there is no C3 row, so it goes through the opt-in. An
+OLED55C35LA there sent DTS-HD and TrueHD to a Denon receiver (issue #68). LG's `dts_audiodec` is
+still registered on that firmware.
 
 ## State, ownership, teardown
 
@@ -121,30 +104,23 @@ co-own a TV.
 Simpler than C2 in two ways: no `gstcool.conf` override to generate or bind, and no
 decoder payload to trace.
 
-## What must be verified before this ships
+## What the CS TVs answered, and what a C3 must still show
 
-1. Does binding the four 1.14 demuxers over 1.18.5 actually load? (loader gate should
-   catch failure, but "loads" ≠ "works")
-2. With ranks untouched, does `dts_audiodec` win — or does the stock `avdec_dca=0`
-   leave nothing to tie against and route correctly by default?
-3. Does MKV DTS actually play, and at how many channels?
-4. Does LG's decoder apply its loudness handling, i.e. is the result *not* quiet the
-   way our software path is on webOS 25?
-5. Reboot, Disable, Uninstall, and the drift/recovery paths.
-6. Does `.mp4`/`.ts` DTS also work, or only MKV?
+By the owners' reports in issues #37 and #61, with this mechanism:
 
-Until (1)–(3) are answered on hardware this stays a draft. Do not ship it on the
-strength of the owner report alone: that report covers *upstream's* mechanism, which
-also raised `avdec_dca` — this design deliberately does not, so it is not the same
-change and inherits none of its evidence.
+- the 1.14 demuxers load on GStreamer 1.18.5, and LG's `dts_audiodec` plays DTS with the ranks
+  untouched
+- DTS plays from MKV, MP4 and TS
+- LG's decoder hands LG's sink 8 channels
+- DTS is about as loud as other tracks
+- it still works after a restart
 
-## TODO
+Still open on a real C3, G3 or M3 on webOS 23:
 
-- [ ] Find a C3/G3/M3 owner willing to test, ideally still on webOS 23
-- [ ] Confirm (1)–(3) above, then implement against the C2 engine
-- [ ] If the demuxer-only routing turns out ambiguous in practice, fall back to
-      upstream's `avdec_dca=290` and document the loudness consequence — our DRC does
-      not apply off webOS 25, so a software-decoded C3 would be quiet with no remedy
-- [ ] Recheck whether an upgraded C3 (webOS 25) keeps DTS; if LG stripped it there,
-      those sets become ordinary `webos25-armel-gst124` candidates and this profile
-      matters only for sets that never upgraded
+- [ ] Find an owner willing to test
+- [ ] Which containers fail on stock firmware
+- [ ] The same five points as above, plus Disable, Uninstall and the drift/recovery paths
+- [ ] What a receiver gets
+
+The app's self-test only checks that the demuxers hand out `audio/x-dts` here. LG's DSP decoders
+hang in a plain `gst-launch` pipeline, so playback has to be checked by ear.

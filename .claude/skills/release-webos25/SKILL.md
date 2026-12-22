@@ -11,31 +11,27 @@ the checklist to follow.
 ## Core rule
 
 The shipped binaries are **vendored + on-device-verified**, committed under
-`webos25/restore/{out,truehd-out,demux-out}`. The release Action **packages** these
+`webos25/restore/out` and every `webos25/restore/*-out` folder. The release Action **packages** these
 committed binaries — it does **not** rebuild from source. So they must be current
 before you tag. The app's `webos25/app/payload/**` `.so` are git-ignored and copied
 from `webos25/restore/**` at package time.
 
 ## Decide: do the binaries need a rebuild?
 
-Rebuild + re-verify + re-commit the `.so` **only if** the change touched something
-that affects them:
-
-- `webos25/restore/src/gstdtsdec.c` (DTS patch)
-- the `dts_support` patch or pinned sources/flags in `webos25/restore/build-demux.sh`
-- `webos25/restore/build.sh` / `build-truehd.sh` / `build-demux.sh` (toolchain/ABI)
-- the kernel module sources or build scripts in `webos25/kmod/` (rebuild with its
-  `build.sh`, run it on a TV, then copy the `.ko` into `webos25/restore/kmod-out/`)
+Rebuild, re-verify and re-commit when the change touches anything on the
+**binary-affecting list** in [`.claude/rules/releasing.md`](../../rules/releasing.md). Check
+that list every time: it covers every decoder, demuxer, helper and kernel module, and one
+source file can feed two binaries (`gstdtsdec.c` is also compiled into
+`4.4-out/libgstdtsdec.so`).
 
 Edits to `install.sh` / `init_dts25.sh` / the app (JS/HTML/CSS) do **not** need a
 rebuild — but still cut a release so the assets carry the change.
 
 ## Steps
 
-1. **If binaries affected:** rebuild in `webos25/restore/`:
-   `./build.sh`, `./build-truehd.sh`, `./build-demux.sh`. Confirm each ABI report
-   shows **ARM EABI5 soft-float `0x05000200`, `ld-linux.so.3`, GLIBC ≤ 2.35**.
-2. **If binaries affected:** verify on a **real webOS-25 TV** — install and play a
+1. **If binaries affected:** rebuild with the script for each one, as written in the
+   "Rebuild + verify" section of `RELEASING.md`. Confirm each ABI report shows **ARM EABI5 soft-float `0x05000200`, `ld-linux.so.3`, GLIBC ≤ 2.35**.
+2. **If binaries affected:** verify on a **real TV of that generation**. On webOS 25: install and play a
    DTS MKV, an mp4/ts/m2ts DTS file, a TrueHD MKV, **and a TrueHD `.ts`/`.m2ts`**.
    Commit the new `.so` only after it plays.
 
@@ -58,7 +54,7 @@ rebuild — but still cut a release so the assets carry the change.
    git push origin webos25-<X.Y.Z>
    ```
 6. Watch the **Release (webOS 25)** Action. When green, confirm the release has
-   both assets: `dts_restore_plus-webos25-restore-*.tar.gz` and
+   both assets: `dts_restore_plus-restore-webos25-<X.Y.Z>.tar.gz` and
    `io.github.josippapez.dtsenabler_*_all.ipk`.
 7. **Free the disk space.** Containers remove themselves (`--rm`), but the images the
    builds and tests create stay, 13 GB in December 2026. Once the release is green and

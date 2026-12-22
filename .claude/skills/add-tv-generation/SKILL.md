@@ -14,7 +14,7 @@ the existing decision matrix and per-target recipes before adding a new row.
 
 ## 1. Get the firmware
 
-The archive index is `https://lg.slada.sk/processed_fw.json` (~3 MB).
+The archive index is `https://tv.slada.sk/processed_fw.json` (~4 MB).
 
 - **Match on `firmwareotaID`, never the version string.** LG reuses version numbers
   across boards: `23.25.55` is a C2/CS `HE_DTV_W22O_AFABATPU` build in the UK/US
@@ -43,8 +43,9 @@ unzip -q fw.zip -d unz && ./epk2extract unz/*.epk
 ```
 
 `epk2extract` (github.com/openlgtv/epk2extract, `./build.sh`) must print
-**`Trying AES Key`** lines. None means zero keys loaded — see the
-`epk2extract-key-path-gotcha` memory. The rootfs is **zstd** squashfs, so use
+**`Trying AES Key`** lines. None means it loaded no keys, not that the image can't be
+opened. It reads `AES.key` only from the binary's own folder, so for a CMake build run
+`cp -f epk2extract/keys/* epk2extract/build/src/`. The rootfs is **zstd** squashfs, so use
 Homebrew `squashfs`; the bundled unsquashfs silently emits only `.pak`.
 
 **`unsquashfs -l rootfs.pak` lists the whole tree without extracting**, which answers
@@ -112,7 +113,11 @@ source patch and the 1.14.4 build is a plain compile of published source.
 Model on the closest existing script rather than writing a new one:
 
 - `webos25/restore/build-demux.sh` — demuxers, meson, `debian:11-slim`, armel
-- `webos25/restore/build-truehd.sh` — a `libgstlibav.so` with ffmpeg statically linked
+- `webos25/restore/build-truehd.sh` — a `libgstlibav.so` with its own shared ffmpeg libraries
+- `webos25/restore/build.sh` — a decoder with ffmpeg linked in statically (webOS 25)
+- `webos25/restore/build-gst116.sh`, `build-gst114.sh` — the same for GStreamer 1.16 (C1) and
+  1.14.4 (CX)
+- `webos25/restore/build-4.4.sh` — the webOS 6 DTS-HD decoder
 - `webos25/restore/build-ts114.sh` — a 1.14.4 tree built for an older ABI
 
 Target ABI for these sets: ELF32 ARM EABI5, `e_flags 0x05000200` (soft-float),
@@ -126,7 +131,7 @@ fix them at build level, never by patching the vendored source.
 
 ## 5. Gate it exactly
 
-Copy the C2 posture (`service.js`, `C2_EXPECTED_SETS`). A gate is a **list of known
+Copy the C2 posture (`C2_EXPECTED_SETS` in `app/service/lib/cx-constants.js`). A gate is a **list of known
 images**, not a loosened range:
 
 - accept explicit firmware + webOS + GStreamer **triples**, so a mixed pair never matches;
@@ -143,7 +148,7 @@ The single most important rule when widening an existing profile.
 
 - Anything unproven on the target is an **optional** bind: if it cannot stage, or its
   loader trace reports `not found`, record a skip reason and **return success**. The
-  mandatory set keeps working. See `c2_payload`'s TS handling.
+  mandatory set keeps working. See the TS handling of `c2_payload` in `app/service/lib/c2-shell.js`.
 - Add a new element to the registry proof list **only when it actually bound**.
 - Put per-generation payloads in their **own** directory. `payload/cx/` is shared with
   the CX profile; adding a file there changes CX behaviour.
@@ -171,6 +176,7 @@ sh   webos25/restore/check-init-sync.sh
 sh   webos25/restore/check-revert-sync.sh
 sh   webos25/restore/check-report-sync.sh
 sh   webos25/restore/check-manifest-floor.sh
+sh   webos25/restore/check-glibc-floor.sh
 node --test 'webos25/app/service/test/*.test.js'
 cd webos25/restore && sh src/test/run-tests.sh
 ```
@@ -181,14 +187,17 @@ need a real assertion in `app/service/test/profile.test.js`; see the self-test-m
 
 ### Every place a new generation touches
 
-- `app/service/service.js`: profile constant, payload dir constant, `*Config`, the
-  payload staging function, apply, detach, cleanup, the inspector target table, the
-  inspector echo list, the status probe echo list, the status handler branch, the
-  self-test shell, the self-test response handler, the diagnostic log fields
-- `app/js/app.js`: the capability/label rendering and the button gating
+- `app/service/lib/`:
+  - `constants.js`, `cx-constants.js`: profile, payload folder and accepted firmware
+  - `detect.js`: probe, profile selection and verdict
+  - `w25-shell.js`, `c2-shell.js`, `cx-shell.js`: staging, apply, detach and cleanup
+  - `state-probe.js`: the status probe. `methods-core.js`: the `status` and `enable` handlers
+  - `self-test.js`: the self-test. `logging.js`: the log fields
+- `app/js/view.js` (what each TV shows) and `app/js/render-status.js`
 - `.github/workflows/release.yml`: staging the payload into the `.ipk`
 - `app/service/test/helpers.js` (the fixture) and the matching `*.test.js` (new-path tests)
-- docs: `MULTI-MODEL.md`, the profile's design doc, `app/README.md`
+- docs: the list in [`.claude/rules/releasing.md`](../../rules/releasing.md), `MULTI-MODEL.md` and
+  the profile's design doc
 
 ## 7. Make failures diagnosable before asking an owner to test
 
@@ -204,8 +213,8 @@ Every round-trip costs hours. Aggregate messages cost several.
 ## 8. Ship and verify
 
 Follow [`.claude/rules/releasing.md`](../../rules/releasing.md) and the
-`release-webos25` skill. A binary that has not run on real hardware ships **wired into
-nothing** — committed, but referenced by no payload, installer, or release path.
+`release-webos25` skill. A binary that has not run on real hardware ships **off by default**:
+behind an opt-in or as an optional bind, and never called verified.
 
 For an unverified generation, the honest sequence is: build → gate → optional bind →
 release → owner tests → only then promote wording, self-test coverage, and docs.

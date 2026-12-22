@@ -1,14 +1,13 @@
 # Releasing (webOS 25 / `dts_restore_plus`)
 
-This fork ships **prebuilt, on-device-verified binaries**. Releases are cut by
-**pushing a version tag** — a GitHub Action (`.github/workflows/release.yml`)
-then packages the committed binaries and publishes the assets. **It does not
-rebuild the `.so` from source.** The cross-compiled binaries are the source of
-truth in the repo, so they must be current *before* you tag.
+This fork ships **prebuilt binaries, verified on a TV** except where this page says otherwise.
+Releases are cut by **pushing a version tag**: a GitHub Action (`.github/workflows/release.yml`)
+packages the committed binaries and publishes the assets. **It does not rebuild the `.so` from
+source.** The committed binaries are what users get, so they must be current *before* you tag.
 
 ## Build reproducibility check (CI)
 
-`.github/workflows/build.yml` rebuilds the ten binary folders from source on
+`.github/workflows/build.yml` rebuilds the eleven binary folders from source on
 GitHub's arm64 runners and compares them with the committed binaries by SHA-256
 (`.github/scripts/compare-build.py`). It runs on pushes to `main` and on pull
 requests that touch the sources, build scripts, binary folders or the kernel
@@ -36,6 +35,7 @@ webos25/restore/edid-out/    libedidaudio.so                     (eim hook: no D
                               with dts25/earc-mat, MAT on its TrueHD SAD)
 webos25/restore/demux-out/   libgstisomp4.so, libgstmpegtsdemux.so (MP4/TS/M2TS DTS and TrueHD,
                               MP4 Dolby Vision profile 7), libgstmatroska.so (MKV DV profile 7)
+                              libgstmpegpsdemux.so (DTS in .vob; not verified on a TV yet)
                               libgstvideoparsersbad.so (HEVC Dolby Vision profile 7 RPU normalization)
 webos25/restore/ts114-out/   libgstmpegtsdemux.so                (1.14.4 build, C2 app profile)
 webos25/restore/p7-114-out/  libgstdovip7.so, libgstmatroska.so  (1.14.4 build, C1/G1 Dolby Vision profile 7)
@@ -46,7 +46,7 @@ webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16
 webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14.4 TrueHD/MLP decoder, CX:
                               experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
-webos25/restore/4.4-out/     libgstdtsdec.so                     (kernel 4.4/webOS 6 build, GStreamer 1.16)
+webos25/restore/4.4-out/     libgstdtsdec.so                     (kernel 4.4 build: webOS 6 C1/G1 and the CX)
 ```
 
 The app's `webos25/app/payload/**` `.so` are **git-ignored** generated copies. At
@@ -61,7 +61,9 @@ Never edit a generated `payload/**` binary.
   `gstdtsdec.c`, `gstdtsdec.h`, `dtsdec-track.h` (the DTS patch);
   `lgroute.c`, `lgroute.h`, `lgroute-graph.h` (linked into `libgstdtsdec.so`);
   `lgroute-control.c`, `lgroute-control.h` (linked into `libgstdtsdec.so` and
-  `libgstadecswitch.so`, and built alone as `out/lgroute-control`);
+  `libgstadecswitch.so`, and built alone as `out/lgroute-control`).
+  `4.4-out/libgstdtsdec.so` is built from `gstdtsdec.c`, `lgroute-control.c` and most of these
+  headers too, so rebuild it with `build-4.4.sh` when they change;
   `gstadecswitch.c`, `gstadecswitch.h`; `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
   `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5);
@@ -69,6 +71,7 @@ Never edit a generated `payload/**` binary.
   `gst114-out/`, see below)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
+- the TrueHD/AC-3 tsdemux patch in `webos25/restore/patch-hdmv-truehd-ac3.py`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
   `webos25/restore/src/qtdemux-truehd-index.h`
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
@@ -85,18 +88,17 @@ Never edit a generated `payload/**` binary.
   module on a TV of that kernel generation (audit, self-test, the mode the opt-in
   loads, unload) before committing it
 
-`earc-route-load.sh` is not vendored: the release workflow copies
-it from `webos25/kmod/` into the CLI tarball's `kmod-out/` and the app's
-`payload/webos25-hdmi/`. The 6.12 module has never run on a TV: it loads only after the
-user presses Try anyway in the app.
+`earc-route-load.sh` is not vendored: the release workflow copies it from `webos25/kmod/` into
+the CLI tarball's `kmod-out/` and the app's `payload/webos25-hdmi/` and `payload/4.4/`. The 6.12
+module has run on a C3, C4, G3 and G5 with webOS 26 (kernel 6.12.44-352) and loads there without
+an extra step. On a kernel nobody has tested, the app asks for a second press first.
 
 **The C1 TrueHD decoder is an opt-in that no TV has run.** `gst116-out/libgsttruehddec.so`
 is checked by `build-gst116.sh` only: the ABI report and its QEMU tests, which decode
-`testfiles/TrueHD-5.1.mkv` bit-exact against a reference mix. It ships the way the 6.12
-module does: nothing stages, scans or ranks it until the user turns on **Decode TrueHD
-(experimental)** in the app, or runs the root `install.sh --truehd`. With the switch off a
-C1 install is the same as before it existed (`c1.test.js` checks the rank file, the scan
-path and the binds). After changing its source, rebuild, commit the binary and the report
+`testfiles/TrueHD-5.1.mkv` bit-exact against a reference mix. Nothing stages, scans or ranks
+it until the user turns on **Decode TrueHD** under **More settings** in the app, or runs the
+root `install.sh --truehd`. With the switch off a C1 install is the same as before it existed
+(`c1.test.js` checks the rank file, the scan path and the binds). After changing its source, rebuild, commit the binary and the report
 with the source, and have it played on a C1 before the switch loses its experimental label.
 
 **The CX TrueHD decoder is the same kind of opt-in.** `gst114-out/libgsttruehddec.so` is
@@ -109,23 +111,28 @@ minus its first 640 frames: LG's 1.14.4 matroskademux drops an audio block that 
 first video key frame, and TrueHD needs the next major sync, so a CX loses the first 13 ms). It goes
 into `payload/cx-truehd/` (not `payload/cx`, which the C2 profile shares). The app offers the
 switch only after the status probe passes on the TV, and `install.sh --truehd` runs the same
-check. One CX (OLED55CX6LA, 04.64.00) has played TrueHD with it, as PCM 2.0 on a Denon (#86). Rebuilding
-`gsttruehddec116.c` changes both `gst116-out/` and `gst114-out/`.
+check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM 2.0 on a Denon
+(#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
+`gst114-out/`.
 
-**The kernel 4.4 (webOS 6) DTS-HD binaries are verified on a C1, not the C5.**
-`4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4.ko` go into `payload/4.4/` with
-`init_4.4.sh`; the app stages and loads them only after the user turns on DTS-HD in the
-webOS 6 card and confirms twice. The committed pair has run on testers' C1s: the
-`dtsdec` played DTS-HD MA 5.1 and 7.1 to a Denon, and the module, with its HBR hooks
-armed by `es_*`, played TrueHD Atmos, DTS-HD MA and DTS:X from another app to an LG S95QR.
-We have no C1, so a rebuild of either is tested in QEMU against extracted C1 firmware,
-then run by a C1 tester before it is committed. The same `dtsdec` runs on an OLED CX
-(kernel `4.4.84-219.jcl4tvmr.6`) without the module: on firmware 04.64.00 a tester's Denon
-showed DTS-HD. `kmod-out/earc_route-4.4-cx.ko` is the CX's own build of the module, loaded only with
-Full-rate DTS-HD on. Its first build played DTS-HD 96/24 and TrueHD Atmos on that CX, with
-sound dropping out; the committed build, which keeps LG's PCM eARC word off the playing
-stream, then played there for over 10 minutes and through track switches without that. The C1's and the CX's builds
-share one ABI, so `init_4.4.sh` deletes the other kernel's build before the loader runs.
+**The kernel 4.4 DTS-HD binaries run on testers' C1 and CX TVs, not on the C5.**
+`4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4*.ko` go into `payload/4.4/` with
+`init_4.4.sh`. The app stages and loads them only after the user picks **DTS-HD**. We have no C1
+or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a tester.
+
+- **C1.** The `dtsdec` played DTS-HD MA 5.1 and 7.1 to a Denon. The module, with its HBR hooks
+  armed by `es_*`, played TrueHD Atmos, DTS-HD MA and DTS:X from another app to an LG S95QR. With
+  **Full-rate DTS-HD** on, a Denon showed DTS-HD MSTR on an OLED77C1PUB. No C1 run is
+  recorded yet for the committed `libgstdtsdec.so`, built on 2026-12-18.
+- **CX.** The same `dtsdec` runs on kernel `4.4.84-219.jcl4tvmr.6` without the module: on an
+  OLED55CX6LA (04.64.00) a tester's Denon showed DTS-HD. `earc_route-4.4-cx.ko` is the CX's own
+  build of the module, loaded only with **Full-rate DTS-HD** on. The committed build played for
+  over 10 minutes and through track switches there without losing sound. Plays with Full-rate on
+  often start as Dolby, noise or silence. The fix for that, in `init_4.4.sh` since 2.109.8, has
+  not run on a TV.
+
+The C1's and the CX's builds share one ABI, so `init_4.4.sh` deletes the other kernel's build
+before the loader runs.
 
 Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a
 rebuild — but still cut a new release so the tarball/`.ipk` carry the change.
@@ -157,8 +164,8 @@ sh webos25/restore/check-init-sync.sh    # verify, the same way CI does
 canonical file. It refuses to write anything unless it can locate every target precisely
 — it computes both files in memory first, so a failure on either blocks writes to both
 rather than half-writing one — and it is idempotent (a second run reports "already in
-sync" and changes nothing). Hand-editing a 30 KB base64 blob is not a reviewable change;
-don't.
+sync" and changes nothing). Never edit the base64 blob by hand: nobody can review
+that change.
 
 It also refuses, writing nothing, if the canonical script's body changed since the last
 sync while its hand-maintained `W25_GATE_VERSION` stamp did not. That stamp is how the app
@@ -189,24 +196,32 @@ fails instead of shipping mismatched boot scripts. Both scripts need only POSIX 
 
 ## License texts ship inside both artifacts
 
-`webos25/app/licenses/` (`GPL-2.0.txt`, `LGPL-2.1.txt`, `NOTICE.md`) is committed and is
-picked up automatically by `ares-package`, so a local `.ipk` build carries it too. The
-release workflow copies it into `restore/` before tarring so the CLI tarball ships the
-same texts; that copy is gitignored build output, never a second source. LGPL-2.1
-requires handing recipients a copy of the license and the source offer, and
-`libgstdtsdec.so` links ffmpeg statically, so that offer (the source + `build.sh`) is also
-what lets a recipient relink it — see the per-artifact table in the root `README.md`.
-Since libdca was dropped (webos25-2.43) the only GPL artifacts are the HDMI passthrough
-module and its two scripts (GPL-2.0-only), which `GPL-2.0.txt` covers.
+`webos25/app/licenses/` (`GPL-2.0.txt`, `LGPL-2.1.txt`, `MIT-qrcode-generator.txt`,
+`NOTICE.md`) is committed and is picked up automatically by `ares-package`, so a local `.ipk`
+build carries it too. The release workflow copies it into `restore/` before tarring so the CLI
+tarball ships the same texts; that copy is gitignored build output, never a second source.
+
+[`NOTICE.md`](webos25/app/licenses/NOTICE.md) is the only per-file licence table. Add a row when
+a new file ships. It also carries the source offer, which LGPL-2.1 requires because our decoders
+link ffmpeg statically. The only GPL artifacts are the kernel module and its loader,
+`earc-route-load.sh` (GPL-2.0-only).
 
 ## Rebuild + verify (only when the binaries are affected)
 
 ```sh
 cd webos25/restore
-./build.sh          # -> out/libgstdtsdec.so
-./build-truehd.sh   # -> truehd-out/libgstlibav.so + libav*/libsw*
-./build-demux.sh    # -> demux-out/libgst{isomp4,mpegtsdemux,matroska,mpegpsdemux,videoparsersbad}.so
+./build.sh          # -> out/libgstdtsdec.so, out/lgroute-control
+./build-4.4.sh      # -> 4.4-out/libgstdtsdec.so
+./build-demux.sh <gstreamer-webos-25 checkout> demux-out
+                    # -> demux-out/libgst{isomp4,mpegtsdemux,matroska,mpegpsdemux,videoparsersbad}.so
 ```
+
+`build-truehd.sh` (`truehd-out/`) runs inside a container: use the command in
+[TRUEHD-BUILD.md](webos25/restore/src/TRUEHD-BUILD.md#reproduce). `build-demux.sh` needs a checkout of
+[`lgstreamer/gstreamer-webos-25`](https://github.com/lgstreamer/gstreamer-webos-25);
+`.github/workflows/build.yml` has the commit. Every other folder has a script of the same name:
+`switch-out/` is `build-switch.sh`, `gst116-out/` is `build-gst116.sh`, and so on. The kernel
+module is `webos25/kmod/build.sh`.
 
 Each build prints an ABI report — **confirm ARM EABI5 soft-float
 (`e_flags 0x05000200`), interpreter `ld-linux.so.3`, max GLIBC ≤ 2.35** before
@@ -267,7 +282,7 @@ straight disc copy.
    git push origin webos25-2.82.1
    ```
 
-   The Action packages `dts_restore_plus-webos25-restore-<tag>.tar.gz` (the CLI:
+   The Action packages `dts_restore_plus-restore-<tag>.tar.gz` (the CLI:
    `restore/` with `install.sh`) **and** builds
    `io.github.josippapez.dtsenabler_<ver>_all.ipk` (the app), then publishes a GitHub
    release with both. You can also trigger it manually from the Actions tab
@@ -289,8 +304,10 @@ cp -Pf ../restore/truehd-out/libgstlibav.so ../restore/truehd-out/libav*.so* \
 cp -f  ../restore/demux-out/libgstisomp4.so ../restore/demux-out/libgstmpegtsdemux.so \
        ../restore/demux-out/libgstmatroska.so ../restore/demux-out/libgstmpegpsdemux.so \
        ../restore/demux-out/libgstvideoparsersbad.so payload/webos25-demux/
-cp -f  ../restore/kmod-out/earc_route-*.ko ../kmod/earc-route-load.sh \
-       payload/webos25-hdmi/
+mkdir -p payload/webos25-hdmi
+cp -f  ../restore/kmod-out/earc_route-5.4.ko ../restore/kmod-out/earc_route-6.12.ko \
+       ../kmod/earc-route-load.sh                                     payload/webos25-hdmi/
+mkdir -p payload/cx
 cp -f  ../../gst/libgstlibav.so ../../gst/libgstisomp4.so \
        ../../gst/libgstmatroska.so ../../gst/libgstisomp4_1_8.so          payload/cx/
 mkdir -p payload/c2-ts
@@ -347,5 +364,6 @@ goes in `payload/c2-ts/` because `payload/cx/` is shared with the CX profile.
       `edid-out/libearcdtsx.so` also loads on webOS 6, whose glibc is 2.28
 - [ ] `appinfo.json` and `service/package.json` both carry the tag's MAJOR.MINOR.PATCH
 - [ ] Docs updated: `README.md` (Which TVs, app screens, Supported models), `webos25/app/README.md`,
-      `webos25/README.md`, `webos25/kmod/README.md` where the module changed, and this file
+      `webos25/README.md`, `webos25/kmod/README.md` where the module changed, the Homebrew listing
+      in `packaging/homebrew/*.yml`, `webos25/app/licenses/NOTICE.md` for a new file, and this file
 - [ ] Tag pushed → release workflow green → assets present on the release

@@ -1,5 +1,5 @@
 name: My TV is refused / not supported
-description: The app says your TV is unsupported, or the "Try anyway" opt-in never appears.
+description: The app says your TV is unsupported, or "Try anyway (risky)" never appears.
 title: "[TV] <model> / <firmware>"
 labels: ["compatibility"]
 body:
@@ -9,10 +9,8 @@ body:
         The compatibility gate is deliberately exact, so a refusal is almost always
         one specific measured value not matching. The report below says which one.
 
-        **Paste the full report in the first box, or attach it.** In the DTS Enabler app open
-        **Report a problem**, press **Make the full report** and scan the QR code with your
-        phone on the same Wi-Fi. Without the app, run this on the TV as root instead.
-        It only reads: it mounts, copies and writes nothing.
+        **Paste the report in the first box, or attach it.** Run this on the TV as root. It
+        changes nothing on the TV:
 
         ```sh
         curl -sL https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/webos25/restore/report-tv.sh | sh
@@ -23,11 +21,14 @@ body:
         ```sh
         sh report-tv.sh
         ```
+
+        No root shell? Press **Send a report** on the app's home screen and copy the text it
+        shows, or attach a photo of it.
   - type: textarea
     id: report
     attributes:
-      label: Full report (or the output of report-tv.sh)
-      description: Paste it whole, including the PROFILE and C2_GATE_FAIL lines at the end.
+      label: Output of report-tv.sh, or the text from Send a report
+      description: Paste it whole, including the PROFILE and C2_GATE_FAIL lines if it has them.
       render: text
     validations:
       required: true
@@ -53,7 +54,7 @@ body:
     attributes:
       label: App or release version
       description: The DTS Enabler app version (shown in the app), not the webOS version.
-      placeholder: "2.7.52 / webos25-2.55"
+      placeholder: "2.109.10"
     validations:
       required: true
   - type: textarea
