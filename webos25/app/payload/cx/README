@@ -3,8 +3,9 @@ payload/cx/  --  shared immutable legacy LG GStreamer payload
 
 Profiles:
 
-    cx-armv7-gst114       inherited CX mechanism (not verified by this project)
-    webos22-o22-gst118    exact-firmware C2/G2 opt-in (hardware verification NO)
+    cx-armv7-gst114       OLED CX, the mechanism from upstream dts_restore
+    webos6-armel-gst116   OLED A1, C1 and G1, with our own dtsdec from payload/c1/
+    webos22-o22-gst118    exact-firmware C2, G2 and CS opt-in
 
 The release workflow generates this directory from exactly four tracked files
 in the repository root's gst/ directory:
@@ -20,25 +21,22 @@ From the repository root, the equivalent local packaging step is:
 
 These are the shipping dts_restore binaries built from LG's GStreamer 1.14.4
 sources: gst-plugins-good for Matroska/isomp4 and gst-libav for dca decode with
-the forced stereo-integer downmix. The payload itself is measured ELF32 ARM
-EABI5 soft-float. This project has not captured a stock CX loader/e_flags pair
-on hardware, and no rooted C2/G2 was available for this implementation.
+the forced stereo-integer downmix. They are ELF32 ARM EABI5 soft-float, like the
+stock files on a CX with firmware 04.64.00.
 
 The profiles share only these immutable package files:
 
-* CX copies them under /var/lib/webosbrew/dtsenabler/cx/gst/, uses the inherited
-  /var/lib/webosbrew/init.d/restore_dts hook, refreshes the registry, and raises
-  avdec_dca from 0 to 290.
+* CX and webOS 6 copy them under /var/lib/webosbrew/dtsenabler/cx/gst/, use the
+  inherited /var/lib/webosbrew/init.d/restore_dts hook, refresh the registry, and
+  raise avdec_dca from 0 to 290.
 * C2 uses dedicated /var/lib/webosbrew/dtsenabler/c2 state and the authenticated
   regular hook /var/lib/webosbrew/init.d/restore_dts_c2. It is offered only for
-  the exact global W22O 04.40.93/04.40.93.01 identity, ABI, GStreamer 1.18.2,
-  and stock SHA-256 set documented in ../../README.md. It always requires the
-  two-step experimental opt-in and never becomes hardware verified from a
-  userspace self-test.
+  the exact firmware and stock SHA-256 sets described in ../../README.md, which
+  also lists the tested TVs. It always needs the two-step opt-in.
 
 All four files must be present in the package. C2 binds libgstisomp4_1_8.so only
-when that stock target exists. No legacy libgstmpegtsdemux.so is tracked, so the
-C2 capability is MKV/MP4 DTS only, never TS/M2TS or TrueHD.
+when that stock target exists. On firmware 13.30.5x it binds the demuxers only and
+keeps LG's own decoder. TS and M2TS come from payload/c2-ts/. C2 has no TrueHD.
 
 WARNING: applying these 1.14 libraries to an unmatched target can break media
 playback. The service refuses every identity/version/hash mismatch, every

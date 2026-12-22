@@ -48,7 +48,7 @@ test("a C1 on 03.53.45 offers DTS-HD and shows it on", function () {
 
 test("the C1's full-rate DTS-HD switch shows only while DTS-HD is picked", function () {
   var s = fx("c1-03.53.45-hd44");
-  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, text: "Off", cls: null, disabled: false, note: "" });
+  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, desc: "Keeps 96/24 tracks in DTS-HD. Works on a C1.", text: "Off", cls: null, disabled: false, note: "" });
   var on = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: true })).hbr;
   assert.deepStrictEqual([on.checked, on.text, on.cls], [true, "On", "ok"]);
   var waiting = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: false })).hbr;
@@ -97,8 +97,8 @@ test("webOS 26 warns about DTS noise on the DTS tile and the tested list", funct
   var s = fx("w25-g5-webos26");
   assert.match(tile(V.receiver(s), "dts").note, /Loud noise reported on webOS 26/);
   assert.strictEqual(V.testedRows(s)[1].state, "warn");
-  assert.strictEqual(V.testedRows(s)[2].state, "warn");
-  assert.strictEqual(V.testedRows(s)[2].note, "Works on a C3. TrueHD also on a G5");
+  assert.strictEqual(V.testedRows(s)[2].state, "ok");
+  assert.strictEqual(V.testedRows(s)[2].note, "Works on a C3, C4 and G3. TrueHD also on a G5");
   for (var v of ["10.3.1", "6.5.0", "unknown"]) {
     assert.strictEqual(tile(V.receiver(with_(s, { webosVersion: v })), "dts").note, "", v);
   }
@@ -205,6 +205,7 @@ test("a CX on the tested LG libraries (04.64.00) gets DTS-HD with one press", fu
   assert.strictEqual(r.tiles[2].note, "", "no untested warning");
   assert.deepStrictEqual(V.planChoice(cx, "dtshd"), { steps: [{ method: "setHd44Passthrough", params: { enabled: true } }], arm: "" });
   assert.deepStrictEqual([V.testedRows(cx)[2].state, V.testedRows(cx)[2].note], ["ok", "Works on a CX with a Denon receiver"]);
+  assert.match(V.receiver(with_(cx, { hd44Requested: true })).hbr.desc, /On a CX, videos can start with noise or silence/);
 });
 
 test("C1 choices: DTS-HD asks for a second press, and leaving it turns it off first", function () {

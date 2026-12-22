@@ -130,7 +130,7 @@ function renderStatus(s) {
   renderHookStale(s);
   renderPayloadStale(s);
 
-  // C2/G2 has MP4 self-test/play only. W25 additionally has TS/M2TS and A/B.
+  // A/B is webOS 25 only. The C2 profile gets TS and M2TS below, when its TS demuxer is bound.
   var canTest = profile === "webos25-armel-gst124" || profile === "webos22-o22-gst118";
   var canW25Test = profile === "webos25-armel-gst124";
   // A C1 or CX plays the TrueHD sample once Decode TrueHD is registered, and no other.

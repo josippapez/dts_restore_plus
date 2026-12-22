@@ -213,7 +213,7 @@ var DETECT_PROBE = [
   // evaluate the stock plugin hashes and model ID, so the webOS 25 case is decided
   // after that check (NATIVE DTS ON WEBOS 25, below).
   // Keep the C2 restore and diagnostic profiles too. On that family, registration
-  // can coexist with a stub libgstlibav.so, and relabelling hides the failed C2
+  // can coexist with a libgstlibav.so without avdec_dca, and relabelling hides the failed C2
   // checks that the diagnostic profile reports (issue #1).
   // On profiles that fall through, the measured rank still distinguishes native
   // DTS from the gated case seen on older C3 firmware. Keep report-tv.sh in sync.
@@ -626,7 +626,7 @@ function compatVerdict(profile, kv) {
     return {
       verdict: "drift",
       verdictReason: "An app-owned C2/G2 install exists, but the exact target identity no longer matches; Enable and boot apply are refused while Disable/Uninstall remain available.",
-      verifiedLabel: "EXPERIMENTAL C2/G2 — hardware verification NO",
+      verifiedLabel: "EXPERIMENTAL C2/G2/CS opt-in",
       canForce: false, loaderResolves: null, loaderDetail: "",
       measured: { libgstlibav: kv.C2_LIBAV_SHA256 || null, libgstisomp4: kv.C2_ISOMP4_SHA256 || null, libgstmatroska: kv.C2_MATROSKA_SHA256 || null }
     };
@@ -704,7 +704,7 @@ function compatVerdict(profile, kv) {
     else if (!exactHashes) { verdict = "refused"; reason = "The three stock C2 plugin SHA-256 values do not exactly match any analyzed C2/G2 firmware (" + C2_EXPECTED_SETS.map(function (t) { return t.label; }).join("; ") + "); refusing."; canForce = false; }
     return {
       verdict: verdict, verdictReason: reason,
-      verifiedLabel: "EXPERIMENTAL C2/G2 — firmware matched, hardware verification NO",
+      verifiedLabel: "EXPERIMENTAL C2/G2/CS opt-in — firmware matched",
       canForce: canForce, loaderResolves: null, loaderDetail: "validated after inert staging",
       measured: { libgstlibav: kv.C2_LIBAV_SHA256 || null, libgstisomp4: kv.C2_ISOMP4_SHA256 || null, libgstmatroska: kv.C2_MATROSKA_SHA256 || null }
     };

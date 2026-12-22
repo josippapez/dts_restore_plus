@@ -106,6 +106,7 @@ function renderReceiver(s) {
   $("rxHbrRow").hidden = !r.hbr.show;
   if (r.hbr.show) {
     setSwitch("hbr", r.hbr.checked, r.hbr.disabled || receiverBusy);
+    $("sHbrDesc").textContent = r.hbr.desc;
     setSwitchState("sHbr", r.hbr.text, r.hbr.cls, r.hbr.note);
   }
   $("rxTrueHdRow").hidden = !r.c1TrueHd.show;

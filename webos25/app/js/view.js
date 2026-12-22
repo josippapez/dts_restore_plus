@@ -85,8 +85,7 @@
     var k = kind(s);
     var w26 = isWebos26(s);
     if (k === "w25") {
-      // On webOS 26 only a C3 (DTS:X to a Denon) and a G5 (TrueHD) have been reported through it.
-      var hd = s.kmodRefusal && !s.kmodCanTry ? "no" : s.kmodCanTry || w26 ? "warn" : "ok";
+      var hd = s.kmodRefusal && !s.kmodCanTry ? "no" : s.kmodCanTry ? "warn" : "ok";
       return [
         row("DTS and TrueHD on the TV", s.verified ? "ok" : "warn",
           s.verified ? "Works on this firmware" : "Not tested on this firmware yet"),
@@ -95,8 +94,8 @@
         row("DTS-HD and TrueHD to a receiver", hd,
           hd === "no" ? "Not possible on this TV"
             : s.kmodCanTry ? "Not tested on this TV yet. You can try it on the Sound screen"
-            : w26 ? "Works on a C3. TrueHD also on a G5"
-            : "Works on a C2, G2 and G3"),
+            : w26 ? "Works on a C3, C4 and G3. TrueHD also on a G5"
+            : "Works on a C2, C3, CS, G2 and G3"),
         row("5.1 PCM to a receiver", "ok", "Works on a G5 with a Sonos")
       ];
     }
@@ -120,7 +119,7 @@
     }
     if (k === "c2") {
       return [
-        row("DTS on the TV", "warn", "Experimental, not tested on a TV yet"),
+        row("DTS on the TV", "warn", "Experimental. Works on a CS. No C2 or G2 owner has reported yet"),
         row("DTS to a receiver", "no", "Not available on this TV yet")
       ];
     }
@@ -366,6 +365,8 @@
     return lock({
       show: true,
       checked: s.hd44HbrRequested === true,
+      desc: "Keeps 96/24 tracks in DTS-HD. " +
+        (k === "cx" ? "On a CX, videos can start with noise or silence." : "Works on a C1."),
       text: !s.hd44HbrRequested ? "Off" : s.hd44HbrReady ? "On" : "On, waiting for the kernel module. Use Restart TV in More settings.",
       cls: s.hd44HbrRequested ? (s.hd44HbrReady ? "ok" : "warn") : null
     }, !s.kmodLoaded && k === "c1" ? "Needs the kernel module, which loads when DTS-HD is on."
@@ -695,7 +696,7 @@
     }
     if (display === "noise") {
       return { ok: false, title: "The receiver got sound it couldn't read",
-        text: "Turn the receiver down and pick Off. A report helps us fix it." };
+        text: "Turn the receiver down and pick Let the TV decode it. A report helps us fix it." };
     }
     if (display === "silent" && speakers) {
       return { ok: false, title: "No sound",

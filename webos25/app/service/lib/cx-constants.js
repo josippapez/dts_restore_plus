@@ -70,10 +70,8 @@ var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
  *   refusing their TV. Both "23.25.55" and "23.25.55.01" are accepted as the
  *   reported version string (as for 04.40.93) because the OTA image name carries
  *   the sub-revision and DeviceInfo may report either; the exact hash triple below
- *   is the real gate, so accepting both spellings widens nothing. Same board family, same payload target, one GStreamer point
- *   release newer. Added so that owner can take the two-step experimental opt-in and
- *   actually test the profile -- nobody has run it on any C2/G2 yet, so it stays
- *   hardware-unverified either way.
+ *   is the real gate, so accepting both spellings widens nothing. DTS plays on that
+ *   CS from MP4, TS and M2TS (issue #1). No C2 or G2 owner has reported on either set.
  *   The 23.25.55 set is also what a 75UR91006LA (HE_DTV_W23M_AFADATAA, issue #78) reports;
  *   that board is admitted through the identity gate, still unverified.
  * Set 3 (native): 13.30.56 / webOS 8.3.0 (GStreamer 1.18.5) on an OLED55CS9LA
