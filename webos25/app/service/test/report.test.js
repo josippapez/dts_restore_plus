@@ -200,17 +200,16 @@ test("the full report prints LG's output state on a kernel 4.4 TV only", functio
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
-// The report runs once the tester has left the film, so it prints the plays init_4.4.sh saved (#86).
-test("the full report prints the saved plays in order, and nothing on a TV that saves none", function () {
+// Kept by init_4.4.sh on a CX only (#86).
+test("the full report prints earc_route's counters from the plays, and nothing on a TV that keeps none", function () {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
   try {
     var line = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8").split("\n")
-      .filter(function (l) { return l.indexOf("[ -d /run/dts25/plays ]") === 0; });
+      .filter(function (l) { return l.indexOf("[ -f /run/dts25/earc-route.log ]") === 0; });
     assert.strictEqual(line.length, 1);
     var run = function () { return h.sh(line[0].split("/run/dts25/").join(r + "/")).stdout; };
     assert.strictEqual(run(), "");
-    h.write(path.join(r, "plays/0010.txt"), "play 10\n");
-    h.write(path.join(r, "plays/0009.txt"), "play 9\n");
-    assert.strictEqual(run(), "plays since the restart:\nplay 9\nplay 10\n");
+    h.write(path.join(r, "earc-route.log"), "10:00:00 lease=1 overrides=4 \n");
+    assert.strictEqual(run(), "earc_route during plays:\n10:00:00 lease=1 overrides=4 \n");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });

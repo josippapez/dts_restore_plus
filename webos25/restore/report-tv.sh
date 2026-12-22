@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=10"
+echo "report_version=11"
 
 echo
 echo "--- loader / ABI ---"
@@ -361,9 +361,9 @@ for f in /run/dts25/* /run/dtsc1/*; do
     *) echo "$f: $(head -c 200 "$f" 2>/dev/null | tr '\n' ' ')" ;;
   esac
 done
-# Saved by init_4.4.sh on a CX while each play ran, before and after it had LG reconnect eARC:
-# by the time this runs, the tester has left the film (#86).
-[ -d /run/dts25/plays ] && { echo "plays since the restart:"; cat /run/dts25/plays/*.txt 2>/dev/null; }
+# Kept by init_4.4.sh on a CX: earc_route's counters each time they moved during a play, and
+# whether LG's eARC output was restarted (#86).
+[ -f /run/dts25/earc-route.log ] && { echo "earc_route during plays:"; cat /run/dts25/earc-route.log; }
 
 # DTS-HD needs this module, and every refusal so far needed these by hand.
 echo

@@ -14,6 +14,7 @@ set -u
 HD44_DIR=/var/lib/webosbrew/dts25/4.4
 RUN=/run/dts25
 LOG=/var/lib/webosbrew/dtsenabler/hd-4.4.log
+PARAMS=/sys/module/earc_route/parameters
 MYDTS=$HD44_DIR/libgstdtsdec.so
 # The analysed LG builds, one per firmware: 03.53.45, then webOS 6.4.0 (a C1 tester's,
 # kernel built 20 Nov 2024), which behaves the same, then a CX's 04.64.00, where a
@@ -117,68 +118,65 @@ hd44_retire_idle_players() {
   done
 }
 
-# Full-rate on a CX: LG connects eARC by looking for its bitstream renderer. When that is not
-# there yet it sends its own decoded sound as Dolby MAT, with the same output state, and connects
-# nothing again. That is the likely cause of a tester's plays that reached the Denon as Dolby
-# Surround, or silent, until a fast-forward or a second start (#86). LG connects the outputs again
-# at every write of "Sndout MainAudio Output", also of the value it has. Any other value would
-# move LG's main audio, so it must already name the decoder that plays.
-hd44_reconnect() { # $1=the play's armed line
-  [ -f "$HD44_DIR/hbr" ] || { echo "not reconnected: Full-rate is off"; return 0; }
-  INDEX=${1#*armed on ADEC}
+# Full-rate on a CX: plays reached a tester's Denon as noise, silence or Dolby Surround until a
+# fast-forward or a second start (#86). The likely cause is in LG's audio DSP: it lines up its
+# four eARC lanes only when it starts from a full stop. LG stops and starts it back to back when
+# its stereo gives way to our 8 channels, so the start comes during the stop's fade and skips
+# that. So once a play runs, eARC is disconnected, left alone until the fade is over, and
+# connected again, with the controls LG's audio service uses. Disconnected and not connected
+# again would mean no sound until a restart, so nothing ends this halfway.
+hd44_restart_earc() { # $1=the decoder that plays
+  # 1,N is decoder N, and 32 the ARC output.
   MAIN=$(amixer -c0 cget name='Sndout MainAudio Output' 2>/dev/null | sed -n 's/.*: values=//p')
-  [ "$MAIN" = "1,${INDEX%%,*}" ] || { echo "not reconnected: LG's main audio is ${MAIN:-unknown}"; return 0; }
-  if amixer -c0 cset name='Sndout MainAudio Output' "$MAIN" >/dev/null 2>&1; then echo "eARC reconnected"
-  else echo "LG refused to reconnect eARC"; fi
+  [ "$MAIN" = "1,$1" ] || { hd44_route_log "eARC not restarted: LG's main audio is ${MAIN:-unknown}"; return 0; }
+  trap '' INT TERM HUP
+  if amixer -c0 cset name='Sndout Disconnect' "32,1,$1" >/dev/null 2>&1; then
+    DONE="LG did not connect eARC again"
+    for _ in 1 2 3; do
+      sleep 0.5 2>/dev/null || sleep 1
+      if amixer -c0 cset name='Sndout Connect' "32,1,$1" >/dev/null 2>&1; then DONE="eARC restarted"; break; fi
+    done
+    hd44_route_log "$DONE"
+  else
+    hd44_route_log "eARC not restarted: LG did not disconnect it"
+  fi
+  trap 'exit 0' INT TERM HUP
 }
-# A report runs only once the tester has left the film, so each play is saved while it plays,
-# before and after the reconnect, and the report prints the last PLAYS_KEPT.
-PLAYS=$RUN/plays
-PLAYS_KEPT=8
-hd44_play_state() {
-  echo "$(date +%T) LG's output: $(sed -n '/^\[ARC\]/,/^$/p; /^\[EARC\]/,/^$/p' /proc/lgtv-driver/audio/sndout 2>/dev/null | tr '\n' ' ')"
-  printf 'earc_route: '
-  for p in /sys/module/earc_route/parameters/*; do [ -f "$p" ] && printf '%s=%s ' "${p##*/}" "$(cat "$p" 2>/dev/null)"; done
-  echo
+hd44_route_log() {
+  { tail -n 79 "$RUN/earc-route.log" 2>/dev/null; echo "$(date +%T) $1"; } > "$RUN/earc-route.tmp" &&
+    mv -f "$RUN/earc-route.tmp" "$RUN/earc-route.log"
 }
-hd44_last_armed() { grep ' ddp: armed on ' "$RUN/lgroute.log" 2>/dev/null | tail -n 1; }
-hd44_playing() { # $1=the armed line; true once that play has started, until it stops
-  [ "$(hd44_last_armed)" = "$1" ] || return 1
+# The newest armed line once that play has started, until it stops.
+hd44_playing() {
   case "$(grep -E ' ddp: (armed on|stopped after) |\(PLAYING\)$' "$RUN/lgroute.log" 2>/dev/null | tail -n 1)" in
-    *"(PLAYING)") return 0 ;;
+    *"(PLAYING)") grep ' ddp: armed on ' "$RUN/lgroute.log" | tail -n 1 ;;
   esac
-  return 1
 }
-hd44_play_tick() {
-  ARMED=$(hd44_last_armed)
-  [ -n "$ARMED" ] && [ "$ARMED" != "$PLAY_SEEN" ] && hd44_playing "$ARMED" || return 0
+# While a lease is held, each change of earc_route's counters is kept for the report: a jump or
+# a track switch makes LG connect eARC again.
+hd44_route_tick() {
+  ROUTE=$(for p in "$PARAMS"/*; do [ -f "$p" ] && printf '%s=%s ' "${p##*/}" "$(cat "$p" 2>/dev/null)"; done)
+  case "$ROUTE" in *lease=[1-9]*) ;; *) return 0 ;; esac
+  [ "$ROUTE" = "$ROUTE_SEEN" ] || { ROUTE_SEEN=$ROUTE; hd44_route_log "$ROUTE"; }
+  case "$ROUTE" in *es_ch=8*) ;; *) return 0 ;; esac
+  ARMED=$(hd44_playing)
+  [ -n "$ARMED" ] && [ "$ARMED" != "$PLAY_SEEN" ] || return 0
   # dtsddp logs PLAYING just before LG's sink starts its renderers.
   sleep 1
-  hd44_playing "$ARMED" || return 0
+  [ "$(hd44_playing)" = "$ARMED" ] || return 0
   PLAY_SEEN=$ARMED
-  mkdir -p "$PLAYS" || return 0
-  PLAY_N=$((PLAY_N + 1))
-  {
-    echo "play $PLAY_N: $ARMED"
-    hd44_play_state
-    hd44_reconnect "$ARMED"
-    sleep 3
-    hd44_play_state
-  } > "$PLAYS/$(printf %04d "$PLAY_N").txt"
-  rm -f "$PLAYS/$(printf %04d $((PLAY_N - PLAYS_KEPT))).txt"
+  INDEX=${ARMED#*armed on ADEC}
+  hd44_restart_earc "${INDEX%%,*}"
 }
-hd44_record_plays() {
+hd44_record_route() {
   read -r RPID _ < /proc/self/stat
   echo "$RPID" > "$RUN/recorder.pid"
   trap 'rm -f "$RUN/recorder.pid"' EXIT
   trap 'exit 0' INT TERM HUP
-  # The play that is on the log now was before this started. A new recorder numbers on.
-  PLAY_SEEN=$(hd44_last_armed)
-  PLAY_N=$(ls "$PLAYS" 2>/dev/null | sed -n 's/^0*\([0-9][0-9]*\)\.txt$/\1/p' | tail -n 1)
-  PLAY_N=${PLAY_N:-0}
+  ROUTE_SEEN='' PLAY_SEEN=''
   while [ -f "$HD44_DIR/enabled" ] && [ ! -e "$RUN/stopping" ]; do
     sleep 2
-    hd44_play_tick
+    hd44_route_tick
   done
 }
 
@@ -341,7 +339,7 @@ fi
 P=$(cat "$RUN/watcher.pid" 2>/dev/null)
 if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch ) </dev/null >/dev/null 2>&1 & fi
 P=$(cat "$RUN/recorder.pid" 2>/dev/null)
-if [ -n "$CX" ] && { [ -z "$P" ] || [ ! -d "/proc/$P" ]; }; then ( hd44_record_plays ) </dev/null >/dev/null 2>&1 & fi
+if [ -n "$CX" ] && { [ -z "$P" ] || [ ! -d "/proc/$P" ]; }; then ( hd44_record_route ) </dev/null >/dev/null 2>&1 & fi
 
 if [ -n "$HD44_KMOD" ] && [ ! -d /sys/module/earc_route ]; then
   OUT=$(sh "$HD44_DIR/earc-route-load.sh" --dts-hd 2>&1 </dev/null)
@@ -350,7 +348,6 @@ fi
 # High bitrate, opt-in: eARC as 8 channels at 192 kHz for dtsddp's lease, from LG's next
 # eARC connect. Left as is without the marker: Native Jelly sets the same parameters.
 if [ -n "$HD44_KMOD" ] && [ -f "$HD44_DIR/hbr" ] && [ -d /sys/module/earc_route ]; then
-  PARAMS=/sys/module/earc_route/parameters
   if echo 8 > $PARAMS/es_ch && echo 192000 > $PARAMS/es_rate && echo 1 > $PARAMS/es_out; then
     hd44_log "earc_route: high bitrate set (es_ch 8, es_rate 192000, es_out 1)"
   else
