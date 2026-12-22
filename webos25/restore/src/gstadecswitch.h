@@ -37,7 +37,8 @@ struct _GstAdecSwitch
   /* The decproxy we switched away from, kept alive and unlinked instead of
    * being taken to NULL. Taking one to NULL takes over a second on the C5 and
    * kills the audio DSP if a flush lands inside that window, so it only
-   * happens when the bin itself leaves PAUSED. Reused when Dolby comes back. */
+   * happens when the bin itself leaves PAUSED. Reused when Dolby comes back.
+   * Never used on Realtek TVs: see gst_adecswitch_rtk_leave_tunnel(). */
   GstElement *parked_hw;
 
   /* Hardware (decproxy) teardown bookkeeping, read by the seek-deferral path

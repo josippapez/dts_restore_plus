@@ -1,3 +1,4 @@
+#include <dlfcn.h>
 #include <glib/gstdio.h>
 #include <unistd.h>
 #include <gst/gst.h>
@@ -19,7 +20,39 @@ fake_contents (const gchar *name, gchar **contents, gsize *length, GError **erro
   *length = sizeof args;
   return TRUE;
 }
+/* Realtek's audio library: loaded in a Realtek TV's media pipeline, absent on LG's
+ * own chips. The setter notes what it was given, and the Dolby decoder's state. */
+static gboolean realtek;
+static GstElement *dolby;
+static gpointer tunnel_info;
+static gint tunnel_mode = -1;
+static GstState tunnel_dolby_state;
+static void
+fake_set_tunnel_mode (gpointer info, gint mode)
+{
+  tunnel_info = info;
+  tunnel_mode = mode;
+  tunnel_dolby_state = GST_STATE (dolby);
+}
+static void *
+fake_dlopen (const char *name, int flags)
+{
+  g_assert_cmpstr (name, ==, "libgstrtkaudio-1.0.so.0");
+  g_assert_true (flags & RTLD_NOLOAD);
+  return realtek ? &realtek : NULL;
+}
+static void *
+fake_dlsym (void *library, const char *name)
+{
+  g_assert_true (library == &realtek);
+  g_assert_cmpstr (name, ==, "gst_rtk_audio_info_set_audio_tunnel_mode");
+  return (void *) fake_set_tunnel_mode;
+}
+static int fake_dlclose (void *library) { return library != &realtek; }
 #define LUNA_SEND luna_path
+#define dlopen fake_dlopen
+#define dlsym fake_dlsym
+#define dlclose fake_dlclose
 #define MULTICH_SETTLE_US 0
 #define lgroute_control_unmixed fake_unmixed
 #define lgroute_control_receiver fake_receiver
@@ -424,6 +457,81 @@ lg_grant (void)
   g_print ("LG resource grant: a decoder plugged mid-play gets it and reports ready\n");
 }
 
+/* LG's Realtek sink, as far as adecswitch sees it: it answers for the audio info
+ * that LG's elements share. */
+static gboolean
+rtk_sink_query (GstPad *pad, GstObject *parent, GstQuery *query)
+{
+  const gchar *type = NULL;
+  if (GST_QUERY_TYPE (query) != GST_QUERY_CONTEXT)
+    return gst_pad_query_default (pad, parent, query);
+  g_assert_true (gst_query_parse_context_type (query, &type));
+  g_assert_cmpstr (type, ==, "gst.rtk.audio.info");
+  GstContext *context = gst_context_new (type, FALSE);
+  gst_structure_set (gst_context_writable_structure (context), type, GST_TYPE_PAD, pad, NULL);
+  gst_query_set_context (query, context);
+  gst_context_unref (context);
+  return TRUE;
+}
+
+/* A film that starts on AC-3 and is switched to TrueHD or DTS. On a Realtek TV
+ * (Mr.Ghost's UT81) LG's sink mutes our PCM for as long as LG's Dolby decoder
+ * exists or its tunnel mode is set, so both have to go before our PCM arrives.
+ * On LG's own chips the decoder is still parked: destroying it crashes the DSP. */
+static void
+dolby_start (gboolean on_realtek)
+{
+  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstAdecSwitch *self = GST_ADECSWITCH (gst_element_factory_make ("adecswitch", NULL));
+  static GstStaticPadTemplate out = GST_STATIC_PAD_TEMPLATE ("out", GST_PAD_SINK, GST_PAD_ALWAYS,
+      GST_STATIC_CAPS ("audio/x-raw; audio/x-media"));
+  GstPad *sink = gst_pad_new_from_static_template (&out, "out");
+  GstCaps *ac3 = gst_caps_from_string ("audio/x-ac3"), *hd = gst_caps_from_string ("audio/x-true-hd");
+
+  realtek = on_realtek;
+  tunnel_info = NULL;
+  tunnel_mode = -1;
+  gst_bin_add (GST_BIN (pipeline), GST_ELEMENT (self));
+  gst_pad_set_query_function (sink, rtk_sink_query);
+  gst_pad_set_active (sink, TRUE);
+  g_assert_cmpint (gst_pad_link (self->srcpad, sink), ==, GST_PAD_LINK_OK);
+  g_assert_cmpint (gst_element_set_state (pipeline, GST_STATE_PLAYING), !=, GST_STATE_CHANGE_FAILURE);
+  gst_element_send_event (GST_ELEMENT (self), gst_event_new_custom (GST_EVENT_CUSTOM_UPSTREAM,
+      gst_structure_new ("acquired-resource", "audio-port", G_TYPE_INT, 0, NULL)));
+
+  g_assert_cmpint (gst_adecswitch_plug (self, "decproxy", ac3), ==, GST_PAD_PROBE_OK);
+  dolby = gst_object_ref (self->decoder);
+  g_assert_cmpint (gst_adecswitch_plug (self, "avdec_truehd", hd), ==, GST_PAD_PROBE_OK);
+  if (on_realtek) {
+    g_assert_null (self->parked_hw);
+    g_assert_cmpint (GST_STATE (dolby), ==, GST_STATE_NULL);
+    g_assert_null (GST_OBJECT_PARENT (dolby));
+    g_assert_cmpint (tunnel_mode, ==, 0);
+    g_assert_true (tunnel_info == sink);
+    g_assert_cmpint (tunnel_dolby_state, ==, GST_STATE_NULL);
+    g_assert_cmpuint (self->hw_teardown_pending, ==, 0);
+  } else {
+    g_assert_true (self->parked_hw == dolby);
+    g_assert_cmpint (tunnel_mode, ==, -1);
+  }
+
+  /* Back to AC-3: a new decoder on Realtek, which needs the grant again. */
+  guint grants = proxy_grants;
+  g_assert_cmpint (gst_adecswitch_plug (self, "decproxy", ac3), ==, GST_PAD_PROBE_OK);
+  g_assert_true ((self->decoder == dolby) == !on_realtek);
+  g_assert_cmpuint (proxy_grants, ==, grants + (on_realtek ? 1 : 0));
+
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  gst_pad_unlink (self->srcpad, sink);
+  gst_pad_set_active (sink, FALSE);
+  gst_object_unref (sink);
+  gst_clear_object (&dolby);
+  gst_object_unref (pipeline);
+  gst_caps_unref (ac3);
+  gst_caps_unref (hd);
+  realtek = FALSE;
+}
+
 int
 main (int argc, char **argv)
 {
@@ -519,5 +627,8 @@ main (int argc, char **argv)
   g_print ("TrueHD fallback switches on the next input, without in-chain teardown\n");
   multichannel ();
   lg_grant ();
+  dolby_start (FALSE);
+  dolby_start (TRUE);
+  g_print ("Film starting on AC-3: parked on LG's chips, taken down and unmuted on Realtek\n");
   return 0;
 }

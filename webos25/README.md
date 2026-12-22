@@ -183,7 +183,7 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
    Atmos (which plain Dolby Digital cannot carry) to `eac3`, so LG passes the DD+
    Atmos bitstream through. The track still starts as PCM for a moment.
 
-   **A `decproxy` is never taken to NULL while playback is running.** Switching
+   **On LG's own chips, a `decproxy` is never taken to NULL while playback is running.** Switching
    away from Dolby parks it instead: unlinked and locked, but still alive and
    still owning its DSP decoder, and the next switch back reuses it. Taking one
    to NULL takes over a second on a C5, and any flush landing inside that window
@@ -192,6 +192,12 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
    PAUSED. Parking removes that operation from playback entirely rather than
    trying to time it; the parked decoder is released when the bin leaves PAUSED.
    A live `decproxy` absorbs a flush without complaint.
+
+   **On Realtek TVs it is taken down instead.** There LG's Dolby decoder plays on
+   the audio DSP itself, and while it exists LG's sink overwrites all PCM with
+   silence, ours included. So the bin destroys the `decproxy` before our decoder's
+   sound arrives, as LG's `decodebin3` does, and clears the mode the sink checks:
+   [Realtek tunnel mode](docs/FIRMWARE-COMPATIBILITY.md#realtek-tunnel-mode-silences-software-decoders).
 
    **Where it is ranked.** LG applies `[rank]` and then `[sw_decoder]` once per
    process, and only its `playbin3` player (`GenericPipeline` in `libpf`) applies

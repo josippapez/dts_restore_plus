@@ -179,6 +179,33 @@ Static inspection can show that the injected software decoders fit the userspace
 ABI. It cannot show that their multichannel PCM output is accepted and rendered by
 the Realtek sink/HAL path.
 
+### Realtek tunnel mode silences software decoders
+
+Read in the UT81's 33.22.86 image (`W24P`, md5s match the owner's report). The sink's
+part is the same in the B5's 43.22.72 (`W25H`).
+
+- LG's hardware decoders for AC-3 and E-AC-3 run in "half-tunnel" mode: the audio DSP
+  plays the track itself, and `rtkalsasink` replaces every PCM buffer with zeros.
+- The mode and a "have decoder" flag live in the `gst.rtk.audio.info` context that LG's
+  elements share. The decoder sets both when it starts and clears only the second when it
+  closes. The sink leaves the mode when the decoder is gone **and** its ring buffer is
+  empty, which a seek does and a track switch does not.
+- The DSP firmware makes the same check on its side: it keeps the port in tunnel mode for as
+  long as a hardware decoder exists on it.
+
+So a film that started on AC-3 stayed silent after a switch to DTS or TrueHD, with
+`adecswitch` (its parked `decproxy` kept the decoder alive) and without it (the mode was never
+cleared). `adecswitch` now destroys the `decproxy` there and clears the mode.
+
+LG's decoder library skips tunnel mode when `/home/nonetunnel` exists, which is a quick way to
+tell whether a silent track on a Realtek TV is this problem. `/home` is read-only, so:
+
+```sh
+mkdir -p /tmp/h/root && mount -o rbind /home/root /tmp/h/root && touch /tmp/h/nonetunnel && chmod 755 /tmp/h && mount -o rbind /tmp/h /home
+```
+
+A restart undoes it.
+
 ## Older generations (webOS 22 / 23 / 24): C2 / C3 and the Realtek B2 / B3
 
 Same machine/OTA keying and evidence labels as above. None of these targets has

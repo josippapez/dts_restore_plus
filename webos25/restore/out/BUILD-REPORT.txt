@@ -348,3 +348,20 @@ stream still restore the start word. Only 4.4-out/libgstdtsdec.so changes. Pendi
                   libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
                   libpthread.so.0 libc.so.6
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The 2026-12-22 switch-out build stops LG's Realtek sink from muting our PCM: a film that starts
+on AC-3 and is switched to DTS or TrueHD was silent on a UT81 (W24P, 33.22.86).
+gst_adecswitch_rtk_leave_tunnel() in src/gstadecswitch.c destroys the inner decproxy and clears
+tunnel mode when libgstrtkaudio is loaded; without that library (LG's own chips) the decproxy is
+parked as before. Only switch-out/libgstadecswitch.so changes. Run under QEMU with the UT81's own
+libgstrtkalsa, libgstrtkaudio, libgstplayback and libgstdecproxy, a stand-in for LG's AC-3 decoder
+and stubbed audio hardware. On a C5 (33.31.68, TV speakers, muted) this build and the previous one
+gave the same result in 11 track switches between AC-3, DTS, TrueHD and E-AC-3 in LG's player,
+starting on AC-3 and on DTS: the selected track changed, playback kept running without an error, and
+LG's Dolby decoder stayed open. Pending: the switch itself on the reporter's 75UT81006LA.
+  switch-out/libgstadecswitch.so
+    size        : 34904 bytes
+    sha256      : 78cdce27e3a224c80167d9f4fd1e395faa1a7d4cbd25946783897a4d3a663d1d
+    max GLIBC   : GLIBC_2.34
+    NEEDED      : libgstreamer-1.0.so.0 libgobject-2.0.so.0 libglib-2.0.so.0 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float]

@@ -39,6 +39,7 @@
 #include "gstadecswitch.h"
 #include "audio-label.h"
 #include "lgroute-control.h"
+#include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -798,6 +799,54 @@ gst_adecswitch_teardown_decoder (GstElement * element, gpointer user_data)
   GST_DEBUG_OBJECT (self, "teardown of %s done", GST_OBJECT_NAME (decoder));
 }
 
+/* Realtek TVs: LG's Dolby decoder plays on the audio DSP ("tunnel mode"), and
+ * while it does, LG's sink overwrites every PCM buffer with zeros
+ * (libgstrtkalsa.so 7618-762e, UT81 33.22.86). The sink leaves that mode only
+ * once the decoder is gone and its ring buffer has run dry, which a track
+ * switch never lets happen, so DTS and TrueHD after an AC-3 start were silent.
+ * A parked decproxy keeps the TV in that mode. So take it down here, as LG's
+ * decodebin3 does, and clear the mode in the audio info LG's elements share.
+ *
+ * FALSE, with nothing done, on LG's own chips: they have no such library. */
+#define RTK_AUDIO_LIBRARY "libgstrtkaudio-1.0.so.0"
+#define RTK_AUDIO_INFO "gst.rtk.audio.info"
+
+static gboolean
+gst_adecswitch_rtk_leave_tunnel (GstAdecSwitch * self, GstElement * decoder)
+{
+  void (*set_tunnel_mode) (gpointer info, gint mode);
+  void *library = dlopen (RTK_AUDIO_LIBRARY, RTLD_NOW | RTLD_NOLOAD);
+  const GValue *info = NULL;
+  GstContext *context = NULL;
+  GstQuery *query;
+
+  if (library == NULL)
+    return FALSE;
+  set_tunnel_mode = dlsym (library, "gst_rtk_audio_info_set_audio_tunnel_mode");
+
+  g_mutex_lock (&self->lock);
+  self->hw_teardown_pending++;
+  g_mutex_unlock (&self->lock);
+  gst_object_ref (decoder);
+  gst_adecswitch_teardown_decoder (GST_ELEMENT_CAST (self), decoder);
+  gst_object_unref (decoder);
+
+  query = gst_query_new_context (RTK_AUDIO_INFO);
+  if (gst_pad_peer_query (self->srcpad, query))
+    gst_query_parse_context (query, &context);
+  if (context != NULL)
+    info = gst_structure_get_value (gst_context_get_structure (context), RTK_AUDIO_INFO);
+  if (info != NULL && set_tunnel_mode != NULL) {
+    GST_INFO_OBJECT (self, "Realtek: leaving tunnel mode for our PCM");
+    set_tunnel_mode (g_value_get_object (info), 0);
+  } else {
+    GST_WARNING_OBJECT (self, "Realtek: no shared audio info, the sink stays muted until a seek");
+  }
+  gst_query_unref (query);
+  dlclose (library);
+  return TRUE;
+}
+
 /* Block until no decproxy teardown is in flight and @grace_us has elapsed
  * since the last one reached NULL, capped at @cap_us in total. */
 static void
@@ -1005,17 +1054,17 @@ have_decoder:
   }
 
   if (old_decoder != NULL) {
-    if (gst_adecswitch_is_decproxy (old_decoder)) {
+    if (!gst_adecswitch_is_decproxy (old_decoder)) {
+      gst_element_call_async (GST_ELEMENT_CAST (self),
+          gst_adecswitch_teardown_decoder, gst_object_ref (old_decoder),
+          (GDestroyNotify) gst_object_unref);
+    } else if (!gst_adecswitch_rtk_leave_tunnel (self, old_decoder)) {
       /* Park it: unlinked and locked, but still PLAYING and still owning its
        * DSP decoder, so the flush that would have raced its destruction just
        * finds a live decoder. Destroyed when the bin leaves PAUSED. */
       self->parked_hw = old_decoder;
       GST_INFO_OBJECT (self, "parking %s instead of tearing it down",
           GST_OBJECT_NAME (old_decoder));
-    } else {
-      gst_element_call_async (GST_ELEMENT_CAST (self),
-          gst_adecswitch_teardown_decoder, gst_object_ref (old_decoder),
-          (GDestroyNotify) gst_object_unref);
     }
   }
 

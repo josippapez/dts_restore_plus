@@ -575,7 +575,7 @@ Each line is one decision or measured limit with the section that holds the reas
 **Audio path**
 - LG's sink takes integer PCM only, so `dtsdec` emits S32LE and a float decoder would be silently dropped: [root cause](webos25/README.md#root-cause-verified-on-device).
 - Our files are bind-mounted over LG's, never edited. The plugin registry is the one real copy, so Disable and Uninstall rebuild it: [how safety works](#how-safety-works).
-- `adecswitch` is ranked in `[rank]` only (`adecswitch=0` in `[sw_decoder]`) so web apps' static MSE players never pick it, and a `decproxy` is never taken to NULL during playback: [how the fix works](webos25/README.md#how-the-fix-works).
+- `adecswitch` is ranked in `[rank]` only (`adecswitch=0` in `[sw_decoder]`) so web apps' static MSE players never pick it, and on LG's own chips a `decproxy` is never taken to NULL during playback: [how the fix works](webos25/README.md#how-the-fix-works).
 - DTS in TS needs PES substream 0x72, and TrueHD in TS needs the `#if 0` stream type case un-disabled, because the BD AC-3 substream on the same PID otherwise passes as a false TrueHD success: [per-codec status](webos25/README.md#per-codec-status).
 - Software decode gives no object audio and no Atmos or DTS:X badge. Only a bitstream to a receiver renders objects: [what happens to a track](#what-happens-to-a-dts-or-truehd-track).
 - Dolby Vision profile 7 plays as HDR10 unless the firmware's RPU library was tested, which is what LG's player does too: [Dolby Vision](webos25/README.md#dolby-vision-profile-7-mkv-and-mp4).
