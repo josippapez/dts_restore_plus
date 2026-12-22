@@ -49,10 +49,7 @@ function w25AppDtsSteps(on) {
   // The mode lives in the boot script, so install the CURRENT one first: a TV
   // enabled by an older app still runs that app's script, which would not know
   // the mode and would run its whole apply instead.
-  lines.push('base64 -d > "' + W25_INIT_SCRIPT + '" <<\'B64EOF\'');
-  lines.push(Buffer.from(w25InitScriptBody(), "utf8").toString("base64"));
-  lines.push('B64EOF');
-  lines.push('chmod 0755 "' + W25_INIT_SCRIPT + '"');
+  lines.push(w25InitInstall());
   // Its HDMI EDID hook too, which an app update ships before the next Enable.
   // Through a rename: eim may have the old one mapped, and `cp -f` over it crashed eim on a C5.
   if (on) lines.push('[ -f "' + PAYLOAD_W25 + '/libedidaudio.so" ] && { cp -f "' + PAYLOAD_W25 + '/libedidaudio.so" "' + W25_DEST + '/libedidaudio.so.new" && mv -f "' + W25_DEST + '/libedidaudio.so.new" "' + W25_DEST + '/libedidaudio.so" || rm -f "' + W25_DEST + '/libedidaudio.so.new"; }');

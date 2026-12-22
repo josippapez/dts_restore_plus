@@ -160,7 +160,7 @@ EXPECT_GST=1.24
 #   85 rx-no-dts holds on HDMI ARC only: the ARC receiver's list no longer makes
 #      DTS decode on optical (issue #94).
 #   86 optional native CMv4.0 capability: verified parser/helper pair on C2 only.
-W25_GATE_VERSION=86
+W25_GATE_VERSION=87
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -1592,7 +1592,8 @@ w25_kmod_start --no-block
 #         Patched isomp4/mpegtsdemux/mpegpsdemux default dts_support=TRUE; patched matroska
 #         signals Dolby Vision profile 7. Bound BEFORE the regen below so the
 #         registry picks them up at their normal path.
-rm -f "$P7_DV" "$CMV40_READY"
+rm -f "$P7_DV"
+rm -f "$CMV40_READY"
 [ -f "$MYISO" ] && ! grep -q " $LGISO " /proc/mounts 2>/dev/null && mount -n --bind -o ro "$MYISO" "$LGISO" 2>>$LOG
 [ -f "$MYTSD" ] && ! grep -q " $LGTSD " /proc/mounts 2>/dev/null && mount -n --bind -o ro "$MYTSD" "$LGTSD" 2>>$LOG
 [ -f "$MYMKV" ] && ! grep -q " $LGMKV " /proc/mounts 2>/dev/null && mount -n --bind -o ro "$MYMKV" "$LGMKV" 2>>$LOG
