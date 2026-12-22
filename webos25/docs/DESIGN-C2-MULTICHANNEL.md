@@ -19,34 +19,27 @@ reported DTS decoding correctly but arriving at the soundbar as **2.0 PCM**.
 > does not by itself prove DSP execution, multichannel output, or LG loudness handling.
 > Keep the software plan live until those points are traced on the TV.
 
-## Why it is stereo — NOT settled; three live suspects
+## Why it is stereo: the decoder mixes it (settled 2026-12-22)
 
-The `webos22-o22-gst118` profile binds `gst/libgstlibav.so`, taken from
-`lgstreamer/gst-libav@lg` (1.14.4), described as "DTS (dca) decode with **forced
-stereo-integer downmix** and `[downmix]`-coefficient support"
-([`../../README.md`](../../README.md) line 222; again at line 196).
+The `webos22-o22-gst118` profile binds `gst/libgstlibav.so`, built from
+`lgstreamer/gst-libav@lg` (1.14.4) with that repository's
+`libav-Force-stereo-downmix-and-integer-output.patch`.
 
-**That description is not the whole story, and an earlier draft of this doc wrongly
-called the cause settled.** This repo's own evidence contradicts "can only ever
-produce 2.0": [`FIRMWARE-COMPATIBILITY.md`](FIRMWARE-COMPATIBILITY.md) lines 216-218
-record the *same* binary decoding to **six-channel S32LE** under QEMU on a stock
-1.18.2 rootfs, and lines 333-334 record it again for B2. Disassembly agrees the
-downmix is **conditional**: `ff_dca_downmix_to_stereo_forced` (an LG symbol absent
-from upstream) is reached through a guard, so it is not applied unconditionally.
+Run on a 1.14.4 core under QEMU with a different tone in each channel of a DTS 5.1 track,
+that binary outputs six channels of S32LE. The front left and right already hold the full
+stereo mix (front, centre, LFE and surround). The other four are the unmixed originals. That is
+why [`FIRMWARE-COMPATIBILITY.md`](FIRMWARE-COMPATIBILITY.md) records six-channel output from a
+decoder described as stereo only. The patch does it because, in its author's words, LG's sink
+"says it's multichannel, but it only outputs stereo".
 
-Three suspects remain live, and the fix differs for each:
+So this decoder can never give discrete 5.1. If the TV did play all six channels, the centre
+and surrounds would come out twice. A new decoder is needed, but may not be enough:
 
-1. **The decoder**, if the LG patch downmixes on the TV but not under QEMU.
-2. **Downstream fold** in LG's 1.18 `audiosink`/HAL/`audioconvert`. The C2 sink's
-   caps have never been read; the `channels=[1,10]` reading in
-   [`PASSTHROUGH.md`](PASSTHROUGH.md) lines 38-40 is **C5-only**.
-3. **The HDMI link.** Plain ARC and optical carry at most 2-channel LPCM;
-   multichannel LPCM needs **eARC** plus the right "Digital Sound Output" setting
-   (the same variable `PASSTHROUGH.md` lines 46-50 records for the C5). If the
-   owner's soundbar is on ARC or optical, "stereo PCM at the soundbar" is expected
-   **no matter what any decoder emits**, and no build can change it.
-
-Suspect 3 is the cheapest to rule out and was missing from this doc entirely.
+1. **Downstream fold** in LG's 1.18 `audiosink`/HAL/`audioconvert`. The C2 sink's
+   caps have never been read on this firmware. On webOS 25, LG sends a receiver a stereo copy of
+   decoded sound even over eARC ([`PASSTHROUGH.md`](PASSTHROUGH.md)).
+2. **The HDMI link.** Plain ARC and optical carry at most 2-channel LPCM. If the owner's
+   soundbar is on ARC or optical, it gets stereo PCM **no matter what any decoder emits**.
 
 Two things this is **not**:
 
@@ -59,7 +52,7 @@ Two things this is **not**:
   (`front`/`center`/`lfe`/`rear`/`rear2`), never the channel count. In LG's source
   the coefficients are pushed into `context->downmix.*`
   (`ext/libav/gstavauddec.c:309-315` on the `lg` branch); the downmix itself happens
-  inside LG's patched libavcodec dca decoder.
+  inside the patched libavcodec dca decoder.
 
 The webOS 25 build already proves the target is reachable: it "does **not** downmix
 — it decodes native discrete 5.1 (verified on a C5)" (`../../README.md` line 145).
@@ -70,11 +63,9 @@ Ship a **second, separate** `libgstlibav.so` for the C2 family, built for GStrea
 1.18 against **upstream** ffmpeg, with `dca` enabled and none of LG's downmix code.
 Discrete output is upstream ffmpeg's default for DTS.
 
-Why upstream ffmpeg rather than LG's: the `downmix` struct is an LG addition to
-`AVCodecContext`, and LG's ffmpeg/libav fork is **not published** — the `lgstreamer`
-org holds `gstreamer`, `gst-plugins-{base,good,bad,cool}`, `gst-libav` (all 1.14.4)
-and `gstreamer-webos-25` (1.24.0), and nothing else. Building LG's gst-libav against
-upstream ffmpeg would fail on the missing `downmix` member, so those lines
+The downmix and its `downmix` struct in `AVCodecContext` come from the patch above, on top of
+upstream ffmpeg. Building the `lg` branch's gst-libav without that patch
+would fail on the missing `downmix` member, so those lines
 (`gstavauddec.c:246-284`, `:309-315`) are removed or the upstream plugin is used.
 
 ### Why a 1.18 build, and why it will load
@@ -179,18 +170,18 @@ selected decoder, negotiated channels, and output behavior.
 
 ## Measure before building
 
-All three measurements are cheaper than one build, and any of them can make the
+Both measurements are cheaper than one build, and either can make the
 build pointless:
 
 1. **Ask the owner:** eARC or plain ARC/optical, and the Digital Sound Output
-   setting. Free, and rules out suspect 3.
+   setting. Free, and rules out the HDMI link.
 2. **Read the C2 audio sink's caps template** from the already-extracted
    `23.25.55.01-HE_DTV_W22O_AFABATPU` rootfs. Free and local; never done for C2.
-3. **Capture `avdec_dca`'s negotiated src caps** during real 5.1 playback on the
-   owner's TV. One round-trip.
 
-Only if the link is eARC-capable, the sink takes multichannel, and `avdec_dca`
-negotiates 2 channels is the decoder the culprit.
+`avdec_dca`'s negotiated channel count tells you nothing here: it says six channels, with
+the stereo mix in the front two.
+
+Build only if the link is eARC-capable and the sink takes multichannel.
 
 ## A second build option this doc originally missed
 

@@ -295,12 +295,11 @@ share only the immutable packaged source files; their state and hooks are separa
 - **CX target ABI verification still owed:** the repository payload is measured ARM EABI5
   soft-float, but this project has not captured a stock CX loader path/e_flags on-device.
   `detect-target.sh` captures exactly these instead of inferring them from the toolchain triplet.
-- **Surround-at-output open question (C5):** RESOLVED that LG's sink is **integer-only** — `dtsdec`
-  now emits **S32LE** (up to 5.1; up to 7.1 since webos25-2.43), which the sink accepts (the
-  earlier F32LE issue is fixed). The
-  remaining unknown is whether the TV **renders full surround** to speakers/eARC or downmixes to
-  stereo (not independently measured). The `experimental/`
-  LPCM-converter route would only be needed if the sink turns out to downmix. (Sending a
+- **Surround at the output (C5): RESOLVED.** LG's sink is **integer-only**, and `dtsdec` emits
+  **S32LE** (up to 7.1 since webos25-2.43), which it accepts. After the sink, LG folds the sound
+  into the TV speakers and sends a receiver a stereo copy, unless the app's **Send decoded sound as
+  5.1 PCM** is on ([`PASSTHROUGH.md`](PASSTHROUGH.md#multichannel-pcm--already-delivered-to-the-sink-bd-lpcm-reframe-not-needed)).
+  The `experimental/` LPCM-converter route is not needed. (Sending a
   bitstream to a receiver is covered by the opt-in in [`../README.md`](../README.md#send-dts-to-a-receiver-passthrough-opt-in).)
 - **Real-playback proof on C5: DONE** — both DTS and TrueHD confirmed playing on-device through LG's
   `starfish-media-pipeline`/`decproxy` (decproxy autoplugs the injected decoders; the sink receives

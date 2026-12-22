@@ -303,13 +303,14 @@ can still install (the installer just warns first), using the same binaries.
 
 ### Tuning the stereo downmix
 
-> **CX / webOS 3 to 6 only.** This applies to the CX tool's binaries, whose gst-libav forces a
-> stereo downmix. The **webOS 25** build does **not** downmix. It decodes native discrete
-> channels, up to 7.1 (verified on a C5), so there is no `downmix.conf` there. See
+> **Only for a CX, BX or other webOS 5 TV set up with the root `install.sh`.** The DTS Enabler app
+> writes these same values itself and does not read the file. A webOS 6 TV (C1, A1, G1) uses another
+> decoder with a fixed mix: centre and surrounds at -3 dB, no LFE. The **webOS 25** build does **not** downmix. It
+> decodes native discrete channels, up to 7.1 (verified on a C5). See
 > [`webos25/README.md`](webos25/README.md).
 
-DTS is decoded and **downmixed to 2.0 PCM** (see [Limitations](#limitations-of-the-cx-tool)). The
-mix is controlled by `/var/lib/webosbrew/dts_restore/downmix.conf`:
+DTS is decoded and mixed to stereo (see [Limitations](#limitations-of-the-cx-tool)). The settings
+are in `/var/lib/webosbrew/dts_restore/downmix.conf`:
 
 ```ini
 front=1.25
@@ -318,6 +319,18 @@ lfe=0.75
 rear=0.75
 rear2=0.70
 ```
+
+**The names do not match what they change.** The decoder in `gst/libgstlibav.so` mixes the settings
+up (measured with the shipped file under QEMU, not on a TV):
+
+| Setting | What it changes |
+|---|---|
+| `front` | The centre channel (dialogue) |
+| `rear2` | The front left and right, and the centre along with them |
+| `center`, `lfe`, `rear` | Nothing. LFE and surrounds stay at 0.75, back surrounds at 0.70 |
+
+So the values above play the front left and right at 0.70, about 5 dB below the 1.25 the file asks
+for. `front=0.75` with `rear2=1.25` gives the mix the names describe. It is louder and may distort.
 
 Edit it, then reboot. For an immediate change, delete `/tmp/gstcool.conf` and re-run
 `/var/lib/webosbrew/dts_restore/init_dts.sh`.
@@ -356,12 +369,15 @@ reboot** because `/tmp` is volatile. A remote-button toggle can be wired via
 > **webOS 25** build is different: it decodes **discrete channels up to 7.1 (no downmix)**; see its
 > own [limitations and caveats](webos25/README.md#per-codec-status).
 
-- **Stereo (2.0) downmix only** (CX tool): the CX gst-libav forces a 2.0 downmix and does not reach
-  LG's multichannel sink. This does **not** apply to the webOS 25 build, which emits discrete
+- **Stereo only** (CX tool): the CX decoder mixes DTS into the front left and right channels. Its
+  output still has six channels for a 5.1 track, but the front two already hold the full mix, so it
+  is not discrete surround. This does **not** apply to the webOS 25 build, which emits discrete
   channels up to 7.1 (bit-exact against desktop ffmpeg on a C5 since webos25-2.43, DTS-HD MA
-  lossless included). The CX tool decodes to PCM only. It does not pass a bitstream to a receiver,
-  except on a [C1/G1](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver). For webOS 25, see the
-  [receiver section](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in).
+  lossless included).
+- **Bitstream to a receiver:** the root `install.sh` can send only the DTS core, and only on a
+  [C1/G1](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver). The DTS Enabler app also has
+  experimental DTS-HD to an eARC receiver on a C1 and a CX ([Which TVs](#which-tvs)). For webOS 25,
+  see the [receiver section](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in).
 - **Root required.**
 - **4K content cannot 2x fast-forward**: a stock LG limitation that also applies to AC3/AAC.
 

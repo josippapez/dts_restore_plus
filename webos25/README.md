@@ -270,13 +270,12 @@ existing sample-index memory limit while preserving declared sync points.
   `audio/x-raw, S32LE, 48000, channels=6` (its sink pad advertises `channels=[1,10]`), so full 5.1
   PCM is delivered end-to-end to LG's audio HAL — there is **no stereo downmix anywhere in the
   GStreamer path** (unlike the CX/upstream tool, which force-downmixes to 2.0). A BD-LPCM re-frame is
-  therefore **not needed** to reach a multichannel sink. **The only remaining variable is the TV's
-  own output stage:** internal speakers fold 5.1 into the built-in array, while **HDMI eARC to an AVR**
-  carries the multichannel PCM subject to the "Digital Sound Output" setting. Optical/S-PDIF is a
-  two-channel PCM link, so it cannot carry 5.1 from a decode-to-PCM path at all — eARC is the only
-  multichannel PCM route out (over optical, the app's **DTS** choice sends the DTS 5.1 core as a
-  bitstream instead). Confirm 5.1 on an AVR's input display; this half is the TV's routing, not
-  something this project measures.
+  therefore **not needed** to reach a multichannel sink. **What happens after the sink is LG's:** the
+  internal speakers fold 5.1 into the built-in array, and a receiver gets a stereo copy, over eARC
+  too (measured on a G2 with a Denon). For 5.1 PCM over eARC, turn on the app's **Send decoded sound
+  as 5.1 PCM** ([how it works](docs/PASSTHROUGH.md#multichannel-pcm--already-delivered-to-the-sink-bd-lpcm-reframe-not-needed)).
+  Optical/S-PDIF is a two-channel PCM link and cannot carry 5.1 PCM. The app's **DTS** choice sends
+  the DTS 5.1 core as a bitstream there instead.
 - **DTS-HD:** since webos25-2.43 `dtsdec` uses ffmpeg's `dca` decoder, which decodes DTS-HD MA
   **lossless** (XLL), DTS-HD HRA (XBR/X96), 7.1, 96/192 kHz and DTS Express, not just the 5.1
   core. Verified on a C5: DTS-HD MA 5.1 in `.mp4`/`.ts`/`.m2ts` and a DTS-HD MA 7.1 MKV

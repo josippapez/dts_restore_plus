@@ -615,11 +615,11 @@ Current app and service version: **2.6.0**.
 | Other C2/G2 firmware; anything else | — | none | Exact C2 mismatches receive a C2 diagnostic refusal; unrecognized targets remain unsupported/unknown. |
 | anything else | — | none | Detector emits `unknown-*`; app refuses. |
 
-Open questions: DTS decodes to **S32LE, up to 7.1** (DTS-HD MA lossless included), and TrueHD to **S32LE** —
+DTS decodes to **S32LE, up to 7.1** (DTS-HD MA lossless included), and TrueHD to **S32LE** —
 LG's integer-only sink accepts these (confirmed on-device; the earlier F32LE issue
-was fixed by converting dtsdec's output to S32LE). The remaining unknown is whether
-the TV **renders full surround** to speakers/eARC or downmixes to stereo (not
-independently measured). Sending DTS to a receiver is an opt-in on webOS 25 (see the
+was fixed by converting dtsdec's output to S32LE). After the sink, the TV folds it into
+its own speakers and sends a receiver a stereo copy, unless **Send decoded sound as
+5.1 PCM** is on. Sending DTS to a receiver is an opt-in on webOS 25 (see the
 toggles below and [`../README.md`](../README.md#send-dts-to-a-receiver-passthrough-opt-in)).
 See `../docs/MULTI-MODEL.md` for the full gap list.
 
