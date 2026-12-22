@@ -366,7 +366,7 @@
       show: true,
       checked: s.hd44HbrRequested === true,
       desc: "Keeps 96/24 tracks in DTS-HD. " +
-        (k === "cx" ? "On a CX, videos can start with noise or silence." : "Works on a C1."),
+        (k === "cx" ? "On a CX, the receiver switches modes a few times at the start." : "Works on a C1."),
       text: !s.hd44HbrRequested ? "Off" : s.hd44HbrReady ? "On" : "On, waiting for the kernel module. Use Restart TV in More settings.",
       cls: s.hd44HbrRequested ? (s.hd44HbrReady ? "ok" : "warn") : null
     }, !s.kmodLoaded && k === "c1" ? "Needs the kernel module, which loads when DTS-HD is on."

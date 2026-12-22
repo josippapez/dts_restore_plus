@@ -633,8 +633,9 @@ mid-file (LG wrote the PCM word a fourth time) and sometimes after a start or a 
 (#86). With the hook (app 2.109.1) the same CX played 96/24 for 10 minutes and switched tracks
 several times without losing sound. Later plays on it, with app 2.109.3 to 2.109.7, often
 started as Dolby, stereo, noise or silence until a jump or a second start. App 2.109.8 stops
-LG's eARC output and starts it again one to three seconds into each play; no tester has
-reported on it yet.
+LG's eARC output and starts it again one to three seconds into each play. With it, the first play
+after a restart ended up on DTS-HD for a 48 kHz and a 96 kHz file. The Denon switches modes several
+times at the start.
 
 ## Building and testing
 

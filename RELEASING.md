@@ -128,8 +128,8 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   OLED55CX6LA (04.64.00) a tester's Denon showed DTS-HD. `earc_route-4.4-cx.ko` is the CX's own
   build of the module, loaded only with **Full-rate DTS-HD** on. The committed build played for
   over 10 minutes and through track switches there without losing sound. Plays with Full-rate on
-  often start as Dolby, noise or silence. The fix for that, in `init_4.4.sh` since 2.109.8, has
-  not run on a TV.
+  often started as Dolby, noise or silence until 2.109.8, whose `init_4.4.sh` restarts eARC at the
+  start of each play. With it both of the tester's files end up on DTS-HD (#86).
 
 The C1's and the CX's builds share one ABI, so `init_4.4.sh` deletes the other kernel's build
 before the loader runs.

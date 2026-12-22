@@ -250,7 +250,7 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 - **DTS-HD** (experimental): on kernel `4.4.84-219.jcl4tvmr.6` the Sound screen offers the C1's
   DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`). Its Full-rate switch loads the
   CX's own `earc_route-4.4-cx.ko`: one CX plays DTS-HD 96/24 and TrueHD Atmos with it.
-  Plays there often start as Dolby, noise or silence, and the fix for that has run on no TV yet.
+  The receiver switches modes a few times at the start of each play.
   Details: [Switches](#switches).
 - **Decode TrueHD** (experimental) stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
@@ -591,12 +591,13 @@ The boot-script side is `restore/init_dts25.sh`.
     large for 192 kHz stay DTS-HD. On an OLED77C1PUB (03.53.45) with a Denon, the receiver
     showed DTS-HD MSTR on over a dozen DTS-HD MA films and on 96/24 tracks, with no frames lost. On a CX,
     turning it on also loads `earc_route-4.4-cx.ko`. On an OLED55CX6LA (04.64.00) with a Denon it
-    played DTS-HD 96/24 as DTS-HD and TrueHD Atmos. Plays there often start as Dolby
+    played DTS-HD 96/24 as DTS-HD and TrueHD Atmos. Plays there often started as Dolby
     Surround, noise or silence until a jump or a second start. The likely cause is in LG's audio
     DSP: it lines its four eARC lanes up only when it starts from a full stop, and LG goes from
     stereo to our 8 channels with a stop and start back to back. `init_4.4.sh` on a CX therefore
     disconnects eARC one to three seconds into each play, waits half a second and connects it
-    again (`Sndout Disconnect` and `Sndout Connect`). No TV has run that yet. Off removes the marker.
+    again (`Sndout Disconnect` and `Sndout Connect`). With that, both of the tester's files end up on
+    DTS-HD, and the Denon switches modes several times on the way (#86). Off removes the marker.
   - **Test with my receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
     webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
     times. The report keeps one row per clip. **Report a problem** shows one screen to

@@ -205,7 +205,7 @@ test("a CX on the tested LG libraries (04.64.00) gets DTS-HD with one press", fu
   assert.strictEqual(r.tiles[2].note, "", "no untested warning");
   assert.deepStrictEqual(V.planChoice(cx, "dtshd"), { steps: [{ method: "setHd44Passthrough", params: { enabled: true } }], arm: "" });
   assert.deepStrictEqual([V.testedRows(cx)[2].state, V.testedRows(cx)[2].note], ["ok", "Works on a CX with a Denon receiver"]);
-  assert.match(V.receiver(with_(cx, { hd44Requested: true })).hbr.desc, /On a CX, videos can start with noise or silence/);
+  assert.match(V.receiver(with_(cx, { hd44Requested: true })).hbr.desc, /On a CX, the receiver switches modes a few times at the start/);
 });
 
 test("C1 choices: DTS-HD asks for a second press, and leaving it turns it off first", function () {
