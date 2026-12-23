@@ -382,7 +382,8 @@ echo "C2_GATE_FAIL=$C2_GATE_FAIL"
 
 echo
 echo "--- app log (if the app has run) ---"
-L=$(ours log/dtsenabler.log dtsenabler/dtsenabler.log)
+L=$APPBASE/installed/log/dtsenabler.log
+[ -f "$L" ] || L=/var/lib/webosbrew/dtsenabler/dtsenabler.log
 if [ -f "$L" ]; then
   # Status entries are long, so a plain tail pushed Enable's outcome out of the
   # report (#18). Show what each button press did, then the latest status.
