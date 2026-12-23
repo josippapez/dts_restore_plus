@@ -6,10 +6,10 @@
 #define LGROUTE_RUN "/run/dts25"
 #endif
 #ifndef LGROUTE_HD
-#define LGROUTE_HD "/var/lib/webosbrew/dts25/passthrough-hd"
+#define LGROUTE_HD "/run/dts25/home/dts25/passthrough-hd"
 #endif
 #ifndef LGROUTE_PT
-#define LGROUTE_PT "/var/lib/webosbrew/dts25/passthrough"
+#define LGROUTE_PT "/run/dts25/home/dts25/passthrough"
 #endif
 #define LGROUTE_OUTPUT LGROUTE_RUN "/sound-output"
 #define LGROUTE_SINK_OK LGROUTE_RUN "/sink-ok"

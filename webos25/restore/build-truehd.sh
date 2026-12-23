@@ -203,7 +203,7 @@ index 7563fb0..744db59 100644
 + * blocks, while here the PCM is interleaved integer in variable-length MLP
 + * access units. Each such difference is called out at its site.
 + * ========================================================================== */
-+#define MLP_MAKEUP_GAIN_CONF_PATH "/var/lib/webosbrew/truehd/gain.conf"
++#define MLP_MAKEUP_GAIN_CONF_PATH "/run/dts25/home/truehd/gain.conf"
 +
 +/*<<<DRC-CORE-BEGIN>>>*/
 +/* ==========================================================================
@@ -1301,7 +1301,7 @@ verify_has() {  # verify_has <pattern> <what>
   fi
 }
 verify_has 'mlp_apply_makeup_gain'                 "mlp_apply_makeup_gain missing"
-verify_has '/var/lib/webosbrew/truehd/gain.conf'   "truehd gain.conf path missing"
+verify_has '/run/dts25/home/truehd/gain.conf'   "truehd gain.conf path missing"
 verify_has '<<<DRC-CORE-BEGIN>>>'                  "ported DRC core missing"
 verify_has 'dts_drc_target_gain_db'                "DRC curve missing"
 verify_has 'mlp_drc_apply'                         "DRC per-sample apply missing"
@@ -1446,7 +1446,7 @@ done
 # RUNPATH is NOT inherited transitively, so the chain libgstlibav -> libavcodec -> libavutil
 # only resolves if EVERY bundled lib carries the rpath. Set it on all real ELF objects.
 for so in /out/libgstlibav.so /out/*.so.*[0-9]; do
-  [ -f "$so" ] && patchelf --set-rpath /var/lib/webosbrew/truehd/libs "$so"
+  [ -f "$so" ] && patchelf --set-rpath /run/dts25/home/truehd/libs "$so"
 done
 arm-linux-gnueabi-strip --strip-unneeded /out/libgstlibav.so /out/*.so.*[0-9] 2>/dev/null || true
 echo "bundle contents:"; ls -la /out/*.so*
@@ -1508,8 +1508,8 @@ ver_le(){ [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$2" ]; }  # 
   echo "  libavcodec. Codec-locality itself is guaranteed EARLIER, by the pre-apply"
   echo "  assertion that the patch names no file but libavcodec/mlpdec.c — that is"
   echo "  the load-bearing check, and it does fail on an out-of-scope file."
-  if strings "$AVCODEC" | grep -q '/var/lib/webosbrew/truehd/gain.conf'; then
-    echo "  config path present:  yes (/var/lib/webosbrew/truehd/gain.conf)"
+  if strings "$AVCODEC" | grep -q '/run/dts25/home/truehd/gain.conf'; then
+    echo "  config path present:  yes (/run/dts25/home/truehd/gain.conf)"
   else echo "  config path present:  NO — patch did not reach the binary"; ALL_OK=0; fi
   # Weak by construction: file-static symbols never enter .dynsym, and ffmpeg
   # additionally links libavcodec with an av*-only version script. So this can

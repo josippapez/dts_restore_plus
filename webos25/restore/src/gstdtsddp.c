@@ -33,7 +33,7 @@ static gboolean ddp_register (GstPlugin *plugin);
 /* '1': LG's decoder runs on the silent frames and its ES buffers pass untouched, which
  * measures them. '2': they are swapped. Anything else, or no file: plain dtsdec. */
 #ifndef DDP_MARKER
-#define DDP_MARKER "/var/lib/webosbrew/dts25/4.4/ddp-test"
+#define DDP_MARKER "/run/dts25/home/dts25/4.4/ddp-test"
 #endif
 /* Written by init_4.4.sh when LG's sink, decoder and liblxa are the analysed builds. */
 #define DDP_OK LGROUTE_RUN "/ddp-ok"
@@ -41,7 +41,7 @@ static gboolean ddp_register (GstPlugin *plugin);
 /* High bitrate, opt-in: earc_route-4.4 set up as tested (es_ch 8, es_rate 192000, es_out 1)
  * and its lease held, eARC runs at four times the rate, and so do the bursts. */
 #ifndef DDP_HBR_MARKER
-#define DDP_HBR_MARKER "/var/lib/webosbrew/dts25/4.4/hbr"
+#define DDP_HBR_MARKER "/run/dts25/home/dts25/4.4/hbr"
 #endif
 #ifndef DDP_LEASE
 #define DDP_LEASE "/dev/earc_route"

@@ -8,7 +8,7 @@
  * (5f 54 03), LG picks DTS:X itself (2,11,0,0,0). Measured on a C4, 33.31.68
  * (issue #51).
  *
- * While /var/lib/webosbrew/dts25/earc-mat exists it also sets the MAT bit on
+ * While /run/dts25/home/dts25/earc-mat exists it also sets the MAT bit on
  * the TrueHD SAD. A Samsung Q700A lists TrueHD as 67 7f 00 (TrueHD only), and on
  * Pass Through LG copies that to the HDMI inputs, where an Xbox then refuses
  * Dolby Atmos. On Auto the inputs get LG's own 67 04 07 and the Xbox offers it

@@ -43,7 +43,7 @@
  * 2. A user-tunable "makeup-gain-db" property (float, default 0.0 dB =
  *    unity = exact no-op) applied in the float->S32 output conversion loop,
  *    BEFORE the existing integer clamp. The default value is read once at
- *    decoder init from /var/lib/webosbrew/dts25/gain.conf (a single ASCII
+ *    decoder init from /run/dts25/home/dts25/gain.conf (a single ASCII
  *    dB float; missing/empty/unparseable -> 0.0 dB unity; clamped to
  *    [-20, +20] dB); an explicit property set (e.g. the app self-test)
  *    overrides the config-file value.
@@ -146,7 +146,7 @@ enum
 
 /* webOS 25 patch: on-device config file (host-specific, so it deliberately
  * lives OUTSIDE the portable DRC CORE block below). */
-#define DTS_MAKEUP_GAIN_CONF_PATH "/var/lib/webosbrew/dts25/gain.conf"
+#define DTS_MAKEUP_GAIN_CONF_PATH "/run/dts25/home/dts25/gain.conf"
 
 /* webOS 25 patch: DTS core passthrough. LG sends every non-Dolby PCM stream to
  * an eARC/ARC or optical receiver as a 2-channel 16-bit copy, so a decoded 5.1 track
@@ -156,11 +156,11 @@ enum
  * boot hook's watcher keeps SOUND_OUTPUT as "<watcher pid> <soundOutput>
  * <soundOutputDigital>". A bitstream played on speakers is loud noise, so a
  * missing file, a dead watcher or any other output means decode as usual. */
-#define DTS_PASSTHROUGH_MARKER "/var/lib/webosbrew/dts25/passthrough"
-#define DTS_DECODE_MARKER "/var/lib/webosbrew/dts25/decode-dts"
-#define DTS_RX_NODTS_MARKER "/var/lib/webosbrew/dts25/rx-no-dts"
+#define DTS_PASSTHROUGH_MARKER "/run/dts25/home/dts25/passthrough"
+#define DTS_DECODE_MARKER "/run/dts25/home/dts25/decode-dts"
+#define DTS_RX_NODTS_MARKER "/run/dts25/home/dts25/rx-no-dts"
 #ifndef DTS_TRY_PLAIN_MARKER
-#define DTS_TRY_PLAIN_MARKER "/var/lib/webosbrew/dts25/try-plain-dts"
+#define DTS_TRY_PLAIN_MARKER "/run/dts25/home/dts25/try-plain-dts"
 #endif
 #define DTS_PASSTHROUGH_RECHECK_US (G_USEC_PER_SEC)
 
@@ -818,7 +818,7 @@ gst_dtsdec_class_init (GstDtsDecClass * klass)
    * webOS 25 patch: user-tunable make-up gain, in dB, applied to the
    * decoded PCM output (before the final S32 clamp). Default 0.0 dB is
    * unity — an exact no-op matching upstream behaviour. The default is
-   * read once at decoder init from /var/lib/webosbrew/dts25/gain.conf;
+   * read once at decoder init from /run/dts25/home/dts25/gain.conf;
    * setting this property explicitly (e.g. the app self-test) overrides
    * that file value. Clamped to [-20.0, +20.0] dB.
    */
@@ -834,7 +834,7 @@ gst_dtsdec_class_init (GstDtsDecClass * klass)
    * webOS 25 patch: dynamic range compression profile — "off" (default),
    * "line" (Dolby Line-mode-style, what LG's DSP applies to native Dolby
    * streams) or "rf" (heavier, night-listening). Unrecognised values mean
-   * "off". Defaults come from /var/lib/webosbrew/dts25/gain.conf ("drc=");
+   * "off". Defaults come from /run/dts25/home/dts25/gain.conf ("drc=");
    * setting this property overrides the file value.
    *
    * Note this is distinct from #GstDtsDec:drc, which used to toggle libdca's

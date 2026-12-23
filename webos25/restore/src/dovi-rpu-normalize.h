@@ -48,7 +48,7 @@ typedef struct {
   gint l5_off;
 } DoviNormalize;
 
-#define DOVI_L5_FULL_MARKER "/var/lib/webosbrew/dts25/dv-l5-full"
+#define DOVI_L5_FULL_MARKER "/run/dts25/home/dts25/dv-l5-full"
 /* Object data on the parser: the opt-in as read once when the caps arrived. */
 #define DOVI_L5_FULL_KEY "dts-restore-dv-l5-full"
 

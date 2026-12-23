@@ -79,7 +79,7 @@
 #include <libavutil/mem.h>
 
 #ifndef DTSC1_STATE_DIR
-#define DTSC1_STATE_DIR "/var/lib/webosbrew/dtsc1"
+#define DTSC1_STATE_DIR "/run/dts25/home/dtsc1"
 #endif
 #ifndef DTSC1_RUN_DIR
 #define DTSC1_RUN_DIR "/run/dtsc1"

@@ -486,7 +486,7 @@ gst_adecswitch_check_label (GstAdecSwitch * self, gint serial,
  * eARC again, so the label is written whenever eARC reads mixed.
  * ------------------------------------------------------------------------- */
 #ifndef MULTICH_MARKER
-#define MULTICH_MARKER "/var/lib/webosbrew/dts25/multich"
+#define MULTICH_MARKER "/run/dts25/home/dts25/multich"
 #endif
 #define MULTICH_SINK_WAIT_US (2 * G_TIME_SPAN_SECOND)
 #define MULTICH_TRIES 10

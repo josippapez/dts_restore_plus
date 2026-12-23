@@ -322,7 +322,7 @@ od -An -v -td2 -w2 /tmp/dec.raw | awk '{v=$1<0?-$1:$1; if(v>m)m=v} END{print "pe
   || fail "decoded output is silent"
 
 echo "--- 5. auto mode follows the opt-in flag and the live watcher"
-mkdir -p /var/lib/webosbrew/dtsc1 /run/dtsc1
+mkdir -p /run/dts25/home/dtsc1 /run/dtsc1
 # decide prints only the decision. GL's own output (a futex retry note, the tail of
 # its stderr) goes to stderr, or $(decide) would capture it and "case $d" would
 # fail on it. The old file goes first: a pipeline that died before dtsdec's first
@@ -337,9 +337,9 @@ decide() {
     || { echo "FAIL: pipeline ran but dtsdec wrote no /run/dtsc1/last-decision" >&2; return 1; }
   cut -d' ' -f2- /run/dtsc1/last-decision
 }
-rm -f /var/lib/webosbrew/dtsc1/passthrough /run/dtsc1/sound-output
+rm -f /run/dts25/home/dtsc1/passthrough /run/dtsc1/sound-output
 d=$(decide); echo "no opt-in      -> $d"; case $d in decode*) ;; *) fail "$d";; esac
-touch /var/lib/webosbrew/dtsc1/passthrough
+touch /run/dts25/home/dtsc1/passthrough
 d=$(decide); echo "no watcher     -> $d"; case $d in decode*) ;; *) fail "$d";; esac
 sleep 600 & W=$!
 echo "$W external_optical passThrough" > /run/dtsc1/sound-output

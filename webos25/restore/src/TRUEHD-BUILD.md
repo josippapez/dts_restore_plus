@@ -67,7 +67,7 @@ The script writes the patch to `/tmp/mlpdec-webos25-loudness.patch` and applies 
   leg)
 
 At runtime: `mlp_decode_init` reads all of gain/DRC/centre-boost once from
-`/var/lib/webosbrew/truehd/gain.conf` (missing/invalid → each key's own
+`/run/dts25/home/truehd/gain.conf` (missing/invalid → each key's own
 inert default), caches linear multipliers on `MLPDecodeContext`, and
 `output_data()` applies them to the packed PCM output — DRC gain identical
 across channels, centre boost per-channel, make-up gain last — with the
