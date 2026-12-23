@@ -549,7 +549,7 @@ service for all root work.
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
 | `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes | Three CS sets play DTS. No C2 or G2 yet. No TV has run the experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs |
-| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, Full Dolby Vision (FEL) on 03.53.45 | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. TrueHD and Atmos reach a receiver with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play. A G1 is untested |
+| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, Full Dolby Vision (FEL) on 03.53.45 | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play. A G1 is untested |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | Nothing. LG's own decoder is there, and the app says so | Not needed |
 | `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | Nothing. Refused, can't be forced | No |
 | anything else | | Nothing. Refused | No |
@@ -653,7 +653,8 @@ The boot-script side is `restore/init_dts25.sh`.
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too
     large for 192 kHz stay DTS-HD. On an OLED77C1PUB (03.53.45) with a Denon, the receiver
-    showed DTS-HD MSTR on over a dozen DTS-HD MA films and on 96/24 tracks, with no frames lost. On a CX,
+    showed DTS-HD MSTR on over a dozen DTS-HD MA films and on 96/24 tracks, with no frames lost. On an
+    OLED65C14LB a Pioneer SC-LX59 behind an eARC extractor showed DTS-HD Master Audio, TrueHD and Atmos. On a CX,
     turning it on also loads `earc_route-4.4-cx.ko`. On an OLED55CX6LA (04.64.00) with a Denon it
     played DTS-HD 96/24 as DTS-HD and TrueHD Atmos. Plays there often started as Dolby
     Surround, noise or silence until a jump or a second start. The likely cause is in LG's audio

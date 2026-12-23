@@ -111,7 +111,7 @@
         row("DTS on the TV", "ok", "Works on a C1"),
         row("DTS to a receiver", "ok", "Works on a C1"),
         row("DTS-HD to a receiver", s.hd44Available ? "ok" : "warn",
-          s.hd44Available ? "Works on a C1 with a Denon receiver" : "Tested on firmware 03.53.45 only")
+          s.hd44Available ? "Works on a C1 with a Denon and a Pioneer receiver" : "Tested on firmware 03.53.45 only")
       ];
     }
     if (k === "cx") {
