@@ -171,6 +171,7 @@ struct FelShvc {
   size_t queue_size;
   int64_t first_pts, last_pts;
   int buffers;                  /* for layer 1, 0 = the decoder's own choice */
+  bool webos26;                 /* the decoder of webOS 26 */
   uint32_t rate[2];             /* num and denom of the frame rate, num 0 = not set */
   Meta *meta;                   /* of the access unit being read */
   Buffer sets, made_sets, scratch, key, rpu;    /* rpu: the last one for a main picture alone */
@@ -913,6 +914,14 @@ parse_sps (FelShvc * s, int layer, const ParamSet * raw)
   return FELSHVC_OK;
 }
 
+/* The decoder of webOS 26 allows as many pictures as the level does, which are 6 of 4K at
+ * level 5.1, or at level 6 as many as the VPS says. It refuses a picture with more
+ * references than that, or than the SPS has: the film's and the enhancement picture.
+ * It never has more than 8 buffers of 4K, whatever we write. */
+#define LEVEL_AT 96
+#define WEBOS26_LEVEL 180       /* 6.0, in thirtieths */
+#define WEBOS26_PICTURES (MAX_HELD + 2)
+
 /* The numbers of the SPS: one per layer, and one more for layer 1, see put_sps (). */
 #define LONG_SPS 2
 
@@ -941,7 +950,13 @@ put_sps (FelShvc * s, Buffer * out, int number)
      * disturb the motion data of the others (TMVP). */
     put (b, s->made_tid, 3);
     put (b, 0, 1);
-    put_copy (b, raw, 8, sps->ptl_end);
+    if (s->webos26) {
+      put_copy (b, raw, 8, LEVEL_AT);
+      put (b, WEBOS26_LEVEL, 8);
+      put_copy (b, raw, LEVEL_AT + 8, sps->ptl_end);
+    } else {
+      put_copy (b, raw, 8, sps->ptl_end);
+    }
     if (!sps->sub_layers)
       put (b, 0, 16);
     put_ue (b, number);
@@ -952,12 +967,13 @@ put_sps (FelShvc * s, Buffer * out, int number)
       const uint32_t *order = sps->order[i < sps->n_order ? i : sps->n_order - 1];
 
       if (number == LONG_SPS) {
-        put_ue (b, s->buffers - 4);     /* the decoder adds 3 */
+        /* the decoder of webOS 25 adds 3 */
+        put_ue (b, s->webos26 ? WEBOS26_PICTURES - 1 : s->buffers - 4);
         put_ue (b, 0);
       } else {
         /* One more, for the made pictures. The decoder adds 3 and has 9 at least, and
          * no room for more than that, see felshvc_set_buffers (). */
-        put_ue (b, order[0] < 5 ? order[0] + 1 : 5);
+        put_ue (b, s->webos26 ? MAX_HELD : order[0] < 5 ? order[0] + 1 : 5);
         put_ue (b, order[1]);
       }
       put_ue (b, 0);
@@ -1029,12 +1045,12 @@ put_vps (FelShvc * s, Buffer * out)
   put_copy (b, vps, VPS_LAYER0_SIZE + 32, VPS_DPB_SIZE);
   /* No reordering: LG's decoder keeps as many finished pictures back as it says here
    * for the highest temporal layer, and has no buffers for that, see make_pictures ().
-   * The other limit never applies. */
+   * webOS 26 takes the other number for the size of layer 1, webOS 25 neither. */
   for (i = 0; i < VPS_SUB_LAYERS; i++) {
     if (i)
       put (b, 1, 1);
     put_ue (b, 5);              /* max_vps_dec_pic_buffering_minus1, layer 0 */
-    put_ue (b, 15);             /* layer 1 */
+    put_ue (b, s->webos26 ? WEBOS26_PICTURES - 1 : 15); /* layer 1 */
     put_ue (b, 0);
     put_ue (b, 0);
   }
@@ -1105,6 +1121,14 @@ parse_pps (FelShvc * s, Pps * pps, const ParamSet * raw)
   return FELSHVC_OK;
 }
 
+/* At the end of an access unit whose 4K picture isn't shown, the decoder of webOS 26
+ * shows the small one. So none of those is to be shown there. */
+static bool
+can_hide (const FelShvc * s, int layer)
+{
+  return layer == BL || s->webos26;
+}
+
 static void
 put_pps (FelShvc * s, Buffer * out, int layer, int number)
 {
@@ -1116,7 +1140,7 @@ put_pps (FelShvc * s, Buffer * out, int layer, int number)
   put_ue (b, MAX_PPS * layer + number);
   put_ue (b, sps_number (s, layer));
   put (b, pps->dependent, 1);
-  put (b, layer == BL || pps->output, 1);       /* the main pictures aren't shown */
+  put (b, can_hide (s, layer) || pps->output, 1);
   put (b, 0, 3);
   put_copy (b, pps->raw.data, pps->rest, 8 * pps->raw.size);
   align (b);
@@ -1136,7 +1160,9 @@ put_made_pps (FelShvc * s, Buffer * out, int layer)
   b->bits = 0;
   put_ue (b, MADE_PPS + layer);
   put_ue (b, sps_number (s, layer));
-  put (b, 0, 7);
+  put (b, 0, 1);
+  put (b, layer == EL && can_hide (s, layer), 1);       /* output_flag_present_flag */
+  put (b, 0, 5);
   put_ue (b, 0);
   put_ue (b, 0);
   put_se (b, 0);
@@ -2161,7 +2187,7 @@ put_picture (FelShvc * s, Buffer * out, int layer, const Picture * pic)
     }
     if (!slice->dependent) {
       put_ue (b, slice->type);
-      if (layer == BL)
+      if (can_hide (s, layer))
         put (b, 0, 1);          /* pic_output_flag: a made picture is shown for it */
       else if (pps->output)
         put (b, pic->output, 1);
@@ -2193,7 +2219,7 @@ put_grey_picture (FelShvc * s, Buffer * out, int layer, int type, int64_t poc, c
     put (b, 0, 1);
   put_ue (b, layer == BL ? GREY_PPS : MADE_PPS + EL);
   put_ue (b, 2);                /* I */
-  if (layer == BL)
+  if (can_hide (s, layer))
     put (b, 0, 1);              /* pic_output_flag */
   put (b, poc & ((1 << POC_BITS) - 1), POC_BITS);
   put (b, 0, 1);
@@ -2249,14 +2275,15 @@ queue_spacers (FelShvc * s, int64_t poc, int64_t pts)
  * gets the lowest free buffer; one that isn't shown gives it back when the next picture
  * of its layer is done after it isn't needed any more, but then only every second one
  * of those in a row of their numbers does. These eight make sure of buffer 0 whatever
- * the flush has left, the last one stays. */
+ * the flush has left, the last one stays.
+ * webOS 26 has a new decoder and no buffer to spare: it gets only the keyframe. */
 static FelShvcResult
 park (FelShvc * s, int64_t pts)
 {
   static const struct { int8_t poc, keep; } step[] = {
     {-100, 0}, {-50, 0}, {-49, 0}, {-44, 0}, {-45, 0}, {-47, -45}, {-46, 0}, {-48, 0},
   };
-  const int n = sizeof step / sizeof *step;
+  const int n = s->webos26 ? 1 : sizeof step / sizeof *step;
   Buffer unit = { 0 };
   int i;
 
@@ -2278,7 +2305,8 @@ park (FelShvc * s, int64_t pts)
       put_bytes (&s->key, unit.data, unit.bits / 8);
     }
     TRY (queue_unit (s, &unit, pts, !i, s->fel));
-    TRY (queue_spacers (s, step[0].poc + 1 + i * SPACERS, pts));
+    if (!s->webos26)
+      TRY (queue_spacers (s, step[0].poc + 1 + i * SPACERS, pts));
   }
   s->parked = step[n - 1].poc;
   s->parked_at = 0;
@@ -2338,7 +2366,7 @@ hold_pictures (FelShvc * s, int layer, Picture * pic)
   }
   held[n++] = (Held) { pic->poc, pic->pts, pic->type, true, pic->meta, { 0 } };
   pic->meta = NULL;
-  if (layer == BL)
+  if (layer == BL && !s->webos26)
     rps_add (&rps, s->parked - pic->poc, false);
   pic->rps = rps;
   memcpy (l->held, held, sizeof held);
@@ -2367,7 +2395,7 @@ put_made_picture (FelShvc * s, Buffer * out, int layer, const Held * src, const 
       return bad_data (s, "damaged picture numbers");
     rps_add (&rps, delta, &l->held[i] == src);
   }
-  if (layer == BL)
+  if (layer == BL && !s->webos26)
     rps_add (&rps, s->parked - poc, false);
   if (src->type >= NAL_RADL_N && src->type <= NAL_RASL_R)
     type = src->type & ~1;
@@ -2375,6 +2403,8 @@ put_made_picture (FelShvc * s, Buffer * out, int layer, const Held * src, const 
   put (b, 1, 1);
   put_ue (b, MADE_PPS + layer);
   put_ue (b, !sum);             /* P or B */
+  if (layer == EL && can_hide (s, layer))
+    put (b, 0, 1);              /* pic_output_flag */
   put (b, poc & ((1 << POC_BITS) - 1), POC_BITS);
   put (b, 0, 1);
   put_rps (b, &rps);
@@ -2559,7 +2589,7 @@ convert (FelShvc * s, Picture ** pic)
   Picture *b = pic[BL], *e;
   Buffer unit = { 0 }, *rpu;
 
-  if (b->poc - s->parked_at >= PARK_AGAIN)
+  if (!s->webos26 && b->poc - s->parked_at >= PARK_AGAIN)
     TRY (park_again (s, b->poc, b->pts));
   if (pic[EL] && hold_pictures (s, EL, pic[EL]) != FELSHVC_OK) {
     if (!can_lose_el (s))
@@ -2887,6 +2917,12 @@ void
 felshvc_set_buffers (FelShvc * s, int buffers)
 {
   s->buffers = buffers;
+}
+
+void
+felshvc_set_webos26 (FelShvc * s, bool webos26)
+{
+  s->webos26 = webos26;
 }
 
 FelShvcResult

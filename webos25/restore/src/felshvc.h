@@ -119,6 +119,12 @@ void felshvc_set_rate (FelShvc * s, uint32_t num, uint32_t denom);
  * Before the first push. */
 void felshvc_set_buffers (FelShvc * s, int buffers);
 
+/* webOS 26 has another decoder. It refuses pictures with as many references as ours at the
+ * film's own level, shows the small layer wherever the 4K picture is hidden, and finds its
+ * number of buffers in other places; felshvc_set_buffers () only has to be more than 0.
+ * Before the first push. */
+void felshvc_set_webos26 (FelShvc * s, bool webos26);
+
 /* One access unit of a track and its time in nanoseconds, negative if unknown.
  * A single-track file is all FELSHVC_BL: the enhancement layer is in there as NAL
  * type 63, the RPU as type 62. Parameter sets that are only in the container can

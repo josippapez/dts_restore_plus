@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # build-fel.sh -- Reproducible cross-build of the `dovifelparse` GStreamer plugin for
-# webOS 25: Dolby Vision profile 7 with its full enhancement layer (FEL).
+# webOS 25 and 26: Dolby Vision profile 7 with its full enhancement layer (FEL).
 #
 # Target ABI (LG C5, firmware 33.31.68, from LG's own libraries): ELF32 ARM, EABI5
 # soft-float calls (e_flags 0x05000200) with VFPv3 and NEON inside, glibc 2.35,
@@ -55,7 +55,7 @@ TEE=$!
 trap 'exec >&- 2>&-; wait $TEE' EXIT
 export PKG_CONFIG_LIBDIR=/usr/lib/arm-linux-gnueabi/pkgconfig:/usr/share/pkgconfig
 so=/out/libgstdovifel.so
-echo "=== dovifelparse for webOS 25 (GStreamer 1.24) ==="
+echo "=== dovifelparse for webOS 25 and 26 (GStreamer 1.24) ==="
 echo "toolchain: $(arm-linux-gnueabi-gcc --version | head -1)"
 echo "gstreamer headers: $(pkg-config --modversion gstreamer-1.0), glib $(pkg-config --modversion glib-2.0)"
 arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=softfp -mfpu=neon -shared -fPIC -O2 -std=gnu11 \

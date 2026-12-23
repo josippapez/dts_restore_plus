@@ -38,6 +38,20 @@ GST_DEBUG_CATEGORY_STATIC (dovifel_debug);
  * is always there, see park () in felshvc.c. Not one more, see felshvc.h. */
 #define DOVIFEL_BUFFERS 10
 
+/* webOS 25 has GStreamer 1.24.0, webOS 26 has 1.24.10 and a new decoder. */
+static gboolean
+dovifel_webos26 (void)
+{
+#ifdef DOVIFEL_WEBOS26          /* the tests */
+  return DOVIFEL_WEBOS26;
+#else
+  guint major, minor, micro, nano;
+
+  gst_version (&major, &minor, &micro, &nano);
+  return major > 1 || minor > 24 || (minor == 24 && micro > 0);
+#endif
+}
+
 /* felshvc needs the first keyframe and the pictures shown before it. */
 #define DOVIFEL_HOLD_MAX 32
 
@@ -440,6 +454,7 @@ conv_probe (DoviFelConv * self)
   if (self->fel == NULL)
     return;
   felshvc_set_buffers (self->fel, DOVIFEL_BUFFERS);
+  felshvc_set_webos26 (self->fel, dovifel_webos26 ());
   if (gst_structure_get_fraction (gst_caps_get_structure (self->caps, 0), "framerate",
           &num, &denom) && num > 0 && denom > 0)
     felshvc_set_rate (self->fel, num, denom);

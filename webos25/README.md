@@ -358,24 +358,34 @@ and DTS in MKV are unaffected.
     checks both, and without them the switch says why it is off.
   - Films with a minimal enhancement layer (MEL), and streams it can't handle, play as before.
     So does everything while **Full-frame Dolby Vision** is on.
-  - Tested on one C5 (33.31.68) with FEL films in MKV, MP4 and M2TS in LG's player: 24 pictures
-    a second, skipping, the end of the film, sound. Other TVs are not tested yet.
+  - Works on one C5 (33.31.68) with FEL films in MKV, MP4 and M2TS in LG's player: 24 pictures
+    a second, skipping, the end of the film, sound.
+  - Broken on a C2 (OLED65C26LD, webOS 26 43.22.27) with apps 2.111.0 and 2.112.0: the picture was
+    badly broken, then only the grey enhancement layer showed (issue #111). webOS 26 has a new
+    video decoder, so there our stream now has a form of its own. LG's decoder code from that C2's
+    firmware line gives out every picture of it in 4K on a computer. No webOS 26 TV has played it
+    yet, and no other TV has been tested.
   - The picture differs from the exact Dolby formula by less than one 10-bit code in luma on
     average.
   - The player's own info can say 1920x1080 while it is on: it reads the size of the first layer,
     and the enhancement layer goes first. The TV still gets the 4K picture.
-  - LG's decoder can lose track of its first picture buffer when a skip cuts off a hidden
+  - webOS 25: LG's decoder can lose track of its first picture buffer when a skip cuts off a hidden
     picture, and film pictures that share it break into green lines. So a grey picture that is
     never shown holds that buffer for the whole film.
-  - The decoder's hardware has room for 19 picture buffers of both layers together. The
+  - webOS 25: the decoder's hardware has room for 19 picture buffers of both layers together. The
     enhancement layer takes up to 9, so the 4K layer gets 10. With 11 the whole picture broke
     after a few skips, about one time in four.
   - Our pictures go to the decoder in the order in which they are shown. In coding order the
     finished ones waited in there for earlier ones, and films with several B-frames in a row
     needed more than 10 buffers: the picture stood still for good.
-  - LG's decoder shows the enhancement layer by itself once five of its pictures came in a row.
-    So never more than four grey ones go out together. With five, the first picture after a skip
-    was wrong, for as long as the player was still loading.
+  - webOS 25: LG's decoder shows the enhancement layer by itself once five of its pictures came in
+    a row. So never more than four grey ones go out together. With five, the first picture after a
+    skip was wrong, for as long as the player was still loading.
+  - webOS 26: the 4K layer gets 8 buffers, whatever the stream asks for, and one more reference
+    than the stream declares drops the picture. So no grey picture holds a buffer there, and the
+    stream declares level 6. The decoder shows the enhancement layer whenever a frame's 4K picture
+    is hidden, so all pictures of that layer are marked as not for display. A film that uses all
+    six reference pictures the format allows may still stop.
   - It logs to `/run/dts25/fel.log`: whether a film uses its enhancement layer, and why not.
     If the picture breaks, send the [full report](#reporting-a-tv) right after playing the file.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could

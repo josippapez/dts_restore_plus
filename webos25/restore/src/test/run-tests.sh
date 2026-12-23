@@ -503,7 +503,7 @@ echo
 echo "=== 20. Dolby Vision profile 7 with its full enhancement layer: dovifelparse (Linux, GStreamer with h265parse) ==="
 # The clips are pictures of moving boxes with metadata of our own, one with a full and one with a minimal enhancement layer.
 if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-app-1.0 2>/dev/null; then
-  for FEL_CF in "-O2" "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined"; do
+  for FEL_CF in "-O2" "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined" "-O2 -DDOVIFEL_WEBOS26=1"; do
     # shellcheck disable=SC2086
     $CC -std=gnu11 $FEL_CF -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
         -DVERSION='"test"' -DPACKAGE='"test"' -DGST_PACKAGE_NAME='"test"' -DGST_PACKAGE_ORIGIN='"test"' \
