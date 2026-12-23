@@ -306,8 +306,7 @@ A TV where 2.113 or older turned DTS on counts as opted in.
 - **DTS-HD** (experimental): on kernel `4.4.84-219.jcl4tvmr.6` the Sound screen offers the C1's
   DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`). Its Full-rate switch loads the
   CX's own `earc_route-4.4-cx.ko`: one CX plays DTS-HD 96/24 and TrueHD Atmos with it.
-  Open problem: after a switch from an AC-3 track to a DTS-HD track the receiver can stay on Dolby
-  Surround, with normal sound.
+  Switching between DTS-HD and AC-3 tracks works there since app 2.113.1.
   Details: [Switches](#switches).
 - **Decode TrueHD** (experimental) stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
@@ -693,9 +692,8 @@ The boot-script side is `restore/init_dts25.sh`.
     stops eARC when a play is set up, and LG's player starts it, once
     ([how](../kmod/README.md#kernel-44-webos-6)). `init_4.4.sh` restarts eARC (`Sndout Disconnect` and
     `Sndout Connect`) only for a play that LG's player did not start. With one start the tester's
-    Denon switches modes once and shows DTS-HD for both files (#86). Open problem: after a switch from an
-    AC-3 track to a DTS-HD track the Denon can stay on Dolby Surround, with normal sound. Off removes
-    the marker.
+    Denon switches modes once and shows DTS-HD for both files (#86). Off removes the
+    marker.
   - **Test with my receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
     webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
     times. The report keeps one row per clip. **Report a problem** shows one screen to

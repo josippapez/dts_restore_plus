@@ -688,14 +688,14 @@ DTS-HD, but the Denon switched modes several times first. With the single start 
 2.111.0) the Denon switches once and shows DTS-HD, for a 48 kHz and a 96 kHz file, and another
 app's sound works afterwards.
 
-Open problem on that CX: track switches (#86).
+Track switches on that CX, both fixed (#86):
 
-- AC-3 to DTS-HD: the Denon can stay on Dolby Surround while the sound is normal, also with app
-  2.112.3. That app leaves the sink's restart out (above), and the ES renderer connected once, but the
+- AC-3 to DTS-HD: up to app 2.112.3 the Denon could stay on Dolby Surround while the sound was
+  normal. That app leaves the sink's restart out (above), and the ES renderer connected once, but the
   module's `hits` and `overrides` had grown by one more connect than that, of LG's main audio. In QEMU
   LG's disconnect ioctl makes exactly that connect, as MAT, when the AC-3 renderer closes. A DTS-HD
-  track that starts from nothing has none, and the Denon shows DTS-HD. The committed module leaves it
-  out. No TV has run it yet, and that the Denon keeps its display because of it is an inference.
+  track that starts from nothing has none, and the Denon shows DTS-HD. The module of app 2.113.1
+  leaves it out, and the Denon shows DTS-HD after each switch.
 - DTS-HD to AC-3: up to app 2.112.1 the AC-3 sound could be missing. LG's word for the AC-3 track
   started eARC again with the DTS-HD track's renderer, at 8 channels and 192 kHz, just before the
   AC-3 renderer connected. The module of app 2.112.2 leaves that out, and AC-3 had sound in the one

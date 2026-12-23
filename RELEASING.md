@@ -163,9 +163,8 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   modes once and showed DTS-HD for a 48 kHz and a 96 kHz file, and another app's sound worked
   afterwards (#86). After a switch from a DTS-HD track AC-3 could be silent there up to app
   2.112.1. With the module of app 2.112.2 it had sound. After a switch back the Denon could
-  stay on Dolby Surround, also with app 2.112.3. The committed module is meant to fix that and no CX
-  has run it yet, so its first run has to include several switches in both directions, and one between
-  two DTS-HD tracks.
+  stay on Dolby Surround, up to app 2.112.3. With the committed module, in app 2.113.1, it shows DTS-HD
+  again after each switch. Repeat switches in both directions when the module changes.
 
 **Rebuilt on 2026-12-23 for a new settings path, not run on a TV yet:** `4.4-out/libgstdtsdec.so`,
 `gst116-out/libgstdtsdec.so`, `fel-114-out/libgstdovifel.so` and both files in `gst118-out/`. They
