@@ -369,6 +369,12 @@ and DTS in MKV are unaffected.
   - The decoder's hardware has room for 19 picture buffers of both layers together. The
     enhancement layer takes up to 9, so the 4K layer gets 10. With 11 the whole picture broke
     after a few skips, about one time in four.
+  - Our pictures go to the decoder in the order in which they are shown. In coding order the
+    finished ones waited in there for earlier ones, and films with several B-frames in a row
+    needed more than 10 buffers: the picture stood still for good.
+  - LG's decoder shows the enhancement layer by itself once five of its pictures came in a row.
+    So never more than four grey ones go out together. With five, the first picture after a skip
+    was wrong, for as long as the player was still loading.
   - It logs to `/run/dts25/fel.log`: whether a film uses its enhancement layer, and why not.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.

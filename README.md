@@ -589,7 +589,7 @@ Each line is one decision or measured limit with the section that holds the reas
 - DTS in TS needs PES substream 0x72, and TrueHD in TS needs the `#if 0` stream type case un-disabled, because the BD AC-3 substream on the same PID otherwise passes as a false TrueHD success: [per-codec status](webos25/README.md#per-codec-status).
 - Software decode gives no object audio and no Atmos or DTS:X badge. Only a bitstream to a receiver renders objects: [what happens to a track](#what-happens-to-a-dts-or-truehd-track).
 - Dolby Vision profile 7 plays as HDR10 unless the firmware's RPU library was tested, which is what LG's player does too: [Dolby Vision](webos25/README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
-- The full enhancement layer (FEL) is added by LG's own decoder, from a stream we repackage as scalable HEVC. One picture buffer always holds a grey picture of ours: without it, films break into green lines after a skip: [Dolby Vision](webos25/README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
+- The full enhancement layer (FEL) is added by LG's own decoder, from a stream we repackage as scalable HEVC. One picture buffer always holds a grey picture of ours: without it, films break into green lines after a skip. The pictures must go out in display order, or films with many B-frames freeze: [Dolby Vision](webos25/README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
 
 **Passthrough**
 - Optical carries the DTS core only. DTS-HD and TrueHD need eARC with Digital Sound Output on Pass Through (Auto makes LG re-encode and mix): [what happens to a track](#what-happens-to-a-dts-or-truehd-track).

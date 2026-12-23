@@ -284,7 +284,10 @@ Media Player: `/run/dts25/fel.log` must say `FEL from`. Skip at least 15 times a
 seconds after each: green or white lines mean that the decoder's first picture buffer was lost
 (`park ()` in `felshvc.c`). Play to the end, skip back from there, and play a P7 MEL and a P8.1
 MKV as well. Start the FEL film again at least 10 times with 5 skips each: one picture buffer
-too many broke only one play in four. `dmesg` must not show `ed new timeout` or `dpb_base[19]`.
+too many broke only one play in four. Use a film coded like a disc, with several B-frames in a
+row: simpler clips played while real films froze. `dmesg` must not show `ed new timeout` or
+`dpb_base[19]`, and its `display_picture` lines must say `res 3840x2160`: 1920x1080 means that
+the enhancement layer was shown by itself after a skip.
 
 The TrueHD `.ts`/`.m2ts` case is easy to skip and easy to be fooled by: BD TrueHD
 carries an AC-3 compatibility substream on the **same PID**, so if the TrueHD pad is
