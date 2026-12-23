@@ -34,7 +34,7 @@ webos25/restore/edid-out/    libedidaudio.so                     (eim hook: DTS 
                               receiver that lists DTS-HD without it, the app's DTS:X switch;
                               with dts25/earc-mat, MAT on its TrueHD SAD)
 webos25/restore/demux-out/   libgstisomp4.so, libgstmpegtsdemux.so (MP4/TS/M2TS DTS and TrueHD,
-                              MP4 Dolby Vision profile 7), libgstmatroska.so (MKV DV profile 7)
+                              MP4/M2TS Dolby Vision profile 7), libgstmatroska.so (MKV DV profile 7)
                               libgstmpegpsdemux.so (DTS in .vob; not verified on a TV yet)
                               libgstvideoparsersbad.so (HEVC Dolby Vision profile 7 RPU normalization)
 webos25/restore/fel-out/     libgstdovifel.so                    (Dolby Vision profile 7 with its full enhancement
@@ -77,6 +77,8 @@ Never edit a generated `payload/**` binary.
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
 - the TrueHD/AC-3 tsdemux patch in `webos25/restore/patch-hdmv-truehd-ac3.py`
+- the M2TS Dolby Vision profile 7 patch in `webos25/restore/patch-m2ts-p7.py` and
+  `webos25/restore/src/tsdemux-p7.h`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
   `webos25/restore/src/qtdemux-truehd-index.h`
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
@@ -252,7 +254,11 @@ same file bit for bit, after GStreamer's 40 ms segment clip at the start. A core
 decode does not match.
 For a rebuilt `libgstmpegtsdemux.so`, run the
 [HDMV TrueHD/AC-3 QEMU regression tests](webos25/restore/src/test/hdmv-ac3/README.md)
-to verify track order and payload routing.
+to verify track order and payload routing, and the
+[M2TS profile 7 tests](webos25/restore/src/test/m2ts-p7/README.md). On the TV, play an M2TS
+with two video tracks (the AVS Forum FEL test clip, or a tsMuxeR file of a UHD Blu-ray): it must
+show the **Dolby Vision** badge, skip cleanly, and with **Full Dolby Vision (FEL)** on
+`/run/dts25/fel.log` must say `FEL from`.
 If `libgstmatroska.so` changed, also play a Dolby Vision profile 7 MKV (MEL and FEL) in
 LG's Media Player: it must show the **Dolby Vision** badge with correct colours (stock
 plays it as HDR10), a P8.1/P5 MKV must still show Dolby Vision, and a DTS MKV must have
@@ -371,8 +377,8 @@ goes in `payload/c2-ts/` because `payload/cx/` is shared with the CX profile.
 - [ ] A DTS-HD MA 7.1 file decodes to 8 channels (if `libgstdtsdec.so` changed)
 - [ ] DTS-HD in `.ts`/`.m2ts` decodes lossless — tsdemux passes substream 0x72, output
       bit-exact against desktop `ffmpeg` (if `libgstdtsdec.so` or `libgstmpegtsdemux.so` changed)
-- [ ] A Dolby Vision profile 7 MKV / MP4 shows the Dolby Vision badge on a real webOS-25 TV
-      (if `libgstmatroska.so` / `libgstisomp4.so` changed)
+- [ ] A Dolby Vision profile 7 MKV / MP4 / M2TS shows the Dolby Vision badge on a real webOS-25 TV
+      (if `libgstmatroska.so` / `libgstisomp4.so` / `libgstmpegtsdemux.so` changed)
 - [ ] MP4 TrueHD QEMU regression tests and on-device TrueHD playback and seeking pass
       (if `libgstisomp4.so` changed)
 - [ ] If `libgstvideoparsersbad.so` changed, confirm the replacement is mounted on the

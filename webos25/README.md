@@ -13,7 +13,7 @@ update), **Turn off** and **Remove from TV**.
 ## Contents
 
 - **Using it**: [Quick install](#quick-install-prebuilt--no-build-needed), [Install the app](#install-the-app-no-ssh), [Reporting a TV](#reporting-a-tv)
-- **How it works**: [Folder layout](#folder-layout), [Root cause](#root-cause-verified-on-device), [Target ABI](#target-abi-the-other-crux), [How the fix works](#how-the-fix-works), [Per-codec status](#per-codec-status), [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-and-mp4)
+- **How it works**: [Folder layout](#folder-layout), [Root cause](#root-cause-verified-on-device), [Target ABI](#target-abi-the-other-crux), [How the fix works](#how-the-fix-works), [Per-codec status](#per-codec-status), [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-mp4-and-m2ts)
 - **Optional features**: [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in), [DTS:X to an eARC receiver](#dtsx-to-an-earc-receiver-opt-in-issue-51), [Send DTS to a receiver](#send-dts-to-a-receiver-passthrough-opt-in), [Make-up gain and DRC](#make-up-gain--drc-dtstruehd-quieter-and-less-dynamically-managed-than-native)
 - **Safety**: [Compatibility gate, reversibility, and self-heal](#compatibility-gate-reversibility-and-self-heal)
 - **Building and maintaining**: [Build](#build)
@@ -137,10 +137,10 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
    TRUE) are staged in `/var/lib/webosbrew/demux25/` and **bind-mounted over** LG's
    `/usr/lib/gstreamer-1.0/libgst{isomp4,mpegtsdemux}.so` **before** the registry
    regen, so the demuxers emit `audio/x-dts` for mp4/ts/m2ts instead of an
-   untargetable fourcc. Video pads (H.264/HEVC/DV) are untouched. A patched
-   `libgstmatroska.so` is staged and bound the same way; with the patched
-   `libgstisomp4.so` it plays Dolby Vision profile 7 in MKV and MP4 (see
-   "Dolby Vision profile 7 (MKV and MP4)" below). `libgstvideoparsersbad.so` (the HEVC
+   untargetable fourcc. A patched `libgstmatroska.so` is staged and bound the same way. All
+   three play Dolby Vision profile 7 (see
+   [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-mp4-and-m2ts)), other video is
+   untouched. `libgstvideoparsersbad.so` (the HEVC
    parser profile 7 needs) is bound only on firmware whose Dolby Vision library was tested.
    `libgstmpegpsdemux.so` adds DTS in `.vob` files. No TV has played one with it yet.
 
@@ -283,10 +283,10 @@ sync points are kept.
   Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. See
   [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
 
-### Dolby Vision profile 7 (MKV and MP4)
+### Dolby Vision profile 7 (MKV, MP4 and M2TS)
 
 **Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
-in MKV and MP4. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
+in MKV, MP4 and M2TS. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
 library (`/usr/lib/librpu_m.so`) we have tested. Everywhere else, and on any TV with the app
 turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
 one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
@@ -317,6 +317,14 @@ and DTS in MKV are unaffected.
   `libgstisomp4.so`. It reads the DOVI config only from the `dvcC`/`dvvC` box, so the MKV
   `hvcE` fix has no MP4 counterpart. Verified with P7 MEL/FEL MP4s (DV badge, sound), a P8.1
   MP4 (still DV) and DTS in MP4 (still decodes).
+- **M2TS with two video tracks:** a UHD Blu-ray stream has the main video on one PID (0x1011)
+  and the enhancement layer with the RPU on another (0x1015). LG's `tsdemux` gives them out as
+  two unrelated videos and plays the first as HDR10. Ours (`patch-m2ts-p7.py`,
+  `src/tsdemux-p7.h`) joins them into one stream, as `dovi_tool mux` does and as an MKV has it,
+  and gives out one video track. It finds the pair by the disc's PIDs, or by the DOVI
+  descriptor that other muxers write. Frames are paired by decoding time, because the two
+  layers can be coded in different orders. If a partner is missing, and while the player
+  fast-forwards, the main video goes on alone. Every other stream is given out as before.
 - With normalization active, each P7 stream starts with a full-frame active area and
   applies its own RPU offsets. On an LG G3 (firmware 33.31.68), P7 FEL played after
   a cold boot and after P5, P8 and P7 MEL titles. Tests covered single-layer MKV
@@ -349,8 +357,8 @@ and DTS in MKV are unaffected.
     checks both, and without them the switch says why it is off.
   - Films with a minimal enhancement layer (MEL), and streams it can't handle, play as before.
     So does everything while **Full-frame Dolby Vision** is on.
-  - Tested on one C5 (33.31.68) with FEL films in MKV and MP4 in LG's player: 24 pictures a
-    second, skipping, the end of the film, sound. Other TVs are not tested yet.
+  - Tested on one C5 (33.31.68) with FEL films in MKV, MP4 and M2TS in LG's player: 24 pictures
+    a second, skipping, the end of the film, sound. Other TVs are not tested yet.
   - The picture differs from the exact Dolby formula by less than one 10-bit code in luma on
     average.
   - The player's own info can say 1920x1080 while it is on: it reads the size of the first layer,

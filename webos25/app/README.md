@@ -111,7 +111,7 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   `/var/lib/webosbrew/dts25/` — see `../README.md`), TrueHD (`libgstlibav.so` +
   ffmpeg libs → `/var/lib/webosbrew/truehd/`), and the container demuxers (patched
   `libgstisomp4.so` + `libgstmpegtsdemux.so` with DTS and TrueHD support, and
-  `libgstmatroska.so` with Dolby Vision
+  `libgstmatroska.so`, all three with Dolby Vision
   profile 7 enabled, plus `libgstmpegpsdemux.so`, the HEVC parser
   `libgstvideoparsersbad.so` and the FEL plugin `libgstdovifel.so`, which stays unused until its
   switch is on → `/var/lib/webosbrew/demux25/`).
@@ -590,7 +590,7 @@ The boot-script side is `restore/init_dts25.sh`.
   `/var/lib/webosbrew/fel25/`, or takes it out again. `/run/dts25/fel` marks it live. Any
   failure with it in the registry scan is retried without it, so sound never depends on it.
   LG's waiting player is retired after a change, so it counts from the next video. What it does:
-  [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-and-mp4).
+  [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.
   Every switch and tile follows the same rule: if it has a prerequisite, it is greyed out

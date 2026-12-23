@@ -1,5 +1,5 @@
 Container-demuxer rebuild — DTS re-enabled for mp4/ts/m2ts (with the DTS-HD
-extension in ts/m2ts), TrueHD in MP4 and ts/m2ts, and Dolby Vision profile 7 in MKV and MP4
+extension in ts/m2ts), TrueHD in MP4 and ts/m2ts, and Dolby Vision profile 7 in MKV, MP4 and M2TS
 ==================================================================================
 
 Source: LG webOS-25 GStreamer 1.24 monorepo (lgstreamer/gstreamer-webos-25).
@@ -489,3 +489,28 @@ dynamicRange while each clip played:
   P5                                 dolbyHdr
 
 The TV showed P8.1 as HDR10 and P5 as Dolby Vision with the marker on.
+
+Dolby Vision profile 7 M2TS with two video tracks (libgstmpegtsdemux.so, 2026-12-23)
+------------------------------------------------------------------------------------
+patch-m2ts-p7.py and src/tsdemux-p7.h join the enhancement layer (PID 0x1015 on a
+disc) into the main video (0x1011), paired by DTS, and give out one video track.
+Only libgstmpegtsdemux.so changed: the other four rebuilt byte-identical.
+
+  sha256   : 6113ea421524ab260b66d2505029ac7fb4241ac530cf539837c03baa67113265
+  size     : 277332 bytes
+  ABI      : ELF32 ARM EABI5 soft-float, e_flags 0x05000200
+
+src/test/m2ts-p7/run.py passes with this file under QEMU.
+
+On a C5 (33.31.68), bound over LG's file, in the TV's web player:
+  - The AVS Forum FEL test clip (M2TS) and an M2TS with disc PIDs, AC-3 sound and
+    three levels of B-frames: Dolby Vision (dynamicRange dolbyHdr) with Full Dolby
+    Vision (FEL) off and on. With it on, fel.log says "FEL from" and the first
+    picture after every skip is 3840x2160.
+  - 14 frames of the AVS Forum clip against the same frames of its MKV: mean
+    difference 0.1 to 0.2 of 255, at most 5.
+  - The end of the file, a skip back from there, double speed (LG's reader sends
+    keyframes only, so the main video plays alone), pause and resume.
+  - Two ordinary M2TS files (H.264 with DTS, H.264 with TrueHD and AC-3) through
+    gst-launch: video and sound byte-identical to the previous file's output, and
+    the sound to ffmpeg's.

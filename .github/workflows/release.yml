@@ -242,7 +242,7 @@ jobs:
             - DTS-HD and TrueHD can go to an eARC receiver untouched on tested TVs.
 
             **Dolby Vision profile 7** plays as Dolby Vision on tested webOS 25 and 26 firmware
-            (MKV and MP4), and on a C1 with webOS 6.4.0 or firmware 03.53.45 (MKV). On other
+            (MKV, MP4 and M2TS), and on a C1 with webOS 6.4.0 or firmware 03.53.45 (MKV). On other
             firmware of those TVs it plays as HDR10. The full enhancement layer (FEL) is an
             experimental switch on webOS 25 and 26 firmware, off at first and tested on one C5.
 
