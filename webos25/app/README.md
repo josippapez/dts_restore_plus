@@ -53,8 +53,8 @@ Those collapse to a **profile**, and the profile selects the mechanism:
 PROFILE                         ACTION
 webos25-armel-gst124            verified/experimental webOS-25 mechanism
 webos22-o22-gst118              exact-firmware C2/G2/CS opt-in
-cx-armv7-gst114                 inherited CX demuxer override
-webos6-armel-gst116             CX demuxer override + GStreamer 1.16 dtsdec (C1 class)
+cx-armv7-gst114                 inherited CX demuxer override, tested list or opt-in
+webos6-armel-gst116             the same + GStreamer 1.16 dtsdec (C1 class)
 native-dts                      LG's own DTS decoder: nothing to offer
 native-dts-gated                DTS switched off by LG, no profile here: nothing to offer
 webos22/23 diagnostic profiles  refuse with family-specific evidence
@@ -163,8 +163,9 @@ rewriting a privileged script during a read-only detect, the service compares th
 installed gate-version stamp against the one this build ships and reports `hookStale`,
 `hookStaleReason`, `hookGateVersion`, `appGateVersion` and `hookScriptInstalled`; the home
 card then asks the user to press **Apply**. It also md5-compares what Enable would
-write against what is installed, so an un-bumped stamp is still caught. On the CX profile
-no compatibility verdict is reported at all.
+write against what is installed, so an un-bumped stamp is still caught. The other
+profiles have no gate version. There `hookStale` means the files are still in the folders that
+2.113 and older used.
 
 The **payload** has the same timing caveat. An app update replaces the bundled `payload/**`
 `.so` but never re-runs Enable, so the TV keeps decoding with whatever it was last enabled
@@ -220,8 +221,10 @@ Details:
 - **Enable** checks every payload file against the TV's loader first. It then saves the
   target identity, stock hashes, `gstcool.conf` and registry path, and installs a guarded
   boot hook. The TS demuxer is optional: if it doesn't load on the TV, MP4 and MKV still work.
-- **Ownership and recovery:** state lives in `/var/lib/webosbrew/dtsenabler/c2`, the hook is
-  `/var/lib/webosbrew/init.d/restore_dts_c2`. Enable refuses when the CX hook, someone else's
+- **Ownership and recovery:** state lives in `installed/c2` in the app's folder. The hook
+  `/var/lib/webosbrew/init.d/restore_dts_c2` is a link to a script in there, so it stops working
+  when the app is removed. Enable moves the state 2.113 and older kept in
+  `/var/lib/webosbrew/dtsenabler/c2`. Enable refuses when the CX hook, someone else's
   C2 state or an existing mount is in the way. An interrupted Enable keeps its recovery state
   for a guarded teardown.
 - **Disable and Uninstall** still work if the TV's identity changes after the install. They
@@ -241,7 +244,7 @@ Details:
   - They log to `/run/dtsc2/51.log`, which **Make the full report** includes.
 - **Both switches** appear once DTS is on, and only if the TV's own GStreamer can load the
   decoder (for 5.1, also only if LG's sound output has the multichannel setting). The choices
-  are the markers `truehd.on` and `multich.on` in `/var/lib/webosbrew/dtsenabler/c2`, and the
+  are the markers `truehd.on` and `multich.on` in `installed/c2`, and the
   decoders are staged in `decoders/` there. If one can't load or breaks the plugin registry, it is
   dropped and DTS keeps working. **Turn off** keeps the choices, **Remove from TV** deletes them.
   Turn both off before you install an app version older than 2.110.0, which refuses to remove a
@@ -265,10 +268,33 @@ How the evidence was gathered: [firmware evidence](../docs/FIRMWARE-COMPATIBILIT
 Mirrors the repo-root `install.sh` / `init_dts.sh`. CX-era firmware strips the
 DTS pad from the demuxer, so the fix is library-override-centric.
 
-- **Enable:** stage the rebuilt LG `.so` set → `/var/lib/webosbrew/dtsenabler/cx/gst/`;
+**What has been tested.** Only these turn on directly (`CX_TESTED` in
+`service/lib/cx-constants.js`). The GStreamer version has to match too.
+
+| TV | Firmware | Result |
+|---|---|---|
+| OLED CX | 04.64.00 | DTS, DTS-HD and TrueHD play (OLED55CX6LA in #86, an OLED55CXPTA) |
+| OLED C1 | 03.53.45 (webOS 6.5.3) | DTS plays (OLED65C17LB #43, #48, OLED65C1PTB #49, OLED77C1PUB, OLED65C14LB) |
+| OLED C1 | 03.41.05 (webOS 6.4.0) | DTS plays (OLED55C1RLA, #72) |
+| OLED A1 | webOS 6.5.3, firmware number not reported | DTS plays on the TV speakers (OLED48A16LA, discussion #50) |
+
+Every other webOS 5 or 6 TV is refused until the two presses of **Try anyway (risky)**, LCD sets
+with the same GStreamer included. The choice is kept in `installed/dtsc1/opted-in` until **Remove from TV**.
+A TV where 2.113 or older turned DTS on counts as opted in.
+
+- **Files:** everything is in `installed/` in the app's folder: `cx/` (plugins, boot script),
+  `dtsc1/` (settings), `dts25/4.4/` (DTS-HD) and `log/`. The compiled decoders find it through the
+  link `/run/dts25/home`, which the boot script makes. Removing the app removes all of it. Only the boot
+  hook link is left. It points nowhere, so after a restart the TV is stock.
+- **Enable:** stage the rebuilt LG `.so` set → `installed/cx/gst/`;
   bake the GStreamer registry path from the exec session into `env.conf`; write
-  `init_dts.sh`; install the boot hook `/var/lib/webosbrew/init.d/restore_dts`;
-  apply now. The init script bind-mounts (read-only) the demuxer/libav libs over
+  `init_dts.sh`; make the boot hook `/var/lib/webosbrew/init.d/restore_dts` a link to it;
+  apply now. All of it is staged beside the live files and swapped in at the end, so a failed copy
+  changes nothing. If no plugin could be bound, it goes back to stock.
+- **From 2.113 or older:** an app update alone changes nothing, and the home card asks for
+  **Apply**. That (or any switch) moves the settings from `/var/lib/webosbrew/{dtsenabler/cx,dtsc1,dts25/4.4}`
+  and then deletes those folders. The root installer's `dts_restore` folder is left alone.
+- **At boot** the script bind-mounts (read-only) the demuxer/libav libs over
   `/usr/lib/gstreamer-1.0/`, refreshes the registry, and bumps `avdec_dca`
   `0→290` with a `[downmix]` section in `gstcool.conf`. A refresh after boot first takes our
   registry binds off LG's path (DTS-HD's too, which `init_4.4.sh` binds again) and deletes the
@@ -286,7 +312,8 @@ DTS pad from the demuxer, so the fix is library-override-centric.
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
   Once it is registered, Check it works offers the bundled TrueHD sample and nothing else.
   The [C2/G2/CS profile](#webos22-o22-gst118-c2-g2-and-cs-opt-in) uses the same file.
-- **Uninstall:** disable + `rm -rf /var/lib/webosbrew/dtsenabler/cx`.
+- **Uninstall:** disable, then delete our folders in `installed/` and the old ones under
+  `/var/lib/webosbrew`.
 
 ## Features and opt-ins (webOS 25)
 
@@ -594,8 +621,8 @@ The boot-script side is `restore/init_dts25.sh`.
   failure with it in the registry scan is retried without it, so sound never depends on it.
   LG's waiting player is retired after a change, so it counts from the next video. What it does:
   [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
-  On a C1, A1 or G1 the same switch writes `/var/lib/webosbrew/dtsc1/dv-fel` and stages
-  `payload/c1/libgstdovifel.so` in `/var/lib/webosbrew/dtsenabler/cx/fel/`. The boot script
+  On a C1, A1 or G1 the same switch writes `installed/dtsc1/dv-fel` and stages
+  `payload/c1/libgstdovifel.so` in `installed/cx/fel/`. The boot script
   (`cxInitScriptBody` in `service/lib/cx-shell.js`, and `init_dts.sh` for the root installer) uses it
   only beside the profile 7 parser and with the `vdec.bin` of firmware 03.53.45, and retries the
   registry scan without it. It writes the number of picture buffers LG's decoder adds into
