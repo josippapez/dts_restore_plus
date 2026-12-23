@@ -52,6 +52,26 @@ function dtsxOffLines() {
     // rmdir: a TV with LG's own DTS has nothing else of ours in there.
     'dtsx_hooked || { rm -f ' + DTSX_LIB + ' ' + DTSX_ENV_FILE + ' ' + DTSX_STATE + '; rmdir ' + W25_DEST + ' 2>/dev/null; }'];
 }
+/* On webOS 5 to 24 Apply and Turn off move the hook that 2.113 or older put outside the app's
+ * folder, where it would load at every start without the app. webOS 25 has its own way. All the
+ * switches look in installed/dts25 once that exists, so nothing may stay behind. A failed
+ * copy leaves it where it is. */
+var DTSX_OLD_DIR = "/var/lib/webosbrew/dts25";
+function dtsxMoveLines() {
+  var dir = "$APPBASE/installed/dts25", old = DTSX_OLD_DIR;
+  return [
+    'if [ -f ' + old + '/rx-plays-dtshd ]; then mkdir -p "' + dir + '" && : > "' + dir + '/rx-plays-dtshd" && rm -f ' + old + '/rx-plays-dtshd; fi',
+    'DTSX_KEEP=0; if grep -q ' + old + '/libearcdtsx.so ' + ARC_ENV + ' 2>/dev/null; then',
+    '  if mkdir -p "' + dir + '" && cp -f "' + PAYLOAD_W25 + '/libearcdtsx.so" "' + dir + '/libearcdtsx.so.new" && mv -f "' + dir + '/libearcdtsx.so.new" "' + dir + '/libearcdtsx.so" &&',
+    '     { [ ! -f ' + old + '/earc-mat ] || : > "' + dir + '/earc-mat"; } && echo "LD_PRELOAD=' + dir + '/libearcdtsx.so" > "' + dir + '/arccontroller.env" &&',
+    '     rm -f ' + ARC_ENV + '.new && ln -s "' + dir + '/arccontroller.env" ' + ARC_ENV + '.new && mv -f ' + ARC_ENV + '.new ' + ARC_ENV + '; then',
+    '    systemctl restart arccontroller',
+    '  else DTSX_KEEP=1; rm -f ' + ARC_ENV + '.new; fi',
+    'fi',
+    '[ "$DTSX_KEEP" = 1 ] || rm -f ' + old + '/libearcdtsx.so ' + old + '/earc-mat ' + old + '/arccontroller.env',
+    'rmdir ' + old + ' 2>/dev/null'
+  ];
+}
 function dtsxSteps(on) {
   var lines = ["set -u", APPBASE_PRELUDE];
   if (on) {
@@ -122,6 +142,7 @@ module.exports = {
   dtsxProbeLines: dtsxProbeLines,
   addDtsxFields: addDtsxFields,
   dtsxOffLines: dtsxOffLines,
+  dtsxMoveLines: dtsxMoveLines,
   dtsxSteps: dtsxSteps,
   dtsxSummary: dtsxSummary,
   earcMatSteps: earcMatSteps,

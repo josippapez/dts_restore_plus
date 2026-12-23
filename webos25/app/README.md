@@ -293,7 +293,8 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   changes nothing. If no plugin could be bound, it goes back to stock.
 - **From 2.113 or older:** an app update alone changes nothing, and the home card asks for
   **Apply**. That (or any switch) moves the settings from `/var/lib/webosbrew/{dtsenabler/cx,dtsc1,dts25/4.4}`
-  and then deletes those folders. The root installer's `dts_restore` folder is left alone.
+  and then deletes those folders. The root installer's `dts_restore` folder is left alone. Apply and
+  Turn off also move the DTS:X hook out of `/var/lib/webosbrew/dts25`, on a C2, G2 or CS too.
 - **At boot** the script bind-mounts (read-only) the demuxer/libav libs over
   `/usr/lib/gstreamer-1.0/`, refreshes the registry, and bumps `avdec_dca`
   `0→290` with a `[downmix]` section in `gstcool.conf`. A refresh after boot first takes our

@@ -45,6 +45,7 @@ var OLD_HOME = require("./cx-constants").OLD_HOME;
 var linkHomeLines = require("./cx-constants").linkHomeLines;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
 var GSTCOOL_TMP = require("./cx-constants").GSTCOOL_TMP;
+var dtsxMoveLines = require("./dtsx").dtsxMoveLines;
 var dtsxOffLines = require("./dtsx").dtsxOffLines;
 
 /* True for a bind of ours on LG's registry path: the boot script's, init_4.4.sh's, or one
@@ -182,7 +183,7 @@ function cxInitScriptBody() {
     "      # file it finds: a decoder a switch staged after boot was only picked up at the next",
     "      # restart. Without the file it scans, as at boot.",
     '      rm -f "$GST_REGISTRY_1_0"',
-    '      GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /var/tmp/gst-inspect.log 2>&1',
+    '      GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /tmp/gst-inspect.log 2>&1',
     "      # FEL is the most optional part: DTS and Profile 7 never depend on it.",
     '      [ -n "$FEL" ] || break',
     '      listed "$GST_REGISTRY_1_0" dovifelparse && listed "$GST_REGISTRY_1_0" dovip7parse && break',
@@ -373,7 +374,7 @@ function cxInitScriptWrite() {
  * cx_drop_old deletes the old folders once nothing uses them. The SSH installer's folder
  * (dts_restore) is not ours. Its passthrough choice is in dtsc1 too, and Enable has always
  * taken that over. */
-var CX_SETTINGS = "dtsc1/passthrough dtsc1/truehd dtsc1/dv-fel dts25/4.4/enabled dts25/4.4/hbr dts25/4.4/ddp-test dts25/4.4/try-untested-libs";
+var CX_SETTINGS = "dtsc1/passthrough dtsc1/truehd dtsc1/dv-fel dts25/4.4/enabled dts25/4.4/hbr dts25/4.4/ddp-test dts25/4.4/try-untested-libs dts25/passthrough dts25/passthrough-hd";
 var CX_MOVE_FNS = [
   'cx_carry() {',
   '  mkdir -p "$DTS_HOME/dtsc1" "$DTS_HOME/log" || return 1',
@@ -388,7 +389,7 @@ var CX_MOVE_FNS = [
   'cx_drop_old() {',
   '  [ ! -f ' + OLD_HOME + '/dtsenabler/hd-4.4.log ] || cat ' + OLD_HOME + '/dtsenabler/hd-4.4.log >> "$HD44_LOG"',
   '  rm -rf ' + OLD_CX + ' ' + OLD_HOME + '/dtsc1 ' + OLD_HOME + '/dts25/4.4',
-  '  rm -f ' + OLD_HOME + '/dtsenabler/hd-4.4.log ' + OLD_HOME + '/dts25/passthrough ' + OLD_HOME + '/dts25/passthrough-hd',
+  '  rm -f ' + OLD_HOME + '/dtsenabler/hd-4.4.log ' + OLD_HOME + '/dts25/passthrough ' + OLD_HOME + '/dts25/passthrough-hd /var/tmp/gst-inspect.log',
   '  rmdir ' + OLD_HOME + '/dts25 ' + OLD_HOME + '/dtsenabler 2>/dev/null',
   '  return 0',
   '}'
@@ -420,7 +421,10 @@ function cxEnable(c1, forced) {
     'LOG=' + LOG,
     'log() { echo "[dts_restore-cx-install $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
     'log "=== enable (cx) start ==="',
-    'cx_fail() { log "FAILED: $1"; rm -rf "${DTS_HOME:?}/cx.new"; echo "ERROR=$1"; exit 0; }',
+    'cx_fail() { log "FAILED: $1"; rm -rf "${DTS_HOME:?}/cx.new"',
+    // The DTS:X switch looks in installed/dts25 as soon as that exists, and its files have not moved.
+    '  [ ! -d ' + OLD_CX + ' ] || { rm -rf "${DTS_HOME:?}/dts25/4.4"; rm -f "${DTS_HOME:?}/dts25/passthrough" "${DTS_HOME:?}/dts25/passthrough-hd"; rmdir "${DTS_HOME:?}/dts25" 2>/dev/null; }',
+    '  echo "ERROR=$1"; exit 0; }',
     'NO_ROOM="The files could not be copied to the app\'s folder. Is the TV\'s storage full?"',
     CX_MOVE_FNS,
     UNLINKED,
@@ -487,6 +491,7 @@ function cxEnable(c1, forced) {
     '  cx_fail "LG\'s media plugins could not be replaced, so DTS stays off."',
     'fi',
     (forced ? ': > "' + CX_OPTED_IN + '"; echo VERDICT=forced' : ':'),
+    dtsxMoveLines().join("\n"),
     'rm -rf "${DTS_HOME:?}/cx.old"; cx_drop_old',
     'log "=== enable (cx) done ==="',
     'echo OK',
@@ -512,6 +517,7 @@ function cxMoveFirst(c1) {
 /** disable (CX): remove boot hook + best-effort unmount. Original libs untouched. */
 function cxDisable() {
   return ["set +e", CX_DIRS_NOW, CX_MOVE_FNS].concat(cxOffLines(), [
+    dtsxMoveLines().join("\n"),
     'if [ "$OLD_LAYOUT" = 1 ]; then',
     CX_DIRS,
     '  if cx_carry; then cx_drop_old; else log "WARN could not move the settings; they stay in the old folders"; fi',
@@ -565,12 +571,14 @@ function cxOffLines() {
 /** uninstall (CX): disable + remove our folders. */
 function cxUninstall() {
   return [
-    cxDisable().replace(/\necho OK$/, ""),
     // The DTS:X switch is offered on any profile whose arccontroller reads the env file.
+    // Before Turn off, which would move it.
+    CX_DIRS,
     dtsxOffLines().join("\n"),
+    cxDisable().replace(/\necho OK$/, ""),
     CX_DIRS,
     'rm -rf "${CX_DIR:?}" "${DTS_HOME:?}/cx.new" "${DTS_HOME:?}/cx.old" "${DTS_HOME:?}/dtsc1" "${DTS_HOME:?}/dts25/4.4" && log "removed the files in $DTS_HOME"',
-    'rm -f "${DTS_HOME:?}/dts25/passthrough" "${DTS_HOME:?}/dts25/passthrough-hd"',
+    'rm -f "${DTS_HOME:?}/dts25/passthrough" "${DTS_HOME:?}/dts25/passthrough-hd" "${DTS_HOME:?}/dts25/rx-plays-dtshd"',
     'rmdir "${DTS_HOME:?}/dts25" 2>/dev/null',
     // Also when Turn off could not move the settings out of them.
     'cx_drop_old',

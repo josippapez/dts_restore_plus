@@ -33,6 +33,7 @@ var CX_HOOK = require("./cx-constants").CX_HOOK;
 var DTS_HOME_LINK = require("./cx-constants").DTS_HOME_LINK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
 var linkHomeLines = require("./cx-constants").linkHomeLines;
+var dtsxMoveLines = require("./dtsx").dtsxMoveLines;
 var dtsxOffLines = require("./dtsx").dtsxOffLines;
 var sha256hex = require("./runtime").sha256hex;
 var TEST_WAV_MIN = require("./self-test").TEST_WAV_MIN;
@@ -298,7 +299,7 @@ function c2Enable(firstForce, testOverrides, switches) {
     '"$C2_RM" -f "$C2_HOOK.new" && "$C2_LN" -s "$C2_HOOKSOURCE" "$C2_HOOK.new" && "$C2_MV" -f "$C2_HOOK.new" "$C2_HOOK" || { "$C2_RM" -f "$C2_HOOK.new"; c2_recovery_fail "cannot link the boot hook"; }',
     'C2_MOVING=0; [ "$(c2_hook_kind)" = exact ] || c2_recovery_fail "the boot hook is not exact"',
     'true > "$C2_RECOVERY" || c2_recovery_fail "cannot write recovery marker"',
-    'c2_link_home', 'c2_apply', 'c2_drop_old', 'killall starfish-media-pipeline 2>/dev/null || :', 'exit 0'
+    'c2_link_home', 'c2_apply', 'c2_drop_old', dtsxMoveLines().join("\n"), 'killall starfish-media-pipeline 2>/dev/null || :', 'exit 0'
   ]).join("\n");
 }
 
@@ -318,7 +319,7 @@ function c2Disable(removeState, testOverrides) {
     (removeState ? '[ "$C2_STATE" = "$C2_NEWSTATE" ] || "$C2_RM" -rf "${C2_NEWSTATE:?}"' : '[ "$C2_STATE" = "$C2_NEWSTATE" ] || c2_move_state'),
     'c2_drop_old',
     // Remove takes the DTS:X switch's env file and library with it; Disable keeps them.
-    (removeState ? dtsxOffLines().join("\n") : ':'),
+    (removeState ? dtsxOffLines() : dtsxMoveLines()).join("\n"),
     'killall starfish-media-pipeline 2>/dev/null || :', 'echo OK', 'exit 0'
   ]).join("\n");
 }

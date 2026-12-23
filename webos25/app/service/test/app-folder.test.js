@@ -310,6 +310,51 @@ test("a switch pressed before Apply moves the older install first", function (t)
   assert.ok(s.on());
 });
 
+/* DTS:X to the receiver is offered here too, and 2.113 kept its library outside the app's folder,
+ * where arccontroller loads it at every start. */
+test("Apply and Turn off move the DTS:X hook into the app's folder, and Remove takes it out", function (t) {
+  var ENV = "var/systemd/system/env/arccontroller.env", LIB = "/dts25/libearcdtsx.so";
+  function on() {
+    var s = old(t);
+    s.write(APP + "/payload/webos25/libearcdtsx.so", "new hook");
+    s.write(WB + LIB, "old hook");
+    ["earc-mat", "rx-plays-dtshd", "passthrough", "passthrough-hd"].forEach(function (f) { s.write(WB + "/dts25/" + f, ""); });
+    s.write(ENV, "LD_PRELOAD=" + s.p(WB + LIB) + "\n");
+    return s;
+  }
+  [service.cxEnable(true), service.cxDisable()].forEach(function (step) {
+    var s = on();
+    assert.match(s.press(step), /^OK$/m);
+    assert.equal(s.read(ENV), "LD_PRELOAD=" + s.p(INST + LIB) + "\n");
+    assert.equal(s.read(INST + LIB), "new hook");
+    assert.ok(s.has(INST + "/dts25/earc-mat") && s.has(INST + "/dts25/rx-plays-dtshd"));
+    assert.ok(!s.left().some(function (f) { return /^dts25/.test(f); }), s.left().join());
+    fs.rmSync(s.p(APP), {recursive: true});
+    assert.equal(s.read(ENV), null, "without the app there is nothing to load");
+  });
+  // Every switch looks in installed/dts25 once it exists, so a failed Apply must not leave one.
+  var s = on();
+  fs.rmSync(s.p(APP + "/payload/cx"), {recursive: true});
+  assert.match(s.press(service.cxEnable(true)), /^ERROR=/m);
+  assert.equal(s.read(ENV), "LD_PRELOAD=" + s.p(WB + LIB) + "\n");
+  assert.ok(!s.has(INST + "/dts25") && s.has(WB + LIB) && s.has(WB + "/dts25/4.4/enabled") && s.has(WB + "/dts25/passthrough"));
+
+  s = on();
+  assert.match(s.press(service.cxUninstall()), /^OK$/m);
+  assert.equal(s.read(ENV), null);
+  assert.throws(function () { fs.lstatSync(s.p(ENV)); });
+  assert.deepEqual(s.left(), ["dts_restore/init_dts.sh"]);
+  assert.deepEqual(fs.readdirSync(s.p(INST)), ["log"]);
+
+  s = on();
+  s.write(ENV, "LD_PRELOAD=/usr/lib/other.so\n");
+  s.press(service.cxEnable(true));
+  assert.equal(s.read(ENV), "LD_PRELOAD=/usr/lib/other.so\n", "somebody else's file stays");
+
+  var move = "/libearcdtsx.so /var/systemd/system/env/arccontroller.env 2>/dev/null; then\n  if mkdir";
+  [service.c2Enable(true), service.c2Disable(false)].forEach(function (c) { assert.ok(c.indexOf(move) > 0, "C2 too"); });
+});
+
 test("no step is too long for a Luna message", function () {
   [service.cxEnable(true, true), service.cxDisable(), service.cxUninstall(), service.c1TrueHdSteps(true, false), service.c1TrueHdSteps(true, true),
     service.c1DvFelSteps(true), service.c1PassthroughSteps(true), service.hd44Steps(true, true, false), service.hd44HbrSteps(true, false),
