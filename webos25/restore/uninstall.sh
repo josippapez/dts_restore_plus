@@ -107,6 +107,7 @@ for T in "$CFG_LIVE" "$GC_LIVE" "$LGLIBAV" "$DMX_ISO" "$DMX_TSD" "$DMX_MKV" "$DM
 done
 # Show DTS tracks in apps: put the factory tv.model.edidType back and drop
 # configd's override. W25_APPDTS exists since 47.
+rm -f "$DTS_DEST/hdmi-dts"  # the HDMI hook stays while either switch wants it
 if [ "${STOP_VERSION:-0}" -ge 47 ] 2>/dev/null; then
   EDID_NOW=$(W25_APPDTS=off sh "$STOP_SCRIPT" 2>/dev/null | sed -n 's/^EDIDTYPE=//p')
   EDID_STOCK=$(grep -o '"edidType":"[^"]*"' "$LLS_LIVE" 2>/dev/null | head -n1 | sed 's/.*:"//; s/"$//')

@@ -165,6 +165,10 @@ die "DV7 TS PATCH FAILED: expected 1 HEVC caps anchor in $f, got $n\n" if $n != 
 open my $out, '>', $f or die "$f: $!"; print $out $s; close $out;
 DV7TS_PL
 
+# A disc's M2TS has the enhancement layer and the RPU on a second PID. Put them into
+# the main track, so that it plays like a profile 7 MKV.
+python3 "$(dirname "$0")/patch-m2ts-p7.py" "$TSDEMUX"
+
 # ---------------------------------------------------------------------------
 # DOLBY VISION PROFILE 7 (MKV) PATCHES -- two changes to matroska-demux.c:
 #

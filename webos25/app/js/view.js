@@ -331,6 +331,26 @@
     }, s.active ? "" : TURN_ON_FIRST);
   }
 
+  /** Receiver extras: basic DTS from HDMI devices, for optical and normal ARC. Hidden on TVs that
+   * list DTS on their HDMI inputs from the factory. arm is the label for a second press. */
+  function hdmiDtsView(s) {
+    var on = s.hdmiDtsRequested === true;
+    return lock({
+      show: kind(s) === "w25" && (s.hdmiDtsAvailable === true || on),
+      checked: on,
+      text: !on ? "Off"
+        : s.hdmiDtsListed ? "On. HDMI devices can send DTS"
+        : !s.kmodLoaded ? "On, but the kernel module isn't loaded"
+        : "On, waiting for an optical or ARC receiver as the only sound output, on Pass Through",
+      cls: on ? (s.hdmiDtsListed ? "ok" : "warn") : null,
+      arm: on ? "" : s.kmodCanTry ? "Press again to load it on a TV nobody has tested"
+        : s.kmodCrashed ? "The TV restarted when it was loading. Press again to retry" : ""
+    }, !s.passthroughRequested ? "Pick DTS or DTS-HD on the Sound screen first."
+      // Right after an app update the TV still has the old HDMI hook and kernel module.
+      : (s.payloadStaleFiles || []).indexOf("libedidaudio.so") >= 0 ? "Press Apply on the home screen first."
+      : s.kmodRefusal && !s.kmodCanTry && !s.kmodCrashed ? s.kmodRefusal : "");
+  }
+
   /** More settings: full-frame Dolby Vision. Shown where the Dolby Vision parser is in use,
    * and while it is on so it can be turned off again. Right after an app update, until Apply,
    * the staged parser is still the old one, which ignores the flag. */
@@ -434,14 +454,15 @@
     var k = kind(s);
     var rows = [["Sound output", s.passthroughOutput || s.hd44Output || "Not known", null]];
     if (k === "w25") {
+      var kmodWanted = s.passthroughHdRequested || s.hdmiDtsRequested;
       rows.push(["DTS-HD", !s.passthroughHdRequested ? "off"
         : s.passthroughHdReady ? "ready for eARC" : (s.passthroughHdReason || "not ready"),
         s.passthroughHdRequested ? (s.passthroughHdReady ? "ok" : "warn") : null]);
       rows.push(["Kernel module", s.kmodRefusal ? s.kmodRefusal
         : s.kmodLoaded ? "loaded (" + s.kmodKernel + ")"
-        : s.passthroughHdRequested ? "not loaded" + (s.kmodLoader ? ": " + s.kmodLoader : "")
+        : kmodWanted ? "not loaded" + (s.kmodLoader ? ": " + s.kmodLoader : "")
         : "loads when DTS-HD is on (" + (s.kmodKernel || "unknown kernel") + ")",
-        s.kmodRefusal || (s.passthroughHdRequested && !s.kmodLoaded) ? "warn" : s.kmodLoaded ? "ok" : null]);
+        s.kmodRefusal || (kmodWanted && !s.kmodLoaded) ? "warn" : s.kmodLoaded ? "ok" : null]);
     }
     if (k === "c1") {
       rows.push(["Kernel module", s.kmodLoaded ? "loaded until restart" : "not loaded",
@@ -583,6 +604,7 @@
       notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
       multich: multichView(s),
       rxPlaysDtshd: rxPlaysDtshdView(s),
+      hdmiDts: hdmiDtsView(s),
       hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },
       c1TrueHd: c1TrueHdView(s),
       routeLog: k === "w25",

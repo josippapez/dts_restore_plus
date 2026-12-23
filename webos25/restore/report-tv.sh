@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=13"
+echo "report_version=14"
 
 echo
 echo "--- loader / ABI ---"
@@ -232,9 +232,10 @@ for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
-for f in passthrough passthrough-hd try-untested-sink multich rx-plays-dtshd appdts.enabled dv-l5-full dv-hdr10 earc-mat; do
+for f in passthrough passthrough-hd try-untested-sink multich rx-plays-dtshd hdmi-dts appdts.enabled dv-l5-full dv-hdr10 earc-mat; do
   [ -e "$D/$f" ] && echo "optin_$f=on" || echo "optin_$f=off"
 done
+echo "hdmi_dts_list=$(cat /run/dts25/hdmi-dts-core 2>/dev/null || echo absent)"
 # Full Dolby Vision records "off" too, so the file alone does not mean on.
 [ -e "$D/dv-fel" ] && [ "$(cat "$D/dv-fel" 2>/dev/null)" != off ] && echo "optin_dv-fel=on" || echo "optin_dv-fel=off"
 echo "fel_live=$([ -e /run/dts25/fel ] && echo yes || echo no)"

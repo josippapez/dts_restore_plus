@@ -7,7 +7,8 @@
  *
  *  - the break-hook decision (is the list already set up, must we register,
  *    or must we refuse for a conflict or an incomplete walk),
- *  - the _set_output policies (an HDMI DTS stream, an app holding the lease),
+ *  - the _set_output policies (an HDMI DTS stream on eARC, ARC or optical, an app
+ *    holding the lease),
  *  - the "only restore the word we wrote" gate rule,
  *  - the two DTS-HD probes in _cb_output_status (accept codec 7, keep its
  *    name load inside the table),
@@ -88,6 +89,7 @@ static int earc_adec_slot(const struct earc_hdmi_layout *h, ed_u64 index, struct
 #define EARC_CORE_EVENT_CODEC 5
 #define EARC_CORE_ADEC_CODEC  48
 #define EARC_OUTPUT_EARC    3   /* output type, at output+44 (earc_decode checks it in output_set_earc_on) */
+#define EARC_OUTPUT_OPTICAL 2
 #define EARC_OUTPUT_TYPE_OFFSET 44
 
 /* An HDMI DTS stream: _set_output(index, descriptor, ...) for decoder 0 or 1 on
@@ -95,6 +97,17 @@ static int earc_adec_slot(const struct earc_hdmi_layout *h, ed_u64 index, struct
  * DTS-HD (51). The caller null-checked the descriptor. */
 static int earc_session_policy_match(ed_u64 index, ed_u32 mask_word, ed_u32 codec, ed_u8 open, ed_u8 started) {
     return index <= 1 && mask_word == 0x20 && (codec == 48 || codec == EARC_HD_ADEC_CODEC) && open == 1 && started == 1;
+}
+
+/* DTS core from an HDMI input to optical (mask 0x02). S/PDIF has no room for DTS-HD.
+ * Mask, output type and core-only rule: mihir-io's LG-C5-DTS-Passthrough (GPL-2.0-only),
+ * measured on a C5 (33.31.69). Another C5 (33.31.68) showed mask 0x02 with its speakers in
+ * use, so 0x02 does not prove they are off. `wanted` does: the boot script sets it only
+ * while the sound output is optical alone. */
+#define EARC_OPTICAL_MASK 0x02
+static int earc_optical_policy_match(ed_u32 wanted, ed_u64 index, ed_u32 mask_word, ed_u32 codec, ed_u8 open, ed_u8 started) {
+    return wanted == 1 && index <= 1 && mask_word == EARC_OPTICAL_MASK && codec == EARC_CORE_ADEC_CODEC &&
+        open == 1 && started == 1;
 }
 
 /* An app holding the lease (app_route = renderer index + 1) gets LG's eARC bypass for that renderer. */
@@ -106,6 +119,12 @@ static int earc_input_unmute(ed_u64 input, ed_u64 port, ed_u64 mute, ed_u32 matc
                               ed_u32 codec, ed_u8 open, ed_u8 started) {
     return input == 1 && port <= 1 && port == matched && mute == 1 && open == 1 && started == 1 &&
         (codec == EARC_CORE_ADEC_CODEC || codec == EARC_HD_ADEC_CODEC);
+}
+
+/* The same on optical: `optical` is the decoder of the last optical match. */
+static int earc_optical_unmute(ed_u64 input, ed_u64 port, ed_u64 mute, ed_u32 optical,
+                                ed_u32 codec, ed_u8 open, ed_u8 started) {
+    return codec == EARC_CORE_ADEC_CODEC && earc_input_unmute(input, port, mute, optical, codec, open, started);
 }
 
 static int earc_input_start_match(ed_u64 index, ed_u32 codec, ed_u8 open, ed_u64 input_codec) {
@@ -157,6 +176,14 @@ static int earc_hd_accept_decoder(ed_u32 event_codec, ed_u32 output_type, ed_u32
     for (n = 0; n < 2; n++)
         if ((matched > 1 || matched == n) && earc_hd_accept(event_codec, output_type, codec[n], started[n])) return (int)n;
     return -1;
+}
+
+/* The optical output's DTS core event. Unlike eARC it needs a match first: `optical` is that
+ * decoder, or EARC_NO_DECODER. Returns the decoder accepted for, or -1. */
+static int earc_optical_accept(ed_u32 event_codec, ed_u32 output_type, ed_u32 optical,
+                               const ed_u32 codec[2], const ed_u8 started[2]) {
+    return optical <= 1 && output_type == EARC_OUTPUT_OPTICAL && event_codec == EARC_CORE_EVENT_CODEC &&
+        codec[optical] == EARC_CORE_ADEC_CODEC && started[optical] == 1 ? (int)optical : -1;
 }
 
 /* The flags the skipped compare leaves when it accepts: those of `cmp x,#x`

@@ -161,9 +161,11 @@ EXPECT_GST=1.24
 #      DTS decode on optical (issue #94).
 #   86 opt-in Full Dolby Vision (FEL): libgstdovifel.so is registered from fel25/ while
 #      dv-fel is on; /run/dts25/fel marks it live.
-#   87 optional native CMv4.0 capability: verified parser/helper pair on C2 only.
-#   88 suspend CMv4.0 append while FEL reconstruction is active.
-W25_GATE_VERSION=88
+#   87 hdmi-dts: basic DTS from HDMI devices for a receiver on optical or normal ARC.
+#      earc_route also loads for it, and eim restarts when it has a replaced hook mapped.
+#   88 optional native CMv4.0 capability.
+#   89 suspend CMv4.0 append during FEL reconstruction.
+W25_GATE_VERSION=89
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -283,6 +285,95 @@ w25_drop_binds() {
 # ONLY, so the registry it writes does not name /var/lib/webosbrew and the next
 # w25_reg_is_ours is false -- no repeated 60s regen on every boot. It also works
 # when our libraries are already gone, for the same reason.
+w25_luna() { script -q -e -c "luna-send -n 1 $1 '$2'" /dev/null 2>/dev/null; }
+# --- Basic DTS from HDMI devices (the app's switch) for a receiver on optical or normal
+# ARC. earc_route carries it, and libedidaudio.so adds it to what the HDMI inputs list
+# while $HDMI_DTS_LIST exists. The module can't tell optical alone from optical with the
+# TV's speakers on, where raw DTS could come out as noise, so its "optical" parameter is 1
+# only for external_optical.
+HDMI_DTS_FLAG=/var/lib/webosbrew/dts25/hdmi-dts
+HDMI_DTS_LIST=/run/dts25/hdmi-dts-core
+EARC_OPTICAL=/sys/module/earc_route/parameters/optical
+# Announcing a new list is a hotplug pulse. A Google TV Streamer misses it while it sleeps,
+# and stays at 720p if it comes while it wakes. So an input with a device waits as
+# $HDMI_DTS_PENDING/<HDMI number> ("<port folder> <picture>") until its picture was the same
+# twice, 5 s apart.
+HDMI_DTS_PENDING=/run/dts25/hdmi-dts-pending
+HDMI_PORTS=/proc/lg/hdmi20
+# Prints off (nothing connected), asleep (no picture) or the picture's clock and start time.
+# The clock is measured and wobbles (594000, 594040), so it is rounded to 10 MHz.
+w25_hdmi_picture() {
+  hdmi_st=$(grep -E '\[7\]|is5Vconnected|Stable Time Updated' "$1/status" 2>/dev/null)
+  case $hdmi_st in *'is5Vconnected[1]'*) ;; *) echo off; return 0 ;; esac
+  hdmi_clk=$(echo "$hdmi_st" | sed -n 's/.*\[7\].*Pixel Clk\[\([0-9]*\)\].*/\1/p')
+  case $hdmi_clk in
+    '') echo off ;;
+    *[1-9]*) echo "$(((${hdmi_clk#"${hdmi_clk%%[1-9]*}"} + 5000) / 10000)) $(echo "$hdmi_st" | sed -n 's/.*Stable Time Updated\[\([0-9]*\)\].*/\1/p')" ;;
+    *) echo asleep ;;
+  esac
+}
+# LG numbers the ports differently (port0 is HDMI 4 on a C5), so the number comes from the
+# address in the port's own list.
+w25_hdmi_number() {
+  tr -s ' \t\r,' '\n' < "$1/edid_file_rw" 2>/dev/null | sed -n 's/^0x\([0-9a-fA-F][0-9a-fA-F]\)$/\1/p' |
+    tr -d '\n' | tr A-F a-f | sed -n 's/.*[67][0-9a-f]030c00\([1-4]\)0.*/\1/p'
+}
+# eim builds the input's list again, and announces it only if it changed.
+w25_hdmi_refresh() {
+  rm -f "$HDMI_DTS_PENDING/$1"
+  w25_luna luna://com.webos.service.eim/updateEdid "{\"id\":\"HDMI_$1\",\"values\":\"{\\\"hpd_reset\\\":true}\"}" >/dev/null </dev/null
+}
+w25_hdmi_pending() {
+  for hdmi_f in "$HDMI_DTS_PENDING"/[1-4]; do
+    [ -f "$hdmi_f" ] || continue
+    read -r hdmi_p hdmi_was < "$hdmi_f"
+    hdmi_now=$(w25_hdmi_picture "$HDMI_PORTS/$hdmi_p")
+    if [ "$hdmi_now" = off ] || { [ "$hdmi_now" != asleep ] && [ "$hdmi_now" = "$hdmi_was" ]; }; then
+      w25_hdmi_refresh "${hdmi_f##*/}"
+    else
+      echo "$hdmi_p $hdmi_now" > "$hdmi_f"
+    fi
+  done
+}
+# $1: list DTS (1/0). $2: let it through to optical (1/0), which goes first both ways.
+# $3: "now" when no watcher is left to announce it later, also for what the last one left.
+w25_hdmi_dts_set() {
+  [ ! -e "$EARC_OPTICAL" ] || [ "$(cat "$EARC_OPTICAL" 2>/dev/null)" = "$2" ] || echo "$2" > "$EARC_OPTICAL"
+  hdmi_todo=
+  if [ "$1" = 1 ] && [ ! -e "$HDMI_DTS_LIST" ]; then
+    : > "$HDMI_DTS_LIST" || return 1
+    hdmi_todo=1
+  elif [ "$1" != 1 ] && [ -e "$HDMI_DTS_LIST" ]; then
+    rm -f "$HDMI_DTS_LIST"
+    hdmi_todo=1
+  elif [ "${3:-}" = now ]; then
+    for hdmi_f in "$HDMI_DTS_PENDING"/[1-4]; do [ ! -f "$hdmi_f" ] || hdmi_todo=1; done
+  fi
+  [ -n "$hdmi_todo" ] || return 0
+  rm -f "$HDMI_DTS_PENDING"/[1-4]
+  if [ "${3:-}" != now ] && mkdir -p "$HDMI_DTS_PENDING"; then
+    for hdmi_p in "$HDMI_PORTS"/port[0-9]; do
+      [ "$(w25_hdmi_picture "$hdmi_p")" != off ] || continue
+      hdmi_n=$(w25_hdmi_number "$hdmi_p")
+      [ -z "$hdmi_n" ] || echo "${hdmi_p##*/}" > "$HDMI_DTS_PENDING/$hdmi_n"
+    done
+  fi
+  for hdmi_n in 1 2 3 4; do [ -f "$HDMI_DTS_PENDING/$hdmi_n" ] || w25_hdmi_refresh "$hdmi_n"; done
+  w25_log "HDMI devices are offered basic DTS: $([ "$1" = 1 ] && echo yes || echo no)"
+}
+# The watcher calls this when the sound output changes and every 5 s, so it also follows
+# the module and the receiver's list. No PT_OUT (no watcher, no subscription) means off.
+w25_hdmi_dts_sync() {
+  hdmi_list=0
+  hdmi_optical=0
+  if [ -f "$HDMI_DTS_FLAG" ] && [ -e "$EARC_OPTICAL" ]; then
+    case $(cut -d' ' -f2- "$PT_OUT" 2>/dev/null) in
+      'external_optical passThrough') hdmi_list=1; hdmi_optical=1 ;;
+      'external_arc passThrough') [ -f "$RX_NODTS" ] || hdmi_list=1 ;;
+    esac
+  fi
+  w25_hdmi_dts_set "$hdmi_list" "$hdmi_optical"
+}
 w25_pt_stop() {
   PT_RUN=/run/dts25
   PT_OUT=$PT_RUN/sound-output
@@ -313,6 +404,7 @@ w25_pt_stop() {
     fi
   fi
   rm -f "$PT_OUT" "$PT_PID" "$PT_RUN/native-es" "$PT_RUN/sink-ok"
+  w25_hdmi_dts_set 0 0 now
 }
 # Recovery paths must not stall on a watcher that will not stop.
 w25_pt_stop_soft() {
@@ -353,7 +445,7 @@ w25_kmod_refusal() {
   fi
   return 0
 }
-w25_module_wanted() { [ -f "$PT_FLAG" ] && [ -f "$HD_FLAG" ]; }
+w25_module_wanted() { [ -f "$PT_FLAG" ] && { [ -f "$HD_FLAG" ] || [ -f "$HDMI_DTS_FLAG" ]; }; }
 w25_alive() { [ -n "$1" ] && [ -r "/proc/$1/stat" ] && [ "$(cut -d' ' -f3 "/proc/$1/stat" 2>/dev/null)" != Z ]; }
 # 2.78's HDMI opt-in supervisor survives an upgrade until reboot; on TERM it
 # reverts its mixer writes and unloads earc_route.
@@ -1164,6 +1256,8 @@ w25_pt_reread_loop() {
   while w25_pt_wanted && [ ! -e "$PT_RUN/stopping" ]; do
     sleep 5
     w25_pt_reread "$1"
+    w25_hdmi_dts_sync
+    w25_hdmi_pending
   done
 }
 w25_pt_watch() {
@@ -1189,6 +1283,7 @@ w25_pt_watch() {
         [ -n "$v" ] && digital=$v
         [ -n "$out" ] && [ -n "$digital" ] || continue
         echo "$WPID $out $digital" > "$PT_OUT.tmp" && mv -f "$PT_OUT.tmp" "$PT_OUT"
+        w25_hdmi_dts_sync
         [ "$out" = "$rx_last" ] || { rx_last=$out; w25_rx_output "$out"; }
         [ ! -e "$PT_RUN/stopping" ] || { rm -f "$PT_OUT"; break; }
       done
@@ -1240,7 +1335,6 @@ w25_pt_start() {
 # Home keys until the next restart.
 #
 # luna-send prints its reply only to a terminal; script(1) gives it one.
-w25_luna() { script -q -e -c "luna-send -n 1 $1 '$2'" /dev/null 2>/dev/null; }
 w25_edid_get() {
   w25_luna luna://com.webos.service.config/getConfigs '{"configNames":["tv.model.edidType"]}' |
     sed -n 's/.*"tv.model.edidType":"\([^"]*\)".*/\1/p' | head -n1
@@ -1276,6 +1370,8 @@ EIM_UNIT=/etc/systemd/system/eim.service
 MYEDID=/var/lib/webosbrew/dts25/libedidaudio.so
 EDID_STATE=/run/dts25/edidaudio
 w25_eim_hooked() { grep -q libedidaudio "/proc/$(pidof eim | cut -d' ' -f1)/maps" 2>/dev/null; }
+# An update replaced the library under a running eim, which still has the old one.
+w25_eim_stale() { grep -q 'libedidaudio.so (deleted)' "/proc/$(pidof eim | cut -d' ' -f1)/maps" 2>/dev/null; }
 w25_hdmi_hook_on() {
   [ -f "$MYEDID" ] || return 1
   if [ -f "$EIM_ENV" ] && ! grep -q libedidaudio "$EIM_ENV"; then
@@ -1285,7 +1381,7 @@ w25_hdmi_hook_on() {
   LGPRE=$(sed -n 's/^Environment=LD_PRELOAD=\$LD_PRELOAD://p' "$EIM_UNIT" 2>/dev/null | head -n1)
   # A G5 on webOS 26 (43.21.77) has LG's unit but not its env folder.
   mkdir -p "${EIM_ENV%/*}" && echo "LD_PRELOAD=$MYEDID${LGPRE:+:$LGPRE}" > "$EIM_ENV" || return 1
-  if ! w25_eim_hooked; then
+  if ! w25_eim_hooked || w25_eim_stale; then
     rm -f "$EDID_STATE"
     systemctl restart eim
   fi
@@ -1295,7 +1391,9 @@ w25_hdmi_hook_on() {
   w25_log "app-dts: HDMI EDID hook: $(cat "$EDID_STATE" 2>/dev/null || echo 'no verdict')"
   grep -q '^remap' "$EDID_STATE" 2>/dev/null
 }
+# Both switches need the hook, so each caller has turned its own off first.
 w25_hdmi_hook_off() {
+  [ ! -f "$HDMI_DTS_FLAG" ] || return 0
   grep -q libedidaudio "$EIM_ENV" 2>/dev/null || return 0
   rm -f "$EIM_ENV"
   if w25_eim_hooked; then systemctl restart eim; fi
@@ -1402,7 +1500,7 @@ w25_kmod_start() {
   if [ -n "$WHY" ]; then
     w25_log "earc_route: not loaded ($WHY)"
     [ "$WHY" != crashed ] || ( w25_wait_boot
-      toast "DTS Enabler: DTS-HD is paused, the TV restarted while its kernel module was loading. Receivers get the DTS core. To retry, turn Full DTS-HD off and on in the app."
+      toast "DTS Enabler: $([ -f "$HD_FLAG" ] && echo DTS-HD || echo "DTS from HDMI devices") is paused, the TV restarted while its kernel module was loading. Receivers get the DTS core. To retry, turn $([ -f "$HD_FLAG" ] && echo "Full DTS-HD" || echo it) off and on in the app."
     ) </dev/null >/dev/null 2>&1 &
     return 0
   fi
@@ -1431,6 +1529,23 @@ if [ -n "${W25_APPDTS:-}" ]; then
     off) w25_appdts_off; w25_appdts_off_report ;;
   esac
   echo "EDIDTYPE=$(w25_edid_get)"
+  exit 0
+fi
+# W25_HDMI_DTS=on|off: the app's switch for basic DTS from HDMI devices. On needs the
+# marker the app has just written; the watcher does the rest once the module is loaded.
+if [ -n "${W25_HDMI_DTS:-}" ]; then
+  case $W25_HDMI_DTS in
+    on)
+      # The hook would take LG's own DTS off the inputs of a TV that lists it.
+      case $(w25_edid_stock) in
+        *dts*) echo "ERROR=This TV already tells HDMI devices that it takes DTS, so there is nothing to turn on." ;;
+        *) w25_hdmi_hook_on || echo "ERROR=The TV's list of HDMI sound formats could not be changed." ;;
+      esac ;;
+    off)
+      rm -f "$HDMI_DTS_FLAG"
+      w25_hdmi_dts_set 0 0 now
+      [ -f "$APPDTS_FLAG" ] || w25_hdmi_hook_off ;;
+  esac
   exit 0
 fi
 if [ "${W25_KMOD:-}" = run ]; then
@@ -1500,7 +1615,10 @@ w25_self_heal() {
   fi
   # What the app's switches changed outside our folders, which nothing else undoes
   # once the app is gone. Detached like the apply: this runs before configd is up.
-  if [ -f "$APPDTS_FLAG" ]; then ( w25_wait_boot; w25_appdts_off ) </dev/null >/dev/null 2>&1 & fi
+  if [ -f "$APPDTS_FLAG" ] || [ -f "$HDMI_DTS_FLAG" ]; then
+    rm -f "$HDMI_DTS_FLAG"
+    ( w25_wait_boot; w25_appdts_off ) </dev/null >/dev/null 2>&1 &
+  fi
   w25_dtsx_off
   for d in /var/lib/webosbrew/dts25 /var/lib/webosbrew/truehd /var/lib/webosbrew/demux25 /var/lib/webosbrew/fel25; do
     [ -d "$d" ] && rm -rf "$d"
@@ -1624,6 +1742,7 @@ w25_appdts_start() {
   ( w25_wait_boot; w25_appdts_apply ) </dev/null >/dev/null 2>&1 &
 }
 w25_appdts_start
+if [ -f "$HDMI_DTS_FLAG" ]; then ( w25_wait_boot; w25_hdmi_hook_on ) </dev/null >/dev/null 2>&1 & fi
 w25_pt_stop_soft
 w25_pt_start
 w25_kmod_start --no-block

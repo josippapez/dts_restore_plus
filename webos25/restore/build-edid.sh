@@ -32,10 +32,12 @@ BUILD_FN=$(cat <<'BUILD_EOF'
       FLAGS=$(arm-linux-gnueabi-readelf -h "$SO" | grep -E '^\s*Flags:')
       echo "$FLAGS" | grep -q "soft-float ABI" || { echo "ERROR: not a soft-float build: $FLAGS"; exit 1; }
       echo "$FLAGS" | grep -q "Version5 EABI" || { echo "ERROR: not EABI5: $FLAGS"; exit 1; }
-      # The hook only works if it exports the exact name the host process calls.
-      arm-linux-gnueabi-readelf -Ws --dyn-syms "$SO" \
-        | grep -q " FUNC .* GLOBAL .* $3$" \
-        || { echo "ERROR: $3 is not exported"; exit 1; }
+      # The hook only works if it exports the exact names the host process calls.
+      for SYM in "${@:3}"; do
+        arm-linux-gnueabi-readelf -Ws --dyn-syms "$SO" \
+          | grep -q " FUNC .* GLOBAL .* $SYM$" \
+          || { echo "ERROR: $SYM is not exported"; exit 1; }
+      done
 
       echo "=== NEEDED ==="
       arm-linux-gnueabi-readelf -d "$SO" | grep -E "NEEDED" | grep -oE "\[.*\]"
@@ -61,7 +63,7 @@ BUILD_EOF
       gcc-arm-linux-gnueabi libc6-dev-armel-cross binutils file >/dev/null 2>&1
 CONTAINER_EOF
   echo "$BUILD_FN"
-  echo "build libedidaudio.so edidaudio.c _Z23_EDID_CTRL_GetAudioType23EDID_AUDIO_INPUT_TYPE_Tb23EDID_AUDIO_CAPABILITY_Tbbbb"
+  echo "build libedidaudio.so edidaudio.c _Z23_EDID_CTRL_GetAudioType23EDID_AUDIO_INPUT_TYPE_Tb23EDID_AUDIO_CAPABILITY_Tbbbb _Z30_EDID_CTRL_GetAudioBlockbyType17EDID_AUDIO_TYPE_T"
 } | docker run --rm -i \
   -v "$HERE/src":/work:ro \
   -v "$OUT":/out \

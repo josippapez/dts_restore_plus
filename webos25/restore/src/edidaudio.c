@@ -14,6 +14,11 @@
  * stock audio list, byte for byte. The numbers come from the library's own
  * {key, value, number} property table, read in memory, so a build whose
  * table differs is left alone.
+ *
+ * With a receiver on optical or normal ARC, earc_route sends it DTS from an
+ * HDMI input, but DTS-HD does not fit either cable. Every list of LG's with
+ * DTS also has DTS-HD, so while EDIDAUDIO_CORE exists the inputs get LG's
+ * current list plus plain DTS.
  */
 #define _GNU_SOURCE
 #include <stdint.h>
@@ -76,6 +81,38 @@ edidaudio_scan (const struct edidaudio_range *r, int n, struct edidaudio_map *m)
   return 1;
 }
 
+/* CTA-861 audio format codes. */
+enum { FMT_AC3 = 2, FMT_DTS = 7 };
+
+int
+edidaudio_add_core (const unsigned char *in, unsigned char out[EDIDAUDIO_BLOCK_MAX])
+{
+  /* 6 channels, 48 kHz, 1536 kbit/s: what LG's own lists say, without the
+   * higher rates that only DTS-HD uses. */
+  static const unsigned char core[3] = { FMT_DTS << 3 | 5, 0x04, 0xc0 };
+  int len = in[0] & 0x1f, at = len, ac3 = 0;
+
+  if (in[0] >> 5 != 1 || len % 3 != 0 || 1 + len + 3 > EDIDAUDIO_BLOCK_MAX)
+    return 0;
+  for (int i = 0; i < len; i += 3) {
+    int fmt = in[1 + i] >> 3 & 0xf;
+    if (fmt == FMT_DTS)
+      return 0;
+    if (fmt == FMT_AC3)
+      ac3 = 1;
+    /* LG lists MAT last, after DTS. */
+    if (fmt == 12 && at == len)
+      at = i;
+  }
+  if (!ac3)
+    return 0;
+  out[0] = 1 << 5 | (len + 3);
+  memcpy (out + 1, in + 1, at);
+  memcpy (out + 1 + at, core, sizeof core);
+  memcpy (out + 1 + at + 3, in + 1 + at, len - at);
+  return 1;
+}
+
 #ifndef EDIDAUDIO_NO_HOOK
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -84,12 +121,17 @@ edidaudio_scan (const struct edidaudio_range *r, int n, struct edidaudio_map *m)
 #include <stdbool.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define SYM "_Z23_EDID_CTRL_GetAudioType23EDID_AUDIO_INPUT_TYPE_Tb23EDID_AUDIO_CAPABILITY_Tbbbb"
 
+#define BLOCK_SYM "_Z30_EDID_CTRL_GetAudioBlockbyType17EDID_AUDIO_TYPE_T"
+
+typedef const unsigned char *(*get_block_fn) (int);
 typedef int (*get_audio_type_fn) (int, bool, int, bool, bool, bool, bool);
 
 static get_audio_type_fn real;
+static get_block_fn real_block;
 static struct edidaudio_map map;
 static int remap;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -118,6 +160,7 @@ static void
 init (void)
 {
   real = (get_audio_type_fn) dlsym (RTLD_NEXT, SYM);
+  real_block = (get_block_fn) dlsym (RTLD_NEXT, BLOCK_SYM);
   dl_iterate_phdr (find_lib, &remap);
   /* For the boot script and report-tv.sh. */
   mkdir (EDIDAUDIO_DIR, 0755);
@@ -145,5 +188,25 @@ _Z23_EDID_CTRL_GetAudioType23EDID_AUDIO_INPUT_TYPE_Tb23EDID_AUDIO_CAPABILITY_Tbb
       type = map.ac3;
   }
   return real (input, a, type, b, c, d, e);
+}
+
+/* The caller copies the block before it asks for another one. */
+const unsigned char *
+_Z30_EDID_CTRL_GetAudioBlockbyType17EDID_AUDIO_TYPE_T (int type)
+{
+  static __thread unsigned char with_core[EDIDAUDIO_BLOCK_MAX];
+
+  pthread_once (&once, init);
+  const unsigned char *block = real_block (type);
+  int fd = block ? open (EDIDAUDIO_CORE, O_WRONLY | O_NOFOLLOW | O_CLOEXEC) : -1;
+  if (fd < 0)
+    return block;
+  if (edidaudio_add_core (block, with_core)) {
+    static const char listed[] = "listed\n";
+    if (write (fd, listed, sizeof listed - 1) >= 0)
+      block = with_core;
+  }
+  close (fd);
+  return block;
 }
 #endif

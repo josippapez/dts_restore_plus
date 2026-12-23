@@ -32,6 +32,7 @@ var THD_GAIN_CONF = require("./makeup-gain").THD_GAIN_CONF;
 var w25GainConfSeedScript = require("./makeup-gain").w25GainConfSeedScript;
 var md5hex = require("./runtime").md5hex;
 var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
+var W25_HDMI_DTS_FLAG = require("./w25-optin").W25_HDMI_DTS_FLAG;
 var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
 
 /* =======================================================================
@@ -310,6 +311,8 @@ function w25DisableSteps() {
     //
     // If configd did not answer, edidType keeps listing dts and Remove would still go
     // on to delete everything: say so instead of reporting a clean revert.
+    // The HDMI hook stays while either switch wants it.
+    'rm -f "' + W25_HDMI_DTS_FLAG + '"',
     'if grep -q "W25_APPDTS=on|off" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
     '  EDID_NOW=$(W25_APPDTS=off sh "' + W25_INIT_SCRIPT + '" 2>/dev/null | sed -n "s/^EDIDTYPE=//p")',
     // The factory value, read as the boot script's w25_edid_stock does: that function is not in this script.

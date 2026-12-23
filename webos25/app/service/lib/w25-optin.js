@@ -46,6 +46,10 @@ var W25_P7_DV = require("./constants").W25_P7_DV;
  * ===================================================================== */
 var W25_APPDTS_FLAG = W25_DEST + "/appdts.enabled";
 
+/* Its HDMI EDID hook, which an app update ships before the next Enable. Through a
+ * rename: eim may have the old one mapped, and `cp -f` over it crashed eim on a C5. */
+var W25_EDID_HOOK_INSTALL = '[ -f "' + PAYLOAD_W25 + '/libedidaudio.so" ] && { cp -f "' + PAYLOAD_W25 + '/libedidaudio.so" "' + W25_DEST + '/libedidaudio.so.new" && mv -f "' + W25_DEST + '/libedidaudio.so.new" "' + W25_DEST + '/libedidaudio.so" || rm -f "' + W25_DEST + '/libedidaudio.so.new"; }';
+
 function w25AppDtsSteps(on) {
   var lines = ["set -u", APPBASE_PRELUDE, 'FLAG=' + W25_APPDTS_FLAG, 'mkdir -p "$(dirname "$FLAG")" 2>/dev/null'];
   lines.push(on ? ': > "$FLAG"' : 'rm -f "$FLAG"');
@@ -53,9 +57,7 @@ function w25AppDtsSteps(on) {
   // enabled by an older app still runs that app's script, which would not know
   // the mode and would run its whole apply instead.
   lines.push(w25InitInstall());
-  // Its HDMI EDID hook too, which an app update ships before the next Enable.
-  // Through a rename: eim may have the old one mapped, and `cp -f` over it crashed eim on a C5.
-  if (on) lines.push('[ -f "' + PAYLOAD_W25 + '/libedidaudio.so" ] && { cp -f "' + PAYLOAD_W25 + '/libedidaudio.so" "' + W25_DEST + '/libedidaudio.so.new" && mv -f "' + W25_DEST + '/libedidaudio.so.new" "' + W25_DEST + '/libedidaudio.so" || rm -f "' + W25_DEST + '/libedidaudio.so.new"; }');
+  if (on) lines.push(W25_EDID_HOOK_INSTALL);
   lines.push('W25_APPDTS=' + (on ? "on" : "off") + ' sh "' + W25_INIT_SCRIPT + '"');
   lines.push('echo "APPDTS_LAST=$(head -n1 ' + W25_DEST + '/appdts.last 2>/dev/null)"');
   lines.push('echo OK');
@@ -71,6 +73,9 @@ var W25_HD_FLAG = W25_DEST + "/passthrough-hd";
 /* DTS-HD's Try anyway on an LG sink build that is not on the tested list: the boot script
  * writes sink-ok for it (init_dts25.sh, w25_pt_start). DTS-HD off and Remove drop it. */
 var W25_SINK_TRY_FLAG = W25_DEST + "/try-untested-sink";
+/* Basic DTS from HDMI devices for a receiver on optical or normal ARC (init_dts25.sh,
+ * w25_hdmi_dts_sync). It needs passthrough on, and earc_route like DTS-HD. */
+var W25_HDMI_DTS_FLAG = W25_DEST + "/hdmi-dts";
 /* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. The boot
  * watcher writes it when the eARC receiver lists no DTS-HD (init_dts25.sh, w25_rx_follow). */
 var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
@@ -134,8 +139,8 @@ function w25HdOutput(out) {
 /* The current boot script carries the W25_PT mode; an older installed one
  * would ignore W25_PT and run a full apply instead. */
 function w25InitInstall() {
-  // Gzipped like Enable's copy: as plain base64 the passthrough toggle crossed the
-  // 110 KiB test margin under the hub's 128 KiB limit once the B5 row went in.
+  // Gzipped like Enable's copy: as plain base64 the toggles crossed the tests' margin
+  // under the hub's 128 KiB limit.
   return ['base64 -d <<\'B64EOF\' | gzip -dc > "' + W25_INIT_SCRIPT + '"',
     require("zlib").gzipSync(Buffer.from(w25InitScriptBody(), "utf8")).toString("base64"),
     'B64EOF',
@@ -149,25 +154,29 @@ var W25_PT_START = [
   'i=0; while [ "$i" -lt 10 ]; do [ -s ' + W25_PT_RUN + '/sound-output ] && break; sleep 1; i=$((i + 1)); done'
 ].join("\n");
 
+/* Prints KMOD_REFUSED and stops when earc_route can't run here. Turning on what needs
+ * it is the user's explicit retry after a crashed load. */
+function w25KmodCheckSteps(tryUnverified) {
+  var fn = W25_COMPAT_SH.indexOf("w25_kmod_refusal() {");
+  return ['KMOD_DIR=' + W25_KMOD_DEST, 'rm -f "$KMOD_DIR/loading"'].concat(
+    tryUnverified ? [': > "$KMOD_DIR/try-unverified"'] : [],
+    W25_COMPAT_SH.slice(fn, W25_COMPAT_SH.indexOf("}", fn) + 1),
+    'R=$(w25_kmod_refusal); [ -z "$R" ] || { echo "KMOD_REFUSED=$R"; echo "KMOD_KERNEL=$(uname -r)"; exit 1; }');
+}
+
 function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink) {
   var lines = ["set -u", 'FLAG=' + W25_PT_FLAG];
   if (hd === true) {
     lines.push('[ -x ' + W25_DEST + '/lgroute-control ] || { echo "ERROR=The eARC helper is not installed. Enable DTS again to install it."; exit 1; }');
     lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_arc passThrough") ;; "external_optical "*) echo "ERROR=DTS-HD needs eARC. Optical carries only the DTS core."; exit 1 ;; *) echo "ERROR=Turn passthrough on and set Sound > Advanced Settings > Digital Sound Output to Pass Through first."; exit 1 ;; esac');
   }
-  if (hd === true) {
-    var fn = W25_COMPAT_SH.indexOf("w25_kmod_refusal() {");
-    lines.push('KMOD_DIR=' + W25_KMOD_DEST);
-    // Turning DTS-HD on again is the user's explicit retry after a crashed load.
-    lines.push('rm -f "$KMOD_DIR/loading"');
-    if (tryUnverified) lines.push(': > "$KMOD_DIR/try-unverified"');
-    lines.push(W25_COMPAT_SH.slice(fn, W25_COMPAT_SH.indexOf("}", fn) + 1).join("\n"));
-  }
-  if (hd === true) lines.push('R=$(w25_kmod_refusal); [ -z "$R" ] || { echo "KMOD_REFUSED=$R"; echo "KMOD_KERNEL=$(uname -r)"; exit 1; }');
+  if (hd === true) lines = lines.concat(w25KmodCheckSteps(tryUnverified));
   lines.push(w25InitInstall());
   lines.push('W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1');
   if (typeof hd === "boolean") {
-    lines.push(hd ? ': > "' + W25_HD_FLAG + '"' : 'rm -f "' + W25_HD_FLAG + '" "' + W25_KMOD_DEST + '/try-unverified" "' + W25_SINK_TRY_FLAG + '"');
+    lines.push(hd ? ': > "' + W25_HD_FLAG + '"' : 'rm -f "' + W25_HD_FLAG + '" "' + W25_SINK_TRY_FLAG + '"');
+    // Basic DTS from HDMI devices uses the module too.
+    if (!hd) lines.push('[ -f "' + W25_HDMI_DTS_FLAG + '" ] || rm -f "' + W25_KMOD_DEST + '/try-unverified"');
     // The press that turns DTS-HD on decides it, before the watcher starts below and reads it.
     if (hd) lines.push(tryUntestedSink ? ': > "' + W25_SINK_TRY_FLAG + '"' : 'rm -f "' + W25_SINK_TRY_FLAG + '"');
     // "My receiver plays DTS-HD anyway" is hidden while DTS-HD is off, so a marker left
@@ -180,6 +189,7 @@ function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink) {
     lines.push(W25_PT_START);
   } else {
     lines.push('rm -f "$FLAG"');
+    lines.push('[ ! -f "' + W25_HDMI_DTS_FLAG + '" ] || W25_HDMI_DTS=off sh "' + W25_INIT_SCRIPT + '" </dev/null');
     lines.push('[ ! -f ' + W25_MULTICH_FLAG + ' ] || { ' + W25_PT_START.replace(/\n/g, "; ") + '; }');
   }
   lines.push(w25HdReadinessSteps());
@@ -187,6 +197,42 @@ function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink) {
   lines.push('echo OK');
   lines.push("exit 0");
   return lines.join("\n");
+}
+
+/* Prints HDMI_DTS=1 while it is on, HDMI_DTS_LISTED=1 once HDMI devices are offered DTS.
+ * The restart of the watcher and the module is the same as DTS-HD's. The HDMI hook and the
+ * module come with Turn on or Apply, which the app asks for first. */
+function w25HdmiDtsSteps(on, tryUnverified) {
+  var lines = ["set -u"];
+  if (on) {
+    lines.push('[ -f "' + W25_PT_FLAG + '" ] || { echo "ERROR=Turn on Send DTS to a receiver first."; exit 1; }');
+    lines = lines.concat(w25KmodCheckSteps(tryUnverified));
+  }
+  lines.push(w25InitInstall());
+  lines.push('W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1');
+  if (on) {
+    lines.push(': > "' + W25_HDMI_DTS_FLAG + '"');
+    lines.push('E=$(W25_HDMI_DTS=on sh "' + W25_INIT_SCRIPT + '" </dev/null)');
+    lines.push('[ -z "$E" ] || { W25_HDMI_DTS=off sh "' + W25_INIT_SCRIPT + '" </dev/null; ' + W25_PT_START.replace(/\n/g, "; ") + '; echo "$E"; exit 1; }');
+  } else {
+    lines.push('W25_HDMI_DTS=off sh "' + W25_INIT_SCRIPT + '" </dev/null');
+    lines.push('[ -f "' + W25_HD_FLAG + '" ] || rm -f "' + W25_KMOD_DEST + '/try-unverified"');
+  }
+  lines.push('if [ -f "' + W25_PT_FLAG + '" ] || [ -f "' + W25_MULTICH_FLAG + '" ]; then\n' + W25_PT_START + '\nfi');
+  // The watcher follows the module within 5 s, and an input with a device up to 10 s later.
+  if (on) lines.push('i=0; while [ "$i" -lt 15 ] && ! grep -q listed ' + W25_PT_RUN + '/hdmi-dts-core 2>/dev/null; do sleep 1; i=$((i + 1)); done');
+  lines.push(w25HdmiDtsState());
+  lines.push('echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"');
+  lines.push("exit 0");
+  return lines.join("\n");
+}
+/* The boot script's own w25_edid_stock, for the status. */
+function w25EdidStockSh() {
+  return w25InitScriptBody().match(/^(LLS=.*|w25_edid_stock\(\) .*)$/mg).join("\n");
+}
+function w25HdmiDtsState() {
+  return 'echo "HDMI_DTS=$([ -f ' + W25_HDMI_DTS_FLAG + ' ] && echo 1 || echo 0)"\n' +
+    'echo "HDMI_DTS_LISTED=$(grep -c listed ' + W25_PT_RUN + '/hdmi-dts-core 2>/dev/null || true)"';
 }
 
 /* The watcher runs for this marker too. Off stops it only when passthrough does not need it. */
@@ -321,6 +367,10 @@ module.exports = {
   W25_PT_FLAG: W25_PT_FLAG,
   W25_PT_RUN: W25_PT_RUN,
   W25_HD_FLAG: W25_HD_FLAG,
+  W25_HDMI_DTS_FLAG: W25_HDMI_DTS_FLAG,
+  w25HdmiDtsSteps: w25HdmiDtsSteps,
+  w25HdmiDtsState: w25HdmiDtsState,
+  w25EdidStockSh: w25EdidStockSh,
   W25_SINK_TRY_FLAG: W25_SINK_TRY_FLAG,
   W25_DECODE_DTS_FLAG: W25_DECODE_DTS_FLAG,
   W25_RX_PLAYS_DTSHD_FLAG: W25_RX_PLAYS_DTSHD_FLAG,

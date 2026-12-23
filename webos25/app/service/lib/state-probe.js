@@ -46,6 +46,8 @@ var W25_RX_PLAYS_DTSHD_FLAG = require("./w25-optin").W25_RX_PLAYS_DTSHD_FLAG;
 var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
 var w25HdReadinessSteps = require("./w25-optin").w25HdReadinessSteps;
 var w25FelWantedSh = require("./w25-optin").w25FelWantedSh;
+var w25EdidStockSh = require("./w25-optin").w25EdidStockSh;
+var w25HdmiDtsState = require("./w25-optin").w25HdmiDtsState;
 
 /* =======================================================================
  * Per-profile active-state probe (used by status)
@@ -86,6 +88,9 @@ function w25StatusProbe() {
     'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',
+    w25HdmiDtsState(),
+    w25EdidStockSh(),
+    'echo "EDID_STOCK=$(w25_edid_stock)"',
     'echo "DV_L5_FULL=$([ -f ' + W25_DV_L5_FULL_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "DV_HDR10=$([ -f ' + W25_DV_HDR10_FLAG + ' ] && echo 1 || echo 0)"',
     w25DvCmv40StatusSteps(),

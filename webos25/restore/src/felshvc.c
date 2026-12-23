@@ -33,7 +33,9 @@
 #define MAX_RPU 65536
 #define MAX_LEADING 32
 #define SAME_TIME 10000000      /* ns, less than half a picture at 50 Hz */
-#define SPACERS 5               /* more pictures than LG's decoder works on at once */
+/* More pictures than LG's decoder works on at once. Not more than 4: it shows layer 0
+ * after 5 of its pictures in a row (firmware 33.31), and the film's first one follows. */
+#define SPACERS 4
 #ifndef PARK_AGAIN              /* the tests have shorter films */
 #define PARK_AGAIN 4000         /* film frames; a reference can be 32768 away */
 #endif
@@ -123,12 +125,13 @@ typedef struct {
 } Picture;
 
 /* A picture the decoder must still have. waiting: its film frame isn't made yet,
- * because the other layer doesn't have it. */
+ * because the other layer or an earlier film frame is still to come. */
 typedef struct {
   int64_t poc, pts;
   int type;
   bool waiting;
-  Meta *meta;
+  Meta *meta;                   /* layer 0 */
+  Buffer rpu;                   /* layer 1: the one for a main picture alone */
 } Held;
 
 typedef struct {
@@ -159,8 +162,8 @@ struct FelShvc {
   bool wrapped, started, draining;
   bool opened;                  /* units have come out, so the decoder is in two-layer mode */
   bool fel;                     /* the enhancement layer is in use, for film frames from el_from on */
-  bool direct;                  /* no made picture since the start: main pictures can be shown themselves */
   int64_t el_from;
+  int64_t next;                 /* the film frame to be shown next, if none is left out */
   int64_t parked, parked_at;    /* number of the parked picture, see park (), and since when */
   int64_t main_key, main_top;   /* last keyframe of the main video, latest film frame, and how */
   int main_after;               /* many came after that keyframe */
@@ -910,19 +913,6 @@ parse_sps (FelShvc * s, int layer, const ParamSet * raw)
   return FELSHVC_OK;
 }
 
-/* How many shown pictures come before one that is to be shown earlier: as many as
- * in the main video, also where it is shown alone. A sum waits for the later one of
- * its two pictures. If the layers are coded in different orders, one less than the
- * enhancement layer's number is enough for that. */
-static uint32_t
-reorder_pictures (const FelShvc * s)
-{
-  const Sps *el = s->layer[EL].sps, *bl = s->layer[BL].sps;
-  uint32_t main_order = bl->order[bl->n_order - 1][1], el_order = el->order[el->n_order - 1][1];
-
-  return el_order > main_order ? el_order - 1 : main_order;
-}
-
 /* The numbers of the SPS: one per layer, and one more for layer 1, see put_sps (). */
 #define LONG_SPS 2
 
@@ -963,7 +953,7 @@ put_sps (FelShvc * s, Buffer * out, int number)
 
       if (number == LONG_SPS) {
         put_ue (b, s->buffers - 4);     /* the decoder adds 3 */
-        put_ue (b, reorder_pictures (s));
+        put_ue (b, 0);
       } else {
         /* One more, for the made pictures. The decoder adds 3 and has 9 at least, and
          * no room for more than that, see felshvc_set_buffers (). */
@@ -1037,14 +1027,15 @@ put_vps (FelShvc * s, Buffer * out)
   put (b, sps->width, 16);
   put (b, sps->height, 16);
   put_copy (b, vps, VPS_LAYER0_SIZE + 32, VPS_DPB_SIZE);
-  /* LG's decoder keeps as many finished pictures back as it says here for the
-   * highest temporal layer, so not one too many. The other limit never applies. */
+  /* No reordering: LG's decoder keeps as many finished pictures back as it says here
+   * for the highest temporal layer, and has no buffers for that, see make_pictures ().
+   * The other limit never applies. */
   for (i = 0; i < VPS_SUB_LAYERS; i++) {
     if (i)
       put (b, 1, 1);
     put_ue (b, 5);              /* max_vps_dec_pic_buffering_minus1, layer 0 */
     put_ue (b, 15);             /* layer 1 */
-    put_ue (b, reorder_pictures (s));
+    put_ue (b, 0);
     put_ue (b, 0);
   }
   put_copy (b, vps, VPS_DPB_END, VPS_VUI_FLAG_END);
@@ -2139,9 +2130,8 @@ queue_unit (FelShvc * s, Buffer * b, int64_t pts, bool key, bool fel)
   return FELSHVC_OK;
 }
 
-/* shown: a main picture that no sum follows. */
 static void
-put_picture (FelShvc * s, Buffer * out, int layer, const Picture * pic, bool shown)
+put_picture (FelShvc * s, Buffer * out, int layer, const Picture * pic)
 {
   const Layer *l = &s->layer[layer];
   Buffer *b = &s->scratch;
@@ -2172,7 +2162,7 @@ put_picture (FelShvc * s, Buffer * out, int layer, const Picture * pic, bool sho
     if (!slice->dependent) {
       put_ue (b, slice->type);
       if (layer == BL)
-        put (b, shown && pic->output, 1);       /* pic_output_flag */
+        put (b, 0, 1);          /* pic_output_flag: a made picture is shown for it */
       else if (pps->output)
         put (b, pic->output, 1);
       put (b, pic->poc & ((1 << POC_BITS) - 1), POC_BITS);
@@ -2346,7 +2336,7 @@ hold_pictures (FelShvc * s, int layer, Picture * pic)
     }
     held[i] = l->held[k];
   }
-  held[n++] = (Held) { pic->poc, pic->pts, pic->type, true, pic->meta };
+  held[n++] = (Held) { pic->poc, pic->pts, pic->type, true, pic->meta, { 0 } };
   pic->meta = NULL;
   if (layer == BL)
     rps_add (&rps, s->parked - pic->poc, false);
@@ -2418,86 +2408,95 @@ put_made_picture (FelShvc * s, Buffer * out, int layer, const Held * src, const 
   return FELSHVC_OK;
 }
 
+/* The unit that shows film frame b: with e the sum, without a copy of the main picture. */
 static FelShvcResult
-make_pictures (FelShvc * s)
+make_picture (FelShvc * s, Held * e, Held * b)
 {
-  Layer *el = &s->layer[EL], *bl = &s->layer[BL];
-
-  for (;;) {
-    Held *e = NULL, *b = NULL;
-    Buffer unit = { 0 };
-    FelShvcResult result;
-    int i, k;
-
-    for (i = 0; i < el->n_held; i++)
-      for (k = 0; k < bl->n_held; k++)
-        if (el->held[i].waiting && bl->held[k].waiting &&
-            el->held[i].poc == bl->held[k].poc && (!e || el->held[i].poc < e->poc)) {
-          e = &el->held[i];
-          b = &bl->held[k];
-        }
-    if (!e)
-      return FELSHVC_OK;
-    put_aud (&unit);
-    result = put_made_picture (s, &unit, EL, e, e->meta);
-    if (result == FELSHVC_OK)
-      result = put_made_picture (s, &unit, BL, b, e->meta);
-    if (result != FELSHVC_OK) {
-      clear (&unit);
-      return result;
-    }
-    put_nal (&unit, NAL_RPU, 0, 0, e->meta->sum_rpu.bits ? &e->meta->sum_rpu : &e->meta->rpu);
-    e->waiting = b->waiting = false;
-    free_meta (e->meta);
-    e->meta = NULL;
-    if (b->pts > s->last_pts)
-      s->last_pts = b->pts;
-    TRY (queue_unit (s, &unit, b->pts, false, true));
-  }
-}
-
-/* Show a main picture that was hidden, alone. */
-static FelShvcResult
-make_copy (FelShvc * s, Held * src)
-{
-  Buffer unit = { 0 };
+  Buffer unit = { 0 }, *rpu = &b->rpu;
+  bool sum = e;
 
   put_aud (&unit);
-  if (put_made_picture (s, &unit, BL, src, NULL) != FELSHVC_OK) {
+  if ((e && put_made_picture (s, &unit, EL, e, e->meta) != FELSHVC_OK) ||
+      put_made_picture (s, &unit, BL, b, e ? e->meta : NULL) != FELSHVC_OK) {
     clear (&unit);
     return s->result;
   }
-  if (s->rpu.bits)
-    put_nal (&unit, NAL_RPU, 0, 0, &s->rpu);
-  src->waiting = false;
-  if (src->pts > s->last_pts)
-    s->last_pts = src->pts;
-  return queue_unit (s, &unit, src->pts, false, false);
+  if (e)
+    rpu = e->meta->sum_rpu.bits ? &e->meta->sum_rpu : &e->meta->rpu;
+  if (rpu->failed)
+    unit.failed = true;
+  if (rpu->bits)
+    put_nal (&unit, NAL_RPU, 0, 0, rpu);
+  if (e) {
+    e->waiting = false;
+    free_meta (e->meta);
+    e->meta = NULL;
+  }
+  b->waiting = false;
+  clear (&b->rpu);
+  if (b->pts > s->last_pts)
+    s->last_pts = b->pts;
+  return queue_unit (s, &unit, b->pts, false, sum);
 }
 
-/* Go on without the enhancement layer, first with the film frames that wait for it. */
+/* Film frames are made in the order in which they are shown. In coding order the
+ * finished ones would have to wait in the decoder for the earlier ones, on top of the
+ * main pictures that wait for the same reason: with a reorder number of 3 that is more
+ * than its 10 buffers, and it stands still. This way it never holds more main pictures
+ * than the film allows, and one made picture. all: no more pictures come. */
+static FelShvcResult
+make_pictures (FelShvc * s, bool all)
+{
+  Layer *el = &s->layer[EL], *bl = &s->layer[BL];
+  uint32_t reorder = bl->sps->order[bl->sps->n_order - 1][1];
+
+  for (;;) {
+    Held *e = NULL, *b = NULL;
+    uint32_t waiting = 0;
+    int i;
+
+    for (i = 0; i < bl->n_held; i++) {
+      if (!bl->held[i].waiting)
+        continue;
+      waiting++;
+      if (!b || bl->held[i].poc < b->poc)
+        b = &bl->held[i];
+    }
+    if (!b || (!all && b->poc > s->next && waiting <= reorder))
+      break;
+    for (i = 0; i < el->n_held; i++)
+      if (el->held[i].waiting && el->held[i].poc == b->poc)
+        e = &el->held[i];
+    if (!e && s->fel && b->poc >= s->el_from) {
+      if (!all)
+        break;                  /* the layers are coded in different orders */
+      b->waiting = false;
+      clear (&b->rpu);
+      continue;
+    }
+    if (b->poc >= s->next)
+      s->next = b->poc + 1;
+    TRY (make_picture (s, e, b));
+  }
+  if (!s->fel) {                /* what is left of the enhancement layer */
+    int i, n = 0;
+
+    for (i = 0; i < el->n_held; i++)
+      if (el->held[i].waiting)
+        el->held[n++] = el->held[i];
+    el->n_held = n;
+  }
+  return FELSHVC_OK;
+}
+
+/* Go on without the enhancement layer. Film frames that have all of theirs still get it. */
 static FelShvcResult
 leave_el (FelShvc * s)
 {
-  Layer *el = &s->layer[EL], *bl = &s->layer[BL];
-  int i;
-
-  s->fel = s->direct = false;
+  s->fel = false;
   if (!*s->reason)
     s->reason = "an access unit without enhancement layer";
-  for (i = 0; i < el->n_held; i++)
-    free_meta (el->held[i].meta);
-  el->n_held = 0;
-  for (;;) {
-    Held *next = NULL;
-
-    for (i = 0; i < bl->n_held; i++)
-      if (bl->held[i].waiting && (!next || bl->held[i].poc < next->poc))
-        next = &bl->held[i];
-    if (!next)
-      return FELSHVC_OK;
-    TRY (make_copy (s, next));
-  }
+  return make_pictures (s, false);
 }
 
 /* PPS get their new numbers in the order in which pictures use them. */
@@ -2556,10 +2555,9 @@ frame_time (const FelShvc * s, const Picture * known, int64_t poc)
 static FelShvcResult
 convert (FelShvc * s, Picture ** pic)
 {
+  Layer *el = &s->layer[EL], *bl = &s->layer[BL];
   Picture *b = pic[BL], *e;
-  Buffer unit = { 0 };
-  Held *held;
-  bool sum, shown;
+  Buffer unit = { 0 }, *rpu;
 
   if (b->poc - s->parked_at >= PARK_AGAIN)
     TRY (park_again (s, b->poc, b->pts));
@@ -2575,34 +2573,29 @@ convert (FelShvc * s, Picture ** pic)
       return s->result;
     /* maybe there are too many only because they wait for the enhancement layer */
     s->result = FELSHVC_OK;
-    TRY (leave_el (s));
+    if (pic[EL])
+      free_meta (el->held[--el->n_held].meta);
     pic[EL] = NULL;
+    TRY (leave_el (s));
     TRY (hold_pictures (s, BL, b));
   }
   e = pic[EL];
-  held = &s->layer[BL].held[s->layer[BL].n_held - 1];
-  sum = s->fel && b->poc >= s->el_from;
-  shown = s->direct && !sum;
-  held->waiting = !shown;
+  rpu = &bl->held[bl->n_held - 1].rpu;
+  put_bytes (rpu, s->rpu.data, s->rpu.bits / 8);
+  rpu->failed |= s->rpu.failed;
 
   reserve (&unit, (e ? e->bytes.bits / 8 : 0) + b->bytes.bits / 8 + 4096);
   put_aud (&unit);
   put_sets (s, &unit, pic);
   if (e) {
-    put_picture (s, &unit, EL, e, false);
+    put_picture (s, &unit, EL, e);
     if (e->poc != b->poc) {     /* the layers are coded in different orders */
       TRY (queue_unit (s, &unit, frame_time (s, b, e->poc), false, true));
       put_aud (&unit);
     }
   }
-  put_picture (s, &unit, BL, b, shown);
-  if (shown) {
-    if (s->rpu.bits)
-      put_nal (&unit, NAL_RPU, 0, 0, &s->rpu);
-    if (b->pts > s->last_pts)
-      s->last_pts = b->pts;
-  }
-  TRY (queue_unit (s, &unit, b->pts, false, sum));
+  put_picture (s, &unit, BL, b);
+  TRY (queue_unit (s, &unit, b->pts, false, s->fel && b->poc >= s->el_from));
 
   if (b->irap) {
     s->main_key = s->main_top = b->poc;
@@ -2611,9 +2604,7 @@ convert (FelShvc * s, Picture ** pic)
     s->main_top = b->poc > s->main_top ? b->poc : s->main_top;
     s->main_after++;
   }
-  if (!sum && !shown)
-    TRY (make_copy (s, held));
-  return s->fel ? make_pictures (s) : FELSHVC_OK;
+  return make_pictures (s, false);
 }
 
 /* Count the film frames from the first pictures of the queues on: from there comes
@@ -2655,8 +2646,7 @@ start (FelShvc * s, bool fel)
   s->first_pts = s->last_pts = s->layer[BL].queue[0]->pts;
   s->started = true;
   s->fel = fel;
-  s->direct = !fel;
-  s->el_from = 0;
+  s->el_from = s->next = 0;
   s->reason = fel ? "" : "no keyframe of the enhancement layer yet";
   return park (s, s->first_pts);
 }
@@ -2949,8 +2939,10 @@ felshvc_flush (FelShvc * s)
     l->open = NULL;
     while (l->n_queue)
       drop_picture (s, layer);
-    for (i = 0; i < l->n_held; i++)
+    for (i = 0; i < l->n_held; i++) {
       free_meta (l->held[i].meta);
+      clear (&l->held[i].rpu);
+    }
     for (i = 0; i < l->n_pps; i++)
       free (l->pps[i].raw.data);
     memset (l->pps, 0, sizeof l->pps);
@@ -2977,8 +2969,10 @@ felshvc_drain (FelShvc * s)
 {
   if (s->result == FELSHVC_OK) {
     s->draining = true;
-    if (advance (s) == FELSHVC_OK && s->started && s->wrapped)
-      leave_el (s);
+    if (advance (s) == FELSHVC_OK && s->started) {
+      s->fel &= !s->wrapped;
+      make_pictures (s, true);
+    }
   }
   if (s->key.bits)
     TRY (queue_unit (s, &s->key, s->last_pts, true, false));

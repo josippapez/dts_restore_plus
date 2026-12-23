@@ -180,7 +180,7 @@ function appDtsShell(stock, live, extra) {
         "APPDTS_FLAG=" + path.join(dir, "flag"), "APPDTS_LAST=" + path.join(dir, "last"),
         "APPDTS_HIST=" + path.join(dir, "hist"), "CFG_USER=" + user,
         "EIM_ENV=" + eimEnv, "EIM_UNIT=" + path.join(dir, "eim.service"), "MYEDID=" + myEdid,
-        "EDID_STATE=" + path.join(dir, "edid-state"),
+        "EDID_STATE=" + path.join(dir, "edid-state"), "HDMI_DTS_FLAG=" + path.join(dir, "hdmi-dts"), "w25_eim_stale() { false; }",
         "w25_log() { :; }", "toast() { :; }", "w25_umount() { :; }", "sleep() { :; }",
         // eim loads the hook only when its env file names it, and the hook then
         // writes its verdict ($VERDICT, a remap by default).

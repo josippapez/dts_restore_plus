@@ -34,7 +34,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | `payload/webos25-demux/libgstdovifel.so` (CLI: `fel-out/`) | LGPL-2.1-or-later | this project, `restore/src/gstdovifel.c` and `restore/src/felshvc.c`; uses the TV's installed RPU library; built by `restore/build-fel.sh` |
 | `payload/webos25-truehd/libgstlibav.so` (CLI: `truehd-out/`) | LGPL-2.1-or-later | gst-libav; built by `restore/build-truehd.sh` |
 | `payload/webos25-truehd/libavcodec.so*`, `libavformat.so*`, `libavfilter.so*`, `libavutil.so*`, `libswresample.so*` (CLI: `truehd-out/`) | LGPL-2.1-or-later | FFmpeg, with a make-up-gain/DRC patch to `libavcodec/mlpdec.c`; built by `restore/build-truehd.sh` |
-| `payload/webos25-hdmi/earc_route-5.4.ko`, `earc_route-6.12.ko`, `earc-route-load.sh` (CLI: `kmod-out/`) | GPL-2.0-only | kernel module and its loader, derived from Glasshouse's `native/dts-forwarding` and lg-g5-dts (see `kmod/NOTICE`); module built by `kmod/build.sh` |
+| `payload/webos25-hdmi/earc_route-5.4.ko`, `earc_route-6.12.ko`, `earc-route-load.sh` (CLI: `kmod-out/`) | GPL-2.0-only | kernel module and its loader, derived from Glasshouse's `native/dts-forwarding` and lg-g5-dts, with an optical rule from mihir-io's LG-C5-DTS-Passthrough (see `kmod/NOTICE`); module built by `kmod/build.sh` |
 
 ### OLED A1, C1 and G1 (webOS 6)
 

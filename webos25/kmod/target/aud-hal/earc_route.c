@@ -46,7 +46,12 @@ static u32 hd_status_prints, hd_accept_prints, hd_name_prints, hd_fix_prints;
 static u32 app_route, app_overrides, app_prints, lease_registered;
 static unsigned long lease_word;
 #define APP_ROUTE() ((u32)(__atomic_load_n(&lease_word, __ATOMIC_ACQUIRE) & 3))
-static u32 matched_decoder = EARC_NO_DECODER;  /* the last _set_output match's decoder (0 or 1) */
+static u32 matched_decoder = EARC_NO_DECODER;  /* the last eARC or ARC _set_output match's decoder (0 or 1) */
+static u32 optical_wanted;  /* the "optical" parameter, see earc_optical_policy_match */
+static u32 optical_decoder = EARC_NO_DECODER;  /* the same for optical, until that decoder leaves it */
+/* Clearing the parameter ends an optical match without waiting for the next _set_output. */
+#define OPTICAL_DECODER() (__atomic_load_n(&optical_wanted, __ATOMIC_RELAXED) == 1 \
+    ? __atomic_load_n(&optical_decoder, __ATOMIC_RELAXED) : EARC_NO_DECODER)
 static struct target_kprobe input_start_probe, input_property_probe, mix_probe;
 static u32 mix_registered, mix_clears;
 static struct target_kprobe mute_probe;
@@ -435,7 +440,7 @@ static int route_prehandler(struct target_kprobe *p, struct target_pt_regs *regs
     ed_u32 mask_word = 0, codec = 0;
     ed_u8 open = 0, started = 0;
     struct earc_adec_slot slot = {0};
-    int has_slot = earc_adec_slot(&hdmi, index, &slot);
+    int has_slot = earc_adec_slot(&hdmi, index, &slot), optical;
     (void)p;
     __atomic_add_fetch(&calls_seen, 1, __ATOMIC_RELAXED);
     if (descriptor) mask_word = *(volatile u32 *)(descriptor + hdmi.mask_offset);
@@ -453,7 +458,13 @@ static int route_prehandler(struct target_kprobe *p, struct target_pt_regs *regs
         open = *(volatile u8 *)slot.open;
         started = *(volatile u8 *)slot.started;
     }
-    if (!descriptor || !earc_session_policy_match(index, mask_word, codec, open, started)) {
+    optical = descriptor && earc_optical_policy_match(__atomic_load_n(&optical_wanted, __ATOMIC_RELAXED),
+                                                      index, mask_word, codec, open, started);
+    if (has_slot && !optical) {
+        u32 left = (u32)index;
+        __atomic_compare_exchange_n(&optical_decoder, &left, EARC_NO_DECODER, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+    }
+    if (!descriptor || (!optical && !earc_session_policy_match(index, mask_word, codec, open, started))) {
         if (__atomic_add_fetch(&nomatch_prints, 1, __ATOMIC_RELAXED) <= 8) {
             if (has_slot)
                 printk("\0016earc_route: pass nomatch index=%llu desc=%d mask=0x%x adec%llu-codec=%u open=%u started=%u codec-arg=%u bypass-arg=%u\n",
@@ -466,10 +477,11 @@ static int route_prehandler(struct target_kprobe *p, struct target_pt_regs *regs
         return 0;
     }
     u32 matched_count = __atomic_add_fetch(&calls_matched, 1, __ATOMIC_RELAXED);
-    __atomic_store_n(&matched_decoder, (u32)index, __ATOMIC_RELAXED);
+    __atomic_store_n(&optical_decoder, optical ? (u32)index : EARC_NO_DECODER, __ATOMIC_RELAXED);
+    if (!optical) __atomic_store_n(&matched_decoder, (u32)index, __ATOMIC_RELAXED);
     if (matched_count <= 5)
-        printk("\0016earc_route: pass match index=%llu codec-arg=%u bypass-arg=%u adec%llu-codec=%u\n",
-               (unsigned long long)index, (u32)regs->regs[2], (u32)regs->regs[3], (unsigned long long)index, codec);
+        printk("\0016earc_route: pass match index=%llu mask=0x%x codec-arg=%u bypass-arg=%u adec%llu-codec=%u\n",
+               (unsigned long long)index, mask_word, (u32)regs->regs[2], (u32)regs->regs[3], (unsigned long long)index, codec);
     regs->regs[2] = 0;  /* codec -> 0 */
     regs->regs[3] = 1;  /* bypass -> 1 */
     __atomic_add_fetch(&overrides, 1, __ATOMIC_RELAXED);
@@ -558,7 +570,9 @@ static int hd_status_prehandler(struct target_kprobe *p, struct target_pt_regs *
     __atomic_add_fetch(&hd_status_seen, 1, __ATOMIC_RELAXED);
     if (output) {
         type = *(volatile u32 *)(output + EARC_OUTPUT_TYPE_OFFSET);
-        decoder = earc_hd_accept_decoder(event, type, matched, codec, started);
+        decoder = type == EARC_OUTPUT_OPTICAL
+            ? earc_optical_accept(event, type, OPTICAL_DECODER(), codec, started)
+            : earc_hd_accept_decoder(event, type, matched, codec, started);
     }
     accept = decoder >= 0;
     if (__atomic_add_fetch(accept ? &hd_accept_prints : &hd_status_prints, 1, __ATOMIC_RELAXED) <= (accept ? 5 : 8))
@@ -793,19 +807,25 @@ static void gate_restore(void) {
            result, *(volatile u32 *)hdmi.gate, *(volatile u32 *)(hdmi.gate + 4));
 }
 
+/* The bypassed decoder's input must not stay muted. slot is that of `port`. */
+static int unmute_wanted(u64 input, u64 port, u64 mute, const struct earc_adec_slot *slot) {
+    u32 codec = *(volatile u32 *)slot->codec;
+    u8 open = *(volatile u8 *)slot->open, started = *(volatile u8 *)slot->started;
+    u32 optical = OPTICAL_DECODER();
+    if (optical != EARC_NO_DECODER) return earc_optical_unmute(input, port, mute, optical, codec, open, started);
+    return earc_input_unmute(input, port, mute, __atomic_load_n(&matched_decoder, __ATOMIC_RELAXED), codec, open, started);
+}
+
 static void input_unmute(unsigned int decoder) {
     volatile unsigned long request[32];
     struct earc_adec_slot slot;
-    u32 matched;
     unsigned int index;
     int eligible;
     for (index = 0; index < 32; index++) request[index] = 0;
     mutex_lock(DECODER_LOCK);
-    matched = __atomic_load_n(&matched_decoder, __ATOMIC_RELAXED);
     earc_adec_slot(&hdmi, decoder, &slot);
     eligible = !APP_ROUTE() && INPUT_AT(decoder) &&
-        earc_input_unmute(1, decoder, 1, matched, *(volatile u32 *)slot.codec,
-            *(volatile u8 *)slot.open, *(volatile u8 *)slot.started);
+        unmute_wanted(1, decoder, 1, &slot);
     mutex_unlock(DECODER_LOCK);
     if (eligible) {
         unsigned long *values = (unsigned long *)((u8 *)request + hdmi.mute_offset);
@@ -860,15 +880,13 @@ static int mute_prehandler(struct target_kprobe *probe, struct target_pt_regs *r
     u64 request = regs->regs[1];
     long *values;
     struct earc_adec_slot slot;
-    u32 matched = __atomic_load_n(&matched_decoder, __ATOMIC_RELAXED);
     (void)probe;
-    if (!request || !earc_adec_slot(&hdmi, matched, &slot)) return 0;
+    if (!request) return 0;
     values = (long *)(request + hdmi.mute_offset);
-    if (earc_input_unmute(values[0], values[1], values[2], matched,
-        *(volatile u32 *)slot.codec, *(volatile u8 *)slot.open, *(volatile u8 *)slot.started)) {
+    if (earc_adec_slot(&hdmi, values[1], &slot) && unmute_wanted(values[0], values[1], values[2], &slot)) {
         values[2] = 0;
         if (__atomic_add_fetch(&mute_fixes, 1, __ATOMIC_RELAXED) <= 8)
-            printk("\0016earc_route: HDMI DTS bypass unmuted for decoder %u\n", matched);
+            printk("\0016earc_route: HDMI DTS bypass unmuted for decoder %u\n", (u32)values[1]);
     }
     return 0;
 }
@@ -1136,6 +1154,7 @@ EARC_PARAM_TABLE = {
     {"fn__stext", &__this_module, &ulong_operations, 0, -1, 0, &fn__stext},
     {"fn__etext", &__this_module, &ulong_operations, 0, -1, 0, &fn__etext},
     {"mode", &__this_module, &uint_operations, 0400, -1, 0, &mode},
+    {"optical", &__this_module, &uint_operations, 0600, -1, 0, &optical_wanted},
     {"mute_registered", &__this_module, &uint_operations, 0400, -1, 0, &mute_registered},
     {"mute_fixes", &__this_module, &uint_operations, 0400, -1, 0, &mute_fixes},
     /* Session read-only state. */

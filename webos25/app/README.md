@@ -111,7 +111,7 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   `/var/lib/webosbrew/dts25/` — see `../README.md`), TrueHD (`libgstlibav.so` +
   ffmpeg libs → `/var/lib/webosbrew/truehd/`), and the container demuxers (patched
   `libgstisomp4.so` + `libgstmpegtsdemux.so` with DTS and TrueHD support, and
-  `libgstmatroska.so` with Dolby Vision
+  `libgstmatroska.so`, all three with Dolby Vision
   profile 7 enabled, plus `libgstmpegpsdemux.so`, the HEVC parser
   `libgstvideoparsersbad.so` and the FEL plugin `libgstdovifel.so`, which stays unused until its
   switch is on → `/var/lib/webosbrew/demux25/`).
@@ -398,12 +398,22 @@ and restarts arccontroller, so the hook also sets the MAT bit on the receiver's 
 entry. An Xbox or PS5 on an HDMI input then offers Dolby Atmos on Pass Through. Turning
 DTS:X off removes the file. Issue #104.
 
+### DTS from HDMI devices (separate opt-in, webOS 25 only)
+
+For a receiver on optical or ARC without eARC: the TV's HDMI inputs offer basic DTS and the
+receiver gets it. The switch calls `setHdmiDts`, which writes `hdmi-dts`, turns on the HDMI
+EDID hook that Turn on or Apply installed, and loads `earc_route`, also while DTS-HD is off. It is hidden on a TV whose factory
+`edidType` has `dts`, greyed out until DTS or DTS-HD is picked on **Sound**, and takes a second
+press on a kernel nobody has tested. Turning passthrough off, Turn off and Remove turn it off.
+Details and status: `../README.md` § "DTS from HDMI devices".
+
 ### DTS-HD passthrough's kernel module
 
 DTS-HD to a receiver needs the `earc_route` kernel module (see `../kmod/README.md`): it forces
 LG's eARC bypass for the app's renderer, which LG otherwise mixes. The boot hook and
 turning DTS-HD on load it; turning DTS-HD or passthrough off, Disable, Uninstall,
-stand-down and self-heal unload it.
+stand-down and self-heal unload it. **DTS from HDMI devices** needs it too and keeps it loaded
+while DTS-HD is off.
 
 - **Where it runs.** Kernels `5.4.268-329.ptl4tv.5` and `.2` (`earc_route-5.4.ko`) and
   `6.12.44-352` (`earc_route-6.12.ko`). `.5` and `6.12.44-352` load it directly. Any other
@@ -558,7 +568,7 @@ The boot-script side is `restore/init_dts25.sh`.
 
 - **Show DTS tracks in apps** (experimental): sets `tv.model.edidType` to a value with
   `dts`, so Stremio offers DTS tracks. Kodi 22 then stops playing DTS (issue #66), so
-  leave it off for Kodi. HDMI inputs keep their stock audio list.
+  leave it off for Kodi. It does not change what the HDMI inputs offer.
   Off puts the factory value back. Greyed out while DTS is off, and on a TV whose `edidType`
   is not `TrueHD` or `ac3`, the two forms `restore/init_dts25.sh` can extend.
 - **Full-frame Dolby Vision** (experimental): a switch on webOS 25, shown where the Dolby
@@ -580,7 +590,7 @@ The boot-script side is `restore/init_dts25.sh`.
   `/var/lib/webosbrew/fel25/`, or takes it out again. `/run/dts25/fel` marks it live. Any
   failure with it in the registry scan is retried without it, so sound never depends on it.
   LG's waiting player is retired after a change, so it counts from the next video. What it does:
-  [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-and-mp4).
+  [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.
   Every switch and tile follows the same rule: if it has a prerequisite, it is greyed out

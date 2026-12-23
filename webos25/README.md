@@ -13,7 +13,7 @@ update), **Turn off** and **Remove from TV**.
 ## Contents
 
 - **Using it**: [Quick install](#quick-install-prebuilt--no-build-needed), [Install the app](#install-the-app-no-ssh), [Reporting a TV](#reporting-a-tv)
-- **How it works**: [Folder layout](#folder-layout), [Root cause](#root-cause-verified-on-device), [Target ABI](#target-abi-the-other-crux), [How the fix works](#how-the-fix-works), [Per-codec status](#per-codec-status), [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-and-mp4)
+- **How it works**: [Folder layout](#folder-layout), [Root cause](#root-cause-verified-on-device), [Target ABI](#target-abi-the-other-crux), [How the fix works](#how-the-fix-works), [Per-codec status](#per-codec-status), [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-mp4-and-m2ts)
 - **Optional features**: [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in), [DTS:X to an eARC receiver](#dtsx-to-an-earc-receiver-opt-in-issue-51), [Send DTS to a receiver](#send-dts-to-a-receiver-passthrough-opt-in), [Make-up gain and DRC](#make-up-gain--drc-dtstruehd-quieter-and-less-dynamically-managed-than-native)
 - **Safety**: [Compatibility gate, reversibility, and self-heal](#compatibility-gate-reversibility-and-self-heal)
 - **Building and maintaining**: [Build](#build)
@@ -137,10 +137,10 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
    TRUE) are staged in `/var/lib/webosbrew/demux25/` and **bind-mounted over** LG's
    `/usr/lib/gstreamer-1.0/libgst{isomp4,mpegtsdemux}.so` **before** the registry
    regen, so the demuxers emit `audio/x-dts` for mp4/ts/m2ts instead of an
-   untargetable fourcc. Video pads (H.264/HEVC/DV) are untouched. A patched
-   `libgstmatroska.so` is staged and bound the same way; with the patched
-   `libgstisomp4.so` it plays Dolby Vision profile 7 in MKV and MP4 (see
-   "Dolby Vision profile 7 (MKV and MP4)" below). `libgstvideoparsersbad.so` (the HEVC
+   untargetable fourcc. A patched `libgstmatroska.so` is staged and bound the same way. All
+   three play Dolby Vision profile 7 (see
+   [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-mp4-and-m2ts)), other video is
+   untouched. `libgstvideoparsersbad.so` (the HEVC
    parser profile 7 needs) is bound only on firmware whose Dolby Vision library was tested.
    `libgstmpegpsdemux.so` adds DTS in `.vob` files. No TV has played one with it yet.
 
@@ -283,10 +283,10 @@ sync points are kept.
   Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. See
   [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
 
-### Dolby Vision profile 7 (MKV and MP4)
+### Dolby Vision profile 7 (MKV, MP4 and M2TS)
 
 **Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
-in MKV and MP4. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
+in MKV, MP4 and M2TS. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
 library (`/usr/lib/librpu_m.so`) we have tested. Everywhere else, and on any TV with the app
 turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
 one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
@@ -317,6 +317,14 @@ and DTS in MKV are unaffected.
   `libgstisomp4.so`. It reads the DOVI config only from the `dvcC`/`dvvC` box, so the MKV
   `hvcE` fix has no MP4 counterpart. Verified with P7 MEL/FEL MP4s (DV badge, sound), a P8.1
   MP4 (still DV) and DTS in MP4 (still decodes).
+- **M2TS with two video tracks:** a UHD Blu-ray stream has the main video on one PID (0x1011)
+  and the enhancement layer with the RPU on another (0x1015). LG's `tsdemux` gives them out as
+  two unrelated videos and plays the first as HDR10. Ours (`patch-m2ts-p7.py`,
+  `src/tsdemux-p7.h`) joins them into one stream, as `dovi_tool mux` does and as an MKV has it,
+  and gives out one video track. It finds the pair by the disc's PIDs, or by the DOVI
+  descriptor that other muxers write. Frames are paired by decoding time, because the two
+  layers can be coded in different orders. If a partner is missing, and while the player
+  fast-forwards, the main video goes on alone. Every other stream is given out as before.
 - With normalization active, each P7 stream starts with a full-frame active area and
   applies its own RPU offsets. On an LG G3 (firmware 33.31.68), P7 FEL played after
   a cold boot and after P5, P8 and P7 MEL titles. Tests covered single-layer MKV
@@ -349,8 +357,8 @@ and DTS in MKV are unaffected.
     checks both, and without them the switch says why it is off.
   - Films with a minimal enhancement layer (MEL), and streams it can't handle, play as before.
     So does everything while **Full-frame Dolby Vision** is on.
-  - Tested on one C5 (33.31.68) with FEL films in MKV and MP4 in LG's player: 24 pictures a
-    second, skipping, the end of the film, sound. Other TVs are not tested yet.
+  - Tested on one C5 (33.31.68) with FEL films in MKV, MP4 and M2TS in LG's player: 24 pictures
+    a second, skipping, the end of the film, sound. Other TVs are not tested yet.
   - The picture differs from the exact Dolby formula by less than one 10-bit code in luma on
     average.
   - The player's own info can say 1920x1080 while it is on: it reads the size of the first layer,
@@ -361,6 +369,12 @@ and DTS in MKV are unaffected.
   - The decoder's hardware has room for 19 picture buffers of both layers together. The
     enhancement layer takes up to 9, so the 4K layer gets 10. With 11 the whole picture broke
     after a few skips, about one time in four.
+  - Our pictures go to the decoder in the order in which they are shown. In coding order the
+    finished ones waited in there for earlier ones, and films with several B-frames in a row
+    needed more than 10 buffers: the picture stood still for good.
+  - LG's decoder shows the enhancement layer by itself once five of its pictures came in a row.
+    So never more than four grey ones go out together. With five, the first picture after a skip
+    was wrong, for as long as the player was still loading.
   - It logs to `/run/dts25/fel.log`: whether a film uses its enhancement layer, and why not.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
@@ -390,7 +404,8 @@ The app's **Show DTS tracks in apps** switch flips it to `TrueHD+dts`, or to `ac
 sets that report `ac3` (a UR7500 does). It is deliberately **not** part of Enable and
 defaults to off.
 
-**HDMI inputs keep their stock audio list (gate 48).** LG's `eim` builds the EDID for
+**The opt-in does not change the HDMI inputs' audio list (gate 48).** With an eARC receiver
+on Pass Through, LG itself offers that receiver's DTS on the inputs. Otherwise LG's `eim` builds the EDID for
 every HDMI input from the same value, so on its own the opt-in adds DTS and DTS-HD to
 all of them. The TV cannot decode DTS that arrives over HDMI: measured on a C5, a Google
 TV Streamer then sent a DTS 5.1 track as DTS and the TV stayed silent. So while the
@@ -466,11 +481,47 @@ lists no TrueHD`. Verified with the file on a C2 (33.31.68) with a Q700A: an Xbo
 and a PS5 Pro on an HDMI input both offered Dolby Atmos on Pass Through, and the bar
 showed Dolby Atmos.
 
-The library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
+The DTS:X library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
 C1 on 03.53.45 has glibc 2.28, and a build that needed `GLIBC_2.34` never loaded there.
 The C1's arccontroller reads the receiver's capability data with the same control
 (`0x0098B901`, 268 bytes, CDS at byte 8), so the hook applies there too. That the C1
 then passes DTS:X unmixed is not tested yet.
+
+### DTS from HDMI devices (opt-in)
+
+Without eARC, LG offers no DTS on its HDMI inputs, so a player, streamer or console there
+decodes DTS itself. The app's **DTS from HDMI devices** switch (**More settings**,
+**Receiver extras**, experimental) offers them basic DTS (the core) and sends it on to a
+receiver on optical or ARC. DTS-HD does not fit either cable. It needs:
+
+- **DTS** or **DTS-HD and TrueHD** picked on the **Sound** screen;
+- a kernel `earc_route` can load on;
+- a factory edidType without `dts`: a TV that has it already offers DTS on its inputs;
+- the receiver as the only sound output, with Digital Sound Output on Pass Through. LG keeps
+  that setting for each HDMI input, so set it while the device's input is on screen. While
+  the TV's speakers play along with optical, HDMI devices are not offered DTS, because raw
+  DTS could come out of them as noise.
+
+The app writes `/var/lib/webosbrew/dts25/hdmi-dts` and runs the boot script with
+`W25_HDMI_DTS=on|off`. While the sound output fits, the passthrough watcher creates
+`/run/dts25/hdmi-dts-core`, and `libedidaudio.so` in `eim` then adds DTS 5.1 at 48 kHz to
+the list LG builds for each input (gate 87). The watcher asks `eim` to build the lists again
+(`updateEdid` with `hpd_reset`), which makes a device re-read its list without a replug. For
+optical it also sets the module's `optical` parameter. On ARC it keeps DTS off the list when
+the receiver lists none.
+
+A Google TV Streamer misses the new list while it sleeps, also after it wakes, and it came up
+at 720p when the list arrived while it was waking. So the watcher announces the list to an
+input with a device only once that device's picture was the same for 5 s, read from
+`/proc/lg/hdmi20/port<n>/status` (`/run/dts25/hdmi-dts-pending` holds the inputs that wait).
+The screen goes black for about 2 s then. Turning the switch off tells devices at once, so one
+that is asleep keeps the old list: unplug its HDMI cable and plug it back in.
+
+**Status.** On a C5 (33.31.68) with sound on optical and no receiver connected, a Google TV
+Streamer picked up the new list and sent DTS, also after it had slept, the kernel took it as DTS
+for optical, and the TV's speakers stayed silent. Nobody has heard it on a receiver yet. mihir-io's
+[LG-C5-DTS-Passthrough](https://github.com/mihir-io/LG-C5-DTS-Passthrough), whose optical rule
+this follows, reports DTS over optical and ARC on another C5.
 
 ### Send DTS to a receiver (passthrough, opt-in)
 

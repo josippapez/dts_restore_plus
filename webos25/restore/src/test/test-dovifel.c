@@ -256,6 +256,65 @@ same (Decoder * decoder, guint from, GArray * want)
   return ok;
 }
 
+/* How many pictures are shown in display order from the start on. LG's decoder has 10
+ * buffers for them: with any other order the finished ones wait in there, and it stops. */
+static guint
+in_order (GArray * units)
+{
+  static const guint8 start[] = { 0, 0, 0, 1 };
+  guint n = 0;
+
+  for (guint i = 0; i < units->len; i++) {
+    FelShvcUnit *unit = &g_array_index (units, FelShvcUnit, i);
+    const guint8 *nal = NULL, *last = unit->data, *next;
+
+    while ((next = memmem (last + 4, unit->data + unit->size - last - 4, start, 4)) != NULL) {
+      nal = last + 4;
+      last = next;
+    }
+    if (last[4] >> 1 != 62)     /* only a shown picture has an RPU behind it */
+      continue;
+    /* first_slice flag, PPS 41, type B, then 16 bits of the number */
+    if (((nal[3] << 16 | nal[4] << 8 | nal[5]) >> 3 & 0xffff) != 1024 + n)
+      break;
+    n++;
+  }
+  return n;
+}
+
+/* How many pictures LG's decoder shows of the second layer, or doesn't show of ours. It
+ * shows layer 1, but after 5 pictures of layer 0 in a row it is the other way round. It
+ * decides that when the next picture comes. After a flush the count goes on. */
+static guint
+wrongly_shown (GArray * units)
+{
+  guint n = 0, run = 4;
+  gboolean show[2], ours = FALSE;
+  gint last = -1;
+
+  for (guint i = 0; i < units->len; i++) {
+    FelShvcUnit *unit = &g_array_index (units, FelShvcUnit, i);
+    const guint8 *end = unit->data + unit->size, *p = unit->data;
+
+    while ((p = memmem (p, end - p, "\0\0\0\1", 4)) != NULL) {
+      gint layer = (p[4] & 1) << 5 | p[5] >> 3, type = p[4] >> 1;
+
+      p += 4;
+      if (type == 62)           /* only a shown picture has an RPU behind it */
+        ours = TRUE;
+      if (type > 31 || !(p[2] & 0x80))
+        continue;
+      show[layer] = (run < 5) == (layer == 1);
+      run = layer ? 0 : run + 1;
+      if (last == 0 ? show[0] : last == 1 && ours && !show[1])
+        n++;
+      last = layer;
+      ours = FALSE;
+    }
+  }
+  return n;
+}
+
 static guint
 next_key (GArray * film, guint i)
 {
@@ -315,6 +374,8 @@ main (int argc, char **argv)
   want = expected (film, 0, film->len, &shvc, TRUE);
   CHECK (player->decoder && !g_strcmp0 (player->decoder->layer, "el"), "the decoder is told about two layers");
   CHECK (same (player->decoder, 0, want), "the whole film: %u units, bit for bit", want->len);
+  CHECK (in_order (want) == film->len, "%u of %u pictures come out in display order", in_order (want), film->len);
+  CHECK (wrongly_shown (want) == 0, "LG's decoder shows our pictures and nothing else");
   caps = gst_caps_get_structure (player->decoder->caps, 0);
   CHECK (player->decoder->ncaps == 1 && gst_structure_get_int (caps, "dolby-vision-profile", &profile)
       && profile == 8 && !gst_structure_has_field (caps, "codec_data")

@@ -3,9 +3,10 @@
  * the TV's decoder adds the full enhancement layer (FEL) itself.
  *
  * Per film frame the decoder gets the 1080p enhancement picture as layer 0 and
- * the 4K main picture as layer 1, not shown, and then a picture made here that
- * is main * w0 + scaled enhancement * w1 + offset, shown, with a profile 8.1
- * RPU. Coded picture data is copied untouched, only headers are written anew.
+ * the 4K main picture as layer 1, not shown. Then, once all earlier film frames are
+ * out, it gets a picture made here that is main * w0 + scaled enhancement * w1 +
+ * offset, shown, with a profile 8.1 RPU. Coded picture data is copied untouched, only headers are
+ * written anew.
  *
  * Use:
  *   push one access unit at a time, then pull until there is nothing left. The
@@ -16,10 +17,10 @@
  *   At the end of the stream: drain, then pull the rest.
  *
  * Before the film:
- *   48 units with grey pictures that are never shown come first, after a flush as
+ *   40 units with grey pictures that are never shown come first, after a flush as
  *   well. One of these stays in LG's decoder for the whole film: when that decoder is
  *   flushed, it can lose track of who has its first picture buffer, and then a film
- *   picture in there turns up again with green lines. After every 4000 film frames 12
+ *   picture in there turns up again with green lines. After every 4000 film frames 10
  *   more units put another one in its place. All have the time of the film frame that
  *   follows.
  *
@@ -30,19 +31,19 @@
  *   that takes the keyframe, the pictures shown before it but sent after it, and
  *   one more access unit. From then on a push returns the film frames that both
  *   layers have now; only keyframes that may have such leading pictures wait for
- *   the pushes behind them. Units come out in coding order.
+ *   the pushes behind them. Units come out in coding order; what is shown in them is
+ *   in display order, so the decoder has nothing to reorder.
  *
  * The main video alone:
  *   a decoder that has started on two layers can't go back to one. So once a unit
  *   has come out, a single-track film goes on in two-layer form even where the
  *   enhancement layer or its RPU is missing, damaged or can't be used, and takes
  *   the enhancement layer in again at its next keyframe. The same after a flush, if
- *   the main video has a keyframe and the enhancement layer has none with it. Then
- *   main pictures are shown themselves. In the middle of a film each is hidden and a
- *   plain copy of it is shown: the sums before it have higher picture numbers, and
- *   decoders show pictures in the order of their numbers. The RPU is the film's own
- *   as profile 8.1. FelShvcUnit.fel and felshvc_reason () tell. Keep the instance
- *   over a flush: it has to remember that the decoder is in two-layer mode.
+ *   the main video has a keyframe and the enhancement layer has none with it. A plain
+ *   copy of each main picture is shown then, so that all shown pictures come in the
+ *   order in which they are shown. The RPU is the film's own as profile 8.1.
+ *   FelShvcUnit.fel and felshvc_reason () tell. Keep the instance over a flush: it
+ *   has to remember that the decoder is in two-layer mode.
  *   With the layers in two tracks there is no such mode.
  *
  * What the output is:
@@ -51,7 +52,7 @@
  *   codec_data). The parameter sets are in the stream, all of them again at every
  *   keyframe of the main video, and must stay there. The picture is always
  *   FELSHVC_WIDTH x FELSHVC_HEIGHT, 10 bit 4:2:0; as metadata it is profile 8.1.
- *   There are 1 to 3 units per film frame, and one of them is shown. The
+ *   There are 2 or 3 units per film frame, and one of them is shown. The
  *   decoder must be in two-layer mode: shvc-layer=el together with
  *   dolby-vision-layer=bl.
  *
@@ -113,7 +114,8 @@ void felshvc_set_rate (FelShvc * s, uint32_t num, uint32_t denom);
  * that layer. Without it there is no such SPS and the decoder has 9. The grey picture
  * has one of them all the time. 10 is the most: the hardware knows 19 pictures of both
  * layers together, and the small one takes up to 9, after a few skips also in a film
- * that needs only 6. One more ruins the picture until the film is started again.
+ * that needs only 6. One more ruins the picture until the film is started again. It is
+ * enough: at most 6 main pictures, the grey one, one being made and two on the screen.
  * Before the first push. */
 void felshvc_set_buffers (FelShvc * s, int buffers);
 
