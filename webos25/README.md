@@ -396,11 +396,12 @@ the patch active and working.
 
 Kodi 22 is the exception: with `dts` in the key it stops converting DTS to AC-3 and
 hands it to LG's player, and playback doesn't start (a G5 on webOS 26, issue #66).
-Leave the switch off for Kodi. Kodi 21 doesn't read the key.
+Kodi 21 doesn't read the key. What Kodi does with DTS on its own:
+[DTS in Kodi](../README.md#dts-in-kodi).
 
-On webOS 26, LG's config service refuses `tv.model.edidType` to web apps (error -6,
-seen on a G5 on 43.21.77), so the opt-in can't reach apps that run as web pages there.
-The app says so under the switch on webOS 26.
+On webOS 26 it depends on the TV whether a web app can read the key. LG's config service refused
+it on a G5 (43.21.77, error -6), and Moonfin could read it on a C2 (43.22.27, issue #83). Where it
+is refused, the opt-in does nothing for web apps. The app says so under the switch on webOS 26.
 
 The app's **Show DTS tracks in apps** switch flips it to `TrueHD+dts`, or to `ac3+dts` on
 sets that report `ac3` (a UR7500 does). It is deliberately **not** part of Enable and

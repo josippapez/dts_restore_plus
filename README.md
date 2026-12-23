@@ -160,6 +160,13 @@ Common cases:
   never ran. Press the button again.
 - **Problems on CX, BX or C1:** see [Older TVs](#troubleshooting-older-tvs).
 
+#### DTS in Kodi
+
+Kodi 21 on LG TVs can pass through only Dolby Digital and Dolby Digital Plus. It has no DTS
+option, and DTS Enabler can't add one. Kodi decodes DTS itself or converts it to Dolby Digital, so
+a DTS film still has sound. Leave **Show DTS tracks in apps** off: with it on, Kodi 22 stops
+playing DTS ([why](webos25/README.md#show-dts-tracks-in-apps-separate-opt-in)).
+
 #### Safety and limits
 
 - **Root is required**, and the changes affect the whole TV, not one app. That is why unknown TVs
@@ -268,8 +275,8 @@ In the app, pick **DTS** on the **Sound** screen.
   [OLED CX](#oled-cx-webos-5-decode-truehd-to-stereo-experimental).
 - **Not tested:** HDMI ARC, a G1, and DTS in MP4/TS/M2TS.
 - **Native Emby app:** it decides DTS support from the model year, so the server transcodes.
-- **Kodi** decodes DTS itself. Don't make `tv.model.edidType` advertise DTS: Kodi's playback
-  then fails with `Resource Allocation Error` (601).
+- **Kodi:** see [DTS in Kodi](#dts-in-kodi). With DTS in `tv.model.edidType` its playback fails with
+  `Resource Allocation Error` (601).
 
 `./uninstall.sh` also removes the passthrough opt-in.
 

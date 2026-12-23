@@ -567,8 +567,8 @@ Labels as in `index.html`. `js/view.js` decides what each TV shows, and
 The boot-script side is `restore/init_dts25.sh`.
 
 - **Show DTS tracks in apps** (experimental): sets `tv.model.edidType` to a value with
-  `dts`, so Stremio offers DTS tracks. Kodi 22 then stops playing DTS (issue #66), so
-  leave it off for Kodi. It does not change what the HDMI inputs offer.
+  `dts`, so Stremio offers DTS tracks. Leave it off for
+  [Kodi](../../README.md#dts-in-kodi). It does not change what the HDMI inputs offer.
   Off puts the factory value back. Greyed out while DTS is off, and on a TV whose `edidType`
   is not `TrueHD` or `ac3`, the two forms `restore/init_dts25.sh` can extend.
 - **Full-frame Dolby Vision** (experimental): a switch on webOS 25, shown where the Dolby
