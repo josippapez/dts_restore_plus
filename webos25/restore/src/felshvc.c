@@ -171,7 +171,7 @@ struct FelShvc {
   size_t queue_size;
   int64_t first_pts, last_pts;
   int buffers;                  /* for layer 1, 0 = the decoder's own choice */
-  bool webos26;                 /* the decoder of webOS 26 */
+  bool webos26;                 /* the decoder of webOS 26, and of a G4 or G5 */
   uint32_t rate[2];             /* num and denom of the frame rate, num 0 = not set */
   Meta *meta;                   /* of the access unit being read */
   Buffer sets, made_sets, scratch, key, rpu;    /* rpu: the last one for a main picture alone */

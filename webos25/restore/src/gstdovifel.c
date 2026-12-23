@@ -19,6 +19,9 @@
 #include "config.h"
 #endif
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE             /* memmem () */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,17 +41,51 @@ GST_DEBUG_CATEGORY_STATIC (dovifel_debug);
  * is always there, see park () in felshvc.c. Not one more, see felshvc.h. */
 #define DOVIFEL_BUFFERS 10
 
-/* webOS 25 has GStreamer 1.24.0, webOS 26 has 1.24.10 and a new decoder. */
+/* LG's new video decoder, which needs the other form of the stream, names itself vx_codec in its
+ * firmware. Every webOS 26 TV has it, and so do the G4 and G5 on webOS 25. */
+#ifndef DOVIFEL_DECODERS
+#define DOVIFEL_DECODERS "/lib/firmware/vdec.bin", "/usr/lib/firmware/vdec.bin"
+#endif
+
+/* 1 for the new decoder, 0 for the old one, -1 when no file can be read. */
+static gint
+dovifel_decoder_is_new (void)
+{
+  static const gchar *const paths[] = { DOVIFEL_DECODERS };
+
+  for (guint i = 0; i < G_N_ELEMENTS (paths); i++) {
+    GMappedFile *file = g_mapped_file_new (paths[i], FALSE, NULL);
+    gsize size = file ? g_mapped_file_get_length (file) : 0;
+    gint found = size ? memmem (g_mapped_file_get_contents (file), size, "vx_codec", 8) != NULL : -1;
+
+    if (file != NULL)
+      g_mapped_file_unref (file);
+    if (found >= 0)
+      return found;
+  }
+  return -1;
+}
+
 static gboolean
 dovifel_webos26 (void)
 {
 #ifdef DOVIFEL_WEBOS26          /* the tests */
   return DOVIFEL_WEBOS26;
 #else
-  guint major, minor, micro, nano;
+  static gsize form;
 
-  gst_version (&major, &minor, &micro, &nano);
-  return major > 1 || minor > 24 || (minor == 24 && micro > 0);
+  if (g_once_init_enter (&form)) {
+    gint is_new = dovifel_decoder_is_new ();
+
+    if (is_new < 0) {           /* webOS 25 has GStreamer 1.24.0, webOS 26 has 1.24.10 */
+      guint major, minor, micro, nano;
+
+      gst_version (&major, &minor, &micro, &nano);
+      is_new = major > 1 || minor > 24 || (minor == 24 && micro > 0);
+    }
+    g_once_init_leave (&form, is_new ? 2 : 1);
+  }
+  return form == 2;
 #endif
 }
 
@@ -345,8 +382,12 @@ conv_push_units (DoviFelConv * self, GstClockTime duration)
       continue;
     }
     if (self->shown_fel != unit.fel) {
-      conv_note (unit.fel ? "FEL from %" GST_TIME_FORMAT : "no FEL from %" GST_TIME_FORMAT
-          ": %s", GST_TIME_ARGS (unit.pts < 0 ? 0 : unit.pts), felshvc_reason (self->fel));
+      if (unit.fel)
+        conv_note ("FEL from %" GST_TIME_FORMAT " (%s decoder)",
+            GST_TIME_ARGS (unit.pts < 0 ? 0 : unit.pts), dovifel_webos26 () ? "new" : "old");
+      else
+        conv_note ("no FEL from %" GST_TIME_FORMAT ": %s",
+            GST_TIME_ARGS (unit.pts < 0 ? 0 : unit.pts), felshvc_reason (self->fel));
       self->shown_fel = unit.fel;
     }
     buffer = gst_buffer_new_wrapped_full (0, unit.data, unit.size, 0, unit.size,

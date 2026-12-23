@@ -119,7 +119,7 @@ void felshvc_set_rate (FelShvc * s, uint32_t num, uint32_t denom);
  * Before the first push. */
 void felshvc_set_buffers (FelShvc * s, int buffers);
 
-/* webOS 26 has another decoder. It refuses pictures with as many references as ours at the
+/* webOS 26, and the G4 and G5 on webOS 25, have another decoder. It refuses pictures with as many references as ours at the
  * film's own level, shows the small layer wherever the 4K picture is hidden, and finds its
  * number of buffers in other places; felshvc_set_buffers () only has to be more than 0.
  * Before the first push. */

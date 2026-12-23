@@ -391,6 +391,12 @@ if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-audio-1.0 gstreame
       $THD_CF -o "$WORK/test-truehdmat-caps" "$HERE/test-truehdmat-caps.c" "$WORK/lgroute.o" \
       "$HERE/../lgroute-control.c" $PKG -lm -ldl
   G_DEBUG=fatal-warnings "$WORK/test-truehdmat-caps"
+  echo "=== 13c. dtsdec decodes plain DTS on webOS 26 instead of sending it ==="
+  # shellcheck disable=SC2086
+  $CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare -Wno-deprecated-declarations \
+      $THD_CF -o "$WORK/test-dtsdec-plain" "$HERE/test-dtsdec-plain.c" "$WORK/lgroute.o" \
+      "$HERE/../lgroute-control.c" $PKG -lm -ldl
+  "$WORK/test-dtsdec-plain"
 else
   echo "skip  Linux, GStreamer and FFmpeg development files required"
 fi
@@ -503,7 +509,12 @@ echo
 echo "=== 20. Dolby Vision profile 7 with its full enhancement layer: dovifelparse (Linux, GStreamer with h265parse) ==="
 # The clips are pictures of moving boxes with metadata of our own, one with a full and one with a minimal enhancement layer.
 if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-app-1.0 2>/dev/null; then
-  for FEL_CF in "-O2" "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined" "-O2 -DDOVIFEL_WEBOS26=1"; do
+  printf 'old decoder' > "$WORK/vdec-old.bin"
+  head -c 9000 /dev/zero > "$WORK/vdec-new.bin"
+  printf 'vx_codec WAR' >> "$WORK/vdec-new.bin"
+  for FEL_CF in "-O2" "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined" "-O2 -DDOVIFEL_WEBOS26=1" \
+      "-O2 -DDECODER_NEW=0 -DDOVIFEL_DECODERS=\"$WORK/vdec-old.bin\",\"$WORK/vdec-new.bin\"" \
+      "-O2 -DDECODER_NEW=1 -DDOVIFEL_DECODERS=\"$WORK/none\",\"$WORK/vdec-new.bin\""; do
     # shellcheck disable=SC2086
     $CC -std=gnu11 $FEL_CF -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
         -DVERSION='"test"' -DPACKAGE='"test"' -DGST_PACKAGE_NAME='"test"' -DGST_PACKAGE_ORIGIN='"test"' \

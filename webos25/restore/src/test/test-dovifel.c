@@ -365,6 +365,10 @@ main (int argc, char **argv)
     return 2;
   gst_init (NULL, NULL);
   plugin_init (NULL);
+#ifdef DECODER_NEW               /* the form follows the TV's decoder, not its webOS version */
+  CHECK (dovifel_decoder_is_new () == DECODER_NEW && dovifel_webos26 () == DECODER_NEW,
+      "the TV has the %s decoder", DECODER_NEW ? "new" : "old");
+#endif
   film = film_load (argv[1]);
   refused = film_load (argv[2]);
   g_print ("     %u and %u film frames\n", film->len, refused->len);
