@@ -1,7 +1,7 @@
 ===================================================================
  TrueHD gst-libav bundle for LG C5 / webOS 25 — BUILD REPORT
 ===================================================================
-Generated:  Tue Sep  1 06:46:21 UTC 2026
+Generated:  Wed Dec 23 21:16:20 UTC 2026
 Build host: debian:11-slim (bullseye, glibc 2.31), --platform linux/arm64
 Toolchain:  arm-linux-gnueabi-gcc (Debian 10.2.1-6) 10.2.1 20210110 (soft-float EABI5)
 ffmpeg:     n4.4.4 — full stock LG decoder set (aac/ac3/eac3/alac/amrnb/amrwb/flac/mp3/
@@ -19,77 +19,77 @@ glibc rule: every symbol version must be <= GLIBC_2.35
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.7  [OK <=2.35]
   NEEDED:   [libavfilter.so.7] [libavformat.so.58] [libavcodec.so.58] [libavutil.so.56] [libgstreamer-1.0.so.0] [libgobject-2.0.so.0] [libglib-2.0.so.0] [libgstbase-1.0.so.0] [libgstvideo-1.0.so.0] [libgstaudio-1.0.so.0] [libgstpbutils-1.0.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libavcodec.so.58 ----
   file:     symbolic link to libavcodec.so.58.134.100
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.29  [OK <=2.35]
   NEEDED:   [libavutil.so.56] [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libavcodec.so.58.134.100 ----
   file:     ELF 32-bit LSB shared object, ARM, EABI5 version 1 (SYSV), dynamically linked
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.29  [OK <=2.35]
   NEEDED:   [libavutil.so.56] [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libavfilter.so.7 ----
   file:     symbolic link to libavfilter.so.7.110.100
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.4  [OK <=2.35]
   NEEDED:   [libavutil.so.56] [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libavfilter.so.7.110.100 ----
   file:     ELF 32-bit LSB shared object, ARM, EABI5 version 1 (SYSV), dynamically linked
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.4  [OK <=2.35]
   NEEDED:   [libavutil.so.56] [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libavformat.so.58 ----
   file:     symbolic link to libavformat.so.58.76.100
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.7  [OK <=2.35]
   NEEDED:   [libavcodec.so.58] [libavutil.so.56] [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libavformat.so.58.76.100 ----
   file:     ELF 32-bit LSB shared object, ARM, EABI5 version 1 (SYSV), dynamically linked
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.7  [OK <=2.35]
   NEEDED:   [libavcodec.so.58] [libavutil.so.56] [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libavutil.so.56 ----
   file:     symbolic link to libavutil.so.56.70.100
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.29  [OK <=2.35]
   NEEDED:   [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libavutil.so.56.70.100 ----
   file:     ELF 32-bit LSB shared object, ARM, EABI5 version 1 (SYSV), dynamically linked
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.29  [OK <=2.35]
   NEEDED:   [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libswresample.so.3 ----
   file:     symbolic link to libswresample.so.3.9.100
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.29  [OK <=2.35]
   NEEDED:   [libavutil.so.56] [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ---- libswresample.so.3.9.100 ----
   file:     ELF 32-bit LSB shared object, ARM, EABI5 version 1 (SYSV), dynamically linked
   e_flags:  05000200  [OK EABI5 soft-float]
   maxGLIBC: GLIBC_2.29  [OK <=2.35]
   NEEDED:   [libavutil.so.56] [libm.so.6] [libpthread.so.0] [libc.so.6] 
-  RPATH:    [/var/lib/webosbrew/truehd/libs]
+  RPATH:    [/run/dts25/home/truehd/libs]
 
 ===================== TRUEHD / MLP DECODER CHECK =====================
 TrueHD+MLP decoder lives in libavcodec; gst-libav registers avdec_truehd at
@@ -105,26 +105,26 @@ static string — so we verify the decoder in libavcodec + the decode API in the
   libavcodec. Codec-locality itself is guaranteed EARLIER, by the pre-apply
   assertion that the patch names no file but libavcodec/mlpdec.c — that is
   the load-bearing check, and it does fail on an out-of-scope file.
-  config path present:  yes (/var/lib/webosbrew/truehd/gain.conf)
+  config path present:  yes (/run/dts25/home/truehd/gain.conf)
   exported symbols:     none [smoke test OK]
 
 ===================== BUNDLE CONTENTS + SIZE =====================
         24  /out/libavcodec.so
         24  /out/libavcodec.so.58
-   3244116  /out/libavcodec.so.58.134.100
+   3244112  /out/libavcodec.so.58.134.100
         24  /out/libavfilter.so
         24  /out/libavfilter.so.7
     103944  /out/libavfilter.so.7.110.100
         24  /out/libavformat.so
         24  /out/libavformat.so.58
-    214212  /out/libavformat.so.58.76.100
+    214208  /out/libavformat.so.58.76.100
         22  /out/libavutil.so
         22  /out/libavutil.so.56
-    620320  /out/libavutil.so.56.70.100
-    242960  /out/libgstlibav.so
+    620316  /out/libavutil.so.56.70.100
+    242956  /out/libgstlibav.so
         24  /out/libswresample.so
         24  /out/libswresample.so.3
-     93196  /out/libswresample.so.3.9.100
+     93192  /out/libswresample.so.3.9.100
   TOTAL: 4.4M
 
 OVERALL: PASS — all ELF objects ARM EABI5 soft-float (05000200), max GLIBC <=2.35, TrueHD decoder present, plugin links libavcodec decode API.

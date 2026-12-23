@@ -8,7 +8,7 @@
  * (5f 54 03), LG picks DTS:X itself (2,11,0,0,0). Measured on a C4, 33.31.68
  * (issue #51).
  *
- * While /run/dts25/home/dts25/earc-mat exists it also sets the MAT bit on
+ * While a file named earc-mat lies beside this library it also sets the MAT bit on
  * the TrueHD SAD. A Samsung Q700A lists TrueHD as 67 7f 00 (TrueHD only), and on
  * Pass Through LG copies that to the HDMI inputs, where an Xbox then refuses
  * Dolby Atmos. On Auto the inputs get LG's own 67 04 07 and the Xbox offers it
@@ -138,6 +138,22 @@ report (int found, const unsigned char *sad, const unsigned char *mat)
   pthread_mutex_unlock (&lock);
 }
 
+/* Beside this library, not under /run/dts25/home: arccontroller reads the receiver's data
+ * at boot before the boot script has made that link. */
+static int
+mat_wanted (void)
+{
+  Dl_info me;
+  char path[512];
+  if (!dladdr (said, &me) || !me.dli_fname)
+    return 0;
+  const char *slash = strrchr (me.dli_fname, '/');
+  if (!slash)
+    return 0;
+  int n = snprintf (path, sizeof path, "%.*s/" EARCDTSX_MAT_FLAG, (int) (slash - me.dli_fname), me.dli_fname);
+  return n > 0 && (size_t) n < sizeof path && access (path, F_OK) == 0;
+}
+
 int
 ioctl (int fd, unsigned long request, ...)
 {
@@ -155,7 +171,7 @@ ioctl (int fd, unsigned long request, ...)
     if (x->id != EARCDTSX_CTRL || !x->ptr || x->size < EARCDTSX_CDS_OFFSET + 2)
       continue;
     unsigned char sad[3], mat[3] = {0};
-    int want_mat = access (EARCDTSX_MAT_FLAG, F_OK) == 0;
+    int want_mat = mat_wanted ();
     int found = earcdtsx_patch ((unsigned char *) x->ptr + EARCDTSX_CDS_OFFSET,
         x->size - EARCDTSX_CDS_OFFSET, sad, want_mat ? mat : NULL);
     report (found, sad, want_mat ? mat : NULL);

@@ -6,8 +6,8 @@
 /* arccontroller runs as root, so the verdict goes under root-only /run. */
 #define EARCDTSX_DIR "/run/dts25"
 #define EARCDTSX_STATE EARCDTSX_DIR "/earcdtsx"
-/* While this exists, the TrueHD SAD gets the MAT bit too. */
-#define EARCDTSX_MAT_FLAG "/run/dts25/home/dts25/earc-mat"
+/* While this file lies beside the library, the TrueHD SAD gets the MAT bit too. */
+#define EARCDTSX_MAT_FLAG "earc-mat"
 
 /* LG's control for the receiver's eARC capability data, read with
  * VIDIOC_G_EXT_CTRLS: a 268-byte struct whose 256-byte CDS starts at byte 8. */

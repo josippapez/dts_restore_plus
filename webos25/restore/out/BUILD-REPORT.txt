@@ -73,7 +73,7 @@ lgroute-control
                 Outputtype" ALSA controls; it never writes them
   size        : 13276 bytes
   md5         : 4317a8b102cbb15615c5e373215289e9
-  sha256      : e06579deb5f38eb9ebbd1f7a1d61995c0550ffd592c8fc30681a483e2ec1d3be
+  sha256      : ce3acfc3810c782d48454c939a11200835cfeab8367439a3e65164c36666ff36
 
 switch-out/libgstadecswitch.so (built by build-switch.sh)
   sha256      : 1e0f3bb10ccba94247e7bfd8bd2883758844196ed63ebf45b92910758bffbff9
@@ -409,7 +409,7 @@ Seen as a crash in about 1 of 110 runs of a stress loop of test-adecswitch-fallb
 E-AC-3 with 3 skips, no crash. Only switch-out/libgstadecswitch.so changes.
   switch-out/libgstadecswitch.so
     size        : 39000 bytes
-    sha256      : 87cecf313946640569709f6adebe61e908aa0e96e3b8690ee1e33e22ae55bd37
+    sha256      : c37e46c442218fbe03ee406278cd7c804859bf14bee5a6d0e4ac87915fa609b1
     max GLIBC   : GLIBC_2.34
     NEEDED      : libgstreamer-1.0.so.0 libgobject-2.0.so.0 libglib-2.0.so.0 libc.so.6
     e_flags     : 0x05000200   [EABI5 soft-float]
@@ -422,7 +422,7 @@ own kernel takes DTS-HD keep native ES. Host tests only: NOT
 verified on a receiver. Pending: resuming onto a saved track on a C2 with native ES.
   out/libgstdtsdec.so
     size        : 3473192 bytes
-    sha256      : 4f67b42d1f967612b1023a21f595f91ff999529d4bc351fe5e528ccc181c0621
+    sha256      : c98f026b6acd3de2d0a3f7a06c5c25a10692742b9eddeeea38a03d043025130e
     max GLIBC   : GLIBC_2.35
     NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
                   libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libc.so.6
@@ -430,7 +430,7 @@ verified on a receiver. Pending: resuming onto a saved track on a C2 with native
 
 The same out build decodes plain DTS on webOS 26 (GStreamer newer than
 1.24.0) instead of sending the core, which is loud noise there (issue #75), unless
-/var/lib/webosbrew/dts25/try-plain-dts exists. That includes the fallback when the DTS-HD
+/run/dts25/home/dts25/try-plain-dts exists. That includes the fallback when the DTS-HD
 route does not arm. Nothing changes on GStreamer 1.24.0. The host test (test-dtsdec-plain.c)
 covers both versions. 4.4-out/libgstdtsdec.so was rebuilt from the same source without this
 check: only the source line numbers in its log calls differ. Not run on a TV yet.

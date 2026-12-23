@@ -313,7 +313,7 @@ hash and verifies all eleven parser factories at the bind-mounted path.
 It retries the registry scan with the stock parser only if that factory
 check fails and the replacement is detached.
 
-  sha256   : 8d0c0f9e871120cf95be23f50a06d210db816c400e9dd02cdcb24ac990539096
+  sha256   : 7278c6fa31ea6c2503dafbf1c92d6bf7a73d57d2f7904ebe7707fede6487547e
   size     : 286524 bytes
   ABI      : ARM EABI5 soft-float, e_flags 0x05000200, maximum GLIBC 2.4
   NEEDED   : GStreamer and GLib libraries, libdl.so.2, libc.so.6
@@ -335,7 +335,7 @@ tests also cover Annex B padding, shared memory, metadata and stream reset
 after a failure.
 
 Full-frame Dolby Vision opt-in (issue #89): with
-/var/lib/webosbrew/dts25/dv-l5-full present when a stream starts, every L5
+/run/dts25/home/dts25/dv-l5-full present when a stream starts, every L5
 active area is written as the full frame and profile 8 goes through the same
 reader and writer. Without it nothing changes for any profile. The earlier
 parser of this section had SHA-256
@@ -452,7 +452,7 @@ old and new builds. The installed boot script wrote the marker on this TV.
 
 Dolby Vision MKVs as HDR10, opt-in (issue #104)
 -----------------------------------------------
-matroska-demux.c: while /var/lib/webosbrew/dts25/dv-hdr10 exists when a track
+matroska-demux.c: while /run/dts25/home/dts25/dv-hdr10 exists when a track
 is set up (More settings > Play Dolby Vision MKVs as HDR10), a profile 8 track
 with compatibility id 1 or a profile 7 track with id 6 gets no dolby-vision
 and dolby-vision-profile caps fields, so LG's pipeline plays its HDR10 base
@@ -460,7 +460,7 @@ layer, the way stock plays profile 7. The check sits after LG's own checks of
 the configuration record. Profile 5 (id 0), 8.2 and 8.4 keep Dolby Vision.
 Without the marker nothing changes. MKV only.
 
-  libgstmatroska.so    sha256 4aff2a1865a20df23926759cd668fd1df808d01eeb0b96a1a6758b78f8fb2d2b  404677 bytes
+  libgstmatroska.so    sha256 400c8bf5501aec0cebed1f8556146295a2ab96d5ccb17a57ca3909922424e0d6  404677 bytes
                        (was 38c2b3907e89a3bc16ef434b4060ab517de39e1ce40b6c4f0e99a5fc4f798974)
 
 The same build reproduced the other four demux-out binaries byte for byte, and
