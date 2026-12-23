@@ -5,6 +5,7 @@
 var W25_COMPAT_SH = require("./boot-script").W25_COMPAT_SH;
 var c2Config = require("./c2-shell").c2Config;
 var c2InspectorLines = require("./c2-shell").c2InspectorLines;
+var OLD_HOME = require("./constants").OLD_HOME;
 var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var PAYLOAD_W25_DMX = require("./constants").PAYLOAD_W25_DMX;
 var PAYLOAD_W25_THD = require("./constants").PAYLOAD_W25_THD;
@@ -305,6 +306,8 @@ var DETECT_PROBE = [
   "echo \"HOOK_GATE_VERSION=$HOOK_VER\"",
   "echo \"HOOK_SCRIPT_MD5=$HOOK_MD5\"",
   "if [ -e \"$HOOK\" ]; then echo \"HOOK_LINKED=1\"; else echo \"HOOK_LINKED=0\"; fi",
+  // Set up by a release that kept its files outside the app's folder; a CLI install stays there.
+  "if [ \"$W25_HOME\" = " + OLD_HOME + " ] && [ -e \"$HOOK\" ] && [ ! -f \"$W25_HOME/dts25/.cli-install\" ]; then echo \"HOOK_OLD_PLACE=1\"; else echo \"HOOK_OLD_PLACE=0\"; fi",
   "echo \"CFG_BOUND=$B_CFG\"",
   "echo \"CFG_MD5=$S_CFG\"",
   "echo \"GC_BOUND=$B_GC\"",
@@ -317,7 +320,7 @@ var DETECT_PROBE = [
   "# keeps running the .so it was last enabled with. PROBE 7 catches that for the",
   "# boot SCRIPT (via its version stamp); this catches it for the BINARIES, which",
   "# carry no version stamp at all -- hence md5. Both sides are on this TV (the",
-  "# bundle under the app dir, the staged copy under /var/lib/webosbrew), so the",
+  "# bundle under the app dir, the staged copy under $W25_HOME), so the",
   "# comparison is a local md5 of two files: no hash has to be embedded in the app.",
   "#",
   "# Read-only by construction: it measures and reports. It deliberately does NOT",
@@ -483,6 +486,12 @@ function hookStaleness(profile, kv, expectedMd5) {
     out.hookStale = true;
     out.hookStaleReason = "The installed boot script enforces gate version " + hookVer +
       ", but this app build ships gate version " + appVer + ". Enable to refresh it.";
+    return out;
+  }
+  // A switch writes this build's boot script, also in the old place.
+  if (kv.HOOK_OLD_PLACE === "1") {
+    out.hookStale = true;
+    out.hookStaleReason = "Its files are still outside the app's folder, so they would stay on the TV after the app is removed. Enable to move them.";
     return out;
   }
   if (expectedMd5 && kv.HOOK_SCRIPT_MD5 && kv.HOOK_SCRIPT_MD5 !== expectedMd5) {

@@ -6,14 +6,16 @@ var W25_COMPAT_SH = require("./boot-script").W25_COMPAT_SH;
 var w25InitScriptBody = require("./boot-script").w25InitScriptBody;
 var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
 var LOG = require("./constants").LOG;
+var NEW_HOME = require("./constants").NEW_HOME;
+var OLD_HOME = require("./constants").OLD_HOME;
 var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var PAYLOAD_W25_DMX = require("./constants").PAYLOAD_W25_DMX;
 var PAYLOAD_W25_KMOD = require("./constants").PAYLOAD_W25_KMOD;
 var PAYLOAD_W25_THD = require("./constants").PAYLOAD_W25_THD;
+var DTSX_LIB = require("./constants").DTSX_LIB;
 var W25_CAP_AWK = require("./constants").W25_CAP_AWK;
 var W25_CFG_LIVE = require("./constants").W25_CFG_LIVE;
 var W25_CFG_OVR = require("./constants").W25_CFG_OVR;
-var W25_CLI_MARKER = require("./constants").W25_CLI_MARKER;
 var W25_DEST = require("./constants").W25_DEST;
 var W25_DMX_DEST = require("./constants").W25_DMX_DEST;
 var W25_GC_AWK = require("./constants").W25_GC_AWK;
@@ -22,7 +24,6 @@ var W25_GC_OVR = require("./constants").W25_GC_OVR;
 var W25_HOOK = require("./constants").W25_HOOK;
 var W25_INIT_SCRIPT = require("./constants").W25_INIT_SCRIPT;
 var W25_KMOD_DEST = require("./constants").W25_KMOD_DEST;
-var W25_REG_TMP = require("./constants").W25_REG_TMP;
 var W25_STOCK_FP = require("./constants").W25_STOCK_FP;
 var W25_THD_DEST = require("./constants").W25_THD_DEST;
 var W25_THD_LIBS = require("./constants").W25_THD_LIBS;
@@ -51,6 +52,11 @@ function w25ExpectedInitMd5() {
   return _expectedInitMd5;
 }
 
+/** The folders of one install, for rm. fel25 only exists while Full Dolby Vision is on. */
+function homeDirs(home) {
+  return ["dts25", "truehd", "demux25", "fel25"].map(function (d) { return '"' + home + "/" + d + '"'; }).join(" ");
+}
+
 /** enable (webOS 25): stage BOTH payloads, generate BOTH /etc overrides by
  *  editing the TV's own live files, install the canonical init script, run its
  *  read-only compatibility preflight, and only then link the boot hook, apply
@@ -60,14 +66,18 @@ function w25ExpectedInitMd5() {
  *  (checked with `=== true` in runMechanism). It never reaches the shell: it
  *  picks one of exactly two author-constant lines, FORCE=1 or FORCE=0. Nothing
  *  is bound and the boot hook is not linked until the gate passes, so a refusal
- *  never APPLIES anything -- the staged files under /var/lib/webosbrew are inert
- *  without the bind-mounts, and are kept on purpose so stock.fp stays available
- *  as the drift baseline (Uninstall removes them).
+ *  never APPLIES anything -- the staged files are inert without the bind-mounts, and
+ *  are kept on purpose so stock.fp stays available as the drift baseline (Uninstall
+ *  removes them).
  *
  *  It is not a no-op on a TV that was already enabled, though: step 3 has already
- *  detached the binds and our `cp -f` registry would still be live. Both refusal
- *  branches therefore stand the TV down and report STOOD_DOWN, so the outcome is
- *  "reverted to stock", not "half-way". */
+ *  detached the binds. Both refusal branches therefore stand the TV down and report
+ *  STOOD_DOWN, so the outcome is "reverted to stock", not "half-way".
+ *
+ *  Everything goes into the app's own folder (NEW_HOME). When the live install is
+ *  elsewhere, from a release up to 2.113 or from install.sh, this moves it: the settings
+ *  are copied first, and the old folders go only after the new apply worked. Any other
+ *  way out runs w25_move_back, which deletes the copy and runs the old install again. */
 function w25Enable(force) {
   // Gzipped: the luna hub drops any message over 128 KiB, and the reply is just
   // "Message not processed". With the boot script as plain base64 this whole
@@ -88,28 +98,46 @@ function w25Enable(force) {
     (force ? "FORCE=1" : "FORCE=0"),
     'log "=== enable (webos25 DTS+TrueHD) start ==="',
     'log "app base: $APPBASE"',
-    'log "force: $FORCE"'
+    'log "force: $FORCE"',
+    'OLD_HOME=$W25_HOME; export W25_HOME="' + NEW_HOME + '"',
+    'MOVING=0; [ "$OLD_HOME" = "$W25_HOME" ] || [ ! -d "$OLD_HOME/dts25" ] || MOVING=1'
   ].concat(W25_COMPAT_SH, [
-    // Refusing after step 3 already detached the binds leaves the `cp -f` registry
-    // as the only thing still applied, so put the TV fully back on stock and say
-    // which of the two happened.
+    'if w25_reg_is_ours; then WAS_OURS=1; else WAS_OURS=0; fi',
     'w25_refuse_stand_down() {',
-    '  if w25_reg_is_ours; then WAS_OURS=1; else WAS_OURS=0; fi',
     '  w25_stand_down',
     '  log "refusal stand-down (a registry of ours was live: $WAS_OURS)"',
     '  echo "STOOD_DOWN=$WAS_OURS"',
     '}',
+    'w25_move_back() {',
+    '  [ "$MOVING" = 1 ] || return 0',
+    '  rm -rf ' + homeDirs(NEW_HOME),
+    // A boot script up to 2.113 doesn't set this link.
+    '  rm -f /run/dts25/home',
+    '  [ -n "$OLD_HOOK" ] || return 0',
+    '  ln -sfn "$OLD_HOOK" "$HOOK"',
+    '  BACK=$(W25_HOME="$OLD_HOME" W25_REFRESH_MEDIA=1 W25_NO_APPDTS=1 sh "$OLD_HOOK" 2>/dev/null)',
+    '  log "back to the install in $OLD_HOME: $(printf "%s" "$BACK" | tr "\\n" " ")"',
+    '  case $BACK in *APPLIED=*) echo RESTORED=1 ;; esac',
+    '}',
+    'if [ "$MOVING" = 1 ]; then',
+    '  log "moving the install in $OLD_HOME to $W25_HOME"',
+    '  OLD_HOOK=$(readlink "$HOOK" 2>/dev/null)',
+    '  trap w25_move_back EXIT',
+    '  rm -rf ' + homeDirs(NEW_HOME),
+    'fi',
+    'mkdir -p "' + W25_DEST + '" || { echo "ERROR=The folder ' + W25_DEST + ' could not be created."; exit 1; }',
+    // 0. The canonical boot script (gzip + base64 heredoc), which copies the settings of
+    //    an install that moves before anything else goes in.
+    'base64 -d <<\'B64EOF\' | gzip -dc > "' + W25_INIT_SCRIPT + '"',
+    b64init,
+    "B64EOF",
+    'chmod 0755 "' + W25_INIT_SCRIPT + '" && log "wrote ' + W25_INIT_SCRIPT + '"',
+    'if [ "$MOVING" = 1 ]; then W25_TAKE_FROM="$OLD_HOME" sh "' + W25_INIT_SCRIPT + '" || exit 1; fi',
+    // The library of the DTS:X switch, which is on when it is there.
+    'if [ -f "$OLD_HOME/dts25/libearcdtsx.so" ]; then replace_file "' + PAYLOAD_W25 + '/libearcdtsx.so" "' + DTSX_LIB + '" && log "installed libearcdtsx.so" || log "WARN: copy libearcdtsx.so failed"; fi',
     // 1. Stage the DTS payload. dtsdec links its decoder statically, so nothing
     //    goes into dts25/libs/; a libdca.so.0 an older build left there is inert
     //    and goes with the rest of dts25/ on Uninstall. Mirrors install.sh step 1.
-    'mkdir -p "' + W25_DEST + '" || { log "FATAL: cannot create ' + W25_DEST + '"; exit 0; }',
-    // Claim ownership: the app is managing this install from now on. A leftover
-    // .cli-install from an earlier SSH install would otherwise disable self-heal
-    // forever for a user who has since switched to the app -- removing the app
-    // would leave the system-wide overrides in place with nothing to manage them,
-    // which is the exact hazard the self-heal exists for. install.sh writes the
-    // marker back if the user returns to the CLI.
-    'if [ -f "' + W25_CLI_MARKER + '" ]; then rm -f "' + W25_CLI_MARKER + '" && log "took ownership from a previous CLI install (removed ' + W25_CLI_MARKER + ')"; fi',
     'if [ -f "' + PAYLOAD_W25 + '/libgstdtsdec.so" ]; then',
     '  replace_file "' + PAYLOAD_W25 + '/libgstdtsdec.so" "' + W25_DEST + '/libgstdtsdec.so" && log "installed libgstdtsdec.so" || log "WARN: copy libgstdtsdec.so failed"',
     'else log "WARN: ' + PAYLOAD_W25 + '/libgstdtsdec.so not found (populate payload before packaging)"; fi',
@@ -133,7 +161,7 @@ function w25Enable(force) {
     '  if [ -f "' + PAYLOAD_W25_KMOD + '/$f" ]; then replace_file "' + PAYLOAD_W25_KMOD + '/$f" "' + W25_KMOD_DEST + '/$f" && log "installed $f" || log "WARN: copy $f failed"; else log "note: ' + PAYLOAD_W25_KMOD + '/$f absent; DTS-HD passthrough unavailable"; fi',
     'done',
     // 2. Stage the TrueHD payload (preserve the .so version symlinks).
-    'mkdir -p "' + W25_THD_LIBS + '" || { log "FATAL: cannot create ' + W25_THD_LIBS + '"; exit 0; }',
+    'mkdir -p "' + W25_THD_LIBS + '" || { echo "ERROR=The folder ' + W25_THD_LIBS + ' could not be created."; exit 1; }',
     'if [ -f "' + PAYLOAD_W25_THD + '/libgstlibav.so" ]; then',
     '  replace_file "' + PAYLOAD_W25_THD + '/libgstlibav.so" "' + W25_THD_DEST + '/libgstlibav.so" && log "installed libgstlibav.so" || log "WARN: copy libgstlibav.so failed"',
     'else log "WARN: ' + PAYLOAD_W25_THD + '/libgstlibav.so not found (populate payload before packaging)"; fi',
@@ -185,11 +213,6 @@ function w25Enable(force) {
     '  else awk -f /tmp/dts25_gc.awk "' + W25_GC_LIVE + '" > "' + W25_GC_OVR + '" && log "generated gstcool override (avdec_truehd/mlp=310, adecswitch=320 for playbin3 only)" || log "WARN: gstcool override failed"; fi',
     'else log "WARN: ' + W25_GC_LIVE + ' not present"; fi',
     'rm -f /tmp/dts25_cap.awk /tmp/dts25_gc.awk 2>/dev/null',
-    // 4. Write the canonical boot init script (gzip + base64 heredoc) + hook.
-    'base64 -d <<\'B64EOF\' | gzip -dc > "' + W25_INIT_SCRIPT + '"',
-    b64init,
-    "B64EOF",
-    'chmod 0755 "' + W25_INIT_SCRIPT + '" && log "wrote ' + W25_INIT_SCRIPT + '"',
     // 4b. Compatibility preflight, READ-ONLY. Ask the script we just installed to
     //     run its own gate (W25_CHECK=1): fingerprint the three stock plugins we
     //     shadow, match them against the verified-sets table, and confirm every
@@ -240,7 +263,7 @@ function w25Enable(force) {
     //    gate, records the pristine fingerprints in stock.fp, binds, and commits
     //    the registry only if all five elements survive -- so it can still refuse
     //    here, on the post-bind pipeline proof, after standing itself down.
-    'APPLY=$(W25_REFRESH_MEDIA=1 W25_NO_APPDTS=1 FORCE="$FORCE" sh "' + W25_INIT_SCRIPT + '" 2>/dev/null)',
+    'APPLY=$(W25_NO_APPDTS=1 FORCE="$FORCE" sh "' + W25_INIT_SCRIPT + '" 2>/dev/null)',
     'log "apply: $(printf "%s" "$APPLY" | tr "\\n" " ")"',
     'case "$APPLY" in',
     '  *ERROR=*) printf "%s\\n" "$APPLY"; exit 1 ;;',
@@ -248,7 +271,12 @@ function w25Enable(force) {
     '    printf "%s\\n" "$APPLY" | grep -e "^REFUSED=" -e "^REASON=" -e "^WARN_UNMOUNT="',
     '    log "=== enable (webos25 DTS+TrueHD) refused on apply ==="',
     '    exit 0 ;;',
+    '  *APPLIED=*) ;;',
+    '  *) echo "ERROR=The boot script did not finish. Restart the TV, then try again."; exit 1 ;;',
     'esac',
+    // 6. What an older release or install.sh left outside the app's folder.
+    'MOVING=0',
+    'rm -rf ' + homeDirs(OLD_HOME),
     'log "=== enable (webos25 DTS+TrueHD) done ==="',
     'echo "VERDICT=$GATE_VERDICT"',
     'echo "LABEL=$GATE_LABEL"',
@@ -276,28 +304,23 @@ function w25DisableSteps() {
   ].concat(W25_COMPAT_SH, [
     'w25_pt_stop_soft',
     'w25_kmod_stop_soft',
+    'w25_guard_stop',
     'if [ -L "' + W25_HOOK + '" ] || [ -e "' + W25_HOOK + '" ]; then rm -f "' + W25_HOOK + '" && log "removed boot hook"; else log "boot hook not present"; fi',
     // Prints WARN_UNMOUNT=<targets> and returns non-zero if a target survived even
     // a lazy detach, i.e. the revert did not actually happen. Surfaced to the
     // caller below rather than swallowed.
     'w25_drop_binds',
-    // The registry is written with `cp -f` (persistent), NOT bind-mounted -- so a
-    // umount can never revert it (that was the bug: disable/uninstall left a stale
-    // registry referencing our removed /var/lib/webosbrew libs, which breaks
-    // media-pipeline app audio like Spotify until a valid registry is regenerated;
-    // root-caused on a real C5, 2026-07-23). The binds are gone by now, so this
-    // regenerates a clean STOCK catalog from the pristine on-disk plugins.
+    // Our registry goes with its bind. Releases up to 2.113 copied it over LG's instead,
+    // and one that names removed plugins breaks other apps' audio (a real C5, 2026-07-23),
+    // so that one is rebuilt from LG's own plugins.
     //
-    // Its RESULT is captured, not discarded: uninstall must not delete the plugins
-    // the live registry still names if this failed, and a Disable whose regen
-    // failed must not report clean either -- our dtsdec would stay registered AND
-    // loadable, so DTS would keep working after a "successful" Disable.
-    'if w25_stock_registry; then REG_REVERTED=1; else REG_REVERTED=0; fi',
+    // The RESULT is captured, not discarded: uninstall must not delete plugins that are
+    // still bound or registered, and Disable must not report a clean revert then either.
+    'if { ! w25_plugin_binds_present && ! w25_reg_is_ours; } || w25_stock_registry; then REG_REVERTED=1; else REG_REVERTED=0; fi',
     'echo "REG_REVERTED=$REG_REVERTED"',
     // Full Dolby Vision's copy goes once no registry names it. The choice stays.
     'rm -f "$FEL_LIVE"',
     '[ "$REG_REVERTED" != 1 ] || w25_fel_drop',
-    'rm -f "' + W25_REG_TMP + '" 2>/dev/null',
     'if killall starfish-media-pipeline 2>>"$LOG"; then log "restarted media pipeline"; else log "note: media pipeline not running"; fi',
     // Show DTS tracks in apps: with the TV unable to decode DTS, apps must not keep
     // being offered DTS tracks. configd keeps the value as an override and applies
@@ -331,8 +354,8 @@ function w25Disable() {
   ]).join("\n");
 }
 
-/** uninstall (webOS 25): disable + remove all three state dirs and the recorded
- *  stock fingerprints. stock.fp lives inside dts25 so the rm -rf already covers
+/** uninstall (webOS 25): disable + remove our folders, the app's and the old ones outside
+ *  it, and the recorded stock fingerprints. stock.fp lives inside dts25 so the rm -rf already covers
  *  it; removing it explicitly keeps the intent visible and still holds if that
  *  directory removal fails. Addressed by its own JS constant, never through the
  *  shell's $FP. */
@@ -347,9 +370,10 @@ function w25Uninstall() {
     // deferral instead of "OK".
     'if [ "$REG_REVERTED" = 1 ]; then',
     '  rm -f "' + W25_STOCK_FP + '" 2>/dev/null',
-    '  rm -rf "' + W25_DEST + '" "' + W25_THD_DEST + '" "' + W25_DMX_DEST + '" && echo "[dts25-uninstall] removed ' + W25_DEST + ' + ' + W25_THD_DEST + ' + ' + W25_DMX_DEST + '" >> "' + LOG + '" 2>&1',
+    '  rm -rf ' + homeDirs(NEW_HOME) + " " + homeDirs(OLD_HOME) + ' && log "removed our folders in ' + NEW_HOME + ' and ' + OLD_HOME + '"',
+    '  rm -f /run/dts25/home',
     'else',
-    '  log "DEFERRED: kept ' + W25_DEST + ', ' + W25_THD_DEST + ' and ' + W25_DMX_DEST + ' because LG registry rebuild failed"',
+    '  log "DEFERRED: kept our folders because LG registry rebuild failed"',
     '  echo "UNINSTALL_DEFERRED=1"',
     'fi',
     'echo OK',

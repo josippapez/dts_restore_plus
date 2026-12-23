@@ -21,11 +21,26 @@ var APPBASE_PRELUDE =
   'APPBASE=/media/developer/apps/usr/palm/applications/' + APP_ID + '; ' +
   '[ -d "$APPBASE" ] || APPBASE=/usr/palm/applications/' + APP_ID;
 var APP_INSTALL  = "$APPBASE";
+/* What the app stages on the TV and its state live in the app's own folder, so removing the
+ * app removes them. $W25_HOME holds dts25/, truehd/, demux25/ and fel25/. It is still the
+ * old /var/lib/webosbrew after an update until Apply moves it, and always for install.sh.
+ * rootExec puts this before every command. */
+var OLD_HOME = "/var/lib/webosbrew";
+var NEW_HOME = "$APPBASE/installed";
+var HOME_PRELUDE = [
+  APPBASE_PRELUDE,
+  'W25_HOME=$(readlink /var/lib/webosbrew/init.d/restore_dts25 2>/dev/null)',
+  'case $W25_HOME in',
+  '  */dts25/init_dts25.sh) W25_HOME=${W25_HOME%/dts25/init_dts25.sh} ;;',
+  '  *) W25_HOME=' + NEW_HOME + '; [ -d "$W25_HOME/dts25" ] || [ ! -d ' + OLD_HOME + '/dts25 ] || W25_HOME=' + OLD_HOME + ' ;;',
+  'esac',
+  'export W25_HOME'
+].join("\n");
 var PAYLOAD_W25     = APP_INSTALL + "/payload/webos25";          // libgstdtsdec.so + libgstadecswitch.so
 var PAYLOAD_W25_THD = APP_INSTALL + "/payload/webos25-truehd";   // libgstlibav.so + ffmpeg libs
 var PAYLOAD_W25_DMX = APP_INSTALL + "/payload/webos25-demux";    // patched isomp4 + mpegtsdemux + matroska
 var PAYLOAD_W25_KMOD = APP_INSTALL + "/payload/webos25-hdmi";    // earc_route-5.4.ko, earc_route-6.12.ko + their loader
-var W25_KMOD_DEST = "/var/lib/webosbrew/dts25/hdmi";
+var W25_KMOD_DEST = "$W25_HOME/dts25/hdmi";
 var PAYLOAD_CX      = APP_INSTALL + "/payload/cx";               // CX demuxer/libav .so set
 var PAYLOAD_C1      = APP_INSTALL + "/payload/c1";               // GStreamer 1.16 dtsdec (C1 only)
 var PAYLOAD_C2_51   = APP_INSTALL + "/payload/c2-51";             // GStreamer 1.18 dtsdec51 and truehddec51 (C2/G2/CS)
@@ -73,7 +88,7 @@ var PROFILE_B3  = "webos23-w23h-diagnostic";
  * webOS 25 unified DTS + TrueHD/MLP mechanism constants
  * (mirror webos25/install.sh + the canonical webos25/init_dts25.sh)
  * ===================================================================== */
-var W25_DEST        = "/var/lib/webosbrew/dts25";
+var W25_DEST        = "$W25_HOME/dts25";
 var W25_INIT_SCRIPT = W25_DEST + "/init_dts25.sh";
 /* DTS:X opt-in (issue #51): arccontroller preloads libearcdtsx.so through its own env
  * file, which sets the DTS:X bit on a receiver's DTS-HD SAD. Any profile, not only
@@ -83,7 +98,7 @@ var ARC_ENV    = "/var/systemd/system/env/arccontroller.env";
 var DTSX_STATE = "/run/dts25/earcdtsx";
 /* While this exists, the same hook also sets the MAT bit on the receiver's TrueHD SAD,
  * so an Xbox on an HDMI input offers Dolby Atmos on Pass Through (issue #104). Spelled
- * as EARCDTSX_MAT_FLAG in restore/src/earcdtsx.h. */
+ * as EARCDTSX_MAT_FLAG in restore/src/earcdtsx.h, which looks beside itself. */
 var EARC_MAT_FLAG = W25_DEST + "/earc-mat";
 /* State files the boot script owns. Spelled out here rather than reached for
  * through the shell variables W25_COMPAT_SH happens to define ($FP,
@@ -94,10 +109,9 @@ var W25_STOCK_FP    = W25_DEST + "/stock.fp";
 var W25_CLI_MARKER  = W25_DEST + "/.cli-install";
 var W25_HOOK        = "/var/lib/webosbrew/init.d/restore_dts25";
 var W25_REG_TARGET  = "/mnt/flash/data/gst_1_0_registry.arm.bin";
-var W25_REG_TMP     = "/tmp/gst_dts_reg.bin";
 /* TrueHD side: our gst-libav + ffmpeg libs, plus the two /etc config overrides
  * we generate by editing the TV's own live files and bind-mount over them. */
-var W25_THD_DEST    = "/var/lib/webosbrew/truehd";
+var W25_THD_DEST    = "$W25_HOME/truehd";
 var W25_THD_LIBS    = W25_THD_DEST + "/libs";
 var W25_CFG_LIVE    = "/etc/umediaserver/device_codec_capability_config.json";
 var W25_CFG_OVR     = W25_THD_DEST + "/codec_capability.json";
@@ -108,7 +122,7 @@ var W25_LGLIBAV     = "/usr/lib/gstreamer-1.0/libgstlibav.so";
  * so DTS works in mp4/ts/m2ts, not just MKV, and patched matroska so Dolby Vision
  * profile 7 MKVs play as DV. Staged then bind-mounted over LG's demuxers BEFORE
  * the registry regen (fully reversible). */
-var W25_DMX_DEST    = "/var/lib/webosbrew/demux25";
+var W25_DMX_DEST    = "$W25_HOME/demux25";
 var W25_ISO_LIVE    = "/usr/lib/gstreamer-1.0/libgstisomp4.so";
 var W25_TSD_LIVE    = "/usr/lib/gstreamer-1.0/libgstmpegtsdemux.so";
 var W25_MKV_LIVE    = "/usr/lib/gstreamer-1.0/libgstmatroska.so";
@@ -155,6 +169,9 @@ module.exports = {
   HBC_REBOOT: HBC_REBOOT,
   APP_ID: APP_ID,
   APPBASE_PRELUDE: APPBASE_PRELUDE,
+  HOME_PRELUDE: HOME_PRELUDE,
+  OLD_HOME: OLD_HOME,
+  NEW_HOME: NEW_HOME,
   PAYLOAD_W25: PAYLOAD_W25,
   PAYLOAD_W25_THD: PAYLOAD_W25_THD,
   PAYLOAD_W25_DMX: PAYLOAD_W25_DMX,
@@ -194,7 +211,6 @@ module.exports = {
   W25_CLI_MARKER: W25_CLI_MARKER,
   W25_HOOK: W25_HOOK,
   W25_REG_TARGET: W25_REG_TARGET,
-  W25_REG_TMP: W25_REG_TMP,
   W25_THD_DEST: W25_THD_DEST,
   W25_THD_LIBS: W25_THD_LIBS,
   W25_CFG_LIVE: W25_CFG_LIVE,

@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=18"
+echo "report_version=19"
 
 echo
 echo "--- loader / ABI ---"
@@ -141,7 +141,17 @@ echo "KERNEL_BUILD=$(uname -v 2>/dev/null || echo unknown)"
 echo
 echo "--- stock plugin hashes ---"
 G=/usr/lib/gstreamer-1.0
-FP=/var/lib/webosbrew/dts25/stock.fp
+# Where the installed files are: the app's own folder, or /var/lib/webosbrew for install.sh and
+# for an install from a release up to 2.113 that hasn't been applied again.
+APPBASE=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler
+[ -d "$APPBASE" ] || APPBASE=/usr/palm/applications/io.github.josippapez.dtsenabler
+H=$(readlink /var/lib/webosbrew/init.d/restore_dts25 2>/dev/null)
+case $H in
+  */dts25/init_dts25.sh) H=${H%/dts25/init_dts25.sh} ;;
+  *) H=$APPBASE/installed; [ -d "$H/dts25" ] || [ ! -d /var/lib/webosbrew/dts25 ] || H=/var/lib/webosbrew ;;
+esac
+D=$H/dts25
+FP=$D/stock.fp
 for f in libgstlibav libgstisomp4 libgstmatroska libgstmpegtsdemux; do
   if grep -q " $G/$f.so " /proc/mounts 2>/dev/null; then
     # A bind mount means this file is ours, so the stock hash comes from the
@@ -172,7 +182,11 @@ for h in /var/lib/webosbrew/init.d/restore_dts25 \
          /var/lib/webosbrew/init.d/restore_dts \
          /var/lib/webosbrew/init.d/restore_dts_c2; do
   [ -e "$h" ] && echo "hook_present=$h" || echo "hook_absent=$h"
+  [ -L "$h" ] && echo "hook_target=$(readlink "$h")"
 done
+echo "install_folder=$H"
+echo "folders=$(cd /var/lib/webosbrew && ls -d "$APPBASE"/installed/* dts25 truehd demux25 fel25 dts* 2>/dev/null | sort -u | tr '\n' ' ')"
+echo "running_folder=$(readlink /run/dts25/home 2>/dev/null || echo none)"
 echo "our_mounts=$(grep -c 'gstreamer-1.0\|gst_1_0_registry\|gstcool.conf\|device_codec_capability' /proc/self/mountinfo 2>/dev/null || echo 0)"
 # Mount point, source root and propagation: a CS on the C2 profile needed all three.
 # Each one repeats in every app sandbox (/var/palm/jail), so those are only counted.
@@ -224,15 +238,14 @@ echo "DTS_DISABLE_MECHANISM_GUESS=$MECH"
 
 
 # What is installed and switched on: issues kept needing a follow-up for these.
-A=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/appinfo.json
+A=$APPBASE/appinfo.json
 echo "app_version=$(sed -n 's/.*"version"[^"]*"\([^"]*\)".*/\1/p' "$A" 2>/dev/null | head -n1)"
-D=/var/lib/webosbrew/dts25
 echo "hook_gate_version=$(sed -n 's/^W25_GATE_VERSION=//p' "$D/init_dts25.sh" 2>/dev/null | head -n1)"
 for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
 # The file readers and the FEL plugin: a tester's own build looks like a release otherwise.
-for f in /var/lib/webosbrew/demux25/*.so /var/lib/webosbrew/dtsenabler/cx/fel/*.so /var/lib/webosbrew/dts_restore/fel/*.so; do
+for f in "$H"/demux25/*.so /var/lib/webosbrew/dtsenabler/cx/fel/*.so /var/lib/webosbrew/dts_restore/fel/*.so; do
   [ -f "$f" ] && { d=${f%/*}; echo "${d##*/}/${f##*/}.md5=$(hash_of md5 "$f")"; }
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
@@ -286,7 +299,7 @@ sound_output() {
 echo "sound_output=$(bounded sound_output)"
 echo "watcher_sound_output=$(cat /run/dts25/sound-output 2>/dev/null)"
 # Apps and HDMI inputs offer DTS only if this mentions dts (Show DTS tracks).
-# The live value: the app sets it with setConfigs, which is not saved to disk.
+# The live value. The app sets it at each boot and takes what configd saves off again.
 edid_type() {
   script -q -e -c "luna-send -n 1 luna://com.webos.service.config/getConfigs '{\"configNames\":[\"tv.model.edidType\"]}'" /dev/null </dev/null 2>/dev/null | sed -n 's/.*"tv.model.edidType":"\([^"]*\)".*/\1/p' | head -n1
 }
@@ -364,7 +377,8 @@ echo "C2_GATE_FAIL=$C2_GATE_FAIL"
 
 echo
 echo "--- app log (if the app has run) ---"
-L=/var/lib/webosbrew/dtsenabler/dtsenabler.log
+L=$APPBASE/installed/log/dtsenabler.log
+[ -f "$L" ] || L=/var/lib/webosbrew/dtsenabler/dtsenabler.log
 if [ -f "$L" ]; then
   # Status entries are long, so a plain tail pushed Enable's outcome out of the
   # report (#18). Show what each button press did, then the latest status.

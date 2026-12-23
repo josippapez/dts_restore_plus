@@ -12,6 +12,8 @@ var serviceLoader = require("./service-loader");
 
 var ROOT = path.resolve(__dirname, "..", "..", "..", "..");
 var SERVICE = serviceLoader.SERVICE;
+// What rootExec puts before every command.
+var HOME_PRELUDE = require("../lib/constants").HOME_PRELUDE;
 
 function loadService(mocks) {
   var handlers = {};
@@ -56,7 +58,8 @@ var service = loadService();
 var C = service.constants;
 
 function sh(script, env) {
-  var e = Object.assign({}, process.env, env || {});
+  // rootExec puts both before every command; a script that runs without a place gets one that is not there.
+  var e = Object.assign({}, process.env, {APPBASE: "/nonexistent/app", W25_HOME: "/nonexistent/app/installed"}, env || {});
   return spawnSync("sh", ["-c", script], {encoding: "utf8", env: e, timeout: 30000});
 }
 // The probe calls gst-inspect-1.0 when it is on PATH. A host GStreamer (Homebrew on a Mac)
@@ -200,4 +203,4 @@ function bindStack(r, bin, live) {
   };
 }
 
-module.exports = {bindStack, ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};
+module.exports = {HOME_PRELUDE: HOME_PRELUDE, bindStack, ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};

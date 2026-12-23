@@ -19,6 +19,7 @@
 #        - /mnt/flash/data/gst_1_0_registry.arm.bin
 #   2c. Regenerates a clean STOCK registry -- and this gates step 3.
 #   3. Removes dts25/stock.fp and /var/lib/webosbrew/{dts25,truehd,demux25,fel25},
+#      and the same folders the app keeps in its own folder (installed/),
 #      but ONLY if 2c succeeded. If the registry could not be rebuilt the staged
 #      files are kept on purpose (deleting plugins the live registry still names
 #      breaks other apps' audio) and the script says so loudly; re-run it.
@@ -46,7 +47,8 @@ DMX_MKV=/usr/lib/gstreamer-1.0/libgstmatroska.so
 DMX_PSD=/usr/lib/gstreamer-1.0/libgstmpegpsdemux.so
 DMX_PARSE=/usr/lib/gstreamer-1.0/libgstvideoparsersbad.so
 REG_TARGET=/mnt/flash/data/gst_1_0_registry.arm.bin
-REG_TMP=/tmp/gst_dts_reg.bin
+# Where the app keeps the same folders.
+APP_HOME=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/installed
 # The app-DTS opt-in bind (tv.model.edidType). Both it and configd's cache are
 # rebuilt at boot, so this is belt and braces -- it just avoids leaving the TV
 # claiming DTS on its inputs until the next power cycle.
@@ -69,7 +71,7 @@ log() { echo "[dts25-uninstall $(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG" 2>&1;
 # silently left the libav override applied -- i.e. it was not reversible at all.
 # Same semantics as w25_umount() in init_dts25.sh.
 w25_umount() {
-  grep -q " $1 " /proc/mounts 2>/dev/null || { log "no bind-mount present over $1"; return 0; }
+  grep -q " $(realpath "$1" 2>/dev/null || echo "$1") " /proc/mounts 2>/dev/null || { log "no bind-mount present over $1"; return 0; }
   if umount "$1" 2>>"$LOG"; then log "unmounted bind over $1 (reverted to LG original)"; return 0; fi
   if umount -l "$1" 2>>"$LOG"; then log "lazy-detached busy bind over $1 (a live mapping held it)"; return 0; fi
   log "WARN could not unmount $1, even lazily"
@@ -81,15 +83,19 @@ EDID_LEFT=
 
 STOP_SCRIPT=$(dirname "$0")/init_dts25.sh
 [ -f "$STOP_SCRIPT" ] || STOP_SCRIPT=$DTS_DEST/init_dts25.sh
+[ -f "$STOP_SCRIPT" ] || STOP_SCRIPT=$APP_HOME/dts25/init_dts25.sh
 STOP_VERSION=$(sed -n 's/^W25_GATE_VERSION=//p' "$STOP_SCRIPT" 2>/dev/null | head -n1)
 # W25_PT=stop exists since 35; an older script would run a full apply instead.
 if [ "${STOP_VERSION:-0}" -ge 35 ] 2>/dev/null; then
   W25_PT=stop sh "$STOP_SCRIPT" || log "WARN passthrough stop failed; continuing (a reboot clears /run/dts25)"
 fi
-rm -f /run/dts25/fel
+# The app's install watches for its own folder going away.
+GUARD=$(cat /run/dts25/guard.pid 2>/dev/null)
+if [ -n "$GUARD" ] && grep -q dts25 "/proc/$GUARD/cmdline" 2>/dev/null; then kill "$GUARD"; fi
+rm -f /run/dts25/fel /run/dts25/guard.pid
 # The app's Try anyway on an untested LG sink, or on plain DTS on webOS 26, must not
 # outlive Remove, even when step 3 keeps $DTS_DEST.
-rm -f "$DTS_DEST/try-untested-sink" "$DTS_DEST/try-plain-dts"
+rm -f "$DTS_DEST/try-untested-sink" "$DTS_DEST/try-plain-dts" "$APP_HOME/dts25/try-untested-sink" "$APP_HOME/dts25/try-plain-dts"
 
 # --- 1. Remove boot hook ---------------------------------------------------
 if [ -L "$HOOK" ] || [ -e "$HOOK" ]; then
@@ -107,7 +113,7 @@ for T in "$CFG_LIVE" "$GC_LIVE" "$LGLIBAV" "$DMX_ISO" "$DMX_TSD" "$DMX_MKV" "$DM
 done
 # Show DTS tracks in apps: put the factory tv.model.edidType back and drop
 # configd's override. W25_APPDTS exists since 47.
-rm -f "$DTS_DEST/hdmi-dts"  # the HDMI hook stays while either switch wants it
+rm -f "$DTS_DEST/hdmi-dts" "$APP_HOME/dts25/hdmi-dts"  # the HDMI hook stays while either switch wants it
 if [ "${STOP_VERSION:-0}" -ge 47 ] 2>/dev/null; then
   EDID_NOW=$(W25_APPDTS=off sh "$STOP_SCRIPT" 2>/dev/null | sed -n 's/^EDIDTYPE=//p')
   EDID_STOCK=$(grep -o '"edidType":"[^"]*"' "$LLS_LIVE" 2>/dev/null | head -n1 | sed 's/.*:"//; s/"$//')
@@ -122,34 +128,22 @@ if [ "${STOP_VERSION:-0}" -ge 47 ] 2>/dev/null; then
 fi
 # The app's DTS:X switch: arccontroller preloads a library from $DTS_DEST, which step 3 removes.
 ARC_ENV=/var/systemd/system/env/arccontroller.env
-if grep -q libearcdtsx "$ARC_ENV" 2>/dev/null; then
+case $(readlink "$ARC_ENV" 2>/dev/null) in */dts25/arccontroller.env) ARC_OURS=1 ;; *) ARC_OURS=0 ;; esac
+if [ "$ARC_OURS" = 1 ] || grep -q libearcdtsx "$ARC_ENV" 2>/dev/null; then
   rm -f "$ARC_ENV" && systemctl restart arccontroller && log "dts:x: arccontroller back to stock"
 fi
-rm -f "$REG_TMP" 2>/dev/null
+rm -f /run/dts25/registry.bin /run/dts25/registry.new /run/dts25/home
 
-# --- 2b. Regenerate a clean STOCK GStreamer registry -----------------------
-# The registry is written by init_dts25.sh with `cp -f` (a PERSISTENT overwrite),
-# NOT a bind-mount -- so the umount above can never revert it. Left alone, the
-# stale registry keeps referencing the /var/lib/webosbrew/* plugins removed in
-# step 3, which breaks media-pipeline app audio (e.g. Spotify) even after a
-# reboot, until a valid registry is regenerated. (Root-caused on a real C5,
-# 2026-07-23.) The binds above are already removed, so regenerate from the
-# pristine on-disk stock plugins and overwrite the registry.
-#
-# THIS DECIDES WHETHER STEP 3 MAY DELETE ANYTHING. Regenerating LG's registry is
-# a cold-cache full plugin scan under `timeout`, so it can genuinely fail. If it
-# does and we deleted our plugins anyway, the live registry would name plugins
-# that no longer exist -- the exact state that broke other apps' audio, and one
-# LG's stack does not recover from on its own. So: regenerate first, delete only
-# on success, and otherwise leave a working install in place for the user to
-# retry. Same rule as w25_self_heal() in init_dts25.sh.
+# --- 2b. A clean STOCK GStreamer registry on disk ---------------------------
+# Ours is bind-mounted, so the umount above already put LG's back. Releases up to 2.113
+# copied theirs over the file instead, so one that names our plugins is rebuilt here from
+# LG's own. Left alone it breaks media-pipeline app audio (e.g. Spotify) once step 3 has
+# removed those plugins (root-caused on a real C5, 2026-07-23). When the scan fails, an
+# emptied file without its .done stamp makes LG's own service rebuild it at the next boot.
+# Same as w25_stock_registry() in init_dts25.sh.
 REG_OK=0
-# Refuse to rebuild while any plugin bind of ours is still mounted: the scan would
-# read OUR library at the stock path (its RUNPATH resolves), write a registry that
-# is syntactically valid and mentions no /var/lib/webosbrew path, and look like
-# proof the TV is back on stock -- so step 3 would delete the payload out from
-# under a surviving bind. Same precondition as w25_stock_registry() in
-# init_dts25.sh.
+# Refuse while any plugin bind of ours is still mounted: the scan would read OUR library
+# at the stock path, and step 3 would delete the files under that bind.
 BINDS_LEFT=0
 for T in "$LGLIBAV" "$DMX_ISO" "$DMX_TSD" "$DMX_MKV" "$DMX_PSD" "$DMX_PARSE"; do
   grep -q " $T " /proc/mounts 2>/dev/null && BINDS_LEFT=1
@@ -161,20 +155,27 @@ GST_PATH=$(cat /etc/systemd/system.conf /etc/systemd/system.conf.d/*.conf 2>/dev
 : "${GST_PATH:=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0}"
 CLEAN_REG=/tmp/gst_clean_reg.bin
 rm -f "$CLEAN_REG" 2>/dev/null
-if [ "$BINDS_LEFT" = 1 ]; then
+if [ "$BINDS_LEFT" = 0 ] && [ -s "$REG_TARGET" ] && ! grep -q -e /var/lib/webosbrew/ -e /dts25/libgst "$REG_TARGET"; then
+  REG_OK=1
+elif [ "$BINDS_LEFT" = 1 ]; then
   log "WARN refusing to rebuild the stock registry: a plugin bind of ours is still mounted, so the scan would not be reading stock plugins"
 elif GST_REGISTRY_1_0="$CLEAN_REG" \
    GST_PLUGIN_PATH_1_0="$GST_PATH" \
    GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes \
-   timeout 60 /usr/bin/gst-inspect-1.0 >/dev/null 2>>"$LOG" && [ -s "$CLEAN_REG" ]; then
-  if cp -f "$CLEAN_REG" "$REG_TARGET" 2>>"$LOG"; then
-    REG_OK=1
-    log "regenerated clean stock registry (reverted cp-based override)"
-  else
-    log "WARN could not write the clean registry to $REG_TARGET"
-  fi
+   timeout 60 /usr/bin/gst-inspect-1.0 >/dev/null 2>>"$LOG" && [ -s "$CLEAN_REG" ] &&
+   cp -f "$CLEAN_REG" "$REG_TARGET" 2>>"$LOG"; then
+  REG_OK=1
+  # As LG's gst-registry.sh leaves it: WebAppMgr isn't root.
+  { chmod 666 "$REG_TARGET"; chown :compositor "$REG_TARGET"; } 2>/dev/null
+  log "regenerated clean stock registry over the one an older release wrote"
 else
-  log "WARN clean registry regen failed (scan timed out, errored, or produced nothing); leaving existing registry untouched"
+  rm -f "$REG_TARGET".done.*
+  if : > "$REG_TARGET"; then
+    REG_OK=1
+    log "WARN clean stock registry scan failed; emptied $REG_TARGET, so the TV rebuilds it at the next restart"
+  else
+    log "WARN could not write $REG_TARGET"
+  fi
 fi
 rm -f "$CLEAN_REG" 2>/dev/null
 
@@ -185,7 +186,7 @@ if [ "$REG_OK" = 1 ]; then
   else
     log "$STOCK_FP not present"
   fi
-  for D in "$DTS_DEST" "$THD_DEST" "$DMX_DEST" "$FEL_DIR"; do
+  for D in "$DTS_DEST" "$THD_DEST" "$DMX_DEST" "$FEL_DIR" "$APP_HOME/dts25" "$APP_HOME/truehd" "$APP_HOME/demux25" "$APP_HOME/fel25"; do
     if [ -d "$D" ]; then
       rm -rf "$D" && log "removed $D"
     else
@@ -216,7 +217,7 @@ else
   echo "*** DTS + TrueHD uninstall INCOMPLETE ***"
   echo ""
   echo "The bind-mounts are gone and the boot hook is removed, so nothing of ours"
-  echo "will be applied again. But rebuilding LG's plugin registry FAILED, so the"
+  echo "will be applied again. But LG's plugin registry could NOT be put back, so the"
   echo "staged files were deliberately KEPT -- which also means the live registry"
   echo "still lists our dtsdec and it can still load, so DTS may keep decoding"
   echo "until that registry is rebuilt:"

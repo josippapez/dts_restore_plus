@@ -46,11 +46,11 @@ test("DTS-HD shares the passthrough lifecycle and Disable restores eARC first", 
     assert.ok(stop >= 0 && stop < script.indexOf(': > "$FLAG"'), "stop before changing the passthrough marker");
     assert.ok(stop < script.indexOf("W25_PT=start"), "stop before starting the watcher");
     if (typeof hd === "boolean") {
-      var marker = hd ? ': > "/var/lib/webosbrew/dts25/passthrough-hd"'
-        : 'rm -f "/var/lib/webosbrew/dts25/passthrough-hd"';
+      var marker = hd ? ': > "$W25_HOME/dts25/passthrough-hd"'
+        : 'rm -f "$W25_HOME/dts25/passthrough-hd"';
       assert.ok(script.indexOf(marker) > stop, "stop before changing the HD marker");
     } else {
-      assert.ok(!script.includes('> "/var/lib/webosbrew/dts25/passthrough-hd"'));
+      assert.ok(!script.includes('> "$W25_HOME/dts25/passthrough-hd"'));
     }
   });
   var body = service.w25InitScriptBody();
@@ -77,9 +77,10 @@ test("DTS-HD shares the passthrough lifecycle and Disable restores eARC first", 
 test("CLI install decodes the canonical stop script before unmounting", function () {
   var installer = path.join(ROOT, "webos25/restore/install.sh");
   var source = fs.readFileSync(installer, "utf8");
-  var command = source.split("\n").find(function (line) { return line.includes("| W25_PT=stop sh || exit 1"); });
-  assert.ok(command && source.indexOf(command) < source.indexOf('\nfor T in '), "stop must precede unmounting");
-  var result = spawnSync("sh", ["-c", command.replace("| W25_PT=stop sh || exit 1", "| cat"), installer],
+  var decode = source.split("\n").find(function (line) { return line.startsWith("embedded_init() {"); });
+  var command = "embedded_init | W25_PT=stop sh || exit 1";
+  assert.ok(source.indexOf(command) > 0 && source.indexOf(command) < source.indexOf('\nfor T in '), "stop must precede unmounting");
+  var result = spawnSync("sh", ["-c", decode + "\nembedded_init", installer],
     {encoding: "utf8", timeout: 2000});
   assert.ifError(result.error);
   ok(result, "decode embedded stop script without executing it");
@@ -101,7 +102,7 @@ test("CLI uninstall never runs an outdated init and continues past a failed stop
         'printf "%s" "$W25_PT" > "$CALLED"\nexit ' + (modern ? 7 : 0));
       var result = spawnSync("sh", ["-c", 'log() { echo "$*"; }' + block + '\nprintf hook > "$HOOK_SENTINEL"', path.join(dir, "uninstall.sh")],
         {encoding: "utf8", timeout: 2000, env: Object.assign({}, process.env,
-          {DTS_DEST: path.join(dir, "installed"), CALLED: called, HOOK_SENTINEL: hook})});
+          {DTS_DEST: path.join(dir, "installed"), APP_HOME: path.join(dir, "app"), CALLED: called, HOOK_SENTINEL: hook})});
       assert.ifError(result.error);
       assert.equal(result.status, 0, result.stderr);
       assert.equal(fs.existsSync(called), modern, "outdated init must never execute");
@@ -333,7 +334,7 @@ test("setRxPlaysDtshd writes or removes the marker, survives a restart, and rest
     write(path.join(bin, "base64"), "#!/bin/sh\ncat\n");
     fs.readdirSync(bin).forEach(function (f) { fs.chmodSync(path.join(bin, f), 0o755); });
     var run = function (script) {
-      return spawnSync("/bin/sh", ["-c", script.split("/var/lib/webosbrew/dts25").join(dir).split("/run/dts25").join(dir)],
+      return spawnSync("/bin/sh", ["-c", script.split("$W25_HOME/dts25").join(dir).split("/run/dts25").join(dir)],
         {encoding: "utf8", env: Object.assign({}, process.env, {PATH: bin + ":" + process.env.PATH})});
     };
     var log = function () {
@@ -524,7 +525,7 @@ test("5.1 PCM writes its marker and keeps the watcher running with or without pa
     write(path.join(bin, "base64"), "#!/bin/sh\ncat\n");
     fs.readdirSync(bin).forEach(function (f) { fs.chmodSync(path.join(bin, f), 0o755); });
     var run = function (script) {
-      return spawnSync("/bin/sh", ["-c", script.split("/var/lib/webosbrew/dts25").join(dir).split("/run/dts25").join(dir)],
+      return spawnSync("/bin/sh", ["-c", script.split("$W25_HOME/dts25").join(dir).split("/run/dts25").join(dir)],
         {encoding: "utf8", env: Object.assign({}, process.env, {PATH: bin + ":" + process.env.PATH})});
     };
     var log = function () {
@@ -631,7 +632,7 @@ test("full-frame Dolby Vision writes and removes its marker and reports it", fun
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-dvfull-"));
   try {
     var run = function (script) {
-      return spawnSync("/bin/sh", ["-c", script.split("/var/lib/webosbrew/dts25").join(dir + "/dts25").split("/run/dts25").join(dir)],
+      return spawnSync("/bin/sh", ["-c", script.split("$W25_HOME/dts25").join(dir + "/dts25").split("/run/dts25").join(dir)],
         {encoding: "utf8"});
     };
     var r = run(service.w25DvL5FullSteps(true));
@@ -646,8 +647,8 @@ test("full-frame Dolby Vision writes and removes its marker and reports it", fun
     assert.ok(!fs.existsSync(path.join(dir, "dts25", "dv-l5-full")));
     // The path the parser reads (dovi-rpu-normalize.h) and the one the app writes agree.
     var header = fs.readFileSync(path.join(ROOT, "webos25", "restore", "src", "dovi-rpu-normalize.h"), "utf8");
-    assert.ok(header.includes('#define DOVI_L5_FULL_MARKER "/var/lib/webosbrew/dts25/dv-l5-full"'));
-    assert.ok(service.w25DvL5FullSteps(true).includes("/var/lib/webosbrew/dts25/dv-l5-full"));
+    assert.ok(header.includes('#define DOVI_L5_FULL_MARKER "/run/dts25/home/dts25/dv-l5-full"'));
+    assert.ok(service.w25DvL5FullSteps(true).includes("$W25_HOME/dts25/dv-l5-full"));
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
@@ -697,7 +698,7 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-dvhdr10-"));
   try {
     var run = function (script) {
-      return spawnSync("/bin/sh", ["-c", script.split("/var/lib/webosbrew/dts25").join(dir + "/dts25")], {encoding: "utf8"});
+      return spawnSync("/bin/sh", ["-c", script.split("$W25_HOME/dts25").join(dir + "/dts25")], {encoding: "utf8"});
     };
     var r = run(service.w25DvHdr10Steps(true));
     assert.strictEqual(r.status, 0, r.stderr);
@@ -709,12 +710,12 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
     assert.ok(!fs.existsSync(path.join(dir, "dts25", "dv-hdr10")));
     // The path the MKV reader checks (build-demux.sh) and the one the app writes agree.
     var build = fs.readFileSync(path.join(ROOT, "webos25", "restore", "build-demux.sh"), "utf8");
-    assert.ok(build.includes('g_file_test ("/var/lib/webosbrew/dts25/dv-hdr10", G_FILE_TEST_EXISTS)'));
-    assert.ok(service.w25DvHdr10Steps(true).includes(": > /var/lib/webosbrew/dts25/dv-hdr10"));
+    assert.ok(build.includes('g_file_test ("/run/dts25/home/dts25/dv-hdr10", G_FILE_TEST_EXISTS)'));
+    assert.ok(service.w25DvHdr10Steps(true).includes(": > $W25_HOME/dts25/dv-hdr10"));
     // A tester's report lists it with the other opt-ins.
     var report = fs.readFileSync(path.join(ROOT, "webos25", "restore", "report-tv.sh"), "utf8");
     assert.match(report, /^for f in passthrough .* dv-hdr10\b[^;]*; do$/m);
-    assert.match(report, /^echo "report_version=18"$/m);
+    assert.match(report, /^echo "report_version=19"$/m);
     assert.ok(report.includes('echo "optin_dv-fel=on" || echo "optin_dv-fel=off"'));
     assert.ok(report.includes('echo "fel_live=$([ -e /run/dts25/fel ]'));
     assert.ok(report.includes("tail -n 40 /run/dts25/fel.log"));
@@ -729,7 +730,7 @@ test("the MKV reader gates Dolby Vision as HDR10 on the marker and an HDR10 base
   var build = fs.readFileSync(path.join(ROOT, "webos25", "restore", "build-demux.sh"), "utf8");
   assert.ok(build.includes("return ((profile == 8 && comp_id == 1) || (profile == 7 && comp_id == 6))"));
   var so = fs.readFileSync(path.join(ROOT, "webos25", "restore", "demux-out", "libgstmatroska.so"));
-  assert.ok(so.includes("/var/lib/webosbrew/dts25/dv-hdr10"), "the committed libgstmatroska.so is older than build-demux.sh");
+  assert.ok(so.includes("/run/dts25/home/dts25/dv-hdr10"), "the committed libgstmatroska.so is older than build-demux.sh");
 });
 
 test("setDvHdr10 reports what the TV did, and only on webOS 25", function () {
@@ -777,7 +778,7 @@ test("HD readiness distinguishes sink builds, helper and eARC failures", functio
   try {
     var script = service.w25HdReadinessSteps()
       .split("/run/dts25").join(dir)
-      .split("/var/lib/webosbrew/dts25").join(dir);
+      .split("$W25_HOME/dts25").join(dir);
     assert.match(sh(script).stdout, /HD_REASON=untested-sink\nHD_READY=0/);
     write(path.join(dir, "sink-ok"));
     assert.match(sh(script).stdout, /HD_REASON=missing-helper\nHD_READY=0/);
@@ -808,7 +809,7 @@ test("HD can only be turned on in eARC Pass Through", function () {
     exe(path.join(dir, "lgroute-control"), "exit 0");
     var lines = service.w25PassthroughSteps(true, true).split("\n");
     var guard = lines.slice(1, 4).join("\n").split("/run/dts25").join(dir)
-      .split("/var/lib/webosbrew/dts25").join(dir) + "\necho PASSED";
+      .split("$W25_HOME/dts25").join(dir) + "\necho PASSED";
     [["auto", false], ["pcm", false], ["passThrough", true]].forEach(function (c) {
       write(path.join(dir, "sound-output"), "1 external_arc " + c[0] + "\n");
       var r = sh(guard);
@@ -1048,7 +1049,7 @@ test("w25_pt_start takes an untested LG sink only with the Try anyway marker", f
   var body = service.w25InitScriptBody();
   assert.strictEqual(body.split("$PT_SINK_TRY").length - 1, 1, "read in one place");
   assert.ok(initFn("w25_pt_start").includes('[ -f "$PT_SINK_TRY" ]'));
-  assert.ok(body.includes("PT_SINK_TRY=/var/lib/webosbrew/dts25/try-untested-sink\n"));
+  assert.ok(body.includes("PT_SINK_TRY=$W25_HOME/dts25/try-untested-sink\n"));
   assert.strictEqual(fs.readFileSync(path.join(ROOT, "webos25/restore/init_dts25.sh"), "utf8").split("$PT_SINK_TRY").length - 1, 1);
 });
 
@@ -1067,7 +1068,7 @@ test("DTS-HD's second press writes the sink marker before the watcher starts; DT
     write(path.join(dir, "sound-output"), "1 external_arc passThrough\n");
     var steps = function (on, hd, trySink) {
       var r = spawnSync("/bin/sh", ["-c", service.w25PassthroughSteps(on, hd, false, trySink)
-        .split("/var/lib/webosbrew/dts25").join(dir).split("/run/dts25").join(dir)],
+        .split("$W25_HOME/dts25").join(dir).split("/run/dts25").join(dir)],
         {encoding: "utf8", env: Object.assign({}, process.env, {PATH: bin + ":" + process.env.PATH})});
       assert.match(r.stdout, /^OK$/m, r.stdout + r.stderr);
       var l = fs.readFileSync(calls, "utf8").trim().split("\n");
@@ -1104,13 +1105,13 @@ test("only DTS's second press on webOS 26 writes the plain DTS marker, any other
   await call({enabled: true, hd: false});
   await call({enabled: true, hd: true});
   await call({enabled: false, hd: false, tryPlainDts: true});
-  var write = ': > "/var/lib/webosbrew/dts25/try-plain-dts"', drop = 'rm -f "/var/lib/webosbrew/dts25/try-plain-dts"';
+  var write = ': > "$W25_HOME/dts25/try-plain-dts"', drop = 'rm -f "$W25_HOME/dts25/try-plain-dts"';
   assert.deepStrictEqual(ran.map(function (c) { return [c.includes(write), c.includes(drop)]; }),
     [[true, false], [false, true], [false, true], [false, true]]);
   assert.ok(ran[0].indexOf(write) < ran[0].indexOf(': > "$FLAG"'), "before passthrough turns on");
   // The file the decoder reads.
   assert.ok(fs.readFileSync(path.join(ROOT, "webos25/restore/src/gstdtsdec.c"), "utf8")
-    .includes('#define DTS_TRY_PLAIN_MARKER "/var/lib/webosbrew/dts25/try-plain-dts"'));
+    .includes('#define DTS_TRY_PLAIN_MARKER "/run/dts25/home/dts25/try-plain-dts"'));
 });
 
 test("setPassthrough passes the sink opt-in to the steps, and status reports it in effect", async function () {
@@ -1123,7 +1124,7 @@ test("setPassthrough passes the sink opt-in to the steps, and status reports it 
   var call = function (payload) { return new Promise(function (resolve) { m.handlers.setPassthrough({payload: payload, respond: resolve}); }); };
   await call({enabled: true, hd: true, tryUntestedSink: true});
   await call({enabled: true, hd: true});
-  assert.ok(ran[0].includes(': > "/var/lib/webosbrew/dts25/try-untested-sink"'));
-  assert.ok(!ran[1].includes(': > "/var/lib/webosbrew/dts25/try-untested-sink"'));
-  assert.ok(ran[1].includes('rm -f "/var/lib/webosbrew/dts25/try-untested-sink"'));
+  assert.ok(ran[0].includes(': > "$W25_HOME/dts25/try-untested-sink"'));
+  assert.ok(!ran[1].includes(': > "$W25_HOME/dts25/try-untested-sink"'));
+  assert.ok(ran[1].includes('rm -f "$W25_HOME/dts25/try-untested-sink"'));
 });

@@ -114,7 +114,7 @@ test("the webOS 25 status says when DTS-HD is tried on an untested LG sink", asy
   var line = lines(service.w25StatusProbe(), 'echo "PT_SINK_TRY=', 'echo "PT_SINK_TRY=');
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-sink-try-probe-"));
   process.once("exit", function () { fs.rmSync(dir, {recursive: true, force: true}); });
-  var probe = line.split("/var/lib/webosbrew/dts25").join(dir);
+  var probe = line.split("$W25_HOME/dts25").join(dir);
   assert.strictEqual(sh(probe).stdout, "PT_SINK_TRY=0\n");
   write(path.join(dir, "try-untested-sink"), "");
   assert.strictEqual(sh(probe).stdout, "PT_SINK_TRY=1\n");
@@ -123,7 +123,7 @@ test("the webOS 25 status says when DTS-HD is tried on an untested LG sink", asy
 test("the webOS 25 status says when plain DTS is tried on webOS 26", async function () {
   assert.strictEqual((await statusOf("webos25-armel-gst124", "PT_PLAIN_TRY=1\n")).plainDtsForced, true);
   assert.strictEqual((await statusOf("webos25-armel-gst124", "PT_PLAIN_TRY=0\n")).plainDtsForced, false);
-  assert.ok(service.w25StatusProbe().includes('PT_PLAIN_TRY=$([ -f /var/lib/webosbrew/dts25/try-plain-dts ]'));
+  assert.ok(service.w25StatusProbe().includes('PT_PLAIN_TRY=$([ -f $W25_HOME/dts25/try-plain-dts ]'));
 });
 
 test("the C1 status says when DTS-HD is tried on untested LG libraries", async function () {

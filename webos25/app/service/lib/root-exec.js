@@ -3,6 +3,7 @@
 "use strict";
 
 var HBC_EXEC = require("./constants").HBC_EXEC;
+var HOME_PRELUDE = require("./constants").HOME_PRELUDE;
 var service = require("./runtime").service;
 
 /* =======================================================================
@@ -16,7 +17,7 @@ var service = require("./runtime").service;
 function rootExec(command, retried) {
   return new Promise(function (resolve, reject) {
     // ls-hubd's LD_PRELOAD (libsystrim) makes every fork ~5x slower; SSH/CLI shells run without it.
-    service.call(HBC_EXEC, { command: "unset LD_PRELOAD\n" + command }, function (msg) {
+    service.call(HBC_EXEC, { command: "unset LD_PRELOAD\n" + HOME_PRELUDE + "\n" + command }, function (msg) {
       var p = (msg && msg.payload) ? msg.payload : {};
       // The Homebrew Channel exec service returns the output in `stdoutString` /
       // `stderrString` (plus base64 `stdoutBytes`/`stderrBytes`) -- NOT `stdout` /

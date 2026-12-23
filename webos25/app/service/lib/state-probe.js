@@ -63,7 +63,7 @@ function w25StatusProbe() {
   return [
     w25SinkVerifiedSh(),
     'echo "HOOK=$([ -e ' + W25_HOOK + ' ] && echo 1 || echo 0)"',
-    'echo "REGBIND=$(grep -c " ' + W25_REG_TARGET + ' " /proc/mounts 2>/dev/null)"',
+    'echo "REGBIND=$(grep -c " $(realpath ' + W25_REG_TARGET + ' 2>/dev/null) " /proc/mounts 2>/dev/null)"',
     'echo "CFGBIND=$(grep -c " ' + W25_CFG_LIVE + ' " /proc/mounts 2>/dev/null)"',
     'echo "GCBIND=$(grep -c " ' + W25_GC_LIVE + ' " /proc/mounts 2>/dev/null)"',
     'echo "LIBAVBIND=$(grep -c " ' + W25_LGLIBAV + ' " /proc/mounts 2>/dev/null)"',

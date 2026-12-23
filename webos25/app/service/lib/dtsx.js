@@ -35,18 +35,22 @@ function addDtsxFields(res, kv) {
   return res;
 }
 
-/* The env file persists, so arccontroller has the hook from boot. A change needs an
+/* $ARC_ENV is a link to a file next to the library, so arccontroller has the hook from
+ * boot and loses it with our folder: its unit ignores a missing file. A change needs an
  * arccontroller restart. The library goes in through a rename because arccontroller
  * may have the old one mapped. Off removes only our env file. */
+var DTSX_ENV_FILE = W25_DEST + "/arccontroller.env";
 var DTSX_HOOKED_FN = 'dtsx_hooked() { grep -q libearcdtsx "/proc/$(pidof arccontroller | cut -d" " -f1)/maps" 2>/dev/null; }';
 function dtsxOffLines() {
   return [DTSX_HOOKED_FN,
+    'case $(readlink ' + ARC_ENV + ' 2>/dev/null) in */dts25/arccontroller.env) rm -f ' + ARC_ENV + ' ;; esac',
+    // Releases up to 2.113 wrote a plain file.
     'if grep -q libearcdtsx ' + ARC_ENV + ' 2>/dev/null; then rm -f ' + ARC_ENV + '; fi',
     'if dtsx_hooked; then systemctl restart arccontroller; fi',
     // The MAT bit needs the hook, so it goes off with it.
     'rm -f ' + EARC_MAT_FLAG,
     // rmdir: a TV with LG's own DTS has nothing else of ours in there.
-    'dtsx_hooked || { rm -f ' + DTSX_LIB + ' ' + DTSX_STATE + '; rmdir ' + W25_DEST + ' 2>/dev/null; }'];
+    'dtsx_hooked || { rm -f ' + DTSX_LIB + ' ' + DTSX_ENV_FILE + ' ' + DTSX_STATE + '; rmdir ' + W25_DEST + ' 2>/dev/null; }'];
 }
 function dtsxSteps(on) {
   var lines = ["set -u", APPBASE_PRELUDE];
@@ -55,7 +59,7 @@ function dtsxSteps(on) {
       'if ! systemctl show -p EnvironmentFiles arccontroller 2>/dev/null | grep -qF ' + ARC_ENV + '; then echo ERROR=unit',
       'elif [ -f ' + ARC_ENV + ' ] && ! grep -q libearcdtsx ' + ARC_ENV + '; then echo ERROR=other',
       'elif ! { mkdir -p ' + W25_DEST + ' ' + ARC_ENV.replace(/\/[^/]*$/, "") + ' && cp -f "' + PAYLOAD_W25 + '/libearcdtsx.so" ' + DTSX_LIB + '.new && mv -f ' + DTSX_LIB + '.new ' + DTSX_LIB +
-        ' && echo LD_PRELOAD=' + DTSX_LIB + ' > ' + ARC_ENV + '; }; then rm -f ' + DTSX_LIB + '.new; echo ERROR=write',
+        ' && echo LD_PRELOAD=' + DTSX_LIB + ' > ' + DTSX_ENV_FILE + ' && ln -sfn ' + DTSX_ENV_FILE + ' ' + ARC_ENV + '; }; then rm -f ' + DTSX_LIB + '.new; echo ERROR=write',
       'else',
       '  if ! dtsx_hooked; then rm -f ' + DTSX_STATE + '; systemctl restart arccontroller; fi',
       // The verdict says "waiting" until the receiver's capability data comes in.
@@ -88,7 +92,7 @@ function earcMatSteps(on) {
 
 function earcMatSummary(want, kv) {
   if (kv.ERROR === "dtsx") return "Turn on DTS:X to the receiver first. This works through it.";
-  if (kv.ERROR === "write") return "Could not write " + EARC_MAT_FLAG + ".";
+  if (kv.ERROR === "write") return "Could not write the setting on the TV.";
   if (!want) return "Off: HDMI devices get the receiver's own TrueHD entry again.";
   var state = kv.EARC_MAT_STATE || "";
   if (state.indexOf("mat ") === 0) return "On: HDMI devices can pick Dolby Atmos now. Restart the console if its menu doesn't change.";

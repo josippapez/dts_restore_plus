@@ -165,12 +165,14 @@ test("the watcher applies it at once on an output change and follows the module 
 test("the HDMI hook stays in eim while either switch needs it, and eim restarts for a replaced one", function (t) {
   var tvs = tv(t), log = tvs.file("log"), envFile = tvs.file("eim.env"), hook = tvs.file("libedidaudio.so");
   write(hook, "");
+  write(tvs.file("home/dts25/keep"), "");
   write(envFile, "LD_PRELOAD=" + hook + "\n");
   function run(cmd, stale) {
     fs.rmSync(log, {force: true});
     var r = sh([tvs.env, "EIM_ENV=" + envFile, "EIM_UNIT=" + tvs.file("none"), "MYEDID=" + hook, "EDID_STATE=" + tvs.file("state"),
       "w25_eim_hooked() { true; }", "w25_eim_stale() { " + (stale ? "true" : "false") + "; }", "sleep() { :; }",
       'systemctl() { echo "$*" >> ' + log + "; echo remap > " + tvs.file("state") + "; }",
+      "W25_HOME=" + tvs.file("home"), initFn("w25_env_on"), initFn("w25_env_ours"), initFn("w25_eim_env"),
       initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), cmd].join("\n"));
     assert.strictEqual(r.status, 0, r.stderr);
     return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim() : "";
@@ -193,14 +195,14 @@ test("the switch checks what it needs, fits a luna message, and leaves nothing b
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(Buffer.byteLength(JSON.stringify({command: s})) < 110 * 1024);
   });
-  var flag = on.indexOf(': > "/var/lib/webosbrew/dts25/hdmi-dts"');
+  var flag = on.indexOf(': > "$W25_HOME/dts25/hdmi-dts"');
   assert.ok(on.indexOf("Turn on Send DTS to a receiver first") < flag && on.indexOf("R=$(w25_kmod_refusal)") < flag);
   assert.ok(on.indexOf("W25_PT=stop") < flag && flag < on.indexOf("W25_HDMI_DTS=on") && on.indexOf("W25_HDMI_DTS=on") < on.lastIndexOf("W25_PT=start"));
   assert.match(off, /W25_HDMI_DTS=off/);
   assert.match(service.w25PassthroughSteps(false), /hdmi-dts" \] \|\| W25_HDMI_DTS=off/, "passthrough off takes it along");
   var disable = service.w25Disable();
-  assert.ok(disable.indexOf('rm -f "/var/lib/webosbrew/dts25/hdmi-dts"') < disable.indexOf("$(W25_APPDTS=off"));
-  assert.ok(disable.indexOf('rm -f "/var/lib/webosbrew/dts25/hdmi-dts"') > 0);
+  assert.ok(disable.indexOf('rm -f "$W25_HOME/dts25/hdmi-dts"') < disable.indexOf("$(W25_APPDTS=off"));
+  assert.ok(disable.indexOf('rm -f "$W25_HOME/dts25/hdmi-dts"') > 0);
   var uninstall = fs.readFileSync(path.join(__dirname, "../../../restore/uninstall.sh"), "utf8");
   assert.ok(uninstall.indexOf('rm -f "$DTS_DEST/hdmi-dts"') > 0 && uninstall.indexOf('rm -f "$DTS_DEST/hdmi-dts"') < uninstall.indexOf("$(W25_APPDTS=off"));
   assert.match(initFn("w25_self_heal"), /rm -f "\$HDMI_DTS_FLAG"/);
@@ -279,7 +281,7 @@ test("the app's on and off commands run through under set -u, on a stand-in TV",
     "[ ! -f " + dest + "/hdmi-dts ] || echo listed > " + run + "/hdmi-dts-core; fi\nexit 0\n");
   function steps(on) {
     fs.rmSync(log, {force: true});
-    var s = service.w25HdmiDtsSteps(on).split("/var/lib/webosbrew/dts25").join(dest).split("/run/dts25").join(run)
+    var s = service.w25HdmiDtsSteps(on).split("$W25_HOME/dts25").join(dest).split("/run/dts25").join(run)
       .replace(/base64 -d <<'B64EOF' \| gzip -dc > (\S+)\n[\s\S]*?\nB64EOF/, "cp " + stub + " $1")
       .replace(/R=\$\(w25_kmod_refusal\)/, "R=");
     var r = sh("sleep() { :; }; setsid() { \"$@\"; }\n" + s);

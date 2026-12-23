@@ -10,10 +10,11 @@ var path = require("node:path");
 var h = require("./helpers");
 
 var ENV = "/var/systemd/system/env/arccontroller.env";
-var LIB = "/var/lib/webosbrew/dts25/libearcdtsx.so";
 var STATE = "/run/dts25/earcdtsx";
-var MAT = "/var/lib/webosbrew/dts25/earc-mat";
 var APP = "/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
+var DEST = APP + "/installed/dts25";
+var LIB = DEST + "/libearcdtsx.so";
+var MAT = DEST + "/earc-mat";
 
 function tv() {
   var root = fs.mkdtempSync(path.join(os.tmpdir(), "dts-dtsx-"));
@@ -38,7 +39,7 @@ function tv() {
     read: function (p) { try { return fs.readFileSync(path.join(root, p), "utf8"); } catch (e) { return null; } },
     restarts: function () { var t = this.read("restarts"); return t ? t.trim().split("\n").length : 0; },
     run: function (script, env) {
-      script = script.replace(/\/var\/|\/run\/|\/proc\/|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return root + p; });
+      script = (h.HOME_PRELUDE + "\n" + script).replace(/\/var\/|\/run\/|\/proc\/|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return root + p; });
       var r = h.sh(script, Object.assign({PATH: bin + ":" + process.env.PATH, DTSX_ROOT: root}, env || {}));
       assert.equal(r.status, 0, r.stderr);
       var kv = {};
@@ -52,6 +53,7 @@ test("Turn on stages the library, writes arccontroller's env file and restarts i
   var kv = t.run(h.service.dtsxSteps(true));
   assert.equal(kv.ERROR, undefined);
   assert.equal(t.read(ENV), "LD_PRELOAD=" + t.root + LIB + "\n");
+  assert.equal(fs.readlinkSync(t.file(ENV)), t.file(DEST + "/arccontroller.env"), "the env file goes away with the app");
   assert.equal(t.read(LIB), "hook");
   assert.equal(t.restarts(), 1);
   assert.deepEqual([kv.DTSX_UNIT, kv.DTSX_ENV, kv.DTSX_HOOKED, kv.DTSX_STATE], ["1", "ours", "1", "dtsx 5f5401->5f5403"]);
@@ -97,9 +99,19 @@ test("Turn off removes our env file and library and restarts arccontroller", fun
   var kv = t.run(h.service.dtsxSteps(false));
   assert.equal(t.read(ENV), null);
   assert.equal(t.read(LIB), null);
-  assert.equal(fs.existsSync(t.file("/var/lib/webosbrew/dts25")), false);
+  assert.equal(fs.existsSync(t.file(DEST)), false);
   assert.equal(t.restarts(), 2);
   assert.deepEqual([kv.DTSX_ENV, kv.DTSX_HOOKED], ["none", "0"]);
+});
+
+test("Turn off takes out the plain env file of a release up to 2.113, and a link into a folder that is gone", function () {
+  var t = tv();
+  h.write(t.file(ENV), "LD_PRELOAD=/var/lib/webosbrew/dts25/libearcdtsx.so\n");
+  t.run(h.service.dtsxSteps(false));
+  assert.equal(t.read(ENV), null);
+  fs.symlinkSync("/gone/installed/dts25/arccontroller.env", t.file(ENV));
+  t.run(h.service.dtsxSteps(false));
+  assert.throws(function () { fs.lstatSync(t.file(ENV)); });
 });
 
 test("Turn off leaves an env file that isn't ours alone", function () {
@@ -114,7 +126,7 @@ test("Uninstall turns DTS:X off before it removes the library's folder", functio
   var u = h.service.w25Uninstall();
   var off = u.indexOf("then rm -f " + ENV + "; fi");
   assert.ok(off > 0);
-  assert.ok(off < u.indexOf('rm -rf "/var/lib/webosbrew/dts25"'));
+  assert.ok(off < u.indexOf('rm -rf "$APPBASE/installed/dts25"'));
 });
 
 function answer(stdout) {
@@ -145,9 +157,9 @@ test("setDtsx says what the receiver's list now says", async function () {
 
 test("a tester's report lists the MAT flag file the eARC hook reads (issue #104)", function () {
   var hdr = fs.readFileSync(path.join(h.ROOT, "webos25/restore/src/earcdtsx.h"), "utf8");
-  assert.ok(hdr.includes('#define EARCDTSX_MAT_FLAG "/var/lib/webosbrew/dts25/earc-mat"'));
+  assert.ok(hdr.includes('#define EARCDTSX_MAT_FLAG "earc-mat"'));
   var report = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
-  assert.match(report, /^D=\/var\/lib\/webosbrew\/dts25$/m);
+  assert.match(report, /^D=\$H\/dts25$/m);
   assert.match(report, /^for f in passthrough .*\bearc-mat\b[^;]*; do$/m);
 });
 
@@ -181,7 +193,7 @@ test("Turning DTS:X off takes the MAT flag with it, so its folder still goes", f
   t.run(h.service.earcMatSteps(true));
   var kv = t.run(h.service.dtsxSteps(false));
   assert.equal(t.read(MAT), null);
-  assert.equal(fs.existsSync(t.file("/var/lib/webosbrew/dts25")), false);
+  assert.equal(fs.existsSync(t.file(DEST)), false);
   assert.equal(kv.EARC_MAT, "0");
 });
 

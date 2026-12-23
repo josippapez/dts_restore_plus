@@ -8,7 +8,7 @@ var path = require("node:path");
 var {ROOT, service, loadService, sh, write, ok, initFn} = require("./helpers");
 
 var boot = service.w25InitScriptBody();
-var publish = /^REG_RESTORE=\n[\s\S]+$/m.exec(boot)[0];
+var publish = /^w25_bind_registry\(\) \{\n[\s\S]+$/m.exec(boot)[0];
 var core = "dtsdec avdec_truehd adecswitch qtdemux tsdemux matroskademux".split(" ");
 
 function fixture(t) {
@@ -22,11 +22,11 @@ function bootRun(t, over) {
   var dir = fixture(t);
   var env = Object.assign({
     EVENTS: path.join(dir, "events"), LOG: path.join(dir, "log"), REG: path.join(dir, "live"),
-    REG_TMP: path.join(dir, "candidate"), P7_DV: path.join(dir, "run/p7-dv"),
+    REG_NEW: path.join(dir, "candidate"), REG_LIVE: path.join(dir, "bound"), P7_DV: path.join(dir, "run/p7-dv"),
     LGPARSE: "/lg/parse.so", LGPSD: "/lg/psd.so", LXVDEC: path.join(dir, "libgstlxvideodec.so"),
     MYFEL: path.join(dir, "demux25/libgstdovifel.so"), FEL_DIR: path.join(dir, "fel25"),
     FEL_FLAG: path.join(dir, "dts25/dv-fel"), FEL_LIVE: path.join(dir, "run/fel"),
-    FEL_DEFAULT: "off", VERDICT: "verified", PARSER_BOUND: "1", SCAN: "ok", MISSING: ""
+    HDMI_DTS_FLAG: path.join(dir, "hdmi-dts"), FEL_DEFAULT: "off", VERDICT: "verified", PARSER_BOUND: "1", SCAN: "ok", MISSING: ""
   }, over.env || {});
   write(env.EVENTS, "");
   write(env.LXVDEC, over.decoder === undefined ? "caps shvc-layer" : over.decoder);
@@ -42,15 +42,15 @@ function bootRun(t, over) {
     'toast() { :; }',
     'w25_bound() { [ "$1" = "$LGPARSE" ] && echo "$PARSER_BOUND"; }',
     'w25_gst_path() { echo /lg; }',
-    'w25_umount() { event detach; PARSER_BOUND=0; }',
-    'w25_refresh_media_workers() { event "refresh ${W25_REFRESH_MEDIA:-0}"; }',
+    'w25_umount() { [ "$1" = "$LGPARSE" ] || return 0; event detach; PARSER_BOUND=0; }',
+    'w25_refresh_media_workers() { event refresh; }', 'w25_take_over() { :; }', 'w25_appdts_start() { :; }', 'w25_guard_start() { :; }', 'mount() { :; }',
     'w25_stand_down() { event stand-down; }',
     'timeout() {',
     '  if [ "$1" = 5 ]; then "$2" "$4"; return $?; fi',
     '  case $GST_PLUGIN_PATH_1_0 in *fel25*) w=with ;; *) w=without ;; esac',
     '  event "scan $w"',
     '  case "$SCAN:$w" in crash:with|broken:*) return 139 ;; esac',
-    '  printf cache > "$REG_TMP"',
+    '  printf cache > "$REG_NEW"',
     '}',
     'inspect() { [ "$1" != "$MISSING" ] || return 1; printf "  Filename %s\\n" "$LGPARSE"; }',
     initFn("w25_fel_wanted"),
@@ -74,12 +74,12 @@ function bootRun(t, over) {
 }
 
 test("boot script: FEL on registers the plugin, marks it live and retires idle players", function (t) {
-  var r = bootRun(t, {env: {W25_REFRESH_MEDIA: "1"}});
+  var r = bootRun(t, {});
   assert.equal(r.out, "APPLIED=verified");
   assert.deepEqual(r.scans, ["scan with"]);
   assert.ok(r.plugin && r.live && r.p7);
   assert.deepEqual(r.line, ["log FEL on: profile 7 films use their enhancement layer"]);
-  assert.ok(r.events.indexOf("refresh 1") >= 0);
+  assert.ok(r.events.indexOf("refresh") >= 0);
   // An empty marker counts as on, too.
   assert.ok(bootRun(t, {flag: ""}).live);
 });
@@ -119,39 +119,37 @@ test("boot script: a plugin that breaks the scan or doesn't register is dropped,
 
 test("a stand-down drops the plugin once no registry names it", function (t) {
   var dir = fixture(t);
-  function run(args, ours, rebuilt) {
+  function run(ours, rebuilt) {
     write(path.join(dir, "fel25/libgstdovifel.so"), "plugin");
     write(path.join(dir, "fel"), "");
     sh([
       "set -u",
       "FEL_DIR=" + dir + "/fel25 FEL_LIVE=" + dir + "/fel",
-      'w25_pt_stop_soft() { :; }', 'w25_kmod_stop_soft() { :; }', 'w25_drop_binds() { :; }', 'w25_log() { :; }',
+      'w25_pt_stop_soft() { :; }', 'w25_kmod_stop_soft() { :; }', 'w25_drop_binds() { :; }', 'w25_guard_stop() { :; }', 'w25_log() { :; }',
       "w25_reg_is_ours() { return " + (ours ? 0 : 1) + "; }",
       "w25_stock_registry() { return " + (rebuilt ? 0 : 1) + "; }",
       initFn("w25_fel_drop"),
       initFn("w25_stand_down"),
-      "w25_stand_down " + args
+      "w25_stand_down"
     ].join("\n"));
     return fs.existsSync(path.join(dir, "fel25"));
   }
-  assert.equal(run("", false, true), false);
-  assert.equal(run("", true, true), false);
-  assert.equal(run("", true, false), true);
-  assert.equal(run("restore-registry", true, true), false);
-  assert.equal(run("restore-registry", true, false), true);
+  assert.equal(run(false, true), false);
+  assert.equal(run(true, true), false);
+  assert.equal(run(true, false), true);
 });
 
 test("Disable, Remove, self-heal and uninstall.sh drop the folder and the live file", function () {
   [service.w25Disable(), service.w25Uninstall()].forEach(function (s) {
     assert.ok(s.includes('rm -f "$FEL_LIVE"'));
     assert.ok(s.indexOf('[ "$REG_REVERTED" != 1 ] || w25_fel_drop') > s.indexOf('echo "REG_REVERTED='));
-    assert.doesNotMatch(s, /rm -f "?\/var\/lib\/webosbrew\/dts25\/dv-fel/, "Turn off keeps the choice");
+    assert.doesNotMatch(s, /rm -f "?\$W25_HOME\/dts25\/dv-fel/, "Turn off keeps the choice");
   });
-  assert.ok(initFn("w25_self_heal").includes("/var/lib/webosbrew/fel25"));
+  assert.ok(initFn("w25_self_heal").includes("$W25_HOME/fel25"));
   var uninstall = fs.readFileSync(path.join(ROOT, "webos25/restore/uninstall.sh"), "utf8");
   assert.match(uninstall, /^FEL_DIR=\/var\/lib\/webosbrew\/fel25$/m);
-  assert.match(uninstall, /for D in [^\n]*"\$FEL_DIR"; do/);
-  assert.match(uninstall, /^rm -f \/run\/dts25\/fel$/m);
+  assert.match(uninstall, /for D in [^\n]*"\$FEL_DIR" [^\n]*"\$APP_HOME\/fel25"; do/);
+  assert.match(uninstall, /^rm -f \/run\/dts25\/fel /m);
 });
 
 test("Enable and install.sh stage the plugin, and drop a stale one a package no longer ships", function (t) {
@@ -179,8 +177,8 @@ test("the switch writes its choice and runs the installed script only while DTS 
   function run(on) {
     var r = sh(service.w25DvFelSteps(on)
       .split("/var/lib/webosbrew/init.d/restore_dts25").join(hook)
-      .split("/var/lib/webosbrew/dts25").join(dts)
-      .split("/var/lib/webosbrew/demux25").join(dir + "/demux25")
+      .split("$W25_HOME/dts25").join(dts)
+      .split("$W25_HOME/demux25").join(dir + "/demux25")
       .split("/run/dts25/fel").join(dir + "/fel"));
     ok(r, "switch");
     return r.stdout;
@@ -213,7 +211,7 @@ test("the switch's refresh retires an idle player, never a playing one", functio
       boot.match(/^w25_refresh_media_workers\(\) \([\s\S]*?^\)/m)[0],
       'pidof() { echo 42; }', 'timeout() { printf "%s" "$ACTIVE"; }', 'w25_log() { :; }',
       'kill() { printf "%s\\n" "$*"; }', 'w25_refresh_media_workers "$PROC"'
-    ].join("\n"), {PROC: proc, ACTIVE: active, W25_REFRESH_MEDIA: "1"});
+    ].join("\n"), {PROC: proc, ACTIVE: active});
     ok(r);
     return r.stdout.trim();
   }

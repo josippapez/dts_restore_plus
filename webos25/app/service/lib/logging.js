@@ -3,6 +3,8 @@
 "use strict";
 
 var c2Q = require("./c2-shell").c2Q;
+var NEW_HOME = require("./constants").NEW_HOME;
+var OLD_HOME = require("./constants").OLD_HOME;
 var PROFILE_C2 = require("./constants").PROFILE_C2;
 var rootExec = require("./root-exec").rootExec;
 
@@ -17,8 +19,8 @@ var rootExec = require("./root-exec").rootExec;
  *
  * The CLI logs to /tmp/dts25.log, but /tmp is cleared on these TVs, so an owner
  * asked for "the log" after a refusal finds nothing -- which is exactly what
- * happened on issue #1. Keep the app's log under /var/lib so it survives, and cap
- * it so it cannot grow without bound.
+ * happened on issue #1. Keep the app's log in the app's folder so it survives a restart
+ * and goes away with the app, and cap it so it cannot grow without bound.
  *
  * DETECT_PROBE itself stays strictly read-only (README documents that it mounts,
  * copies and writes nothing). This writes from the service AFTER the probe has
@@ -27,7 +29,9 @@ var rootExec = require("./root-exec").rootExec;
  * Consecutive identical entries are collapsed: status is re-rendered on focus and
  * after every action, and an unchanged verdict logged 40 times buries the one line
  * that matters. */
-var APP_LOG = "/var/lib/webosbrew/dtsenabler/dtsenabler.log";
+var APP_LOG = NEW_HOME + "/log/dtsenabler.log";
+// Where releases up to 2.113 kept it.
+var OLD_LOG = OLD_HOME + "/dtsenabler/dtsenabler.log";
 var APP_LOG_MAX_LINES = 400;
 var lastLogSignature = null;
 
@@ -88,8 +92,9 @@ function logEvent(tag, fields, dedupe) {
   }
   var body = fields.map(function (f) { return "  " + f; }).join("\n");
   var dir = APP_LOG.replace(/\/[^/]*$/, "");
-  var cmd = "d=" + c2Q(dir) + "; f=" + c2Q(APP_LOG) + "; " +
+  var cmd = "d=\"" + dir + "\"; f=\"" + APP_LOG + "\"; " +
     "mkdir -p \"$d\" 2>/dev/null; " +
+    "[ -f \"$f\" ] || [ ! -f " + OLD_LOG + " ] || { mv " + OLD_LOG + " \"$f\" && rmdir " + OLD_LOG.replace(/\/[^/]*$/, "") + "; } 2>/dev/null; " +
     "printf '%s [%s]\\n%s\\n' \"$(date 2>/dev/null)\" " + c2Q(tag) + " " + c2Q(body) +
     " >> \"$f\" 2>/dev/null; " +
     "n=$(wc -l < \"$f\" 2>/dev/null || echo 0); " +

@@ -32,10 +32,10 @@ function copies(text) {
   return out;
 }
 
-// Destinations that are data, not loaded code: the media registry (committed with
-// `cp -f` on purpose, see init_dts25.sh) and the generated /etc overrides.
-var DATA = ["$CFG_OVR", "$GC_OVR", "$REG", "$REG_TARGET",
-  "/var/lib/webosbrew/truehd/codec_capability.json", "/var/lib/webosbrew/truehd/gstcool.conf"];
+// Destinations that are data, not loaded code: LG's media registry, the settings of an
+// install that moves, configd's file and the generated /etc overrides.
+var DATA = ["$CFG_OVR", "$GC_OVR", "$REG", "$REG_TARGET", "$t", "/run/dts25/$f.env.old",
+  "$W25_HOME/truehd/codec_capability.json", "$W25_HOME/truehd/gstcool.conf"];
 
 test("no installer or app script copies a file straight onto a staged library path", function () {
   var s = scripts();

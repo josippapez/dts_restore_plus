@@ -125,9 +125,9 @@ service.register("status", function (message) {
         base.p7DolbyVision = kv.P7DV === "1";
         base.demuxPayloadStaged = kv.DMXSTAGED === "1";
         base.containersActive = hook && isobind && tsdbind;   // mp4/ts/m2ts DTS
-        // The registry is regenerated + COPIED over the media path (not bind-mounted),
-        // so registryBound is expected false. `dtsdecPresent` (gst-inspect finds dtsdec)
-        // is the authoritative signal that the live registry carries the DTS decoder.
+        // `dtsdecPresent` (gst-inspect finds dtsdec) is the authoritative signal that the
+        // live registry carries the DTS decoder: releases up to 2.113 copied it over LG's
+        // instead of mounting it.
         base.dtsActive = hook && dtsdec;
         base.truehdActive = hook && libavbind && cfgbind && gcbind && truehd;
         base.active = base.dtsActive && base.truehdActive;
@@ -470,11 +470,13 @@ function runMechanism(message, action) {
         // Nothing was applied, but on a TV that WAS enabled the refusal also
         // reverted it (binds detached before the preflight, registry rebuilt), and
         // saying "nothing changed" there would be false.
-        if (kv.STOOD_DOWN !== undefined) {
-          refusal.stoodDown = kv.STOOD_DOWN === "1";
+        if (kv.STOOD_DOWN !== undefined || kv.RESTORED === "1") {
+          refusal.stoodDown = kv.STOOD_DOWN === "1" && kv.RESTORED !== "1";
           // The gate's reasons are sentence fragments without trailing punctuation.
           if (!/[.!?]$/.test(refusal.errorText)) refusal.errorText += ".";
-          refusal.errorText += refusal.stoodDown
+          refusal.errorText += kv.RESTORED === "1"
+            ? " The version you had before is on again."
+            : refusal.stoodDown
             ? " This TV was previously enabled, so the overrides have been reverted to stock."
             : " Nothing of ours was applied on this TV, and nothing was changed.";
         }

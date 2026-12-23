@@ -6,7 +6,7 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var spawnSync = require("node:child_process").spawnSync;
-var {service, C, sh, pathWithoutGst, write, run, ok, initFn, SERVICE, ROOT} = require("./helpers");
+var {service, C, sh, pathWithoutGst, write, run, ok, initFn, SERVICE, ROOT, HOME_PRELUDE} = require("./helpers");
 
 /* A registered dts_audiodec must not displace an exact-matched C2 profile.
  *
@@ -158,6 +158,7 @@ function appDtsShell(stock, live, extra) {
   write(lls, '{"tv.model":{"edidType":"' + stock + '","oledCPC":1}}');
   write(state, live);
   write(path.join(dir, "flag"), "");
+  write(path.join(dir, "home/dts25/keep"), "");
   var eimEnv = path.join(dir, "eim.env"), hooked = path.join(dir, "hooked"), myEdid = path.join(dir, "libedidaudio.so");
   write(myEdid, "");
   write(path.join(dir, "eim.service"), "[Service]\nEnvironment=LD_PRELOAD=$LD_PRELOAD:/usr/lib/libsystrim.so.3\nExecStart=/usr/sbin/eim\n");
@@ -180,7 +181,7 @@ function appDtsShell(stock, live, extra) {
         "APPDTS_FLAG=" + path.join(dir, "flag"), "APPDTS_LAST=" + path.join(dir, "last"),
         "APPDTS_HIST=" + path.join(dir, "hist"), "CFG_USER=" + user,
         "EIM_ENV=" + eimEnv, "EIM_UNIT=" + path.join(dir, "eim.service"), "MYEDID=" + myEdid,
-        "EDID_STATE=" + path.join(dir, "edid-state"), "HDMI_DTS_FLAG=" + path.join(dir, "hdmi-dts"), "w25_eim_stale() { false; }",
+        "W25_HOME=" + path.join(dir, "home"), "EDID_STATE=" + path.join(dir, "edid-state"), "HDMI_DTS_FLAG=" + path.join(dir, "hdmi-dts"), "w25_eim_stale() { false; }",
         "w25_log() { :; }", "toast() { :; }", "w25_umount() { :; }", "sleep() { :; }",
         // eim loads the hook only when its env file names it, and the hook then
         // writes its verdict ($VERDICT, a remap by default).
@@ -200,6 +201,7 @@ function appDtsShell(stock, live, extra) {
         "  esac",
         "}",
         oneLine("w25_luna"), initFn("w25_edid_get"), initFn("w25_edid_set"), oneLine("w25_edid_stock"),
+        initFn("w25_edid_unsave"), initFn("w25_env_on"), initFn("w25_env_ours"), initFn("w25_eim_env"),
         initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), assignment("HDMI_NOTE"),
         initFn("w25_appdts_report"), initFn("w25_appdts_target"), initFn("w25_appdts_apply"), initFn("w25_appdts_off"), initFn("w25_appdts_off_report"),
         extra || "", cmd, "cat " + path.join(dir, "last") + " 2>/dev/null; exit 0"
@@ -272,15 +274,26 @@ test("turning the DTS-tracks opt-in off resets edidType before eim drops the hoo
 
 test("the DTS-tracks opt-in sets the live value with setConfigs and reads it back", function () {
   var t = appDtsShell("TrueHD", "TrueHD");
-  assert.match(t.run("w25_appdts_apply"), / on DTS tracks are on for apps\. Reopen/);
+  assert.match(t.run("APPDTS_QUIET=1 w25_appdts_apply"), / on DTS tracks are on for apps\. Reopen/);
   assert.strictEqual(t.live(), "TrueHD+dts");
+  assert.strictEqual(fs.existsSync(t.user), false, "configd's saved value must not outlive the app");
+  // At boot, where it is set each time.
+  t = appDtsShell("TrueHD", "TrueHD");
+  assert.match(t.run("w25_appdts_apply"), / on DTS tracks are on for apps\.$/m);
   t = appDtsShell("ac3", "ac3");
   t.run("w25_appdts_apply");
   assert.strictEqual(t.live(), "ac3+dts");
-  // Already on: nothing is written.
+  // Next to someone else's values, only ours goes back to the factory value.
+  t = appDtsShell("TrueHD", "TrueHD");
+  write(t.user, '{"com.webos.service.config":{"usrDefined":["tv.model.edidType","tv.hw.x"]},"tv.model":{"edidType": "TrueHD+dts"},"tv.hw":{"x":"y+dts"}}');
+  t.run("KEEP_USER=1 w25_appdts_apply");
+  assert.strictEqual(fs.readFileSync(t.user, "utf8"), '{"com.webos.service.config":{"usrDefined":["tv.model.edidType","tv.hw.x"]},"tv.model":{"edidType": "TrueHD"},"tv.hw":{"x":"y+dts"}}');
+  // Already on: nothing is set, and what an older release left saved goes.
   t = appDtsShell("TrueHD", "TrueHD+dts");
+  write(t.user, '{"com.webos.service.config":{"usrDefined":["tv.model.edidType"]},"tv.model":{"edidType":"TrueHD+dts"}}');
   assert.match(t.run("w25_appdts_apply"), / on DTS tracks are on for apps\.$/m);
   assert.strictEqual(t.sets(), 0);
+  assert.strictEqual(fs.existsSync(t.user), false);
   // No known DTS form: nothing is written, and the reason is reported.
   t = appDtsShell("eac3", "eac3");
   assert.match(t.run("w25_appdts_apply"), / failed .*'eac3'/);
@@ -297,8 +310,8 @@ test("Disable turns Show DTS tracks in apps off before the boot hook goes, and d
   var d = service.w25Disable();
   var off = d.indexOf("W25_APPDTS=off sh ");
   assert.ok(off !== -1, "Disable reverts edidType");
-  assert.ok(off < d.indexOf('rm -f "/var/lib/webosbrew/dts25/appdts.enabled"'), "marker removed once it is off");
-  assert.ok(d.indexOf('rm -f "/var/lib/webosbrew/dts25/appdts.enabled"') < d.indexOf("\necho OK"), "Disable still ends OK");
+  assert.ok(off < d.indexOf('rm -f "$W25_HOME/dts25/appdts.enabled"'), "marker removed once it is off");
+  assert.ok(d.indexOf('rm -f "$W25_HOME/dts25/appdts.enabled"') < d.indexOf("\necho OK"), "Disable still ends OK");
   assert.strictEqual(service.w25Uninstall().split("W25_APPDTS=off sh ").length - 1, 1, "Remove runs it once");
 });
 
@@ -326,16 +339,17 @@ test("self-heal puts the app's system settings back when the app is gone", funct
     write(path.join(root, "var/lib/webosbrew/dts25/x"), "");
     if (opts.flag) write(path.join(root, "var/lib/webosbrew/dts25/appdts.enabled"), "");
     write(env, opts.env || "");
-    var fn = initFn("w25_self_heal").split("/var/lib/webosbrew").join(root + "/var/lib/webosbrew");
     var r = sh([
-      "HEAL_WHY=gone", "HOOK=" + hook, "APPDTS_FLAG=" + root + "/var/lib/webosbrew/dts25/appdts.enabled",
+      "HEAL_WHY=gone", "W25_HOME=" + root + "/var/lib/webosbrew", "EIM_ENV=" + path.join(root, "eim.env"), "ARC_ENV=" + env,
+      "FEL_LIVE=" + root + "/fel", "P7_DV=" + root + "/p7", "HDMI_DTS_FLAG=" + root + "/hdmi", "HOOK=" + hook, "APPDTS_FLAG=" + root + "/var/lib/webosbrew/dts25/appdts.enabled",
       "w25_log() { :; }", "toast() { :; }", "w25_pt_stop_soft() { :; }", "w25_kmod_stop_soft() { :; }", "w25_drop_binds() { :; }",
+      "w25_reg_is_ours() { :; }", "w25_refresh_media_workers() { :; }", initFn("w25_env_ours"),
       "w25_stock_registry() { " + (opts.regFail ? "return 1" : "return 0") + "; }", "w25_wait_boot() { :; }",
       "w25_appdts_off() { echo appdts-off >> " + calls + "; }",
       "pidof() { echo 1234; }", "systemctl() { echo \"systemctl $*\" >> " + calls + "; }",
-      fn,
-      // The env and maps paths are fixed in the script; point them at the temp root.
-      initFn("w25_dtsx_off").split("/var/systemd/system/env/arccontroller.env").join(env).split("\"/proc/").join("\"" + root + "/proc/"),
+      initFn("w25_self_heal").split("/run/dts25/home").join(root + "/run-home"),
+      // The maps path is fixed in the script; point it at the temp root.
+      initFn("w25_dtsx_off").split("\"/proc/").join("\"" + root + "/proc/"),
       "w25_self_heal", "wait"].join("\n"));
     assert.strictEqual(r.status, 0, r.stderr);
     return fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").split("\n").filter(Boolean) : [];
@@ -491,17 +505,17 @@ test("registry proof loads every factory from the bound video parser and only re
     'w25_log() { event "$*"; }',
     'timeout() {',
     '  if [ "$1" = 5 ]; then [ "$3" = --no-colors ] && "$2" "$4"; return $?; fi',
-    '  [ "$1" = 30 ] && [ "$GST_REGISTRY_1_0" = "$REG_TMP" ] && [ "$GST_REGISTRY_UPDATE" = yes ] && [ "$GST_REGISTRY_FORK" = no ] && [ ! -e "$REG_TMP" ] || return 2',
+    '  [ "$1" = 30 ] && [ "$GST_REGISTRY_1_0" = "$REG_NEW" ] && [ "$GST_REGISTRY_UPDATE" = yes ] && [ "$GST_REGISTRY_FORK" = no ] && [ ! -e "$REG_NEW" ] || return 2',
     '  event "scan $PARSER_BOUND"',
     '  status=$BOUND_SCAN; [ "$PARSER_BOUND" = 1 ] || status=$STOCK_SCAN',
     '  case "$status" in',
-    '    empty) : > "$REG_TMP" ;;',
-    '    timeout) printf "partial cache" > "$REG_TMP"; return 124 ;;',
-    '    *) printf "registry cache" > "$REG_TMP" ;;',
+    '    empty) : > "$REG_NEW" ;;',
+    '    timeout) printf "partial cache" > "$REG_NEW"; return 124 ;;',
+    '    *) printf "registry cache" > "$REG_NEW" ;;',
     '  esac',
     '}',
     'inspect() {',
-    '  [ "$GST_REGISTRY_1_0" = "$REG_TMP" ] && [ "$GST_REGISTRY_UPDATE" = no ] && [ "$GST_REGISTRY_FORK" = no ] || return 2',
+    '  [ "$GST_REGISTRY_1_0" = "$REG_NEW" ] && [ "$GST_REGISTRY_UPDATE" = no ] && [ "$GST_REGISTRY_FORK" = no ] || return 2',
     '  event "$1"',
     '  [ "$1" != "$MISSING" ] || return 1',
     '  filename=$LGPARSE',
@@ -517,11 +531,11 @@ test("registry proof loads every factory from the bound video parser and only re
   function check(overrides, result, expected) {
     write(events, "");
     var env = {
-      EVENTS: events, LOG: path.join(dir, "log"), REG_TMP: path.join(dir, "registry"),
+      EVENTS: events, LOG: path.join(dir, "log"), REG_NEW: path.join(dir, "registry"),
       PARSER_BOUND: "1", PS_BOUND: "0", DETACH_OK: "1", MISSING: "", FOREIGN: "",
       CLEAR_CACHE: "1", BOUND_SCAN: "ok", STOCK_SCAN: "ok"
     };
-    write(env.REG_TMP, "stale registry cache");
+    write(env.REG_NEW, "stale registry cache");
     var run = sh(script, Object.assign(env, overrides));
     assert.strictEqual(run.status, 0, run.stderr);
     assert.strictEqual(run.stdout.trim(), result, JSON.stringify(overrides));
@@ -585,13 +599,13 @@ test("registry rebuilds scan the plugin folders of the media pipeline", function
     fs.rmSync(path.join(dir, "proc"), {recursive: true, force: true});
     if (conf) write(path.join(dir, "etc/systemd/system.conf.d/81-ums.conf"), conf);
     if (environ) write(path.join(dir, "proc/42/environ"), environ);
-    var env = {OUT: path.join(dir, "out"), PIDS: pids, LOG: path.join(dir, "log"),
-      REG: path.join(dir, "reg"), REG_TMP: path.join(dir, "regtmp")};
+    var env = {W25_HOME: "/home", OUT: path.join(dir, "out"), PIDS: pids, LOG: path.join(dir, "log"),
+      REG: path.join(dir, "reg"), REG_NEW: path.join(dir, "regtmp")};
     write(env.OUT, "");
     var res = sh(script, env);
     assert.equal(res.status, 0, res.stderr);
     assert.deepEqual(fs.readFileSync(env.OUT, "utf8").trim().split("\n"),
-      [expected, expected + ":/var/lib/webosbrew/dts25", expected], JSON.stringify({pids, conf, environ}));
+      [expected, expected + ":/home/dts25", expected], JSON.stringify({pids, conf, environ}));
   }
 
   try {
@@ -606,13 +620,14 @@ test("registry rebuilds scan the plugin folders of the media pipeline", function
   }
 });
 
-test("registry publication must succeed before the boot hook reports APPLIED", function () {
+test("our registry is mounted over LG's, never written to disk, before the boot hook reports APPLIED", function () {
   var boot = service.w25InitScriptBody();
-  var publish = /^REG_RESTORE=\n[\s\S]+$/m.exec(boot);
+  var publish = /^w25_bind_registry\(\) \{\n[\s\S]+$/m.exec(boot);
   assert.ok(publish, "registry publication block not found");
+  assert.doesNotMatch(boot, /cp -f "\$REG_(NEW|LIVE)"/);
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-registry-commit-"));
   var env = {
-    REG: path.join(dir, "live"), REG_TMP: path.join(dir, "candidate"),
+    REG: path.join(dir, "live"), REG_NEW: path.join(dir, "new"), REG_LIVE: path.join(dir, "bound"),
     LOG: path.join(dir, "log"), EVENTS: path.join(dir, "events"), VERDICT: "verified",
     LGPARSE: "/usr/lib/gstreamer-1.0/libgstvideoparsersbad.so", P7_DV: path.join(dir, "run/p7-dv")
   };
@@ -623,41 +638,43 @@ test("registry publication must succeed before the boot hook reports APPLIED", f
     'w25_log() { :; }',
     'toast() { :; }',
     'w25_bound() { [ "$1" = "$LGPARSE" ] && echo "$PARSER_BOUND"; }',
-    'w25_refresh_media_workers() { :; }',
+    'w25_umount() { event "umount $(basename "$1")"; }',
+    'w25_refresh_media_workers() { event refresh; }',
+    'w25_take_over() { event take-over; }',
+    'w25_appdts_start() { event appdts; }',
+    'w25_guard_start() { event guard; }',
+    'w25_guard_stop() { :; }',
     'w25_pt_stop_soft() { event stop-passthrough; }',
+    'w25_kmod_stop_soft() { :; }',
+    'w25_fel_drop() { :; }',
     'w25_drop_binds() { event unmount; }',
-    'w25_reg_is_ours() { grep -q /var/lib/webosbrew "$REG"; }',
-    'w25_stock_registry() { event restore; [ "$RESTORE_OK" = 1 ] && printf stock > "$REG"; }',
-    // Simulate a write that truncates the old cache before failing.
-    'cp() { event copy; : > "$REG"; [ "$COPY_OK" = 1 ] && command cp "$@"; }',
+    'w25_reg_is_ours() { return 1; }',
+    'mount() { event "bind $(cat "$3")"; [ "$MOUNT_OK" = 1 ]; }',
     initFn("w25_stand_down"),
     publish[0]
   ].join("\n");
 
-  function check(proof, copy, restore, stdout, events, registry, parser, marker) {
+  function check(proof, mount, stdout, events, parser, marker) {
     write(env.REG, "original");
-    write(env.REG_TMP, "replacement");
+    write(env.REG_NEW, "replacement");
     write(env.EVENTS, "");
     fs.rmSync(path.join(dir, "run"), { recursive: true, force: true });
-    var result = sh(script, Object.assign({}, env, { PROOF_OK: proof, COPY_OK: copy, RESTORE_OK: restore, PARSER_BOUND: parser || "0" }));
+    var result = sh(script, Object.assign({}, env, { PROOF_OK: proof, MOUNT_OK: mount, PARSER_BOUND: parser || "0", HDMI_DTS_FLAG: "/nonexistent" }));
     assert.strictEqual(result.status, 0, result.stderr);
     assert.strictEqual(result.stdout.trim(), stdout);
     assert.deepStrictEqual(fs.readFileSync(env.EVENTS, "utf8").trim().split("\n"), events);
-    assert.strictEqual(fs.readFileSync(env.REG, "utf8"), registry);
+    assert.strictEqual(fs.readFileSync(env.REG, "utf8"), "original", "LG's file on disk stays");
     assert.strictEqual(fs.existsSync(env.P7_DV), !!marker, "P7 Dolby Vision marker");
   }
 
-  var stop = ["stop-passthrough", "unmount"];
-  var refusal = "REFUSED=pipeline\nREASON=";
-  var copyError = refusal + "could not install the regenerated plugin registry";
+  var refusal = "REFUSED=pipeline\nREASON=", stop = ["stop-passthrough", "unmount"];
+  var commit = ["umount live", "bind replacement"];
   try {
-    check("1", "1", "1", "APPLIED=verified", ["copy"], "replacement");
+    check("1", "1", "APPLIED=verified", commit.concat("refresh", "take-over", "appdts", "guard"));
     // Our demuxers tag profile 7 as Dolby Vision only while our parser is bound.
-    check("1", "1", "1", "APPLIED=verified", ["copy"], "replacement", "1", true);
-    check("0", "1", "1", refusal + "the regenerated plugin registry failed validation (qtdemux)", stop, "original", "1", false);
-    check("0", "1", "1", refusal + "the regenerated plugin registry failed validation (qtdemux)", stop, "original");
-    check("1", "0", "1", copyError, ["copy"].concat(stop, "restore"), "stock");
-    check("1", "0", "0", copyError + " and stock registry restoration failed", ["copy"].concat(stop, "restore"), "");
+    check("1", "1", "APPLIED=verified", commit.concat("refresh", "take-over", "appdts", "guard"), "1", true);
+    check("0", "1", refusal + "the regenerated plugin registry failed validation (qtdemux)", stop, "1", false);
+    check("1", "0", refusal + "could not mount the regenerated plugin registry", commit.concat(stop));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -764,7 +781,8 @@ test("every generated webOS 25 script defines $APPBASE before using it", functio
     "w25PassthroughSteps(hd)": service.w25PassthroughSteps(true, true)
   };
   Object.keys(scripts).forEach(function (name) {
-    var lines = scripts[name].split("\n");
+    // As the service sends it: rootExec's prelude goes first.
+    var lines = (name === "w25InitScriptBody" ? "" : HOME_PRELUDE + "\n").concat(scripts[name]).split("\n");
     var use = lines.findIndex(function (l) {
       return l.indexOf("$APPBASE") >= 0 && l.indexOf("APPBASE=/media") !== 0;
     });

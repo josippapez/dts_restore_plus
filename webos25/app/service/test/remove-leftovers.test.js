@@ -35,7 +35,7 @@ function appDtsOff(stock, edidAfter) {
   var lines = h.service.w25Disable().split("\n");
   var from = lines.findIndex(function (l) { return l.indexOf('if grep -q "W25_APPDTS=on|off"') === 0; });
   var block = lines.slice(from, lines.indexOf("fi", from) + 1).join("\n")
-    .split("/var/lib/webosbrew/dts25/init_dts25.sh").join(init);
+    .split("$W25_HOME/dts25/init_dts25.sh").join(init);
   assert.ok(from !== -1 && block.length, "the revert block is in Disable");
   // Only what Disable's own shell defines: LLS comes from the shared block it includes.
   assert.ok(h.service.w25Disable().indexOf("LLS=/tmp/var/run/tvconfig/lls/factorydb.json") !== -1);
@@ -78,13 +78,13 @@ test("the app surfaces the leftover edidType as a warning on Disable and Remove"
 // The Remove-defers-on-failed-registry case: the marker goes before the deferral gate.
 test("a deferred Remove has already dropped the Show DTS tracks marker", function () {
   var u = h.service.w25Uninstall();
-  var marker = u.indexOf('rm -f "/var/lib/webosbrew/dts25/appdts.enabled"');
+  var marker = u.indexOf('rm -f "$W25_HOME/dts25/appdts.enabled"');
   assert.ok(marker !== -1 && marker < u.indexOf("UNINSTALL_DEFERRED"));
 });
 
 // The switch is hidden while DTS-HD is off, so the marker came back on unasked at the next pick.
 test("turning DTS-HD off clears My receiver plays DTS-HD anyway; other calls keep it", function () {
-  var rx = 'rm -f "/var/lib/webosbrew/dts25/rx-plays-dtshd"';
+  var rx = 'rm -f "$W25_HOME/dts25/rx-plays-dtshd"';
   assert.ok(h.service.w25PassthroughSteps(true, false).indexOf(rx) !== -1);
   assert.ok(h.service.w25PassthroughSteps(false, false).indexOf(rx) !== -1);
   assert.ok(h.service.w25PassthroughSteps(true, true).indexOf(rx) === -1, "DTS-HD on keeps it");
@@ -119,7 +119,7 @@ test("uninstall.sh logs a leftover edidType instead of claiming it was restored"
 // even a Remove that keeps the folder because LG's registry could not be rebuilt.
 test("Remove drops both Try anyway markers, untested LG sink and plain DTS on webOS 26, deferred or not", function () {
   var u = h.service.w25Uninstall();
-  var marker = u.indexOf('rm -f "/var/lib/webosbrew/dts25/try-untested-sink" "/var/lib/webosbrew/dts25/try-plain-dts"');
+  var marker = u.indexOf('rm -f "$W25_HOME/dts25/try-untested-sink" "$W25_HOME/dts25/try-plain-dts"');
   assert.ok(marker !== -1 && marker < u.indexOf('if [ "$REG_REVERTED" = 1 ]; then'));
   assert.doesNotMatch(h.service.w25Disable(), /rm -f[^\n]*try-untested-sink/, "Disable keeps it, like DTS-HD's own flag");
   var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/uninstall.sh"), "utf8");

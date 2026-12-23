@@ -8,16 +8,16 @@ var path = require("node:path");
 var h = require("./helpers.js");
 
 var SERVICE_DIR = path.join(h.ROOT, "webos25/app/service");
-var APP_LOG = "/var/lib/webosbrew/dtsenabler/dtsenabler.log";
+var APP_LOG = "$APPBASE/installed/log/dtsenabler.log";
 
 function run(script, dir) {
   return h.sh(script.split("/run/dts25").join(dir + "/run")
-    .split("/var/lib/webosbrew").join(dir + "/var"));
+    .split("/var/lib/webosbrew").join(dir + "/var"), {APPBASE: dir + "/app"});
 }
 
 test("the report reads the route log first on webOS 25, else the app log", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-"));
-  h.write(path.join(dir, "var/dtsenabler/dtsenabler.log"), "a1\na2\na3\na4\na5\n");
+  h.write(path.join(dir, "app/installed/log/dtsenabler.log"), "a1\na2\na3\na4\na5\n");
   var w25 = h.service.reportSteps("webos25-armel-gst124");
   var r = run(w25, dir);
   assert.match(r.stdout, /^KERNEL=\S+\nLOG=a2\nLOG=a3\nLOG=a4\nLOG=a5\n$/);
@@ -30,7 +30,7 @@ test("the report reads the route log first on webOS 25, else the app log", funct
 
 test("on a C1 the DTS-HD log is read only while DTS-HD is on", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-"));
-  h.write(path.join(dir, "var/dtsenabler/dtsenabler.log"), "app\n");
+  h.write(path.join(dir, "app/installed/log/dtsenabler.log"), "app\n");
   h.write(path.join(dir, "var/dtsenabler/hd-4.4.log"), "hd\n");
   var c1 = h.service.reportSteps("webos6-armel-gst116");
   assert.match(run(c1, dir).stdout, /LOG=app\n$/);
@@ -158,7 +158,7 @@ test("the full report lists the Try anyway markers for an untested LG sink and u
     assert.match(r.stdout, /^optin_try-untested-libs=on$/m);
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
   // The same files the app writes.
-  assert.ok(h.service.w25PassthroughSteps(true, true, false, true).includes(': > "/var/lib/webosbrew/dts25/try-untested-sink"'));
+  assert.ok(h.service.w25PassthroughSteps(true, true, false, true).includes(': > "$W25_HOME/dts25/try-untested-sink"'));
   assert.ok(h.service.hd44Steps(true, true).includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
 });
 
@@ -285,7 +285,7 @@ test("the full report says for a C1 whether Full Dolby Vision is on, and why not
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
   try {
     var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
-    var from = src.indexOf('if [ "$GST_MM" = 1.16 ]; then\n'), md5s = src.indexOf("for f in /var/lib/webosbrew/demux25/*.so");
+    var from = src.indexOf('if [ "$GST_MM" = 1.16 ]; then\n'), md5s = src.indexOf('for f in "$H"/demux25/*.so');
     assert.ok(from !== -1 && md5s !== -1);
     var script = [src.slice(src.indexOf("hash_of() {"), src.indexOf('echo "=== dts_restore_plus TV report')),
       src.slice(md5s, src.indexOf("\ndone\n", md5s) + 6), src.slice(from, src.indexOf("\nfi\n", from) + 4)].join("\n")
@@ -293,7 +293,7 @@ test("the full report says for a C1 whether Full Dolby Vision is on, and why not
     h.exe(path.join(r, "bin/sha256sum"), 'echo "25564df1  $1"');
     h.exe(path.join(r, "bin/md5sum"), 'echo "0a1b  $1"');
     var run = function (mm) {
-      var res = h.sh("set -u; GST_MM=" + mm + "\n" + script, {PATH: r + "/bin:" + process.env.PATH});
+      var res = h.sh("set -u; H=" + r + "/none; GST_MM=" + mm + "\n" + script, {PATH: r + "/bin:" + process.env.PATH});
       assert.strictEqual(res.status, 0, res.stderr);
       return res.stdout;
     };

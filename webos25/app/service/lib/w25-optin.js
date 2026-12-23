@@ -277,6 +277,7 @@ function w25DvFelSteps(on) {
     w25FelWantedSh(),
     'echo "DV_FEL=$(w25_fel_wanted && echo 1 || echo 0)"',
     'if [ -e ' + W25_HOOK + ' ] && grep -q "^w25_fel_wanted()" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
+    // W25_REFRESH_MEDIA is for a boot script from before gate 90.
     '  APPLY=$(W25_REFRESH_MEDIA=1 W25_NO_APPDTS=1 sh "' + W25_INIT_SCRIPT + '" </dev/null 2>/dev/null)',
     '  printf "%s\\n" "$APPLY" | grep -e "^REFUSED=" -e "^REASON=" -e "^ERROR="',
     '  echo "FEL_RAN=1"',
