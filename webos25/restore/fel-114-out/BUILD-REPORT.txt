@@ -1,0 +1,39 @@
+=== dovifelparse for webOS 6 (GStreamer 1.16) ===
+toolchain: arm-linux-gnueabi-gcc (Debian 8.3.0-2) 8.3.0
+gstreamer headers: 1.14.4, glib 2.58.3
+
+=== ELF header (must be ARM, 0x5000200 soft-float calls) ===
+  Class:                             ELF32
+  Machine:                           ARM
+  Flags:                             0x5000200, Version5 EABI, soft-float ABI
+
+=== dynamic section (no RPATH/RUNPATH) ===
+ 0x00000001 (NEEDED)                     Shared library: [libgstreamer-1.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libgobject-2.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libglib-2.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libdl.so.2]
+ 0x00000001 (NEEDED)                     Shared library: [libpthread.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libc.so.6]
+
+=== GLIBC symbol versions (max must be <= 2.28) ===
+     22 GLIBC_2.4
+
+=== exported symbols ===
+gst_plugin_dovifel_get_desc
+gst_plugin_dovifel_register
+
+=== GStreamer/glib imports ===
+g_byte_array_append g_byte_array_new g_byte_array_set_size g_byte_array_unref g_date_time_format g_date_time_new_now_local g_date_time_unref g_file_test g_free g_intern_static_string g_list_free_full g_list_prepend g_malloc0 g_mapped_file_get_contents g_mapped_file_get_length g_mapped_file_new g_mapped_file_unref g_mutex_clear g_mutex_init g_mutex_lock g_mutex_unlock g_object_class_find_property g_object_get_data g_object_get_qdata g_object_new g_object_set g_object_set_data g_object_set_qdata g_object_set_qdata_full g_once_init_enter g_once_init_leave g_quark_from_static_string g_quark_to_string g_queue_init g_queue_pop_head g_queue_push_tail g_signal_connect_data g_signal_handler_disconnect g_str_has_prefix g_try_malloc g_try_malloc0 g_try_realloc g_type_check_class_cast g_type_check_instance_cast g_type_check_instance_is_a g_type_class_adjust_private_offset g_type_class_peek_parent g_type_register_static_simple g_value_get_boxed g_value_get_object g_value_reset g_value_unset g_weak_ref_clear g_weak_ref_get g_weak_ref_init gst_bin_add gst_bin_get_type gst_bin_iterate_recurse gst_buffer_append_memory gst_buffer_copy_into gst_buffer_extract gst_buffer_find_memory gst_buffer_get_size gst_buffer_map gst_buffer_new gst_buffer_new_wrapped_full gst_buffer_peek_memory gst_buffer_prepend_memory gst_buffer_unmap gst_caps_get_structure gst_caps_to_string gst_debug_log gst_element_add_pad gst_element_class_add_static_pad_template gst_element_class_set_static_metadata gst_element_factory_make gst_element_get_static_pad gst_element_get_type gst_element_link gst_element_message_full gst_element_register gst_element_state_get_name gst_event_new_caps gst_event_parse_caps gst_ghost_pad_new_from_template gst_iterator_free gst_iterator_next gst_iterator_resync gst_memory_map gst_memory_new_wrapped gst_memory_unmap gst_mini_object_copy gst_mini_object_ref gst_mini_object_replace gst_mini_object_unref gst_object_get_parent gst_object_ref gst_object_unref gst_pad_add_probe gst_pad_event_default gst_pad_new_from_static_template gst_pad_push gst_pad_push_event gst_pad_set_chain_function_full gst_pad_set_event_function_full gst_pad_use_fixed_caps gst_plugin_register_static gst_static_pad_template_get gst_stream_error_quark gst_structure_filter_and_map_in_place gst_structure_foreach gst_structure_free gst_structure_get_fraction gst_structure_get_string gst_structure_get_value gst_structure_id_set_value gst_structure_new_empty gst_structure_remove_field gst_structure_set gst_version 
+
+032390d044dbe374968ba6474dcbddce9286cc53334cb9c39d1284ff9c0067b6  /out/libgstdovifel.so
+71768 bytes
+
+=== registration (armel gst-inspect in qemu) ===
+  Rank                     secondary + 12 (140)
+  Long-name                Dolby Vision FEL parser
+  Klass                    Codec/Parser/Converter/Video
+  Version                  1.14.4-webosdts
+           dolby-vision: true
+        dolby-vision-profile: 7
+
+OK

@@ -10,10 +10,14 @@ var LOG = require("./constants").LOG;
 var PAYLOAD_C1 = require("./constants").PAYLOAD_C1;
 var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
 var PAYLOAD_CX_THD = require("./constants").PAYLOAD_CX_THD;
+var W25_FEL_LIVE = require("./constants").W25_FEL_LIVE;
 var W25_P7_DV = require("./constants").W25_P7_DV;
 var C1_DOVIP7 = require("./cx-constants").C1_DOVIP7;
+var C1_LITE_MODEL = require("./cx-constants").C1_LITE_MODEL;
 var C1_DOVIP7_RANK = require("./cx-constants").C1_DOVIP7_RANK;
 var C1_DTSDEC_RANK = require("./cx-constants").C1_DTSDEC_RANK;
+var C1_FEL = require("./cx-constants").C1_FEL;
+var C1_FEL_FLAG = require("./cx-constants").C1_FEL_FLAG;
 var C1_GST = require("./cx-constants").C1_GST;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
@@ -22,6 +26,8 @@ var C1_RPU_SHA256 = require("./cx-constants").C1_RPU_SHA256;
 var C1_THD = require("./cx-constants").C1_THD;
 var C1_THD_FLAG = require("./cx-constants").C1_THD_FLAG;
 var C1_THD_RANK = require("./cx-constants").C1_THD_RANK;
+var C1_VDEC = require("./cx-constants").C1_VDEC;
+var C1_VDEC_SHA256 = require("./cx-constants").C1_VDEC_SHA256;
 var CX_DCA_RANK = require("./cx-constants").CX_DCA_RANK;
 var CX_DOWNMIX = require("./cx-constants").CX_DOWNMIX;
 var CX_ENV_CONF = require("./cx-constants").CX_ENV_CONF;
@@ -118,11 +124,24 @@ function cxInitScriptBody() {
     '    *) log "P7 parser skipped: unrecognized librpu_m.so (${rpu_sha%% *})" ;;',
     '  esac',
     'fi',
+    "# C1/G1 Full Dolby Vision (FEL), experimental: the app stages the plugin while its switch",
+    "# is on. It takes the P7 wrapper's place (its rank is built in), so it needs that one, and",
+    "# the video decoder firmware it was checked with (03.53.45).",
+    'FEL_LIVE=' + W25_FEL_LIVE,
+    'FEL="" FEL_WHY=""',
+    'if [ -f "' + C1_FEL + '/libgstdovifel.so" ]; then',
+    '  vdec_sha=$(sha256sum "' + C1_VDEC + '" 2>/dev/null)',
+    '  if [ -z "$DOVIP7" ]; then FEL_WHY="the P7 parser is not in use"',
+    '  elif [ "${vdec_sha%% *}" != ' + C1_VDEC_SHA256 + ' ]; then FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})"',
+    '  else FEL="' + C1_FEL + '"; fi',
+    'fi',
+    "# listed FILE FACTORY: that registry has it. Without the file GStreamer would scan.",
+    'listed() { [ -s "$1" ] && GST_REGISTRY_1_0="$1" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 "$2" >/dev/null 2>&1; }',
     "# 1) Override the GStreamer plugins LG nerfed (guarded against double-mount).",
     libLoop,
     "# 2) Refresh the GStreamer registry (regenerated in /tmp, bound over the real path).",
     "#    A registry bound by an install without dtsdec is rebuilt, and so is one that",
-    "#    lists truehddec or dovip7 when it is not staged now, or the other way round.",
+    "#    lists truehddec, dovip7 or dovifel when it is not staged now, or the other way round.",
     'REG="${GST_REGISTRY_1_0:-$BAKED_GST_REGISTRY}"',
     'REBOUND=""',
     'if [ -n "$REG" ] && [ -f "$REG" ]; then',
@@ -130,18 +149,15 @@ function cxInitScriptBody() {
     '  grep -q "/truehd116/libgsttruehddec.so" "$REG" && THD_REG=1',
     '  P7_REG=""',
     '  grep -q "/dovip7/libgstdovip7.so" "$REG" && P7_REG=1',
+    '  FEL_REG=""',
+    '  grep -q "/fel/libgstdovifel.so" "$REG" && FEL_REG=1',
     '  if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; } &&',
-    '     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ]; then log "registry already overridden";',
+    '     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ] && [ "$FEL_REG" = "${FEL:+1}" ]; then log "registry already overridden";',
     '  else',
     '    log "refreshing GStreamer registry"',
     '    export GST_REGISTRY_1_0=/tmp/gst_1_0_registry.arm.bin',
-    '    D=""',
-    '    for d in "$GST116" "$THD116" "$DOVIP7"; do [ -n "$d" ] && D="${D:+$D:}$d"; done',
-    '    if [ -n "$D" ]; then',
-    '      # GST_PLUGIN_PATH_1_0 replaces GST_PLUGIN_PATH, so keep the one in use.',
-    '      P=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH-}}',
-    '      export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"',
-    '    fi',
+    '    # GST_PLUGIN_PATH_1_0 replaces GST_PLUGIN_PATH, so keep the one in use.',
+    '    P=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH-}}',
     "    # Our binds come off first, down to LG's file. A file bound under another bind can be",
     "    # neither removed nor replaced (EBUSY), and init_4.4.sh binds its registry over this",
     "    # one's: on a CX tester's TV with DTS-HD on, Enable kept the registry from the last",
@@ -150,11 +166,21 @@ function cxInitScriptBody() {
     "    # /mnt/flash/data is a symlink on a CX. init_4.4.sh runs after this script and binds",
     "    # its own again.",
     '    while our_registry_bind "$REG" && umount "$REG" 2>/dev/null; do :; done',
-    "    # LG runs its services with GST_REGISTRY_UPDATE=no, and GStreamer then keeps a registry",
-    "    # file it finds: a decoder a switch staged after boot was only picked up at the next",
-    "    # restart. Without the file it scans, as at boot.",
-    '    rm -f "$GST_REGISTRY_1_0"',
-    '    GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /var/tmp/gst-inspect.log 2>&1',
+    '    while :; do',
+    '      D=""',
+    '      for d in "$GST116" "$THD116" "$DOVIP7" "$FEL"; do [ -n "$d" ] && D="${D:+$D:}$d"; done',
+    '      [ -z "$D" ] || export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"',
+    "      # LG runs its services with GST_REGISTRY_UPDATE=no, and GStreamer then keeps a registry",
+    "      # file it finds: a decoder a switch staged after boot was only picked up at the next",
+    "      # restart. Without the file it scans, as at boot.",
+    '      rm -f "$GST_REGISTRY_1_0"',
+    '      GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /var/tmp/gst-inspect.log 2>&1',
+    "      # FEL is the most optional part: DTS and Profile 7 never depend on it.",
+    '      [ -n "$FEL" ] || break',
+    '      listed "$GST_REGISTRY_1_0" dovifelparse && listed "$GST_REGISTRY_1_0" dovip7parse && break',
+    '      FEL="" FEL_WHY="the registry failed with it"',
+    '      log "FEL removed: $FEL_WHY; rescanning without it"',
+    '    done',
     '    chmod 644 "$GST_REGISTRY_1_0" 2>/dev/null',
     '    chown :compositor "$GST_REGISTRY_1_0" 2>/dev/null',
     '    if mount -n --bind "$GST_REGISTRY_1_0" "$REG"; then REBOUND=1; else log "WARN: registry bind failed"; fi',
@@ -217,6 +243,17 @@ function cxInitScriptBody() {
     '  mkdir -p "$(dirname "$P7_DV")" && : > "$P7_DV"',
     'else',
     '  rm -f "$P7_DV"',
+    'fi',
+    "#    LG's player isn't root. dovifelparse writes its log from there, and reads how many",
+    "#    picture buffers LG's video decoder adds: 4, or 2 with the driver's lite model.",
+    'if [ -n "$FEL" ] && [ -f "$P7_DV" ] && listed "$REG" dovifelparse; then',
+    '  FEL_SPARE=2; [ "$(cat "' + C1_LITE_MODEL + '" 2>/dev/null)" != N ] || FEL_SPARE=4',
+    '  echo "$FEL_SPARE" > "$FEL_LIVE"; : >> "$FEL_LIVE.log"; chmod 666 "$FEL_LIVE.log" 2>/dev/null',
+    '  log "FEL on: profile 7 films use their enhancement layer ($FEL_SPARE spare buffers)"',
+    'else',
+    '  rm -f "$FEL_LIVE"',
+    '  [ -z "$FEL" ] || FEL_WHY="it is not in LG\'s registry, or Profile 7 is off"',
+    '  [ -z "$FEL_WHY" ] || log "FEL off: $FEL_WHY"',
     'fi',
     "#    After the ranks: the next player reads them as it starts.",
     '[ -z "$REBOUND" ] || retire_idle_players',
@@ -337,7 +374,7 @@ function cxEnable(c1) {
     'mkdir -p "' + CX_GST + '" || { log "FATAL: cannot create ' + CX_GST + '"; exit 0; }',
     'n=0; for f in "' + PAYLOAD_CX + '"/*.so; do [ -f "$f" ] && cp -f "$f" "' + CX_GST + '/" && n=$((n+1)); done',
     'log "staged $n .so from ' + PAYLOAD_CX + '"',
-    'rm -rf "' + C1_GST + '" "' + C1_THD + '" "' + C1_DOVIP7 + '"'
+    'rm -rf "' + C1_GST + '" "' + C1_THD + '" "' + C1_DOVIP7 + '" "' + C1_FEL + '"'
   ].concat(c1 ? [
     // Optional: without it, DTS decodes through the CX payload as before.
     'if mkdir -p "' + C1_GST + '" && cp -f "' + PAYLOAD_C1 + '/libgstdtsdec.so" "' + C1_GST + '/"; then log "staged the GStreamer 1.16 dtsdec";',
@@ -346,6 +383,8 @@ function cxEnable(c1) {
     'if [ -f "' + PAYLOAD_C1 + '/libgstmatroska.so" ]; then cp -f "' + PAYLOAD_C1 + '/libgstmatroska.so" "' + CX_GST + '/libgstmatroska.so" && log "staged the P7 matroskademux"; fi',
     'if [ -f "' + PAYLOAD_C1 + '/libgstdovip7.so" ] && mkdir -p "' + C1_DOVIP7 + '" && cp -f "' + PAYLOAD_C1 + '/libgstdovip7.so" "' + C1_DOVIP7 + '/"; then log "staged the P7 HEVC wrapper";',
     'else rm -rf "' + C1_DOVIP7 + '"; fi',
+    // Only with the experimental Full Dolby Vision switch on. The boot script checks the TV.
+    'if [ -f "' + C1_FEL_FLAG + '" ]; then ' + c1FelStage() + ' || log "WARN: Full Dolby Vision plugin not staged"; fi',
   ] : []).concat([
     // Only with the experimental TrueHD switch on. Without it TrueHD is silent, as on a stock TV.
     'if [ -f "' + C1_THD_FLAG + '" ]; then',
@@ -400,7 +439,7 @@ function cxDisable() {
     lines.push('cx_umount "' + dst + '"');
   });
   lines.push('cx_umount "' + GSTCOOL + '"');
-  lines.push('rm -f "' + GSTCOOL_TMP + '" "' + W25_P7_DV + '" 2>/dev/null');
+  lines.push('rm -f "' + GSTCOOL_TMP + '" "' + W25_P7_DV + '" "' + W25_FEL_LIVE + '" 2>/dev/null');
   // Every registry bind of ours on the baked path: init_4.4.sh's is bound over the boot
   // script's. The top bind is looked at, not /proc/mounts as cx_umount does: on a CX the
   // baked path goes through a symlink, the mounts list the real one, and both binds stayed.
@@ -463,6 +502,61 @@ function c1TrueHdSteps(on, cx) {
   ]).join("\n");
 }
 
+/** Stage the Full Dolby Vision plugin as a new file: a player may still map the old one. */
+function c1FelStage() {
+  return '{ rm -rf "' + C1_FEL + '"; mkdir -p "' + C1_FEL + '" && cp -f "' + PAYLOAD_C1 + '/libgstdovifel.so" "' + C1_FEL + '/" && log "staged the Full Dolby Vision plugin" || { rm -rf "' + C1_FEL + '"; false; }; }';
+}
+
+/** Sets FEL_NO to why Full Dolby Vision can't work on this C1, or to nothing. Asked before the
+ *  switch is offered and again when it is pressed. The Profile 7 marker covers librpu_m.so. */
+function c1FelPrereq() {
+  return [
+    APPBASE_PRELUDE,
+    'VDEC_SHA=$(sha256sum "' + C1_VDEC + '" 2>/dev/null)',
+    'FEL_NO=""',
+    'if [ ! -s "' + PAYLOAD_C1 + '/libgstdovifel.so" ]; then FEL_NO="The app is incomplete. Install it again."',
+    'elif [ "${VDEC_SHA%% *}" != ' + C1_VDEC_SHA256 + ' ]; then FEL_NO="Only works with TV firmware 03.53.45 so far."',
+    'elif [ ! -f "' + W25_P7_DV + '" ]; then FEL_NO="Profile 7 films don\'t play as Dolby Vision right now. Turn DTS off and on again first."; fi'
+  ].join("\n");
+}
+
+/** C1 Full Dolby Vision on/off, experimental. The boot script does the rest, as for TrueHD.
+ *  Off also works while DTS is off: then there is only the choice to take back. */
+function c1DvFelSteps(on) {
+  return [
+    APPBASE_PRELUDE,
+    'LOG=' + LOG,
+    'log() { echo "[dts_restore-cx-fel $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
+    'HOOKED=; [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] && HOOKED=1'
+  ].concat(on ? [
+    '[ -n "$HOOKED" ] || { echo "ERROR=Turn on DTS first."; exit 1; }',
+    c1FelPrereq(),
+    '[ -z "$FEL_NO" ] || { echo "ERROR=$FEL_NO"; exit 1; }',
+    c1FelStage() + ' || { echo "ERROR=The Full Dolby Vision plugin could not be copied."; exit 1; }',
+    'mkdir -p "$(dirname "' + C1_FEL_FLAG + '")" && : > "' + C1_FEL_FLAG + '"'
+  ] : [
+    'rm -f "' + C1_FEL_FLAG + '"',
+    'rm -rf "' + C1_FEL + '"'
+  ]).concat([
+    'if [ -n "$HOOKED" ]; then'
+  ], cxInitScriptWrite(), [
+    '  sh "' + CX_INIT_SCRIPT + '" </dev/null',
+    '  echo "FEL_RAN=1"',
+    'fi',
+    c1DvFelProbe(),
+    'exit 0'
+  ]).join("\n");
+}
+
+/** The same keys as on webOS 25. */
+function c1DvFelProbe() {
+  return [
+    'echo "DV_FEL=$([ -f "' + C1_FEL_FLAG + '" ] && echo 1 || echo 0)"',
+    'echo "DV_FEL_LIVE=$([ -e ' + W25_FEL_LIVE + ' ] && echo 1 || echo 0)"',
+    'echo "FEL_STAGED=$([ -s "' + C1_FEL + '/libgstdovifel.so" ] && echo 1 || echo 0)"'
+  ].join("\n");
+}
+
 /** Sets CXTHD_OK=1 when the CX TrueHD switch can work on this TV, before it is offered or
  *  turned on: the app carries the 1.14.4 decoder and a matroska demuxer that names a
  *  TrueHD track audio/x-true-hd, the rank file has the line the decoder is ranked after, and
@@ -523,6 +617,9 @@ module.exports = {
   cxUninstall: cxUninstall,
   c1TrueHdSteps: c1TrueHdSteps,
   c1TrueHdProbe: c1TrueHdProbe,
+  c1DvFelSteps: c1DvFelSteps,
+  c1DvFelProbe: c1DvFelProbe,
+  c1FelPrereq: c1FelPrereq,
   cxTrueHdPrereq: cxTrueHdPrereq,
   c1PtReceiver: c1PtReceiver,
   c1PassthroughSteps: c1PassthroughSteps

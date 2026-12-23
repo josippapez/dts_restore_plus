@@ -49,7 +49,7 @@ BAKED_GST_REGISTRY=""
 
 # Kill switch: `touch .../disabled` to skip everything without uninstalling.
 if [ -f "$PAYLOAD_DIR/disabled" ]; then
-  rm -f /run/dts25/p7-dv
+  rm -f /run/dts25/p7-dv /run/dts25/fel
   log "disabled flag present - skipping"
   exit 0
 fi
@@ -76,6 +76,19 @@ if [ -f "$PAYLOAD_DIR/dovip7/libgstdovip7.so" ]; then
     *) log "P7 parser skipped: unrecognized librpu_m.so (${rpu_sha%% *})" ;;
   esac
 fi
+# webOS 6 Full Dolby Vision (FEL): install.sh --fel stages the plugin (experimental). It takes
+# the P7 wrapper's place (its rank is built in), so it needs that one, and the video decoder
+# firmware it was checked with (03.53.45).
+FEL_LIVE=/run/dts25/fel
+FEL="" FEL_WHY=""
+if [ -f "$PAYLOAD_DIR/fel/libgstdovifel.so" ]; then
+  vdec_sha=$(sha256sum /lib/firmware/vdec.bin 2>/dev/null)
+  if [ -z "$DOVIP7" ]; then FEL_WHY="the P7 parser is not in use"
+  elif [ "${vdec_sha%% *}" != 25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b ]; then FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})"
+  else FEL="$PAYLOAD_DIR/fel"; fi
+fi
+# listed FILE FACTORY: that registry has it. Without the file GStreamer would scan.
+listed() { [ -s "$1" ] && GST_REGISTRY_1_0="$1" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 "$2" >/dev/null 2>&1; }
 
 # 1. Override the GStreamer plugins LG nerfed (guarded against double-mounting).
 #    libgstmpegtsdemux.so is included for future m2ts/BD DTS support; the loop
@@ -97,24 +110,21 @@ REG="${GST_REGISTRY_1_0:-$BAKED_GST_REGISTRY}"
 REBOUND=""
 if [ -n "$REG" ] && [ -f "$REG" ]; then
   # A registry bound by an install without dtsdec is rebuilt, and so is one that
-  # lists truehddec when it is not staged now, or the other way round.
+  # lists truehddec, dovip7 or dovifel when it is not staged now, or the other way round.
   THD_REG=""
   grep -q "/truehd116/libgsttruehddec.so" "$REG" && THD_REG=1
   P7_REG=""
   grep -q "/dovip7/libgstdovip7.so" "$REG" && P7_REG=1
+  FEL_REG=""
+  grep -q "/fel/libgstdovifel.so" "$REG" && FEL_REG=1
   if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; } &&
-     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ]; then
+     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ] && [ "$FEL_REG" = "${FEL:+1}" ]; then
     log "registry already overridden"
   else
     log "refreshing GStreamer registry"
     export GST_REGISTRY_1_0=/tmp/gst_1_0_registry.arm.bin
-    D=""
-    for d in "$GST116" "$THD116" "$DOVIP7"; do [ -n "$d" ] && D="${D:+$D:}$d"; done
-    if [ -n "$D" ]; then
-      # GST_PLUGIN_PATH_1_0 replaces GST_PLUGIN_PATH, so keep the one in use.
-      P=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH-}}
-      export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"
-    fi
+    # GST_PLUGIN_PATH_1_0 replaces GST_PLUGIN_PATH, so keep the one in use.
+    P=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH-}}
     # Our binds come off first, down to LG's file. A file bound under another bind can be
     # neither removed nor replaced (EBUSY), and init_4.4.sh binds its registry over this
     # one's: on a CX tester's TV with DTS-HD on, Enable kept the registry from the last
@@ -123,11 +133,21 @@ if [ -n "$REG" ] && [ -f "$REG" ]; then
     # /mnt/flash/data is a symlink on a CX. init_4.4.sh runs after this script and binds
     # its own again.
     while our_registry_bind "$REG" && umount "$REG" 2>/dev/null; do :; done
-    # LG runs its services with GST_REGISTRY_UPDATE=no, and GStreamer then keeps a registry
-    # file it finds: a decoder a switch staged after boot was only picked up at the next
-    # restart. Without the file it scans, as at boot.
-    rm -f "$GST_REGISTRY_1_0"
-    GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /var/tmp/gst-inspect.log 2>&1
+    while :; do
+      D=""
+      for d in "$GST116" "$THD116" "$DOVIP7" "$FEL"; do [ -n "$d" ] && D="${D:+$D:}$d"; done
+      [ -z "$D" ] || export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"
+      # LG runs its services with GST_REGISTRY_UPDATE=no, and GStreamer then keeps a registry
+      # file it finds: a decoder a switch staged after boot was only picked up at the next
+      # restart. Without the file it scans, as at boot.
+      rm -f "$GST_REGISTRY_1_0"
+      GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /var/tmp/gst-inspect.log 2>&1
+      # FEL is the most optional part: DTS and Profile 7 never depend on it.
+      [ -n "$FEL" ] || break
+      listed "$GST_REGISTRY_1_0" dovifelparse && listed "$GST_REGISTRY_1_0" dovip7parse && break
+      FEL="" FEL_WHY="the registry failed with it"
+      log "FEL removed: $FEL_WHY; rescanning without it"
+    done
     chmod 644 "$GST_REGISTRY_1_0" 2>/dev/null
     chown :compositor "$GST_REGISTRY_1_0" 2>/dev/null
     if mount -n --bind "$GST_REGISTRY_1_0" "$REG"; then REBOUND=1; else log "WARN: registry bind failed"; fi
@@ -193,6 +213,17 @@ if [ "$P7_READY" = 1 ] && grep -q "^dovip7parse=" /tmp/gstcool.conf 2>/dev/null;
   mkdir -p "$(dirname "$P7_DV")" && : > "$P7_DV"
 else
   rm -f "$P7_DV"
+fi
+#    LG's player isn't root. dovifelparse writes its log from there, and reads how many
+#    picture buffers LG's video decoder adds: 4, or 2 with the driver's lite model.
+if [ -n "$FEL" ] && [ -f "$P7_DV" ] && listed "$REG" dovifelparse; then
+  FEL_SPARE=2; [ "$(cat /sys/module/fwload_vdec/parameters/vdec_lite_model 2>/dev/null)" != N ] || FEL_SPARE=4
+  echo "$FEL_SPARE" > "$FEL_LIVE"; : >> "$FEL_LIVE.log"; chmod 666 "$FEL_LIVE.log" 2>/dev/null
+  log "FEL on: profile 7 films use their enhancement layer ($FEL_SPARE spare buffers)"
+else
+  rm -f "$FEL_LIVE"
+  [ -z "$FEL" ] || FEL_WHY="it is not in LG's registry, or Profile 7 is off"
+  [ -z "$FEL_WHY" ] || log "FEL off: $FEL_WHY"
 fi
 
 #    After the ranks: the next player reads them as it starts.

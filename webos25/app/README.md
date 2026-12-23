@@ -549,7 +549,7 @@ service for all root work.
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
 | `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes | Three CS sets play DTS. No C2 or G2 yet. No TV has run the experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs |
-| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. TrueHD and Atmos reach a receiver with Full-rate on. No TV has run Decode TrueHD. A G1 is untested |
+| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, Full Dolby Vision (FEL) on 03.53.45 | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. TrueHD and Atmos reach a receiver with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play. A G1 is untested |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | Nothing. LG's own decoder is there, and the app says so | Not needed |
 | `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | Nothing. Refused, can't be forced | No |
 | anything else | | Nothing. Refused | No |
@@ -592,6 +592,14 @@ The boot-script side is `restore/init_dts25.sh`.
   failure with it in the registry scan is retried without it, so sound never depends on it.
   LG's waiting player is retired after a change, so it counts from the next video. What it does:
   [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
+  On a C1, A1 or G1 the same switch writes `/var/lib/webosbrew/dtsc1/dv-fel` and stages
+  `payload/c1/libgstdovifel.so` in `/var/lib/webosbrew/dtsenabler/cx/fel/`. The boot script
+  (`cxInitScriptBody` in `service/lib/cx-shell.js`, and `init_dts.sh` for the root installer) uses it
+  only beside the profile 7 parser and with the `vdec.bin` of firmware 03.53.45, and retries the
+  registry scan without it. It writes the number of picture buffers LG's decoder adds into
+  `/run/dts25/fel`, 4 with the driver's `vdec_lite_model` at N and otherwise 2, and the plugin
+  reads it there. `init_4.4.sh` keeps the plugin in its own registry while that file exists. The switch is
+  shown while DTS is on, and greyed out with the reason where it can't work.
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.
   Every switch and tile follows the same rule: if it has a prerequisite, it is greyed out

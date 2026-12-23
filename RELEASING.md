@@ -41,6 +41,8 @@ webos25/restore/fel-out/     libgstdovifel.so                    (Dolby Vision p
                               layer: experimental opt-in, off by default)
 webos25/restore/ts114-out/   libgstmpegtsdemux.so                (1.14.4 build, C2 app profile)
 webos25/restore/p7-114-out/  libgstdovip7.so, libgstmatroska.so  (1.14.4 build, C1/G1 Dolby Vision profile 7)
+webos25/restore/fel-114-out/ libgstdovifel.so                    (the same for C1/G1, GStreamer 1.16:
+                              experimental opt-in, off by default)
 webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16 dtsdec, C1/G1: root
                               installer and C1 app profile)
                              libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
@@ -85,9 +87,10 @@ Never edit a generated `payload/**` binary.
   `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`, and
   `webos25/restore/src/gstdovip7.c`
 - the FEL plugin in `fel-out/`: `gstdovifel.c`, `felshvc.c`, `felshvc.h`, and `dovi-rpu-normalize.h`
-  above, all in `webos25/restore/src/`
+  above, all in `webos25/restore/src/`. `fel-114-out/` is built from the same files and
+  `compat-fel-114.h`, so rebuild it with `build-fel-114.sh` when they change
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -125,6 +128,18 @@ switch only after the status probe passes on the TV, and `install.sh --truehd` r
 check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM 2.0 on a Denon
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
+
+**The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by one tester as a test build.**
+`fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
+(03.53.45) played about 5 minutes of a profile 7 MKV with TrueHD Atmos with the test build, in a
+web app with direct play: 13 pauses and skips, 6,769 frames, none dropped. A whole film and
+LG's Media Player are not tested. The committed file makes the same stream on that TV. The one
+difference is where the number of picture buffers comes from (`src/compat-fel-114.h`): LG's
+decoder adds 4 of its own when the driver's `vdec_lite_model` is N, as on that C1, and by LG's
+code 2 when it is Y, which no TV has confirmed. The test build always counted on 4. Ours gets the
+number from the boot script. With a wrong number the film stands still or the decoder runs out
+of buffers, so check both when you change it. The boot script and the app only use the plugin with the `vdec.bin` of
+03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
 
 **The C2/G2/CS 5.1 decoders are an opt-in no TV has run.** `gst118-out/libgstdtsdec51.so` and
 `libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. Its QEMU
@@ -358,7 +373,8 @@ mkdir -p payload/c1
 cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/gst116-out/libgsttruehddec.so \
        ../restore/p7-114-out/libgstdovip7.so \
-       ../restore/p7-114-out/libgstmatroska.so                        payload/c1/
+       ../restore/p7-114-out/libgstmatroska.so \
+       ../restore/fel-114-out/libgstdovifel.so                        payload/c1/
 mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
 mkdir -p payload/4.4

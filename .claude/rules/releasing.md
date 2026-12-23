@@ -21,21 +21,22 @@ it does **not** rebuild from source. Three obligations follow:
      `gstdovip7.c` and `dovi-rpu-normalize.h` (Dolby Vision Profile 7 RPU normalization;
      `p7-114-out/` verified on a C1), `gstdovifel.c`, `felshvc.c`, `felshvc.h` (the off-by-default
      Full Dolby Vision (FEL) plugin in `fel-out/`, verified on a C5; the form of the stream it
-     makes on webOS 26 is confirmed on one tester's C2: re-verify it there, not on the C5)
+     makes on webOS 26 is confirmed on one tester's C2: re-verify it there, not on the C5; its C1/G1 build in
+     `fel-114-out/` adds `compat-fel-114.h` and no TV has run it, see RELEASING.md)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`, and the
      files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mp4-truehd.py`,
      `patch-p7-rpu-state.py`, `src/tsdemux-p7.h` and `src/qtdemux-truehd-index.h`
-   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
+   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
    - the kernel module: `webos25/kmod/core/`, `platform/`, `target/`, `earc_route_brk.c`,
      `build.sh`, `build.py`
 
    The committed binaries live in
-   `webos25/restore/{out,truehd-out,demux-out,switch-out,edid-out,ts114-out,p7-114-out,gst116-out,gst114-out,gst118-out,fel-out,kmod-out,4.4-out}`.
+   `webos25/restore/{out,truehd-out,demux-out,switch-out,edid-out,ts114-out,p7-114-out,gst116-out,gst114-out,gst118-out,fel-out,fel-114-out,kmod-out,4.4-out}`.
    (`out/` holds `libgstdtsdec.so` and `lgroute-control`; `p7-114-out/` holds `libgstdovip7.so`
    and the 1.14.4 `libgstmatroska.so` for C1 Dolby Vision Profile 7; `kmod-out/` holds
    `earc_route-{5.4,6.12,4.4,4.4-cx}.ko`, copied from `webos25/kmod/out/`; `4.4-out/` holds the
    webOS 6 `libgstdtsdec.so`; `gst114-out/` holds the CX `libgsttruehddec.so`; `gst118-out/` holds the C2/G2/CS
-   `libgstdtsdec51.so` and `libgsttruehddec51.so`; `fel-out/` holds `libgstdovifel.so`. The 4.4 pair is for
+   `libgstdtsdec51.so` and `libgsttruehddec51.so`; `fel-out/` holds `libgstdovifel.so`, `fel-114-out/` its C1/G1 build. The 4.4 pair is for
    the C1, and `earc_route-4.4-cx.ko` has run on one CX. Neither can be checked on the C5: see
    RELEASING.md.)
    The app's `webos25/app/payload/**` `.so` are git-ignored and copied from

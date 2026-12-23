@@ -398,8 +398,10 @@
   }
 
   /** More settings: Full Dolby Vision (FEL). Offered where the service found every prerequisite,
-   * and while it is on so it can be turned off. The other two Dolby Vision switches rule it out. */
+   * and while it is on so it can be turned off. The other two Dolby Vision switches rule it out.
+   * A C1 with DTS on also sees why it isn't offered there. */
   function dvFelView(s) {
+    var c1 = kind(s) === "c1";
     var on = s.dvFelRequested === true;
     var ready = s.dvFelReady === true;
     // A plugin that was never staged is "missing", which payloadStaleFiles does not list.
@@ -408,16 +410,17 @@
     var conflict = s.dvHdr10Requested ? "Play Dolby Vision MKVs as HDR10"
       : s.dvL5FullRequested ? "Full-frame Dolby Vision" : "";
     return lock({
-      show: kind(s) === "w25" && (s.dvFelAvailable === true || on),
+      show: c1 ? !!s.hookInstalled || on : kind(s) === "w25" && (s.dvFelAvailable === true || on),
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
-        (/^OLED\d+C5/.test(s.model || "") ? "Works on a C5." : "Not tested on this TV yet."),
+        (c1 ? "One C1 has played 5 minutes of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5." : "Not tested on this TV yet."),
       text: !on ? "Off"
         : apply ? "On. It starts after Apply"
+        : c1 && s.dvFelRefusal ? "On, not used. " + s.dvFelRefusal
         : !ready ? "On, not registered yet. Use Restart TV in More settings."
         : conflict ? "On, not used while " + conflict + " is on" : "On",
       cls: on ? (ready && !apply && !conflict ? "ok" : "warn") : null
-    }, conflict ? "Turn off " + conflict + " first." : "");
+    }, conflict ? "Turn off " + conflict + " first." : (c1 && s.dvFelRefusal) || "");
   }
 
   /** Full-rate DTS-HD, shown while DTS-HD is picked. A CX loads its kernel module only once this is on. */

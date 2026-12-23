@@ -231,7 +231,7 @@ function call(profile, stdout, method, payload) {
   return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
 }
 
-test("setDvFel reports what the TV did, and only on webOS 25", async function () {
+test("setDvFel reports what the TV did, and only on webOS 25 and the C1", async function () {
   async function set(stdout, enabled) { return call(w25, stdout, "setDvFel", {enabled: enabled !== false}); }
   assert.equal((await set("DV_FEL=1\nFEL_RAN=1\nFEL_STAGED=1\nDV_FEL_LIVE=1\n")).summary, "Full Dolby Vision on, from the next video.");
   assert.match((await set("DV_FEL=1\nFEL_STAGED=1\nDV_FEL_LIVE=0\n")).summary, /after Apply/);
@@ -242,7 +242,7 @@ test("setDvFel reports what the TV did, and only on webOS 25", async function ()
   var refused = await set("DV_FEL=1\nREFUSED=drift\nREASON=the TV changed\nFEL_RAN=1\n");
   assert.equal(refused.returnValue, false);
   assert.equal(refused.errorText, "the TV changed");
-  assert.equal((await call("webos6-armel-gst116", "DV_FEL=1\n", "setDvFel", {enabled: true})).returnValue, false);
+  assert.equal((await call("cx-armv7-gst114", "DV_FEL=1\n", "setDvFel", {enabled: true})).returnValue, false);
 });
 
 test("status offers FEL only with every prerequisite", async function () {
@@ -260,4 +260,281 @@ test("status offers FEL only with every prerequisite", async function () {
   }
   assert.ok(service.w25StatusProbe().includes("shvc-layer"));
   assert.ok(service.DETECT_PROBE.includes("/payload/webos25-demux/libgstdovifel.so"));
+});
+
+/* webOS 6 (C1/G1): the same switch with a build of its own. Both C1 boot scripts, init_4.4.sh,
+ * the app's steps and install.sh run against a temporary root with a small GStreamer: a scan
+ * lists the plugins of its path, and a factory is there when its plugin is listed. */
+var VDEC = "25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b"; // 03.53.45
+var RPU = "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2";
+var C1 = "webos6-armel-gst116";
+var FEL_SO = "fel/libgstdovifel.so";
+var C1_PATHS = /\/var\/lib\/webosbrew|\/run\/dts(c1|25)\b|\/usr\/lib\/|\/lib\/firmware|\/proc\/|\/sys\/|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\/|\/media\/developer|\/mnt\/lg/g;
+
+function c1Tv(t) {
+  var r = fs.realpathSync(fixture(t)), bin = path.join(r, "bin"), reg = path.join(r, "lg/registry.bin");
+  var cx = "var/lib/webosbrew/dtsenabler/cx";
+  function move(s) {
+    return s.split(r).join("\0").replace(C1_PATHS, function (p, x, at, all) {
+      return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : all[at - 1] === "\0" ? p : "\0" + p;
+    }).split("\0").join(r);
+  }
+  function moveB64(s) {
+    return move(s.replace(/(<<'B64EOF'\n)(.*)(\nB64EOF)/, function (m, a, b64, z) {
+      return a + Buffer.from(move(Buffer.from(b64, "base64").toString()), "utf8").toString("base64") + z;
+    }));
+  }
+  ["tmp", "var/tmp", "usr/lib/gstreamer-1.0", "var/lib/webosbrew/init.d"].forEach(function (d) { fs.mkdirSync(path.join(r, d), {recursive: true}); });
+  write(path.join(r, "etc/gst/gstcool.conf"), "[sw_decoder]\navdec_dca=0\n");
+  write(path.join(r, "proc/mounts"), "");
+  write(reg, "stock");
+  write(path.join(r, "vdec.sha"), VDEC);
+  function stub(name, body) { write(path.join(bin, name), "#!/bin/sh\n" + body + "\n", 0o755); }
+  stub("mount", 's=; t=; for a in "$@"; do s=$t; t=$a; done; case "$t" in *registry.bin) cat "$s" > "$t" ;; esac; echo "$s $t bind 0 0" >> "' + r + '/proc/mounts"');
+  stub("umount", "exit 1");
+  stub("chown", "exit 0");
+  stub("luna-send", "exit 0");
+  stub("pidof", "exit 1");
+  stub("uname", "echo 4.4.84-229.kcl4tv.6");
+  stub("timeout", '[ "$1" = -t ] || exit 127; shift 2; exec "$@"');
+  stub("sha256sum", 'case "$1" in *vdec.bin) echo "$(cat "' + r + '/vdec.sha")  $1" ;; *librpu_m.so) echo "' + RPU + '  $1" ;; esac');
+  // BAD=crash: a scan with the FEL plugin dies. BAD=missing: it goes through without its factory.
+  stub("gst-inspect-1.0", [
+    'if [ "${GST_REGISTRY_UPDATE:-}" = no ] && [ -s "$GST_REGISTRY_1_0" ]; then',
+    '  case "${1:-}" in',
+    '    dovifelparse) [ "${BAD:-}" != missing ] && grep -q "/' + FEL_SO + '" "$GST_REGISTRY_1_0"; exit $? ;;',
+    '    dovip7parse) grep -q "/libgstdovip7.so" "$GST_REGISTRY_1_0"; exit $? ;;',
+    '    dtsdec) grep -q "/libgstdtsdec.so" "$GST_REGISTRY_1_0"; exit $? ;;',
+    '  esac',
+    '  exit 0',
+    'fi',
+    'echo "$GST_PLUGIN_PATH_1_0" >> "' + r + '/scans"',
+    'case "${BAD:-}:$GST_PLUGIN_PATH_1_0" in crash:*/fel*) exit 139 ;; esac',
+    'IFS=:; for d in $GST_PLUGIN_PATH_1_0; do ls "$d"/*.so 2>/dev/null; done > "$GST_REGISTRY_1_0"',
+    'exit 0'].join("\n"));
+  var env = {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: reg, GST_PLUGIN_PATH: ""};
+  var app = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload";
+  return {
+    r: r, env: env, cx: cx, app: app, reg: reg, move: move,
+    path: function (p) { return path.join(r, p); },
+    has: function (p) { return fs.existsSync(path.join(r, p)); },
+    read: function (p) { return fs.existsSync(path.join(r, p)) ? fs.readFileSync(path.join(r, p), "utf8") : ""; },
+    write: function (p, body, mode) { write(path.join(r, p), body, mode); },
+    steps: function (s, over) { return sh(moveB64(s), Object.assign({}, env, over || {})).stdout; },
+    scans: function () {
+      var f = path.join(r, "scans"), s = fs.existsSync(f) ? fs.readFileSync(f, "utf8").trim().split("\n") : [];
+      fs.rmSync(f, {force: true});
+      return s.map(function (l) { return /\/fel(:|$)/.test(l) ? "with" : "without"; });
+    }
+  };
+}
+
+[["app", "var/lib/webosbrew/dtsenabler/cx", "tmp/dtsenabler.log", function () { return service.cxInitScriptBody(); }],
+  ["root", "var/lib/webosbrew/dts_restore", "tmp/dts_restore.log", function () { return fs.readFileSync(path.join(ROOT, "init_dts.sh"), "utf8"); }]
+].forEach(function (kind) {
+  function boot(t, over) {
+    var tv = c1Tv(t), dir = kind[1];
+    if (over.vdec) tv.write("vdec.sha", over.vdec);
+    if (over.lite) tv.write("sys/module/fwload_vdec/parameters/vdec_lite_model", over.lite);
+    tv.write(dir + "/gst116/libgstdtsdec.so", "dtsdec");
+    if (!over.noP7) tv.write(dir + "/dovip7/libgstdovip7.so", "p7");
+    if (over.staged !== false) tv.write(dir + "/" + FEL_SO, "fel");
+    // Left by the run before.
+    tv.write("run/dts25/fel", "");
+    tv.write(dir + "/init_dts.sh", tv.move(kind[3]()), 0o755);
+    tv.boot = function (env) { ok(sh('sh "' + tv.path(dir + "/init_dts.sh") + '"', Object.assign({}, tv.env, env || {})), kind[0]); };
+    tv.log = function () { return tv.read(kind[2]).split("\n").filter(function (l) { return /FEL/.test(l); }); };
+    tv.boot({BAD: over.bad || ""});
+    return tv;
+  }
+
+  test("webOS 6 " + kind[0] + " boot script: FEL is scanned beside the P7 parser, marked live, and its log is open to LG's player", function (t) {
+    var tv = boot(t, {});
+    assert.deepEqual(tv.scans(), ["with"]);
+    assert.ok(tv.has("run/dts25/fel") && tv.has("run/dts25/p7-dv"));
+    assert.equal(fs.statSync(tv.path("run/dts25/fel.log")).mode & 0o777, 0o666);
+    assert.match(tv.read("tmp/gstcool.conf"), /^dovip7parse=130$/m);
+    assert.doesNotMatch(tv.read("tmp/gstcool.conf"), /dovifel/, "its rank is built in");
+    assert.match(tv.log().join("\n"), /FEL on:/);
+    assert.equal(tv.read("run/dts25/fel"), "2\n", "the driver's setting can't be read here");
+    // The next run finds the registry as it should be. Then the switch goes off.
+    tv.boot();
+    assert.deepEqual(tv.scans(), []);
+    assert.ok(tv.has("run/dts25/fel"));
+    fs.rmSync(tv.path(kind[1] + "/fel"), {recursive: true});
+    tv.boot();
+    assert.deepEqual(tv.scans(), ["without"]);
+    assert.ok(!tv.has("run/dts25/fel") && tv.has("run/dts25/p7-dv"));
+  });
+
+  test("webOS 6 " + kind[0] + " boot script: the plugin is told how many buffers the video decoder adds", function (t) {
+    [["Y\n", "2\n"], ["N\n", "4\n"]].forEach(function (c) {
+      var tv = boot(t, {lite: c[0]});
+      assert.equal(tv.read("run/dts25/fel"), c[1], c[0]);
+      assert.equal(fs.statSync(tv.path("run/dts25/fel")).mode & 0o004, 0o004, "LG's player can read it");
+    });
+  });
+
+  test("webOS 6 " + kind[0] + " boot script: FEL stays out without the exact decoder firmware or the P7 parser, and says why", function (t) {
+    [[{staged: false}, null], [{vdec: "0".repeat(64)}, /FEL off: unrecognized vdec\.bin \(0{64}\)/], [{noP7: true}, /FEL off: the P7 parser is not in use/]].forEach(function (c) {
+      var tv = boot(t, c[0]);
+      assert.deepEqual(tv.scans(), ["without"], JSON.stringify(c[0]));
+      assert.ok(!tv.has("run/dts25/fel"), JSON.stringify(c[0]));
+      assert.equal(tv.has("run/dts25/p7-dv"), !c[0].noP7);
+      if (c[1]) assert.match(tv.log().join("\n"), c[1]);
+      else assert.deepEqual(tv.log(), [], "a C1 or CX without the switch logs nothing about it");
+    });
+  });
+
+  test("webOS 6 " + kind[0] + " boot script: a FEL plugin that breaks the scan or doesn't register is left out, DTS and Profile 7 stay", function (t) {
+    ["crash", "missing"].forEach(function (bad) {
+      var tv = boot(t, {bad: bad});
+      assert.deepEqual(tv.scans(), ["with", "without"], bad);
+      assert.match(fs.readFileSync(tv.reg, "utf8"), /gst116\/libgstdtsdec\.so/, bad);
+      assert.ok(tv.has("run/dts25/p7-dv") && !tv.has("run/dts25/fel"), bad);
+      assert.match(tv.log().join("\n"), /FEL off: the registry failed with it/);
+    });
+  });
+});
+
+test("init_4.4.sh keeps a live FEL plugin in its own scan, and drops it when that scan fails with it", function (t) {
+  function run(over) {
+    var tv = c1Tv(t), hd = "var/lib/webosbrew/dts25/4.4";
+    tv.write(hd + "/enabled", "");
+    tv.write(hd + "/libgstdtsdec.so", "dtsdec-4.4");
+    tv.write(hd + "/earc-route-load.sh", "echo loaded");
+    tv.write(tv.cx + "/env.conf", 'BAKED_GST_REGISTRY="' + tv.reg + '"\n');
+    tv.write(tv.cx + "/dovip7/libgstdovip7.so", "p7");
+    tv.write(tv.cx + "/" + FEL_SO, "fel");
+    tv.write("tmp/gstcool.conf", "[rank]\navdec_dca=290\ndovip7parse=130\n");
+    if (over.live !== false) tv.write("run/dts25/fel", "");
+    tv.write("init_4.4.sh", tv.move(fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")), 0o755);
+    ok(sh('sh "' + tv.path("init_4.4.sh") + '"', Object.assign({}, tv.env, {GST_REGISTRY_1_0: "", BAD: over.bad || ""})), "init_4.4.sh");
+    fs.rmSync(tv.path(hd + "/enabled"));   // ends its watchers
+    return tv;
+  }
+  var tv = run({});
+  assert.deepEqual(tv.scans(), ["with"]);
+  assert.match(fs.readFileSync(tv.reg, "utf8"), /cx\/fel\/libgstdovifel\.so/);
+  assert.ok(tv.has("run/dts25/fel"));
+  tv = run({live: false});
+  assert.deepEqual(tv.scans(), ["without"], "the CX hook refused it on this TV");
+  ["crash", "missing"].forEach(function (bad) {
+    tv = run({bad: bad});
+    assert.deepEqual(tv.scans(), ["with", "without"], bad);
+    assert.match(fs.readFileSync(tv.reg, "utf8"), /4\.4\/libgstdtsdec\.so/);
+    assert.ok(!tv.has("run/dts25/fel") && tv.has("run/dts25/p7-dv"), bad);
+    assert.match(tv.read("var/lib/webosbrew/dtsenabler/hd-4.4.log"), /FEL off: the registry failed with it/);
+  });
+});
+
+/* The app on a C1: Enable, the switch, Turn off and Remove, with the app's payload. */
+function c1App(t) {
+  var tv = c1Tv(t), flag = "var/lib/webosbrew/dtsc1/dv-fel", plugin = tv.cx + "/" + FEL_SO;
+  ["libgstdtsdec.so", "libgstdovip7.so", "libgstmatroska.so", "libgstdovifel.so"].forEach(function (f) { tv.write(tv.app + "/c1/" + f, f); });
+  tv.write(tv.app + "/cx/libgstlibav.so", "libav");
+  tv.fel = function () { return {flag: tv.has(flag), plugin: tv.has(plugin), live: tv.has("run/dts25/fel")}; };
+  tv.status = function () { return call(C1, tv.steps(service.cxStatusProbe()), "status"); };
+  return tv;
+}
+var OFF = {flag: false, plugin: false, live: false}, ON = {flag: true, plugin: true, live: true};
+
+test("the C1 switch: off by default, on from the next video, kept by Enable, and off, Turn off and Remove take it away", async function (t) {
+  var tv = c1App(t);
+  tv.steps(service.cxEnable(true));
+  assert.deepEqual(tv.fel(), OFF);
+  var s = await tv.status();
+  assert.deepEqual([s.dvFelAvailable, s.dvFelRequested, s.dvFelReady, s.dvFelRefusal], [true, false, false, ""]);
+
+  var out = tv.steps(service.c1DvFelSteps(true));
+  assert.deepEqual(tv.fel(), ON);
+  assert.equal((await call(C1, out, "setDvFel", {enabled: true})).summary, "Full Dolby Vision on, from the next video.");
+  s = await tv.status();
+  assert.deepEqual([s.dvFelRequested, s.dvFelReady], [true, true]);
+
+  tv.steps(service.cxEnable(true));
+  assert.deepEqual(tv.fel(), ON);
+  // A CX never gets the C1's plugin, whatever the marker says.
+  tv.steps(service.cxEnable(false));
+  assert.deepEqual(tv.fel(), {flag: true, plugin: false, live: false});
+  tv.steps(service.cxEnable(true));
+
+  tv.scans();
+  out = tv.steps(service.c1DvFelSteps(false));
+  assert.deepEqual(tv.fel(), OFF);
+  assert.deepEqual(tv.scans(), ["without"]);
+  assert.equal((await call(C1, out, "setDvFel", {enabled: false})).summary, "Full Dolby Vision off, from the next video.");
+
+  tv.steps(service.c1DvFelSteps(true));
+  tv.steps(service.cxDisable());
+  assert.equal(tv.fel().live, false);
+  assert.equal(tv.fel().flag, true, "Turn off keeps the choice");
+  // It can be taken back while DTS is off, and nothing is applied then.
+  tv.scans();
+  out = tv.steps(service.c1DvFelSteps(false));
+  assert.deepEqual(tv.fel(), OFF);
+  assert.deepEqual(tv.scans(), []);
+  assert.equal((await call(C1, out, "setDvFel", {enabled: false})).returnValue, true);
+
+  tv.steps(service.cxEnable(true));
+  tv.steps(service.c1DvFelSteps(true));
+  tv.steps(service.cxUninstall());
+  assert.deepEqual(tv.fel(), OFF);
+});
+
+test("the C1 switch says why it can't be turned on, and a press then changes nothing", async function (t) {
+  async function refused(change, why) {
+    var tv = c1App(t);
+    tv.steps(service.cxEnable(true));
+    change(tv);
+    var s = await tv.status();
+    assert.equal(s.dvFelAvailable, false, String(why));
+    assert.match(s.dvFelRefusal, why);
+    var out = tv.steps(service.c1DvFelSteps(true)), r = await call(C1, out, "setDvFel", {enabled: true});
+    assert.equal(r.returnValue, false);
+    assert.equal(r.errorText, s.dvFelRefusal, "the same words on the switch and on a press");
+    assert.deepEqual(tv.fel(), OFF, String(why));
+  }
+  await refused(function (tv) { tv.write("vdec.sha", "0".repeat(64)); }, /firmware 03\.53\.45/);
+  await refused(function (tv) { fs.rmSync(tv.path("run/dts25/p7-dv")); }, /Profile 7/);
+  await refused(function (tv) { fs.rmSync(tv.path(tv.app + "/c1/libgstdovifel.so")); }, /incomplete/);
+  await refused(function (tv) { fs.rmSync(tv.path("var/lib/webosbrew/init.d/restore_dts")); }, /^Turn on DTS first\.$/);
+});
+
+test("the C1 switch after a firmware change: the plugin is out at the next start, and the status says so", async function (t) {
+  var tv = c1App(t);
+  tv.steps(service.cxEnable(true));
+  tv.steps(service.c1DvFelSteps(true));
+  tv.write("vdec.sha", "f".repeat(64));
+  // A restart: LG's own registry and /run are fresh.
+  write(tv.reg, "stock");
+  tv.write("proc/mounts", "");
+  fs.rmSync(tv.path("run"), {recursive: true});
+  tv.scans();
+  ok(sh('sh "' + tv.path(tv.cx + "/init_dts.sh") + '"', tv.env));
+  assert.deepEqual(tv.scans(), ["without"]);
+  assert.ok(tv.has("run/dts25/p7-dv"));
+  var s = await tv.status();
+  assert.deepEqual([s.dvFelRequested, s.dvFelReady, s.dvFelAvailable], [true, false, false]);
+  assert.match(s.dvFelRefusal, /firmware 03\.53\.45/);
+});
+
+test("a CX status has no FEL fields", async function (t) {
+  var s = await call("cx-armv7-gst114", c1App(t).steps(service.cxStatusProbe()), "status");
+  assert.equal("dvFelAvailable" in s, false);
+});
+
+test("the switch on a C1: shown with DTS on, locked with the reason, and never locked while on", function () {
+  var V = require("../../js/view.js");
+  function view(over) { return V.dvFelView(Object.assign({profile: C1, model: "OLED55C16LA", hookInstalled: true, dvFelAvailable: true, dvFelRefusal: ""}, over || {})); }
+  var v = view();
+  assert.deepEqual([v.show, v.checked, v.disabled, v.text], [true, false, false, "Off"]);
+  assert.match(v.desc, /One C1 has played 5 minutes of a film, no whole film yet\.$/);
+  v = view({dvFelAvailable: false, dvFelRefusal: "Only works with TV firmware 03.53.45 so far."});
+  assert.deepEqual([v.show, v.disabled, v.note], [true, true, "Only works with TV firmware 03.53.45 so far."]);
+  assert.equal(view({hookInstalled: false}).show, false);
+  assert.equal(view({dvFelRequested: true, dvFelReady: true}).text, "On");
+  v = view({dvFelRequested: true, dvFelAvailable: false, dvFelRefusal: "Only works with TV firmware 03.53.45 so far."});
+  assert.deepEqual([v.disabled, v.cls, v.text], [false, "warn", "On, not used. Only works with TV firmware 03.53.45 so far."]);
+  assert.equal(view({profile: "cx-armv7-gst114"}).show, false);
 });

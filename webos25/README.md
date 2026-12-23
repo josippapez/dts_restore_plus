@@ -364,7 +364,8 @@ and DTS in MKV are unaffected.
   - Works on one C2 (OLED65C26LD, webOS 26 43.22.27) since app 2.112.1: its owner played a FEL
     test clip and skipped in it without a broken picture (issue #111). webOS 26 has a new video
     decoder, so our stream has a form of its own there. Apps 2.111.0 and 2.112.0 break the picture
-    on webOS 26. No other TV has been tested.
+    on webOS 26. No other TV with webOS 25 or 26 has been tested. A C1 with webOS 6
+    has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
   - The G4 and G5 have that new decoder on webOS 25 too. Up to app 2.112.2 they got the old
     decoder's form there, which breaks the picture, so update the app before you turn this on. The
     plugin now looks for the decoder's own name (`vx_codec` in `/lib/firmware/vdec.bin`) instead of

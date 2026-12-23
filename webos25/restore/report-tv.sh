@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=17"
+echo "report_version=18"
 
 echo
 echo "--- loader / ABI ---"
@@ -232,8 +232,8 @@ for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
 # The file readers and the FEL plugin: a tester's own build looks like a release otherwise.
-for f in /var/lib/webosbrew/demux25/*.so; do
-  [ -f "$f" ] && echo "demux25/${f##*/}.md5=$(hash_of md5 "$f")"
+for f in /var/lib/webosbrew/demux25/*.so /var/lib/webosbrew/dtsenabler/cx/fel/*.so /var/lib/webosbrew/dts_restore/fel/*.so; do
+  [ -f "$f" ] && { d=${f%/*}; echo "${d##*/}/${f##*/}.md5=$(hash_of md5 "$f")"; }
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
 for f in passthrough passthrough-hd try-plain-dts try-untested-sink multich rx-plays-dtshd hdmi-dts appdts.enabled dv-l5-full dv-hdr10 earc-mat; do
@@ -243,12 +243,29 @@ echo "hdmi_dts_list=$(cat /run/dts25/hdmi-dts-core 2>/dev/null || echo absent)"
 # Full Dolby Vision records "off" too, so the file alone does not mean on.
 [ -e "$D/dv-fel" ] && [ "$(cat "$D/dv-fel" 2>/dev/null)" != off ] && echo "optin_dv-fel=on" || echo "optin_dv-fel=off"
 echo "fel_live=$([ -e /run/dts25/fel ] && echo yes || echo no)"
+# A C1 or G1 has its own switch, and only runs with the video decoder firmware it was checked
+# with. The driver's lite model decides how many picture buffers that decoder adds, and
+# fel_buffers is what the plugin was told.
+if [ "$GST_MM" = 1.16 ]; then
+  [ -e /var/lib/webosbrew/dtsc1/dv-fel ] && echo "optin_c1_dv-fel=on" || echo "optin_c1_dv-fel=off"
+  echo "p7_live=$([ -e /run/dts25/p7-dv ] && echo yes || echo no)"
+  echo "fel_buffers=$(cat /run/dts25/fel 2>/dev/null || echo absent)"
+  echo "vdec_lite_model=$(cat /sys/module/fwload_vdec/parameters/vdec_lite_model 2>/dev/null || echo unreadable)"
+  echo "vdec_bin_sha256=$(hash_of sha256 /lib/firmware/vdec.bin)"
+  echo "FEL and Profile 7 at boot:"
+  grep -hE "FEL |P7 " /tmp/dts_restore.log /tmp/dtsenabler.log 2>/dev/null | tail -n 20
+  echo "Video decoder and output (a film has to be playing):"
+  bounded cat /proc/lxvdec/last_created/status | head -n 60
+  bounded cat /proc/lxvo/last_created/status | head -n 60
+fi
 echo "FEL log:"
 tail -n 40 /run/dts25/fel.log 2>/dev/null
 # A broken picture leaves nothing in the FEL log (a C2, #111). LG's decoder says in the kernel
 # log what it was given, the size it shows after each start and skip (1920x1080 there is the
 # wrong layer), its errors, and the pictures it dropped.
 # "overread" is left out: a good FEL play on a C5 gives over a hundred of them.
+# On a C1 it comes so often that only the last seconds are left in the kernel log: there the
+# decoder status above and the FEL log say more.
 video_log() {
   dmesg | grep -a "vmcu:" | grep -a -E "init_codec|_PodiOpen|display_picture|monitor .*VDISP|close vdisp| ERR | WAR " |
     grep -a -v "\] overread" | cut -c1-240 | awk '/ ERR / { if (++e > 12) next } / WAR / { if (++w > 12) next } { print } END { print "decoder errors: " e + 0 ", warnings: " w + 0 }' | tail -n 80

@@ -45,6 +45,10 @@ case "${RPU_SHA%% *}" in
   2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2) [ -f "$DOVIP7/libgstdovip7.so" ] || DOVIP7= ;;
   *) DOVIP7= ;;
 esac
+# The C1's Full Dolby Vision plugin. The CX hook runs first, and this file says it found the
+# plugin and the TV good.
+FEL=/var/lib/webosbrew/dtsenabler/cx/fel
+[ -n "$DOVIP7" ] && [ -f "$RUN/fel" ] && [ -f "$FEL/libgstdovifel.so" ] || FEL=
 
 # hd44_known SHA LIST: SHA is one of the space-separated LIST.
 hd44_known() { [ -n "$1" ] && case " $2 " in *" $1 "*) true ;; *) false ;; esac; }
@@ -327,11 +331,20 @@ REBOUND=
 if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
   # The C1's busybox predates 1.30: its timeout takes the seconds as -t SECS.
   if timeout -t 1 true 2>/dev/null; then T60='timeout -t 60'; else T60='timeout 60'; fi
-  # shellcheck disable=SC2086 # T60 is the command and its options
-  GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes \
-    GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:$HD44_DIR${THD116:+:$THD116}${DOVIP7:+:$DOVIP7} \
-    $T60 /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>>"$LOG"
-  if GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>&1; then
+  hd44_listed() { GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 "$1" >/dev/null 2>&1; }
+  while :; do
+    # shellcheck disable=SC2086 # T60 is the command and its options
+    GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes \
+      GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:$HD44_DIR${THD116:+:$THD116}${DOVIP7:+:$DOVIP7}${FEL:+:$FEL} \
+      $T60 /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>>"$LOG"
+    # FEL is the most optional part: DTS and Profile 7 never depend on it.
+    [ -n "$FEL" ] || break
+    [ -s "$REG_TMP.c1" ] && hd44_listed dtsdec && hd44_listed dovip7parse && hd44_listed dovifelparse && break
+    FEL=
+    hd44_log "FEL off: the registry failed with it; rescanning without it"
+    rm -f "$REG_TMP.c1"
+  done
+  if hd44_listed dtsdec; then
     # The mv replaces the file an earlier run bound, and nothing can be bound over a bind of a
     # replaced file (ENOENT: a C1 tester's Enable failed twice and LG's player kept the
     # registry from the last restart). So take off the earlier binds first: our own, or any
@@ -360,7 +373,9 @@ if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
         : > "$RUN/p7-dv"
       else
         rm -f "$RUN/p7-dv"
+        FEL=
       fi
+      [ -n "$FEL" ] || rm -f "$RUN/fel"
     else
       hd44_log "WARN could not bind the registry over $REG_LIVE; LG's player keeps the one from the last restart"
     fi

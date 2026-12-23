@@ -23,6 +23,14 @@
 #define GREY_PPS 42             /* of the grey pictures in layer 1 */
 #define MAX_REFS 16
 #define MAX_HELD 7              /* pictures per layer, without the made one */
+
+/* Picture buffers LG's decoder adds in each layer to the number in the SPS. */
+#ifndef SPARE_BUFFERS
+#define SPARE_BUFFERS 3         /* webOS 25 */
+#endif
+#ifndef FELSHVC_WEBOS6
+#define FELSHVC_WEBOS6 0
+#endif
 #define MAX_SUB_LAYERS 5        /* as the VPS says, with that of the made pictures */
 #define MAX_SLICES 600
 #define MAX_QUEUE 48            /* pictures one layer may be ahead: 2 s */
@@ -967,8 +975,8 @@ put_sps (FelShvc * s, Buffer * out, int number)
       const uint32_t *order = sps->order[i < sps->n_order ? i : sps->n_order - 1];
 
       if (number == LONG_SPS) {
-        /* the decoder of webOS 25 adds 3 */
-        put_ue (b, s->webos26 ? WEBOS26_PICTURES - 1 : s->buffers - 4);
+        /* the decoder of webOS 25 and 6 adds its spare ones */
+        put_ue (b, s->webos26 ? WEBOS26_PICTURES - 1 : s->buffers - SPARE_BUFFERS - 1);
         put_ue (b, 0);
       } else {
         /* One more, for the made pictures. The decoder adds 3 and has 9 at least, and
@@ -1122,11 +1130,13 @@ parse_pps (FelShvc * s, Pps * pps, const ParamSet * raw)
 }
 
 /* At the end of an access unit whose 4K picture isn't shown, the decoder of webOS 26
- * shows the small one. So none of those is to be shown there. */
+ * shows the small one. So none of those is to be shown there. Nor on webOS 6, whose two
+ * layers would need more than the 19 buffers the hardware knows: this way the small
+ * picture's is free again at once. */
 static bool
 can_hide (const FelShvc * s, int layer)
 {
-  return layer == BL || s->webos26;
+  return layer == BL || s->webos26 || FELSHVC_WEBOS6;
 }
 
 static void

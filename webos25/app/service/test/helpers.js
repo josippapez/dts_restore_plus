@@ -41,7 +41,7 @@ function loadService(mocks) {
     w25KmodReason: get("w25KmodReason"), KeepAlive: get("KeepAlive"), rootExec: get("rootExec"),
     compareVersions: get("compareVersions"), w25StatusProbe: get("w25StatusProbe"), cxStatusProbe: get("cxStatusProbe"),
     cxInitScriptBody: get("cxInitScriptBody"), cxInitScriptWrite: get("cxInitScriptWrite"), cxEnable: get("cxEnable"), c1PtReceiver: get("c1PtReceiver"), c1PassthroughSteps: get("c1PassthroughSteps"), c1WatcherStop: get("c1WatcherStop"),
-    c1TrueHdSteps: get("c1TrueHdSteps"), hd44Steps: get("hd44Steps"), hd44RefreshSteps: get("hd44RefreshSteps"), hd44HbrSteps: get("hd44HbrSteps"), cxDisable: get("cxDisable"), cxUninstall: get("cxUninstall"),
+    c1TrueHdSteps: get("c1TrueHdSteps"), c1DvFelSteps: get("c1DvFelSteps"), hd44Steps: get("hd44Steps"), hd44RefreshSteps: get("hd44RefreshSteps"), hd44HbrSteps: get("hd44HbrSteps"), cxDisable: get("cxDisable"), cxUninstall: get("cxUninstall"),
     constants: {C2: get("PROFILE_C2"),
     sets: get("C2_EXPECTED_SETS"), matchSet: get("c2MatchSet"),
     libav: get("C2_EXPECTED_SETS")[0].libav, iso: get("C2_EXPECTED_SETS")[0].iso, mkv: get("C2_EXPECTED_SETS")[0].mkv}

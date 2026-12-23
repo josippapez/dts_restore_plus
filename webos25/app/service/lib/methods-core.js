@@ -214,6 +214,12 @@ service.register("status", function (message) {
         base.c1TrueHdAvailable = profile === PROFILE_C1 || (profile === PROFILE_CX && (kv.THD_CX_OK === "1" || kv.THD_FLAG === "1"));
         base.c1TrueHdRequested = kv.THD_FLAG === "1";
         base.c1TrueHdReady = kv.THD_REG === "1";
+        if (profile === PROFILE_C1) {
+          base.dvFelRequested = kv.DV_FEL === "1";
+          base.dvFelReady = kv.DV_FEL_LIVE === "1";
+          base.dvFelRefusal = !hook ? "Turn on DTS first." : kv.FEL_NO || "";
+          base.dvFelAvailable = !base.dvFelRefusal;
+        }
         base.hd44HbrReady = kv.HD44_HBR_SET === "1";
         base.hd44Ddp = kv.HD44_DDP === "1";
         base.hd44Match = kv.HD44_MATCH === "1";

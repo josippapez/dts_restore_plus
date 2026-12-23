@@ -475,7 +475,11 @@ test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, s
   }
   assert.strictEqual((await els({ dvFelAvailable: false })).cardDvFel.hidden, true);
   assert.strictEqual((await els({ dvFelAvailable: false, dvFelRequested: true })).cardDvFel.hidden, false);
-  assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvFel.hidden, true);
+  // A C1 shows it greyed out with the reason, and a CX not at all.
+  var why = "Only works with TV firmware 03.53.45 so far.";
+  var c1 = (await render(Object.assign(fx("c1-03.21.05"), { dvFelAvailable: false, dvFelRefusal: why }))).els;
+  assert.deepStrictEqual([c1.cardDvFel.hidden, c1.dvFel.disabled, c1.sDvFel.textContent], [false, true, why]);
+  assert.strictEqual((await render(fx("cx"))).els.cardDvFel.hidden, true);
 });
 
 test("Play Dolby Vision MKVs as HDR10: shown where our MKV reader is bound, off by default, calls the service", async function () {

@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        output: [out, switch-out, edid-out, truehd-out, demux-out, ts114-out, p7-114-out, gst116-out, gst114-out, gst118-out, fel-out, 4.4-out, kmod-out]
+        output: [out, switch-out, edid-out, truehd-out, demux-out, ts114-out, p7-114-out, gst116-out, gst114-out, gst118-out, fel-out, fel-114-out, 4.4-out, kmod-out]
     env:
       COMPONENT: ${{ matrix.output }}
     steps:
@@ -92,6 +92,7 @@ jobs:
             gst114-out) bash restore/build-gst114.sh "$RUNNER_TEMP/gst114-src" "$OUT" ;;
             gst118-out) bash restore/build-gst118.sh "$RUNNER_TEMP/gst118-src" "$OUT" ;;
             fel-out) bash restore/build-fel.sh ;;
+            fel-114-out) bash restore/build-fel-114.sh ;;
             4.4-out) bash restore/build-4.4.sh ;;
             kmod-out) bash kmod/build.sh --generation 4.4 --generation 4.4-cx --generation 5.4 --generation 6.12 ;;
             *) exit 2 ;;

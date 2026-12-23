@@ -1001,6 +1001,27 @@ test("install.sh stages p7-114 matroska and dovip7parse on GStreamer 1.16 only, 
   } finally { t.done(); cx.done(); }
 });
 
+test("install.sh --fel stages Full Dolby Vision on GStreamer 1.16 only, and a run without it or uninstall.sh takes it away", function () {
+  var t = installer("1.16.2"), cx = installer("1.14.4"), so = "var/lib/webosbrew/dts_restore/fel/libgstdovifel.so";
+  try {
+    [t, cx].forEach(function (i) { write(path.join(i.root, "src/webos25/restore/fel-114-out/libgstdovifel.so"), "fel-114"); });
+    t.sh("bash install.sh -y");
+    assert.equal(t.read(so), null, "off by default");
+    // This TV has no Profile 7 parser, so the boot script leaves the plugin out and says why.
+    assert.match(t.sh("bash install.sh -y --fel"), /Full Dolby Vision: not used\. .*FEL off: the P7 parser is not in use/);
+    assert.equal(t.read(so), "fel-114");
+    t.sh("bash install.sh -y");
+    assert.equal(t.read(so), null);
+    assert.match(cx.sh("bash install.sh -y --fel"), /--fel needs webOS 6/);
+    assert.equal(cx.read(so), null);
+    t.sh("bash install.sh -y --fel");
+    write(path.join(t.root, "run/dts25/fel"), "2\n");
+    t.sh("bash uninstall.sh");
+    assert.equal(t.read(so), null);
+    assert.equal(t.read("run/dts25/fel"), null);
+  } finally { t.done(); cx.done(); }
+});
+
 /* The CX has GStreamer 1.14.4: the app carries its own TrueHD build in payload/cx-truehd,
  * and the switch checks that build loads on the TV before it stages anything. */
 function cxTrueHdTv(opts) {

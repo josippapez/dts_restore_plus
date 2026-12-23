@@ -279,3 +279,37 @@ test("the full report shows what LG's video decoder logged, with its errors and 
       kept.concat(Array(12).fill(error), Array(12).fill(warning), close, "decoder errors: 30, warnings: 20"));
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
+
+// The C1 has its own FEL switch, and whether a film can play depends on its decoder's setting.
+test("the full report says for a C1 whether Full Dolby Vision is on, and why not", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  try {
+    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+    var from = src.indexOf('if [ "$GST_MM" = 1.16 ]; then\n'), md5s = src.indexOf("for f in /var/lib/webosbrew/demux25/*.so");
+    assert.ok(from !== -1 && md5s !== -1);
+    var script = [src.slice(src.indexOf("hash_of() {"), src.indexOf('echo "=== dts_restore_plus TV report')),
+      src.slice(md5s, src.indexOf("\ndone\n", md5s) + 6), src.slice(from, src.indexOf("\nfi\n", from) + 4)].join("\n")
+      .replace(/(^|[\s"(])\/(proc\/lx|run|sys|lib|var|tmp\/dts)/g, function (m, before, dir) { return before + r + "/" + dir; });
+    h.exe(path.join(r, "bin/sha256sum"), 'echo "25564df1  $1"');
+    h.exe(path.join(r, "bin/md5sum"), 'echo "0a1b  $1"');
+    var run = function (mm) {
+      var res = h.sh("set -u; GST_MM=" + mm + "\n" + script, {PATH: r + "/bin:" + process.env.PATH});
+      assert.strictEqual(res.status, 0, res.stderr);
+      return res.stdout;
+    };
+    assert.strictEqual(run("1.14"), "", "a CX");
+    assert.match(run("1.16"), /^optin_c1_dv-fel=off\np7_live=no\nfel_buffers=absent\nvdec_lite_model=unreadable\nvdec_bin_sha256=25564df1$/m);
+    h.write(path.join(r, "var/lib/webosbrew/dtsc1/dv-fel"), "");
+    h.write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/fel/libgstdovifel.so"), "fel");
+    h.write(path.join(r, "run/dts25/p7-dv"), "");
+    h.write(path.join(r, "run/dts25/fel"), "4\n");
+    h.write(path.join(r, "sys/module/fwload_vdec/parameters/vdec_lite_model"), "N\n");
+    h.write(path.join(r, "tmp/dtsenabler.log"), "[dts_restore] other\n[dts_restore] FEL off: unrecognized vdec.bin (00)\n");
+    h.write(path.join(r, "proc/lxvdec/last_created/status"), "3840x2160p23.97\n");
+    var out = run("1.16");
+    assert.match(out, /^fel\/libgstdovifel\.so\.md5=0a1b\noptin_c1_dv-fel=on\np7_live=yes\nfel_buffers=4\nvdec_lite_model=N$/m);
+    assert.match(out, /^FEL and Profile 7 at boot:\n\[dts_restore\] FEL off: unrecognized vdec\.bin \(00\)\n/m);
+    assert.match(out, /^3840x2160p23\.97$/m);
+    assert.doesNotMatch(out, /other/);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});

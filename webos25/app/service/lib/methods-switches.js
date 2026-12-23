@@ -11,6 +11,7 @@ var PROFILE_W25 = require("./constants").PROFILE_W25;
 var c2Enable = require("./c2-shell").c2Enable;
 var c1PassthroughSteps = require("./cx-shell").c1PassthroughSteps;
 var c1PtReceiver = require("./cx-shell").c1PtReceiver;
+var c1DvFelSteps = require("./cx-shell").c1DvFelSteps;
 var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
 var compatVerdict = require("./detect").compatVerdict;
 var detectProfile = require("./detect").detectProfile;
@@ -309,16 +310,16 @@ service.register("setDvHdr10", function (message) {
   });
 });
 
-/* setDvFel: {enabled:boolean}. webOS 25 only: Full Dolby Vision for profile 7 films. */
+/* setDvFel: {enabled:boolean}. webOS 25 and the C1: Full Dolby Vision for profile 7 films. */
 service.register("setDvFel", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {
-    if (d.profile !== PROFILE_W25) {
+    if (d.profile !== PROFILE_W25 && d.profile !== PROFILE_C1) {
       message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "Full Dolby Vision is only available on the webOS 25 profile (found '" + d.profile + "')." });
+        errorText: "Full Dolby Vision is only available on the webOS 25 and C1/G1 profiles (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(w25DvFelSteps(want)).then(function (r) {
+    return rootExec(d.profile === PROFILE_C1 ? c1DvFelSteps(want) : w25DvFelSteps(want)).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR || kv.REFUSED || kv.DV_FEL !== (want ? "1" : "0")) {
         message.respond({ returnValue: false, errorText: kv.ERROR || kv.REASON || "The setting could not be changed." });

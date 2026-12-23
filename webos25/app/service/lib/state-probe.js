@@ -31,6 +31,8 @@ var C1_THD_FLAG = require("./cx-constants").C1_THD_FLAG;
 var CX_GST = require("./cx-constants").CX_GST;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
+var c1DvFelProbe = require("./cx-shell").c1DvFelProbe;
+var c1FelPrereq = require("./cx-shell").c1FelPrereq;
 var c1TrueHdProbe = require("./cx-shell").c1TrueHdProbe;
 var cxTrueHdPrereq = require("./cx-shell").cxTrueHdPrereq;
 var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
@@ -143,6 +145,10 @@ function cxStatusProbe() {
     // The CX switch is offered only where its prerequisites hold on this TV.
     cxTrueHdPrereq(),
     'echo "THD_CX_OK=$CXTHD_OK"',
+    // Full Dolby Vision on a C1: the choice, whether it is live, and why it can't be turned on.
+    c1DvFelProbe(),
+    c1FelPrereq(),
+    'echo "FEL_NO=$FEL_NO"',
     'echo "HD44_KERNEL=$(uname -r)"',
     'echo "HD44_ENABLED=$([ -f ' + HD44_DIR + '/enabled ] && echo 1 || echo 0)"',
     'echo "HD44_KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',

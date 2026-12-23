@@ -45,11 +45,21 @@ var C1_PT_RUN       = "/run/dtsc1";
  * and /run/dts25/p7-dv created only after librpu_m.so SHA-256 and registry
  * checks pass. In its own dir so init_4.4.sh can scan it without gst116. */
 var C1_DOVIP7       = CX_STATE + "/dovip7";
+var C1_LITE_MODEL   = "/sys/module/fwload_vdec/parameters/vdec_lite_model";
 var C1_DOVIP7_RANK  = "130";
 var C1_RPU_LIB      = "/usr/lib/librpu_m.so";
 // A shell case pattern: webOS 6.4.0, then 6.5.3 (03.53.45, #107).
 var C1_RPU_SHA256   = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|" +
                       "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2";
+/* C1/G1 Full Dolby Vision (FEL), an experimental opt-in: a webOS 6 build of webOS 25's
+ * dovifelparse. Staged only while the marker is there, in a directory of its own that both
+ * boot scripts add to their scans. It needs what the P7 wrapper needs, and the video decoder
+ * firmware it was checked with: how that one hands out its picture buffers decides whether a
+ * film plays or stands still. */
+var C1_FEL          = CX_STATE + "/fel";
+var C1_FEL_FLAG     = "/var/lib/webosbrew/dtsc1/dv-fel";
+var C1_VDEC         = "/lib/firmware/vdec.bin";
+var C1_VDEC_SHA256  = "25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b";   // 03.53.45
 var C2_STATE       = "/var/lib/webosbrew/dtsenabler/c2";
 var C2_GST         = C2_STATE + "/gst";
 var C2_OWNER       = C2_STATE + "/owner";
@@ -142,8 +152,13 @@ module.exports = {
   C1_PT_RUN: C1_PT_RUN,
   C1_DOVIP7: C1_DOVIP7,
   C1_DOVIP7_RANK: C1_DOVIP7_RANK,
+  C1_LITE_MODEL: C1_LITE_MODEL,
   C1_RPU_LIB: C1_RPU_LIB,
   C1_RPU_SHA256: C1_RPU_SHA256,
+  C1_FEL: C1_FEL,
+  C1_FEL_FLAG: C1_FEL_FLAG,
+  C1_VDEC: C1_VDEC,
+  C1_VDEC_SHA256: C1_VDEC_SHA256,
   C2_STATE: C2_STATE,
   C2_GST: C2_GST,
   C2_OWNER: C2_OWNER,
