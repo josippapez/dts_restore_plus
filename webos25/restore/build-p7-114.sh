@@ -12,7 +12,8 @@
 #                           with -DDOLBYHDR_SUPPORT and the two DV Profile 7
 #                           patches from build-demux.sh (dv_profile <= 7 gated
 #                           on /run/dts25/p7-dv, and BlockAddIDExtraData gated
-#                           on dvcC/dvvC so hvcE never overwrites dv_profile).
+#                           on dvcC/dvvC so hvcE never overwrites dv_profile),
+#                           and fewer GAP events for silent tracks.
 #
 # Built on pinned debian:11-slim (armel cross-toolchain, meson 0.56.2) against
 # pinned LG GStreamer 1.14.4 commits so both binaries rebuild byte for byte.
