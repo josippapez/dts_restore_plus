@@ -140,6 +140,58 @@ var LCD = {PRODUCT_ID: "32LX6900PJA", WEBOS_RELEASE: "5.3.0", WEBOS_MANUFACTURIN
 var CX55 = Object.assign({}, LCD, {PRODUCT_ID: "OLED55CX6LA"});
 var C165 = {PRODUCT_ID: "OLED65C14LB", WEBOS_RELEASE: "6.5.3", WEBOS_MANUFACTURING_VERSION: "03.53.45", GST_VERSION: "1.16.2"};
 
+test("a webOS 5 LCD set is refused until Try anyway, and Turn off and Remove never ask", async function () {
+  var r = await press(CX, LCD, {});
+  assert.equal(r.res.returnValue, false);
+  assert.deepEqual(r.ran, [], "nothing runs");
+  assert.deepEqual([r.res.verdict, r.res.canForce, r.res.supported], ["unverified", true, true]);
+  assert.match(r.res.errorText, /^Nobody has tried DTS on this model and firmware yet\. Use Try anyway/);
+  assert.equal((await press(CX, LCD, {force: "true"})).res.returnValue, false, "only a literal true");
+  r = await press(CX, LCD, {force: true});
+  assert.equal(r.res.returnValue, true);
+  assert.equal(r.ran.length, 1);
+  for (var action of ["disable", "uninstall"]) assert.equal((await press(CX, LCD, {action: action})).res.returnValue, true, action);
+});
+
+test("tested CX, C1 and A1 sets apply directly, and only on the firmware they were tested with", async function () {
+  for (var c of [[CX, CX55], [C1, C165], [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED55C1RLA", WEBOS_RELEASE: "6.4.0", WEBOS_MANUFACTURING_VERSION: "03.41.05"})],
+    [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED48A16LA", WEBOS_MANUFACTURING_VERSION: "03.53.40"})]]) {
+    var v = service.compatVerdict(c[0], c[1]);
+    assert.deepEqual([v && v.verdict, v && v.canForce], ["verified", false], c[1].PRODUCT_ID);
+    assert.equal((await press(c[0], c[1], {})).res.returnValue, true, c[1].PRODUCT_ID);
+  }
+  [[CX, CX55, {WEBOS_MANUFACTURING_VERSION: "04.50.99"}], [CX, CX55, {PRODUCT_ID: "OLED55BX6LB"}], [CX, CX55, {PRODUCT_ID: "55NANO816NA"}],
+    [C1, C165, {WEBOS_MANUFACTURING_VERSION: "03.51.16"}], [C1, C165, {PRODUCT_ID: "OLED55G1RLA"}], [C1, C165, {GST_VERSION: "1.16.3"}], [C1, {}, {}]
+  ].forEach(function (c) {
+    var kv = Object.assign({}, c[1], c[2]), v = service.compatVerdict(c[0], kv);
+    assert.deepEqual([v && v.verdict, v && v.canForce], ["unverified", true], JSON.stringify(c[2]));
+  });
+});
+
+test("Try anyway is remembered over Turn off, and Remove forgets it", function (t) {
+  var s = tv(t), asked = function () { return service.compatVerdict(CX, Object.assign({}, LCD, s.probe())); };
+  assert.equal(asked().verdict, "unverified");
+  assert.match(s.press(service.cxEnable(false, true)), /^VERDICT=forced\n(.*\n)*OK$/m);
+  assert.deepEqual([asked().verdict, asked().canForce], ["forced", false]);
+  s.press(service.cxDisable());
+  assert.equal(asked().verdict, "forced");
+  s.press(service.cxUninstall());
+  assert.equal(asked().verdict, "unverified");
+});
+
+test("a TV an older version turned on is not asked again, and is told to press Apply", function (t) {
+  var s = old(t), kv = Object.assign({}, LCD, s.probe());
+  assert.ok(s.on(), "an app update alone changes nothing");
+  assert.equal(service.compatVerdict(CX, kv).verdict, "forced");
+  var h = service.hookStaleness(CX, kv, "");
+  assert.equal(h && h.hookStale, true);
+  assert.match(h.hookStaleReason, /Press Apply/);
+  assert.match(s.press(service.cxEnable(false)), /^OK$/m);
+  kv = Object.assign({}, LCD, s.probe());
+  assert.equal(service.compatVerdict(CX, kv).verdict, "forced", "still opted in after Apply");
+  assert.equal(service.hookStaleness(CX, kv, ""), null);
+});
+
 test("Enable keeps everything in the app's folder, and the boot hook is a link into it", function (t) {
   var s = tv(t);
   assert.match(s.press(service.cxEnable(true)), /^OK$/m);

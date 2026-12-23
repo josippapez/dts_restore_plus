@@ -31,6 +31,7 @@ var OLD_CX = require("./cx-constants").OLD_CX;
 var C2_EXPECTED_SETS = require("./cx-constants").C2_EXPECTED_SETS;
 var c2IsNativeLibav = require("./cx-constants").c2IsNativeLibav;
 var c2MatchSet = require("./cx-constants").c2MatchSet;
+var cxTested = require("./cx-constants").cxTested;
 var dtsxProbeLines = require("./dtsx").dtsxProbeLines;
 var rootExec = require("./root-exec").rootExec;
 
@@ -618,16 +619,9 @@ function addPayloadFields(res, p) {
  *   unverified no table match and no opt-in -- the one forceable verdict
  *   refused    no mechanism matches this TV's profile at all
  *
- * Returns NULL for the CX profile, meaning "this gate does not apply here", and
- * the caller then omits the verdict fields entirely. That is deliberate: the
- * fingerprint table, the md5s and the loader check are all webOS-25 artefacts, so
- * any verdict word borrowed for CX would be a false statement about a profile
- * that has a working mechanism -- and "unverified" in particular is what the UI
- * renders as "unsupported TV" beside a report block full of webOS-25 md5s. With
- * the fields absent, app.js's own fallback resolves CX to "verified" and the CX
- * display is unchanged. The genuine "never proven on CX hardware" caveat is
- * carried where it always was, by `status.verified` -> "NO - unverified on
- * hardware".
+ * The CX and C1 profiles run on any TV with their GStreamer, LCD sets nobody has tried
+ * included, so there `verified` means a model and firmware on the CX_TESTED list. Every other
+ * one is `unverified` until the user opts in.
  *
  * `canForce` deliberately folds in the loader gate: offering "Try anyway" when
  * the payload's own dependencies cannot resolve on this TV would just produce a
@@ -734,7 +728,24 @@ function compatVerdict(profile, kv) {
       measured: { libgstlibav: kv.C2_LIBAV_SHA256 || null, libgstisomp4: kv.C2_ISOMP4_SHA256 || null, libgstmatroska: kv.C2_MATROSKA_SHA256 || null }
     };
   }
-  if (isCxPayloadProfile(profile)) return null;
+  if (isCxPayloadProfile(profile)) {
+    var tested = cxTested(kv), optedIn = kv.CX_OPTED_IN === "1";
+    return {
+      verdict: tested ? "verified" : optedIn ? "forced" : "unverified",
+      verdictReason: tested ? "DTS has played on this model and firmware."
+        : optedIn ? "This model and firmware aren't on the tested list. DTS was turned on here before."
+        : "Nobody has tried DTS on this model and firmware yet.",
+      verifiedLabel: tested ? tested.label : "",
+      canForce: !tested && !optedIn,
+      loaderResolves: null, loaderDetail: "",
+      // Under a bind of ours the live hash is not LG's file.
+      measured: {
+        libgstlibav: kv.C2_MOUNT_LIBAV === "none" && kv.C2_LIBAV_SHA256 || null,
+        libgstisomp4: kv.C2_MOUNT_ISO === "none" && kv.C2_ISOMP4_SHA256 || null,
+        libgstmatroska: kv.C2_MOUNT_MKV === "none" && kv.C2_MATROSKA_SHA256 || null
+      }
+    };
+  }
   /* Native DTS is good news, not a refusal. Reporting "refused" here was actively
    * misleading: it told C3/G3/M3 and C4/G4/M4/T4 owners their TV was unsupported
    * when in fact LG never took DTS away from them. There is nothing to enable, so

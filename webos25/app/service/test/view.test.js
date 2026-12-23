@@ -25,7 +25,7 @@ test("every fixture lands on its own kind of screen", function () {
 test("a C1 on an untested firmware can send DTS but not DTS-HD, and says why", function () {
   var s = fx("c1-03.21.05");
   var rows = V.testedRows(s);
-  assert.deepStrictEqual(rows.map(function (r) { return r.state; }), ["ok", "ok", "warn"]);
+  assert.deepStrictEqual(rows.map(function (r) { return r.state; }), ["warn", "ok", "warn"]);
   assert.strictEqual(rows[2].note, "Tested on firmware 03.53.45 only");
   var r = V.receiver(s);
   assert.strictEqual(r.choice, "dts");

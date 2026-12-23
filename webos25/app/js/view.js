@@ -108,7 +108,8 @@
     }
     if (k === "c1") {
       return [
-        row("DTS on the TV", "ok", "Works on a C1"),
+        row("DTS on the TV", s.verified ? "ok" : "warn",
+          s.verified ? "Works on this firmware" : "Not tested on this TV yet"),
         row("DTS to a receiver", "ok", "Works on a C1"),
         row("DTS-HD to a receiver", s.hd44Available ? "ok" : "warn",
           s.hd44Available ? "Works on a C1 with a Denon and a Pioneer receiver" : "Tested on firmware 03.53.45 only")
@@ -116,7 +117,8 @@
     }
     if (k === "cx") {
       return [
-        row("DTS on the TV", "warn", "Carried over from dts_restore, not tested by this project"),
+        row("DTS on the TV", s.verified ? "ok" : "warn",
+          s.verified ? "Works on this firmware" : "Not tested on this TV yet"),
         row("DTS to a receiver", "no", "Not available on this TV yet"),
         row("DTS-HD to a receiver", !s.hd44Available ? "no" : s.hd44Match ? "ok" : "warn",
           !s.hd44Available ? "Not available on this TV yet"
@@ -509,8 +511,7 @@
       return { state: "native", title: "This TV plays DTS by itself", text: "There is nothing to turn on." };
     }
     // Turn on is refused unless the TV is on the tested list or the user already opted in.
-    var k = kind(s);
-    var refused = (k === "w25" || k === "c2") && verdict !== "verified" && verdict !== "forced" && !s.active;
+    var refused = verdict !== "verified" && verdict !== "forced" && !s.active;
     if (!supported || refused) {
       var title = verdict === "unverified" ? "This TV hasn't been tested yet"
         : verdict === "drift" ? "DTS is paused" : verdict === "gated" ? "DTS isn't available on this TV"

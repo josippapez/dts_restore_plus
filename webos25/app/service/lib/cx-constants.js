@@ -63,6 +63,21 @@ var CX_DCA_RANK = "290";
 /* Try anyway on a TV that isn't on the tested list below, or DTS already on from a version that
  * did not ask. Stays after Turn off, goes with Remove. */
 var CX_OPTED_IN    = "$DTS_HOME/dtsc1/opted-in";
+/* The webOS 5 and 6 sets DTS has played on, by model, firmware and GStreamer. Every other one
+ * gets the two-step Try anyway: GStreamer 1.14 and 1.16 are on LCD sets nobody has tried. Where
+ * each comes from is in webos25/app/README.md. The A1's firmware number was never reported, so
+ * that one goes by its webOS version. */
+var CX_TESTED = [
+  { model: /^OLED\d\dCX/, firmware: ["04.64.00"], gst: "1.14.4", label: "LG CX (firmware 04.64.00)" },
+  { model: /^OLED\d\dC1/, firmware: ["03.53.45", "03.41.05"], gst: "1.16.2", label: "LG C1 (firmware 03.53.45 or 03.41.05)" },
+  { model: /^OLED\d\dA1/, webos: ["6.5.3"], gst: "1.16.2", label: "LG A1 (webOS 6.5.3)" }
+];
+function cxTested(kv) {
+  return CX_TESTED.filter(function (t) {
+    return t.model.test(kv.PRODUCT_ID || "") && t.gst === kv.GST_VERSION &&
+      (t.firmware ? t.firmware.indexOf(kv.WEBOS_MANUFACTURING_VERSION) >= 0 : t.webos.indexOf(kv.WEBOS_RELEASE) >= 0);
+  })[0] || null;
+}
 /* C1/G1 (GStreamer 1.16) only: a dtsdec built for 1.16, staged beside the CX
  * payload. It is compiled at rank 256, so gstcool.conf puts it above avdec_dca.
  * The passthrough opt-in and the sound-output watcher's paths are compiled in. */
@@ -177,6 +192,7 @@ module.exports = {
   DTS_HOME_LINK: DTS_HOME_LINK,
   linkHomeLines: linkHomeLines,
   CX_OPTED_IN: CX_OPTED_IN,
+  cxTested: cxTested,
   C2_OLD_STATE: C2_OLD_STATE,
   CX_STATE: CX_STATE,
   CX_GST: CX_GST,

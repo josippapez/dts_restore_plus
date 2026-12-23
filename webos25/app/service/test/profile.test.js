@@ -144,7 +144,7 @@ test("a soft-float GStreamer 1.16 C1 selects the CX-payload profile", function (
   assert.strictEqual(profileFor("ld-linux.so.3", "soft"), "webos6-armel-gst116");
   assert.strictEqual(profileFor("ld-linux-armhf.so.3", "hard"), "unknown-gst1.16-ld-linux-armhf.so.3");
   assert.ok(service.isKnownProfile("webos6-armel-gst116"));
-  assert.strictEqual(service.compatVerdict("webos6-armel-gst116", {}), null);
+  assert.strictEqual(service.compatVerdict("webos6-armel-gst116", {}).verdict, "unverified");
 });
 
 /* Show DTS tracks in apps sets tv.model.edidType live through configd's

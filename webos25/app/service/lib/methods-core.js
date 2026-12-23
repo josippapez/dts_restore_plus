@@ -58,9 +58,6 @@ service.register("detect", function (message) {
       supported: isKnownProfile(d.profile) || d.probes.C2_OWNED === "1",
       probes: d.probes
     };
-    // Absent, not null: compatVerdict() returns null where the gate does not
-    // apply (CX), and a present-but-null `verdict` would still defeat app.js's
-    // `s.verdict || ...` fallback.
     addCompatFields(res, compatVerdict(d.profile, d.probes || {}));
     addHookFields(res, hookStaleness(d.profile, d.probes || {}, w25ExpectedInitMd5()));
     addPayloadFields(res, payloadStaleness(d.profile, d.probes || {}));
@@ -204,7 +201,7 @@ service.register("status", function (message) {
         base.passthroughOutput = kv.PT_OUT || "";
         base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT);
         base.active = hook && base.overridesMounted && rank === parseInt(CX_DCA_RANK, 10);
-        base.verified = false;  // CX mechanism carried over, NOT verified on hardware
+        base.verified = c.verdict === "verified";
         base.hd44Available = (profile === PROFILE_C1 && kv.HD44_KERNEL === HD44_C1_KERNEL)
           || (profile === PROFILE_CX && kv.HD44_KERNEL === HD44_CX_KERNEL);
         base.hd44Requested = kv.HD44_ENABLED === "1";
@@ -402,15 +399,18 @@ function runMechanism(message, action) {
       }
     } else if (profile === PROFILE_W25) {
       if (action === "enable") {
-        // compat is never null on this profile -- compatVerdict() only returns
-        // null for CX, which is handled in the branch below.
         var forced = forceRequested && compat.canForce;
         builder = function () { return w25Enable(forced); };
       } else {
         builder = { disable: w25Disable, uninstall: w25Uninstall }[action];
       }
     } else if (isCxPayloadProfile(profile)) {
-      builder = { enable: function () { return cxEnable(profile === PROFILE_C1); },
+      var tryAnyway = forceRequested && compat.canForce;
+      if (action === "enable" && compat.verdict === "unverified" && !tryAnyway) {
+        message.respond({ returnValue: false, profile: profile, supported: true, verdict: compat.verdict, verdictReason: compat.verdictReason, canForce: compat.canForce, errorText: compat.verdictReason + " Use Try anyway to turn it on." });
+        return logActionResult(action, profile, "refused:unverified", compat.verdictReason);
+      }
+      builder = { enable: function () { return cxEnable(profile === PROFILE_C1, tryAnyway); },
         disable: cxDisable, uninstall: cxUninstall }[action];
     } else if (profile === PROFILE_C2) {
       if (action === "enable") {
@@ -484,8 +484,6 @@ function runMechanism(message, action) {
         logActionResult(action, profile, "refused:" + kv.REFUSED, r.stdout + (r.stderr ? "\n" + r.stderr : ""));
         return;
       }
-      // The success shape stays exactly what it was for any profile without a
-      // compatibility gate (CX), so that path is untouched by this feature.
       var res = {
         returnValue: true,
         profile: profile,
