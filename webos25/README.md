@@ -360,11 +360,10 @@ and DTS in MKV are unaffected.
     So does everything while **Full-frame Dolby Vision** is on.
   - Works on one C5 (33.31.68) with FEL films in MKV, MP4 and M2TS in LG's player: 24 pictures
     a second, skipping, the end of the film, sound.
-  - Broken on a C2 (OLED65C26LD, webOS 26 43.22.27) with apps 2.111.0 and 2.112.0: the picture was
-    badly broken, then only the grey enhancement layer showed (issue #111). webOS 26 has a new
-    video decoder, so there our stream now has a form of its own. LG's decoder code from that C2's
-    firmware line gives out every picture of it in 4K on a computer. No webOS 26 TV has played it
-    yet, and no other TV has been tested.
+  - Works on one C2 (OLED65C26LD, webOS 26 43.22.27) since app 2.112.1: its owner played a FEL
+    test clip and skipped in it without a broken picture (issue #111). webOS 26 has a new video
+    decoder, so our stream has a form of its own there. Apps 2.111.0 and 2.112.0 break the picture
+    on webOS 26. No other TV has been tested.
   - The picture differs from the exact Dolby formula by less than one 10-bit code in luma on
     average.
   - The player's own info can say 1920x1080 while it is on: it reads the size of the first layer,

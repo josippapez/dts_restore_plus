@@ -21,7 +21,7 @@ it does **not** rebuild from source. Three obligations follow:
      `gstdovip7.c` and `dovi-rpu-normalize.h` (Dolby Vision Profile 7 RPU normalization;
      `p7-114-out/` verified on a C1), `gstdovifel.c`, `felshvc.c`, `felshvc.h` (the off-by-default
      Full Dolby Vision (FEL) plugin in `fel-out/`, verified on a C5; the form of the stream it
-     makes on webOS 26 has run on no TV)
+     makes on webOS 26 is confirmed on one tester's C2: re-verify it there, not on the C5)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`, and the
      files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mp4-truehd.py`,
      `patch-p7-rpu-state.py`, `src/tsdemux-p7.h` and `src/qtdemux-truehd-index.h`
