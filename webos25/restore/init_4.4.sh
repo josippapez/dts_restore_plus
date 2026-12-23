@@ -185,9 +185,69 @@ hd44_record_route() {
   done
 }
 
+# LG's PCM renderer scales the samples while its metadata type is above 1, and LG leaves it at 3
+# or 4 on a C1: a DTS core sent as PCM turns into noise (#48). The CX boot script's watcher sets
+# it to 0, but it follows the GStreamer 1.16 dtsdec's last-decision, which this dtsdec does not
+# write, so with DTS-HD on a plain DTS track reached the receiver as PCM. This one follows
+# lgroute.log, and puts the old value back once the player that maps our dtsdec is gone.
+# Reading /proc/aaudio waits for the DSP, for ever if it never answers, so each read has a limit.
+hd44_ren_type() { $T2 sed -n 's/.*Param *: *metadata type *: *\([0-9]*\).*/\1/p' "$REN" | head -n 1; }
+# The renderer's instance is the one whose prop has the id its status shows.
+hd44_ren_find() {
+  REN_ID=$($T2 sed -n 's/.*](\([0-9]*\)).*/\1/p' "$REN" | head -n 1)
+  [ -n "$REN_ID" ] || return 1
+  for d in ${REN_INST:+"$REN_INST"} /proc/aaudio/instances/*; do
+    $T2 grep -qx "id=(int)$REN_ID" "$d/prop" && { REN_INST=$d; return 0; }
+  done
+  return 1
+}
+hd44_ren_set() { # $1=from $2=to
+  if hd44_ren_find && echo "0x64040004 $2" > "$REN_INST/cmd"; then hd44_log "PCM renderer metadata type $1 -> $2 ($REN_INST)"
+  else hd44_log "WARN could not set the PCM renderer metadata type $1 -> $2"; return 1; fi
+}
+hd44_ren_restore() {
+  [ -z "$REN_OLD" ] || [ "$(hd44_ren_type)" != 0 ] || hd44_ren_set 0 "$REN_OLD"
+  REN_OLD='' REN_MAPS=''
+}
+hd44_watch_renderer() {
+  read -r NPID _ < /proc/self/stat
+  echo "$NPID" > "$RUN/renderer.pid"
+  if timeout -t 1 true 2>/dev/null; then T2='timeout -t 2'; else T2='timeout 2'; fi
+  REN=/proc/aaudio/module/PCMREN_P0/status
+  REN_INST='' REN_OLD='' REN_MAPS=''
+  # On Turn off: dtsdec may pass DTS through for up to a second more.
+  trap '[ -z "$REN_OLD" ] || sleep 2; hd44_ren_restore; rm -f "$RUN/renderer.pid"' EXIT
+  trap 'exit 0' INT TERM HUP
+  : >> "$RUN/lgroute.log"
+  SIZE=$(wc -c < "$RUN/lgroute.log")
+  exec 3< "$RUN/lgroute.log"
+  while read -r line <&3; do :; done   # plays from before this start
+  hd44_ren_find   # slow, so not left for the first play
+  while [ -f "$HD44_DIR/enabled" ] && [ ! -e "$RUN/stopping" ]; do
+    CORE=''
+    # lgroute_log empties the file at 64 KB: read it from the start again.
+    WAS=$SIZE SIZE=$(wc -c < "$RUN/lgroute.log")
+    [ "${SIZE:-0}" -ge "${WAS:-0}" ] || { : >> "$RUN/lgroute.log"; exec 3< "$RUN/lgroute.log"; }
+    while read -r line <&3; do
+      case "$line" in *" dts: "*"core only") CORE=1 ;; esac
+    done
+    if [ -n "$CORE" ]; then
+      TYPE=$(hd44_ren_type)
+      case "$TYPE" in ''|0|1) ;; *) hd44_ren_set "$TYPE" 0 && REN_OLD=$TYPE ;; esac
+      [ -z "$REN_OLD" ] || REN_MAPS=$($T2 grep -l "$MYDTS" /proc/[0-9]*/maps)
+    fi
+    if [ -n "$REN_OLD" ]; then
+      LIVE=''
+      for m in $REN_MAPS; do [ -e "$m" ] && LIVE=1; done
+      [ -n "$LIVE" ] || hd44_ren_restore
+    fi
+    usleep 200000 || sleep 1
+  done
+}
+
 hd44_stop() {
   : > "$RUN/stopping" 2>/dev/null
-  for f in watcher.pid recorder.pid; do
+  for f in watcher.pid recorder.pid renderer.pid; do
     P=$(cat "$RUN/$f" 2>/dev/null)
     [ -n "$P" ] && kill "$P" 2>/dev/null
   done
@@ -345,6 +405,8 @@ P=$(cat "$RUN/watcher.pid" 2>/dev/null)
 if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch ) </dev/null >/dev/null 2>&1 & fi
 P=$(cat "$RUN/recorder.pid" 2>/dev/null)
 if [ -n "$CX" ] && { [ -z "$P" ] || [ ! -d "/proc/$P" ]; }; then ( hd44_record_route ) </dev/null >/dev/null 2>&1 & fi
+P=$(cat "$RUN/renderer.pid" 2>/dev/null)
+if [ -z "$CX" ] && { [ -z "$P" ] || [ ! -d "/proc/$P" ]; }; then ( hd44_watch_renderer ) </dev/null >/dev/null 2>&1 & fi
 
 if [ -n "$HD44_KMOD" ] && [ ! -d /sys/module/earc_route ]; then
   OUT=$(sh "$HD44_DIR/earc-route-load.sh" --dts-hd 2>&1 </dev/null)
