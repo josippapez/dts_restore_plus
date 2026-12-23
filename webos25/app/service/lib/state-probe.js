@@ -12,6 +12,8 @@ var PAYLOAD_44 = require("./constants").PAYLOAD_44;
 var READ_SOUND_OUTPUT = require("./constants").READ_SOUND_OUTPUT;
 var W25_CFG_LIVE = require("./constants").W25_CFG_LIVE;
 var W25_DEST = require("./constants").W25_DEST;
+var W25_FEL_LIVE = require("./constants").W25_FEL_LIVE;
+var PAYLOAD_W25_DMX = require("./constants").PAYLOAD_W25_DMX;
 var W25_DMX_DEST = require("./constants").W25_DMX_DEST;
 var W25_GC_LIVE = require("./constants").W25_GC_LIVE;
 var W25_HOOK = require("./constants").W25_HOOK;
@@ -43,6 +45,7 @@ var W25_PT_RUN = require("./w25-optin").W25_PT_RUN;
 var W25_RX_PLAYS_DTSHD_FLAG = require("./w25-optin").W25_RX_PLAYS_DTSHD_FLAG;
 var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
 var w25HdReadinessSteps = require("./w25-optin").w25HdReadinessSteps;
+var w25FelWantedSh = require("./w25-optin").w25FelWantedSh;
 
 /* =======================================================================
  * Per-profile active-state probe (used by status)
@@ -86,6 +89,13 @@ function w25StatusProbe() {
     'echo "DV_L5_FULL=$([ -f ' + W25_DV_L5_FULL_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "DV_HDR10=$([ -f ' + W25_DV_HDR10_FLAG + ' ] && echo 1 || echo 0)"',
     w25DvCmv40StatusSteps(),
+    // Full Dolby Vision: the choice, whether it is live, and its two prerequisites of its own.
+    w25FelWantedSh(),
+    'echo "DV_FEL=$(w25_fel_wanted && echo 1 || echo 0)"',
+    'echo "DV_FEL_LIVE=$([ -e ' + W25_FEL_LIVE + ' ] && echo 1 || echo 0)"',
+    APPBASE_PRELUDE,
+    'echo "FEL_PAYLOAD=$({ [ -s ' + W25_DMX_DEST + '/libgstdovifel.so ] || [ -s "' + PAYLOAD_W25_DMX + '/libgstdovifel.so" ]; } && echo 1 || echo 0)"',
+    'echo "FEL_DECODER=$(grep -q shvc-layer /usr/lib/gstreamer-1.0/libgstlxvideodec.so 2>/dev/null && echo 1 || echo 0)"',
     w25HdReadinessSteps(),
     // Only while the watcher is alive: dtsdec ignores the file otherwise too.
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',

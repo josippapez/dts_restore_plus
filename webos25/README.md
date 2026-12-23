@@ -338,6 +338,30 @@ and DTS in MKV are unaffected.
   profile 8.1 (compatibility id 1) and profile 7 (id 6) tracks, so LG plays their HDR10 base
   layer. Profile 5 has no HDR10 base layer and stays Dolby Vision, as do 8.2 and 8.4.
   MKV only; MP4 and TS are not changed. Without the flag nothing changes.
+- **Full Dolby Vision, FEL (opt-in, experimental).** Without it, and in LG's own player, a
+  profile 7 film plays its base layer with the Dolby Vision metadata, and the residual in the
+  enhancement layer is left out. With the switch on (More settings > Full Dolby Vision (FEL),
+  or `dts25/dv-fel` holding `on` and a new run of the boot script), `libgstdovifel.so` takes
+  over the parsing of profile 7 streams. It repackages both layers as two-layer scalable HEVC
+  (SHVC) plus one picture of ours per film frame, which tells LG's decoder to add the two. The
+  coded pictures are copied, not encoded again, and the metadata goes out as profile 8.1.
+  - It needs our profile 7 parser and a video decoder that takes a second layer. The boot script
+    checks both, and without them the switch says why it is off.
+  - Films with a minimal enhancement layer (MEL), and streams it can't handle, play as before.
+    So does everything while **Full-frame Dolby Vision** is on.
+  - Tested on one C5 (33.31.68) with FEL films in MKV and MP4 in LG's player: 24 pictures a
+    second, skipping, the end of the film, sound. Other TVs are not tested yet.
+  - The picture differs from the exact Dolby formula by less than one 10-bit code in luma on
+    average.
+  - The player's own info can say 1920x1080 while it is on: it reads the size of the first layer,
+    and the enhancement layer goes first. The TV still gets the 4K picture.
+  - LG's decoder can lose track of its first picture buffer when a skip cuts off a hidden
+    picture, and film pictures that share it break into green lines. So a grey picture that is
+    never shown holds that buffer for the whole film.
+  - The decoder's hardware has room for 19 picture buffers of both layers together. The
+    enhancement layer takes up to 9, so the 4K layer gets 10. With 11 the whole picture broke
+    after a few skips, about one time in four.
+  - It logs to `/run/dts25/fel.log`: whether a film uses its enhancement layer, and why not.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
   This can still happen when normalization fails and the parser passes through the

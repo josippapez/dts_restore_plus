@@ -74,6 +74,7 @@ function init() {
   Array.prototype.forEach.call(document.querySelectorAll("[data-cmv40]"), function (el) {
     el.addEventListener("click", function () { doDvCmv40(el.getAttribute("data-cmv40")); });
   });
+  wireSwitch("dvFel", doDvFel);
   $("btnRouteLog").addEventListener("click", function () {
     var box = $("routeLog");
     box.hidden = false;

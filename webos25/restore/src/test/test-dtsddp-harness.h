@@ -444,11 +444,19 @@ static GstFlowReturn push (int frame, GstClockTime pts)
   return push_data (dts + frame_at[frame], frame_at[frame + 1] - frame_at[frame], pts, FALSE);
 }
 #define FRAME_TIME (32 * GST_MSECOND / 3)
+/* The first buffer that reaches the sink prerolls it, and another thread then takes the player
+ * to PLAYING. A flush before that is done leaves the sink in PAUSED for good, so wait for it. */
+static void settle (void)
+{
+  if (GST_STATE (sink) == GST_STATE_PLAYING)
+    g_assert_cmpint (gst_element_get_state (player, NULL, NULL, 5 * GST_SECOND), ==, GST_STATE_CHANGE_SUCCESS);
+}
 /* One group of the three sample frames. */
 static void push_group (GstClockTime pts)
 {
   for (int i = 0; i < 3; i++)
     g_assert_cmpint (push (i, pts + i * FRAME_TIME), ==, GST_FLOW_OK);
+  settle ();
 }
 static GstBuffer *nth (guint n, gboolean es)
 {

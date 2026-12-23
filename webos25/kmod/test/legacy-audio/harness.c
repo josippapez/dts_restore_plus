@@ -76,7 +76,7 @@ static const u32 hbr_words[3] = HBR_WORDS;
 
 /* What LG's code passed to the stubbed functions below. */
 static struct { u32 calls, index, type, sub; } lookup;
-static struct { void *device; u32 index, output; } connected;
+static struct { void *device; u32 index, output, calls; } connected;
 static struct { u32 index, mode; } decoder;
 static struct { u32 out, mode, channels, set_channels, rate_in, rate_out, bypass; } es;
 static void *es_device;  /* LG's lookup finds this device */
@@ -134,6 +134,7 @@ int harness_connect(void *found, const u32 *request)
     connected.device = found;
     connected.index = request[1];
     connected.output = request[2];
+    connected.calls++;
     return 0;
 }
 
@@ -177,6 +178,26 @@ void *harness_decoder_info(u32 index)
 {
     (void)index;
     return decoder_info;
+}
+#endif
+
+#ifdef EARC_CX
+/* LG's record of what eARC is connected to, and its AUDIO_DisconnectOutputIndex up to its own
+ * parameter check, which ends the call here with nothing sent to the DSP. */
+extern u8 _gMasterInfo[];
+#define EARC_PORT (*(void *volatile *)(_gMasterInfo + 0x40 + 3 * 64))
+#define MAIN_DEVICE (*(void *volatile *)(_gMasterInfo + 0x1f8))  /* connected without an ES renderer */
+static struct { void *device; u32 index, output, calls; } disconnected;
+
+int harness_disconnect(void *master, void *found, u32 index, u32 output)
+{
+    stress_expect(master == _gMasterInfo);
+    disconnected.device = found;
+    disconnected.index = index;
+    disconnected.output = output;
+    disconnected.calls++;
+    EARC_PORT = 0;
+    return 1;
 }
 #endif
 
@@ -331,6 +352,72 @@ static int es_is(u32 out, u32 channels, u32 rate)
     return es.out == out && gArcOutModeFormat == out && es.mode == 0 && es.channels == channels
         && es.set_channels == channels && es.rate_in == rate && es.rate_out == rate && es.bypass == 1;
 }
+
+#ifdef EARC_CX
+/* A lease with the option q stops eARC and leaves LG's MAT connects out until the lease ends. */
+static void quiet_tests(void)
+{
+    long holder = sys_open("/dev/earc_route", 2, 0);
+    u32 skips = param("skips"), starts, calls, stops = disconnected.calls;
+    void *source = output_table;
+    _gMainAudioIndex = 0;
+    EARC_PORT = MAIN_DEVICE = source;
+    check(sys_write(holder, "1q", 2) == 2 && param("quiet") == 0 && disconnected.calls == stops && EARC_PORT == source,
+          "quiet lease without HBR: eARC left alone");
+    set_param("es_ch", "8"); set_param("es_rate", "192000"); set_param("es_out", "1");
+    starts = param("es_connects");
+    sys_write(holder, "1", 1);
+    sys_write(holder, "1\n", 2);
+    es_device = 0;
+    calls = connected.calls;
+    bypass();
+    check(param("quiet") == 0 && disconnected.calls == stops && connected.calls == calls + 1 && connected.device == source
+          && param("skips") == skips,
+          "plain HBR lease: nothing stopped, LG's connect without an ES renderer runs");
+
+    _gMainAudioIndex = 1;
+    check(sys_write(holder, "1q", 2) == 2 && param("quiet") == 1 && param("lease") == 1, "quiet lease taken");
+    check(disconnected.calls == stops + 1 && disconnected.device == source && disconnected.index == 1
+          && disconnected.output == 3 && !EARC_PORT, "quiet lease: LG's disconnect of what eARC played");
+    _gMainAudioIndex = 0;
+    calls = connected.calls;
+    ARC_TYPE = 0;
+    check(bypass() == 1 && bypass() == 1 && connected.calls == calls && param("skips") == skips + 2 && param("quiet") == 1 && ARC_TYPE == 6,
+          "quiet lease: LG's connects without an ES renderer are left out, its encoded type is set");
+    check(es_is(1, 8, 192000) && param("quiet") == 2 && param("es_connects") == starts + 1,
+          "quiet lease: the ES renderer's connect goes through");
+    es_device = device;
+    check(bypass() == 1 && connected.calls == calls + 1 && connected.device == device,
+          "quiet lease: LG's connect with the ES renderer goes through");
+    EARC_PORT = device;
+    calls = connected.calls;
+    sys_close(holder);
+    flush_delayed_fput();
+    check(param("quiet") == 0 && param("lease") == 0 && connected.calls == calls, "quiet lease end: eARC connected, left alone");
+
+    holder = sys_open("/dev/earc_route", 2, 0);
+    sys_write(holder, "1q", 2);
+    es_device = 0;
+    check(param("quiet") == 1 && !EARC_PORT, "quiet lease taken again");
+    calls = connected.calls;
+    sys_close(holder);
+    flush_delayed_fput();
+    check(param("quiet") == 0 && connected.calls == calls + 1 && connected.output == 3 && connected.device == source,
+          "quiet lease end without a start: LG connects its main audio again");
+
+    _gSndOutEarcOnOff = 0;
+    EARC_PORT = source;
+    stops = disconnected.calls;
+    holder = sys_open("/dev/earc_route", 2, 0);
+    sys_write(holder, "1q", 2);
+    check(param("quiet") == 0 && disconnected.calls == stops, "quiet lease with eARC off: nothing stopped");
+    _gSndOutEarcOnOff = 1;
+    sys_close(holder);
+    flush_delayed_fput();
+    EARC_PORT = MAIN_DEVICE = 0;
+    set_param("es_ch", "0"); set_param("es_rate", "0"); set_param("es_out", "0");
+}
+#endif
 
 static int hbr_sites_are(int brk)
 {
@@ -540,6 +627,7 @@ static void policy_tests(void)
 
 #ifdef EARC_CX
     hold_tests();
+    quiet_tests();
 #endif
     check(sys_delete_module("earc_route", 0) == -16, "rmmod refused: module is permanent (no exit)");
     check(sys_init_module(real_module, real_module_end - real_module, "") == -17, "second load refused");

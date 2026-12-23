@@ -37,6 +37,8 @@ webos25/restore/demux-out/   libgstisomp4.so, libgstmpegtsdemux.so (MP4/TS/M2TS 
                               MP4 Dolby Vision profile 7), libgstmatroska.so (MKV DV profile 7)
                               libgstmpegpsdemux.so (DTS in .vob; not verified on a TV yet)
                               libgstvideoparsersbad.so (HEVC Dolby Vision profile 7 RPU normalization)
+webos25/restore/fel-out/     libgstdovifel.so                    (Dolby Vision profile 7 with its full enhancement
+                              layer: experimental opt-in, off by default)
 webos25/restore/ts114-out/   libgstmpegtsdemux.so                (1.14.4 build, C2 app profile)
 webos25/restore/p7-114-out/  libgstdovip7.so, libgstmatroska.so  (1.14.4 build, C1/G1 Dolby Vision profile 7)
 webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16 dtsdec, C1/G1: root
@@ -80,8 +82,10 @@ Never edit a generated `payload/**` binary.
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
   `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`, and
   `webos25/restore/src/gstdovip7.c`
+- the FEL plugin in `fel-out/`: `gstdovifel.c`, `felshvc.c`, `felshvc.h`, and `dovi-rpu-normalize.h`
+  above, all in `webos25/restore/src/`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -134,13 +138,15 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
 - **C1.** The `dtsdec` played DTS-HD MA 5.1 and 7.1 to a Denon. The module, with its HBR hooks
   armed by `es_*`, played TrueHD Atmos, DTS-HD MA and DTS:X from another app to an LG S95QR. With
   **Full-rate DTS-HD** on, a Denon showed DTS-HD MSTR on an OLED77C1PUB. No C1 run is
-  recorded yet for the committed `libgstdtsdec.so`, built on 2026-12-18.
+  recorded yet for the committed `libgstdtsdec.so`, built on 2026-12-23.
 - **CX.** The same `dtsdec` runs on kernel `4.4.84-219.jcl4tvmr.6` without the module: on an
   OLED55CX6LA (04.64.00) a tester's Denon showed DTS-HD. `earc_route-4.4-cx.ko` is the CX's own
-  build of the module, loaded only with **Full-rate DTS-HD** on. The committed build played for
-  over 10 minutes and through track switches there without losing sound. Plays with Full-rate on
-  often started as Dolby, noise or silence until 2.109.8, whose `init_4.4.sh` restarts eARC at the
-  start of each play. With it both of the tester's files end up on DTS-HD (#86).
+  build of the module, loaded only with **Full-rate DTS-HD** on. The build before the committed one
+  played for over 10 minutes and through track switches there without losing sound. Plays with
+  Full-rate on often started as Dolby, noise or silence until 2.109.8, whose `init_4.4.sh` restarts
+  eARC at the start of each play. With it both of the tester's files end up on DTS-HD (#86). The
+  committed module and `libgstdtsdec.so`, built on 2026-12-23, start eARC once instead. No CX run is
+  recorded for them yet.
 
 The C1's and the CX's builds share one ABI, so `init_4.4.sh` deletes the other kernel's build
 before the loader runs.
@@ -266,8 +272,15 @@ Play a P7 MP4 (Dolby Vision badge), a P8.1 MP4 (still Dolby Vision), and
 If `libgstvideoparsersbad.so` changed, confirm that P7 FEL plays correctly after a cold
 boot and after P5, P8 and P7 MEL titles. Cover single-layer MKV and dual-layer MP4.
 Play a full-frame P7 title after one with RPU letterbox offsets and confirm that it
-resets the active area. Play the AVS Forum FEL test clip past 0:26 and confirm that
-there are no colour flashes.
+resets the active area. Play the AVS Forum FEL test clip past 0:26 with **Full Dolby Vision
+(FEL)** off and confirm that there are no colour flashes. With it on they are right: that clip
+carries another film's metadata.
+If `libgstdovifel.so` changed, turn on **Full Dolby Vision (FEL)** and play a P7 FEL MKV in LG's
+Media Player: `/run/dts25/fel.log` must say `FEL from`. Skip at least 15 times and watch a few
+seconds after each: green or white lines mean that the decoder's first picture buffer was lost
+(`park ()` in `felshvc.c`). Play to the end, skip back from there, and play a P7 MEL and a P8.1
+MKV as well. Start the FEL film again at least 10 times with 5 skips each: one picture buffer
+too many broke only one play in four. `dmesg` must not show `ed new timeout` or `dpb_base[19]`.
 
 The TrueHD `.ts`/`.m2ts` case is easy to skip and easy to be fooled by: BD TrueHD
 carries an AC-3 compatibility substream on the **same PID**, so if the TrueHD pad is
@@ -317,7 +330,7 @@ cp -Pf ../restore/truehd-out/libgstlibav.so ../restore/truehd-out/libav*.so* \
 cp -f  ../restore/demux-out/libgstisomp4.so ../restore/demux-out/libgstmpegtsdemux.so \
        ../restore/demux-out/libgstmatroska.so ../restore/demux-out/libgstmpegpsdemux.so \
        ../restore/demux-out/libgstvideoparsersbad.so ../restore/demux-out/libnative_cmv40.so \
-       ../restore/demux-out/cmv40.sha256 payload/webos25-demux/
+       ../restore/demux-out/cmv40.sha256 ../restore/fel-out/libgstdovifel.so payload/webos25-demux/
 mkdir -p payload/webos25-hdmi
 cp -f  ../restore/kmod-out/earc_route-5.4.ko ../restore/kmod-out/earc_route-6.12.ko \
        ../kmod/earc-route-load.sh                                     payload/webos25-hdmi/

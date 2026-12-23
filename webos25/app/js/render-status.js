@@ -202,6 +202,12 @@ function renderStatus(s) {
   $("cardDvHdr10").hidden = !dvHdr10.show;
   setSwitch("dvHdr10", dvHdr10.checked, !dvHdr10.show);
   setSwitchState("sDvHdr10", dvHdr10.text, dvHdr10.cls);
+  // Full Dolby Vision: the second layer of profile 7 films.
+  var dvFel = V.dvFelView(s);
+  $("cardDvFel").hidden = !dvFel.show;
+  setSwitch("dvFel", dvFel.checked, !dvFel.show || dvFel.disabled);
+  if (dvFel.show) $("sDvFelDesc").textContent = dvFel.desc;
+  setSwitchState("sDvFel", dvFel.text, dvFel.cls, dvFel.note);
   // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
   $("cardDtsx").hidden = !s.dtsxAvailable;
   setSwitch("dtsx", s.dtsxRequested === true, V.dtsxView(s).disabled);

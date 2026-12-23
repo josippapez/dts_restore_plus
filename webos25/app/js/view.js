@@ -359,7 +359,7 @@
       (s.payloadMissingFiles || []).indexOf("cmv40.sha256") < 0;
     return { show: kind(s) === "w25" && (ready || mode !== "off"),
       mode: mode, ready: ready,
-      text: ready ? "Applies from the next video." : "Verified CMv4.0 parser not in use." };
+      text: ready ? "Applies from the next video." : s.dvFelReady === true ? "Paused while Full Dolby Vision (FEL) is active." : "Verified CMv4.0 parser not in use." };
   }
 
   /** More settings: Dolby Vision MKVs as HDR10. Shown where our MKV reader is bound, and
@@ -377,6 +377,29 @@
         : staged ? "On" : "On. It starts after Apply",
       cls: on ? (live && staged ? "ok" : "warn") : null
     };
+  }
+
+  /** More settings: Full Dolby Vision (FEL). Offered where the service found every prerequisite,
+   * and while it is on so it can be turned off. The other two Dolby Vision switches rule it out. */
+  function dvFelView(s) {
+    var on = s.dvFelRequested === true;
+    var ready = s.dvFelReady === true;
+    // A plugin that was never staged is "missing", which payloadStaleFiles does not list.
+    var apply = (s.payloadStaleFiles || []).indexOf("libgstdovifel.so") >= 0 ||
+      (!ready && !!(s.payloadStale || s.hookStale));
+    var conflict = s.dvHdr10Requested ? "Play Dolby Vision MKVs as HDR10"
+      : s.dvL5FullRequested ? "Full-frame Dolby Vision" : "";
+    return lock({
+      show: kind(s) === "w25" && (s.dvFelAvailable === true || on),
+      checked: on,
+      desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
+        (/^OLED\d+C5/.test(s.model || "") ? "Works on a C5." : "Not tested on this TV yet."),
+      text: !on ? "Off"
+        : apply ? "On. It starts after Apply"
+        : !ready ? "On, not registered yet. Use Restart TV in More settings."
+        : conflict ? "On, not used while " + conflict + " is on" : "On",
+      cls: on ? (ready && !apply && !conflict ? "ok" : "warn") : null
+    }, conflict ? "Turn off " + conflict + " first." : "");
   }
 
   /** Full-rate DTS-HD, shown while DTS-HD is picked. A CX loads its kernel module only once this is on. */
@@ -825,6 +848,7 @@
     dvL5FullView: dvL5FullView,
     dvCmv40View: dvCmv40View,
     dvHdr10View: dvHdr10View,
+    dvFelView: dvFelView,
     isWebos26: isWebos26,
     DISPLAY: DISPLAY,
     SKIP: SKIP

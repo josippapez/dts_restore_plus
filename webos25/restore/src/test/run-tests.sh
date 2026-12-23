@@ -60,7 +60,7 @@ RUN apt-get -o APT::Update::Error-Mode=any update && \
     apt-get install -y --no-install-recommends \
       build-essential git pkg-config ffmpeg libavformat-dev libavcodec-dev libavutil-dev \
       libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-      gstreamer1.0-plugins-base linux-libc-dev && \
+      gstreamer1.0-plugins-base gstreamer1.0-plugins-bad linux-libc-dev && \
     rm -rf /var/lib/apt/lists/*
 DOCKERFILE_EOF
 
@@ -497,6 +497,23 @@ if [ "$(uname -s)" = Linux ] && command -v ffmpeg >/dev/null \
   sh "$HERE/run-pcm51.sh"
 else
   echo "skip  Linux, GStreamer, ffmpeg and FFmpeg development files required"
+fi
+
+echo
+echo "=== 20. Dolby Vision profile 7 with its full enhancement layer: dovifelparse (Linux, GStreamer with h265parse) ==="
+# The clips are pictures of moving boxes with metadata of our own, one with a full and one with a minimal enhancement layer.
+if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-app-1.0 2>/dev/null; then
+  for FEL_CF in "-O2" "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined"; do
+    # shellcheck disable=SC2086
+    $CC -std=gnu11 $FEL_CF -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
+        -DVERSION='"test"' -DPACKAGE='"test"' -DGST_PACKAGE_NAME='"test"' -DGST_PACKAGE_ORIGIN='"test"' \
+        -DDOVIFEL_LOG="\"$WORK/fel.log\"" \
+        -o "$WORK/test-dovifel" "$HERE/test-dovifel.c" "$HERE/../felshvc.c" \
+        $(pkg-config --cflags --libs gstreamer-1.0 gstreamer-app-1.0) -ldl
+    G_DEBUG=fatal-criticals ASAN_OPTIONS=detect_leaks=0 "$WORK/test-dovifel" "$HERE/dovifel/film.hevc" "$HERE/dovifel/mel.hevc"
+  done
+else
+  echo "skip  Linux GStreamer development files required"
 fi
 
 echo

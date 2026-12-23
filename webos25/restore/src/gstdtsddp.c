@@ -70,6 +70,8 @@ static gboolean ddp_register (GstPlugin *plugin);
  * buffer: LG cuts a backlog over 40320 bytes into 20160-byte pieces, which fail the size
  * check. So the lag is a run of misses, and up to three are allowed. */
 #define DDP_LAG (3 * DDP_GROUP)
+/* What LG's DSP gets to fade out and stop eARC before LG's sink can start it again. */
+#define DDP_QUIET_WAIT (G_TIME_SPAN_SECOND / 2)
 #define DDP_MAX_BAD 6
 /* 4 s. liblxa takes at most 0.5 s of E-AC-3 ahead (1 s when sped up). */
 #define DDP_MAX_QUEUE 128
@@ -113,7 +115,8 @@ typedef struct
   long start[5], seen[5];
   gboolean wrote;
   guint rewrites, lines;
-  gint64 wrote_at, logged_at, stats_at;
+  gint64 wrote_at, logged_at, stats_at, armed_at, polled_at;
+  glong connects[3];            /* earc_route's es_connects, skips and quiet, as last logged */
   guint groups, core_only, bad, es, pcm, swapped, zeroed, dropped, overflow, repeated, skipped;
 } GstDtsDdp;
 typedef struct { GstBinClass parent; gboolean is_truehd; } GstDtsDdpClass;
@@ -954,12 +957,29 @@ ddp_param (const gchar * name)
   return value;
 }
 
+/* Logs earc_route's count of eARC connects when it moved: a receiver changes mode at each. */
+static void
+ddp_connects (GstDtsDdp * self, const gchar * point)
+{
+  glong now[3] = { ddp_param ("es_connects"), ddp_param ("skips"), ddp_param ("quiet") };
+
+  g_mutex_lock (&self->lock);
+  if (self->lease_fd >= 0 && now[2] >= 0 && memcmp (now, self->connects, sizeof now)) {
+    memcpy (self->connects, now, sizeof now);
+    lgroute_log ("ddp: eARC connects %ld, left out %ld, quiet %ld, at %s", now[0], now[1], now[2], point);
+  }
+  g_mutex_unlock (&self->lock);
+}
+
 /* NULL with the lease held and self->burst at four times the rate, else why not. The kernel
- * drops the lease when the descriptor closes, a crash included. */
+ * drops the lease when the descriptor closes, a crash included. With a quiet parameter,
+ * earc_route takes the option q: it stops eARC here and LG's ES renderer starts it, once. LG's
+ * sink connects that renderer only after this streaming thread's caps, so the wait is enough. */
 static const gchar *
 ddp_hbr (GstDtsDdp * self)
 {
-  gchar value = '1' + self->index;
+  gchar value[2] = { '1' + self->index, 'q' };
+  gsize length = ddp_param ("quiet") >= 0 ? 2 : 1;
 
   if (access (DDP_HBR_MARKER, F_OK))
     return "no marker";
@@ -968,9 +988,13 @@ ddp_hbr (GstDtsDdp * self)
   self->lease_fd = open (DDP_LEASE, O_WRONLY | O_CLOEXEC);
   if (self->lease_fd < 0)
     return "earc_route's lease did not open";
-  if (write (self->lease_fd, &value, 1) != 1) {
+  if (write (self->lease_fd, value, length) != (gssize) length) {
     ddp_release (self);
     return "earc_route refused the lease";
+  }
+  if (length == 2 && ddp_param ("quiet") == 1) {
+    ddp_connects (self, "the stop");
+    g_usleep (DDP_QUIET_WAIT);
   }
   self->burst = DDP_HBR_BURST;
   return NULL;
@@ -1005,6 +1029,10 @@ ddp_decoded (GstPad * pad, GstPadProbeInfo * info, gpointer data)
   DdpChunk *chunk = NULL;
   gboolean swap = FALSE, zero = FALSE;
 
+  if (now - self->armed_at < 10 * G_TIME_SPAN_SECOND && now - self->polled_at >= G_TIME_SPAN_SECOND / 5) {
+    self->polled_at = now;
+    ddp_connects (self, "a buffer");
+  }
   g_mutex_lock (&self->lock);
   if (!self->armed) {
     g_mutex_unlock (&self->lock);
@@ -1094,6 +1122,7 @@ ddp_sink_event (GstPad * pad, GstPadProbeInfo * info, gpointer data)
   if (mixer || pcm || index != self->index)
     ddp_fail (self, "LG's sink is not the one the stream started on");
   ddp_control (self, "caps", TRUE);
+  ddp_connects (self, "caps");
   return GST_PAD_PROBE_OK;
 }
 
@@ -1203,6 +1232,7 @@ ddp_start (GstDtsDdp * self)
       ddp_sink_event, gst_object_ref (self), gst_object_unref);
   g_mutex_lock (&self->lock);
   self->armed = TRUE;
+  self->armed_at = g_get_monotonic_time ();
   g_mutex_unlock (&self->lock);
   lgroute_control_get_output (self->start);
   ddp_control (self, "arm", TRUE);
@@ -1341,8 +1371,10 @@ gst_dtsddp_change_state (GstElement * element, GstStateChange transition)
   g_mutex_lock (&self->lock);
   armed = self->armed;
   g_mutex_unlock (&self->lock);
-  if (transition == GST_STATE_CHANGE_PAUSED_TO_PLAYING && armed)
+  if (transition == GST_STATE_CHANGE_PAUSED_TO_PLAYING && armed) {
+    ddp_connects (self, "PLAYING");
     ddp_control (self, "PLAYING", FALSE);
+  }
   ret = GST_ELEMENT_CLASS (g_type_class_peek_parent (G_OBJECT_GET_CLASS (element)))
       ->change_state (element, transition);
   if (transition == GST_STATE_CHANGE_PAUSED_TO_READY) {

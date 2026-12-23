@@ -365,3 +365,21 @@ LG's Dolby decoder stayed open. Pending: the switch itself on the reporter's 75U
     max GLIBC   : GLIBC_2.34
     NEEDED      : libgstreamer-1.0.so.0 libgobject-2.0.so.0 libglib-2.0.so.0 libc.so.6
     e_flags     : 0x05000200   [EABI5 soft-float]
+
+The 2026-12-23 4.4-out build asks earc_route for a quiet start on a CX (issue #86: the receiver
+changed mode several times at each Full-rate start): ddp_hbr() in src/gstdtsddp.c takes the lease
+with the option q when the module has a quiet parameter, and waits 0.5 s after the module stopped
+eARC. It also logs each eARC connect the module counts. Without that parameter (a C1, or an older
+module) the lease is taken as before. Only 4.4-out/libgstdtsdec.so and
+kmod-out/earc_route-4.4-cx.ko change. Pending on-device verification on the reporter's LG
+OLED55CX6LA (04.64.00).
+  4.4-out/libgstdtsdec.so
+    size        : 4088904 bytes
+    sha256      : 5e87986d2d5f02ebef6a96b2f6dd1ea92cc8b1a9cecee279e3bb8d89ccf01c88
+    max GLIBC   : GLIBC_2.28   [the webOS 6 cap]
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
+                  libpthread.so.0 libc.so.6
+  kmod-out/earc_route-4.4-cx.ko
+    size        : 19712 bytes
+    sha256      : 76c9500ae0e316d85806d28554da671d383e0515902eadaecce6e88c545e4090

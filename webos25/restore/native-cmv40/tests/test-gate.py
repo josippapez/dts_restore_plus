@@ -21,6 +21,6 @@ stat() {{ printf '0:'; command stat -c %a "$3"; }}
  def run(s='',ok=True):
   rc=subprocess.run(['sh','-c',common+fn+s+'\nw25_cmv40_ready']).returncode
   assert (rc==0)==ok, (s,rc)
- run();run('VERDICT=forced',False);run('M_LIBAV=wrong',False);run('w25_product_id() { echo OLED65G36LA; }',False)
+ run();run('FEL_ON=1',False);run('FEL_ON=0');run('VERDICT=forced',False);run('M_LIBAV=wrong',False);run('w25_product_id() { echo OLED65G36LA; }',False)
  helper.write_bytes(b'changed');run(ok=False);helper.write_bytes(b'helper');live.write_bytes(b'wrong');run(ok=False);live.write_bytes(b'parser');marker.unlink();run(ok=False)
- print('PASS: verified pair, forced profile refusal, fingerprint mismatch, unsupported model, helper drift, live parser drift, absent manifest')
+ print('PASS: verified pair, FEL isolation, forced profile refusal, fingerprint mismatch, unsupported model, helper drift, live parser drift, absent manifest')

@@ -160,6 +160,9 @@ service.register("status", function (message) {
         base.dvCmv40Mode = ["all", "no-l2"].indexOf(kv.DV_CMV40) >= 0 ? kv.DV_CMV40 : "off";
         base.dvCmv40Ready = kv.DV_CMV40_READY === "1";
         base.dvHdr10Requested = kv.DV_HDR10 === "1";
+        base.dvFelRequested = kv.DV_FEL === "1";
+        base.dvFelReady = kv.DV_FEL_LIVE === "1";
+        base.dvFelAvailable = base.dtsActive && base.p7DolbyVision && kv.FEL_PAYLOAD === "1" && kv.FEL_DECODER === "1";
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
         base.kmodKernel = p.KMOD_KERNEL || "";

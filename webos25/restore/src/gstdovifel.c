@@ -1,0 +1,749 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later
+ * gstdovifel.c -- Dolby Vision profile 7 with its full enhancement layer (FEL).
+ *
+ * dovifelparse takes the place of h265parse for profile 7 streams only. It is a
+ * bin: LG's h265parse, then dovifelconv, which turns the film into two-layer
+ * HEVC that the TV's decoder adds up itself (felshvc.h).
+ *
+ * A film it can't do goes on exactly as without this plugin: the main video with
+ * the RPU rewritten by dovi-rpu-normalize.h. So the caps are held back until felshvc
+ * has made its first picture or has refused, which takes a few frames.
+ *
+ * LG's decoder has to be told about the two layers before it opens, and only a
+ * property does that. decodebin3 makes the decoder after it has seen our caps, so
+ * it is set as the element is added to the pipeline. From then on it stays: a C5
+ * freezes when it changes. Where such a film has no usable enhancement layer,
+ * felshvc goes on with the main video in two-layer form.
+ */
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <gst/gst.h>
+
+#include "felshvc.h"
+#include "dovi-rpu-normalize.h"
+
+GST_DEBUG_CATEGORY_STATIC (dovifel_debug);
+#define GST_CAT_DEFAULT (dovifel_debug)
+
+#ifndef DOVIFEL_LOG
+#define DOVIFEL_LOG "/run/dts25/fel.log"
+#endif
+
+/* Picture buffers for the 4K layer: the 9 of LG's decoder and one for the picture that
+ * is always there, see park () in felshvc.c. Not one more, see felshvc.h. */
+#define DOVIFEL_BUFFERS 10
+
+/* felshvc needs the first keyframe and the pictures shown before it. */
+#define DOVIFEL_HOLD_MAX 32
+
+/* ---------------------------------------------------------------- dovifelconv */
+
+typedef enum {
+  CONV_PROBE,                   /* everything is held until felshvc has decided */
+  CONV_FEL,
+  CONV_PLAIN,                   /* as without this plugin */
+} ConvMode;
+
+typedef struct {
+  GstElement parent;
+  GstPad *sink, *src;
+
+  ConvMode mode;                /* streaming thread */
+  FelShvc *fel;
+  FelShvcUnit first;            /* the unit that decided for the FEL, if data is set */
+  GstCaps *caps;                /* from h265parse */
+  GstStructure *dolby;          /* the Dolby Vision fields it doesn't see */
+  gboolean caps_sent;
+  GQueue held;                  /* buffers and events */
+  guint held_buffers;
+  guint length_size;            /* 0: Annex B */
+  gboolean discont;
+  gboolean end_sequence;        /* the decoder still has pictures of another place */
+  gint shown_fel;               /* for the log: -1 nothing yet, else FelShvcUnit.fel */
+
+  GMutex lock;
+  gint two_layers;              /* atomic: the decoder is open for two layers */
+  GstBin *top;
+  gulong added_id;
+  GList *decoders;              /* GWeakRef, under lock */
+} DoviFelConv;
+
+typedef struct {
+  GstElementClass parent;
+} DoviFelConvClass;
+
+static GType dovi_fel_conv_get_type (void);
+G_DEFINE_TYPE (DoviFelConv, dovi_fel_conv, GST_TYPE_ELEMENT)
+#define DOVI_FEL_CONV(obj) ((DoviFelConv *) (obj))
+
+static GstStaticPadTemplate conv_sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
+    GST_PAD_SINK, GST_PAD_ALWAYS, GST_STATIC_CAPS ("video/x-h265"));
+static GstStaticPadTemplate conv_src_template = GST_STATIC_PAD_TEMPLATE ("src",
+    GST_PAD_SRC, GST_PAD_ALWAYS,
+    GST_STATIC_CAPS ("video/x-h265, parsed = (boolean) true"));
+
+/* One line per change, for the report. */
+static void G_GNUC_PRINTF (1, 2)
+conv_note (const gchar * format, ...)
+{
+  FILE *log = fopen (DOVIFEL_LOG, "a");
+  GDateTime *now;
+  gchar *when;
+  va_list args;
+
+  if (log == NULL)
+    return;
+  now = g_date_time_new_now_local ();
+  when = g_date_time_format (now, "%F %T");
+  fprintf (log, "%s ", when);
+  va_start (args, format);
+  vfprintf (log, format, args);
+  va_end (args);
+  fputc ('\n', log);
+  g_free (when);
+  g_date_time_unref (now);
+  fclose (log);
+}
+
+static void
+conv_note_caps (const gchar * what, GstCaps * caps)
+{
+  GstCaps *copy = gst_caps_copy (caps);
+  gchar *text;
+
+  gst_structure_remove_field (gst_caps_get_structure (copy, 0), "codec_data");
+  text = gst_caps_to_string (copy);
+  conv_note ("%s %s", what, text);
+  g_free (text);
+  gst_caps_unref (copy);
+}
+
+/* ------------------------------------------------------- the decoder behind us */
+
+static void
+conv_set_decoder (GstElement * decoder)
+{
+  g_object_set (decoder, "shvc-layer", "el", NULL);
+  conv_note ("%s: two layers (state %s)", GST_OBJECT_NAME (decoder),
+      gst_element_state_get_name (GST_STATE (decoder)));
+}
+
+static void
+conv_free_ref (gpointer data)
+{
+  g_weak_ref_clear (data);
+  g_free (data);
+}
+
+static void
+conv_look_at (DoviFelConv * self, GstElement * element)
+{
+  GWeakRef *ref;
+
+  if (!g_object_class_find_property (G_OBJECT_GET_CLASS (element), "shvc-layer"))
+    return;
+  ref = g_new0 (GWeakRef, 1);
+  g_weak_ref_init (ref, element);
+  g_mutex_lock (&self->lock);
+  self->decoders = g_list_prepend (self->decoders, ref);
+  g_mutex_unlock (&self->lock);
+  if (g_atomic_int_get (&self->two_layers))
+    conv_set_decoder (element);
+}
+
+static void
+conv_element_added (GstBin * bin, GstBin * sub, GstElement * element, gpointer self)
+{
+  (void) bin;
+  (void) sub;
+  conv_look_at (self, element);
+}
+
+static void
+conv_set_decoders (DoviFelConv * self)
+{
+  GList *elements = NULL;
+
+  g_atomic_int_set (&self->two_layers, TRUE);
+  g_mutex_lock (&self->lock);
+  for (GList * at = self->decoders; at != NULL; at = at->next) {
+    GstElement *element = g_weak_ref_get (at->data);
+
+    if (element != NULL)
+      elements = g_list_prepend (elements, element);
+  }
+  g_mutex_unlock (&self->lock);
+  for (GList * at = elements; at != NULL; at = at->next)
+    conv_set_decoder (at->data);
+  g_list_free_full (elements, gst_object_unref);
+}
+
+static void
+conv_find_decoders (DoviFelConv * self)
+{
+  GstObject *top = gst_object_ref (GST_OBJECT_CAST (self)), *parent;
+  GstIterator *iterator;
+  GValue value = G_VALUE_INIT;
+  gboolean done = FALSE;
+
+  while ((parent = gst_object_get_parent (top)) != NULL) {
+    gst_object_unref (top);
+    top = parent;
+  }
+  if (!GST_IS_BIN (top)) {
+    gst_object_unref (top);
+    return;
+  }
+  self->top = GST_BIN (top);
+  self->added_id = g_signal_connect (top, "deep-element-added",
+      G_CALLBACK (conv_element_added), self);
+  iterator = gst_bin_iterate_recurse (self->top);
+  while (!done) {
+    switch (gst_iterator_next (iterator, &value)) {
+      case GST_ITERATOR_OK:
+        conv_look_at (self, g_value_get_object (&value));
+        g_value_reset (&value);
+        break;
+      case GST_ITERATOR_RESYNC:
+        gst_iterator_resync (iterator);
+        break;
+      default:
+        done = TRUE;
+    }
+  }
+  g_value_unset (&value);
+  gst_iterator_free (iterator);
+}
+
+static void
+conv_forget_decoders (DoviFelConv * self)
+{
+  if (self->top != NULL) {
+    g_signal_handler_disconnect (self->top, self->added_id);
+    gst_object_unref (self->top);
+    self->top = NULL;
+  }
+  g_mutex_lock (&self->lock);
+  g_list_free_full (self->decoders, conv_free_ref);
+  self->decoders = NULL;
+  g_mutex_unlock (&self->lock);
+}
+
+/* ---------------------------------------------------------------- the stream */
+
+static void
+conv_drop_held (DoviFelConv * self)
+{
+  GstMiniObject *item;
+
+  while ((item = g_queue_pop_head (&self->held)) != NULL)
+    gst_mini_object_unref (item);
+  self->held_buffers = 0;
+}
+
+static void
+conv_drop_first (DoviFelConv * self)
+{
+  free (self->first.data);
+  self->first.data = NULL;
+}
+
+/* A new stream. The decoder stays as it is. */
+static void
+conv_reset (DoviFelConv * self)
+{
+  conv_drop_held (self);
+  conv_drop_first (self);
+  felshvc_free (self->fel);
+  self->fel = NULL;
+  gst_clear_caps (&self->caps);
+  self->caps_sent = FALSE;
+  self->mode = CONV_PROBE;
+  self->discont = TRUE;
+  self->end_sequence = FALSE;
+  g_object_set_qdata (G_OBJECT (self), dovi_state_key (), NULL);
+}
+
+static gboolean
+conv_add_dolby (GQuark field, const GValue * value, gpointer structure)
+{
+  gst_structure_id_set_value (structure, field, value);
+  return TRUE;
+}
+
+static void
+conv_send_caps (DoviFelConv * self)
+{
+  GstCaps *caps = gst_caps_copy (self->caps);
+  GstStructure *s = gst_caps_get_structure (caps, 0);
+  gboolean two_layers = g_atomic_int_get (&self->two_layers);
+
+  if (self->dolby != NULL)
+    gst_structure_foreach (self->dolby, conv_add_dolby, s);
+  if (two_layers) {
+    gst_structure_remove_field (s, "codec_data");
+    gst_structure_set (s, "stream-format", G_TYPE_STRING, "byte-stream",
+        "alignment", G_TYPE_STRING, "au", "dolby-vision-profile", G_TYPE_INT, 8, NULL);
+  }
+  conv_note_caps (two_layers ? "FEL:" : "no FEL:", caps);
+  gst_pad_push_event (self->src, gst_event_new_caps (caps));
+  gst_caps_unref (caps);
+  self->caps_sent = TRUE;
+}
+
+static GstFlowReturn
+conv_push_plain (DoviFelConv * self, GstBuffer * buffer)
+{
+  GstBuffer *out = dovi_normalize_buffer (GST_ELEMENT (self), buffer,
+      self->length_size == 0, self->length_size);
+
+  gst_buffer_unref (buffer);
+  return gst_pad_push (self->src, out);
+}
+
+/* felshvc has units only when it can go on, so the first one decides. */
+static gboolean
+conv_has_unit (DoviFelConv * self)
+{
+  return self->first.data != NULL || felshvc_pull (self->fel, &self->first);
+}
+
+static GstFlowReturn
+conv_push_units (DoviFelConv * self, GstClockTime duration)
+{
+  static const guint8 end_sequence[] = {        /* both layers */
+    0, 0, 0, 1, 36 << 1, 1, 0, 0, 0, 1, 36 << 1, 1 << 3 | 1
+  };
+  GstFlowReturn ret = GST_FLOW_OK;
+
+  while (conv_has_unit (self)) {
+    FelShvcUnit unit = self->first;
+    GstBuffer *buffer;
+
+    self->first.data = NULL;
+    if (ret != GST_FLOW_OK) {
+      free (unit.data);
+      continue;
+    }
+    if (self->shown_fel != unit.fel) {
+      conv_note (unit.fel ? "FEL from %" GST_TIME_FORMAT : "no FEL from %" GST_TIME_FORMAT
+          ": %s", GST_TIME_ARGS (unit.pts < 0 ? 0 : unit.pts), felshvc_reason (self->fel));
+      self->shown_fel = unit.fel;
+    }
+    buffer = gst_buffer_new_wrapped_full (0, unit.data, unit.size, 0, unit.size,
+        unit.data, free);
+    if (self->end_sequence)
+      gst_buffer_prepend_memory (buffer, gst_memory_new_wrapped
+          (GST_MEMORY_FLAG_READONLY, (gpointer) end_sequence, sizeof end_sequence,
+              0, sizeof end_sequence, NULL, NULL));
+    GST_BUFFER_PTS (buffer) = unit.pts < 0 ? GST_CLOCK_TIME_NONE : (guint64) unit.pts;
+    GST_BUFFER_DURATION (buffer) = duration;
+    if (!unit.key)
+      GST_BUFFER_FLAG_SET (buffer, GST_BUFFER_FLAG_DELTA_UNIT);
+    if (self->discont)
+      GST_BUFFER_FLAG_SET (buffer, GST_BUFFER_FLAG_DISCONT);
+    self->discont = self->end_sequence = FALSE;
+    ret = gst_pad_push (self->src, buffer);
+  }
+  return ret;
+}
+
+/* Sends the caps, the first time, and everything that was held. */
+static GstFlowReturn
+conv_decide (DoviFelConv * self, ConvMode mode)
+{
+  GstFlowReturn ret = GST_FLOW_OK;
+  GstMiniObject *item;
+
+  self->mode = mode;
+  if (!self->caps_sent) {
+    if (mode == CONV_FEL)
+      conv_set_decoders (self);
+    conv_send_caps (self);
+  }
+  while ((item = g_queue_pop_head (&self->held)) != NULL) {
+    if (GST_IS_EVENT (item))
+      gst_pad_push_event (self->src, GST_EVENT_CAST (item));
+    else if (mode == CONV_PLAIN && ret == GST_FLOW_OK)
+      ret = conv_push_plain (self, GST_BUFFER_CAST (item));
+    else
+      gst_mini_object_unref (item);
+  }
+  self->held_buffers = 0;
+  return ret;
+}
+
+/* felshvc won't start with this film. */
+static GstFlowReturn
+conv_refuse (DoviFelConv * self, const gchar * reason)
+{
+  conv_note ("the enhancement layer can't be used: %s", reason);
+  if (!g_atomic_int_get (&self->two_layers))
+    return conv_decide (self, CONV_PLAIN);
+  GST_ELEMENT_ERROR (self, STREAM, DECODE, (NULL),
+      ("this film can't follow one with two layers: %s", reason));
+  return GST_FLOW_ERROR;
+}
+
+/* The parameter sets of an MKV or MP4 are in codec_data only. */
+static void
+conv_push_codec_data (DoviFelConv * self)
+{
+  const GValue *value = gst_structure_get_value (gst_caps_get_structure (self->caps,
+          0), "codec_data");
+  GstBuffer *buffer = value ? gst_value_get_buffer (value) : NULL;
+  GByteArray *nals;
+  GstMapInfo map;
+  gsize at = 23;
+
+  if (self->length_size == 0 || buffer == NULL || !gst_buffer_map (buffer, &map, GST_MAP_READ))
+    return;
+  nals = g_byte_array_new ();
+  if (map.size > at)
+    for (guint arrays = map.data[22]; arrays > 0 && at + 3 <= map.size; arrays--) {
+      guint count = GST_READ_UINT16_BE (map.data + at + 1);
+
+      for (at += 3; count > 0 && at + 2 <= map.size; count--) {
+        guint size = GST_READ_UINT16_BE (map.data + at);
+        guint8 prefix[4];
+
+        at += 2;
+        if (size > map.size - at)
+          break;
+        GST_WRITE_UINT32_BE (prefix, size);
+        g_byte_array_append (nals, prefix + 4 - self->length_size, self->length_size);
+        g_byte_array_append (nals, map.data + at, size);
+        at += size;
+      }
+    }
+  gst_buffer_unmap (buffer, &map);
+  if (nals->len > 0)
+    felshvc_push (self->fel, FELSHVC_BL, nals->data, nals->len, -1);
+  g_byte_array_unref (nals);
+}
+
+static void
+conv_probe (DoviFelConv * self)
+{
+  gint num, denom;
+
+  conv_drop_first (self);
+  felshvc_free (self->fel);
+  self->fel = felshvc_new (self->length_size);
+  self->mode = CONV_PROBE;
+  self->shown_fel = -1;
+  if (self->fel == NULL)
+    return;
+  felshvc_set_buffers (self->fel, DOVIFEL_BUFFERS);
+  if (gst_structure_get_fraction (gst_caps_get_structure (self->caps, 0), "framerate",
+          &num, &denom) && num > 0 && denom > 0)
+    felshvc_set_rate (self->fel, num, denom);
+  conv_push_codec_data (self);
+}
+
+static void
+conv_read_caps (DoviFelConv * self)
+{
+  GstStructure *s = gst_caps_get_structure (self->caps, 0);
+  const gchar *format = gst_structure_get_string (s, "stream-format");
+
+  self->length_size = 0;
+  if (format != NULL && (!strcmp (format, "hvc1") || !strcmp (format, "hev1"))) {
+    const GValue *value = gst_structure_get_value (s, "codec_data");
+    GstBuffer *codec_data = value ? gst_value_get_buffer (value) : NULL;
+    guint8 byte = 3;
+
+    if (codec_data != NULL)
+      gst_buffer_extract (codec_data, 21, &byte, 1);
+    self->length_size = (byte & 3) + 1;
+  }
+}
+
+static GstFlowReturn
+conv_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
+{
+  DoviFelConv *self = DOVI_FEL_CONV (parent);
+  GstClockTime duration = GST_BUFFER_DURATION (buffer);
+  FelShvcResult result = FELSHVC_NO_MEMORY;
+  GstFlowReturn ret;
+  GstMapInfo map;
+
+  (void) pad;
+  if (self->mode == CONV_PLAIN)
+    return conv_push_plain (self, buffer);
+  if (self->caps == NULL) {
+    gst_buffer_unref (buffer);
+    return GST_FLOW_NOT_NEGOTIATED;
+  }
+  if (self->fel != NULL && gst_buffer_map (buffer, &map, GST_MAP_READ)) {
+    /* Pictures from before the start of the film have no time. */
+    result = felshvc_push (self->fel, FELSHVC_BL, map.data, map.size,
+        GST_BUFFER_PTS_IS_VALID (buffer) ? (gint64) GST_BUFFER_PTS (buffer) : -1);
+    gst_buffer_unmap (buffer, &map);
+  }
+
+  if (self->mode == CONV_PROBE) {
+    g_queue_push_tail (&self->held, buffer);
+    if (result != FELSHVC_OK)
+      return conv_refuse (self, self->fel ? felshvc_reason (self->fel) : "no memory");
+    if (++self->held_buffers > DOVIFEL_HOLD_MAX)
+      return conv_refuse (self, "no picture of both layers");
+    if (!conv_has_unit (self))
+      return GST_FLOW_OK;
+    conv_decide (self, CONV_FEL);
+    return conv_push_units (self, duration);
+  }
+
+  gst_buffer_unref (buffer);
+  ret = conv_push_units (self, duration);
+  if (result == FELSHVC_OK || ret != GST_FLOW_OK)
+    return ret;
+  /* Only the main video itself gets here: on from its next keyframe. */
+  conv_note ("the main video stopped: %s", felshvc_reason (self->fel));
+  if (result == FELSHVC_BAD_DATA) {
+    felshvc_flush (self->fel);
+  } else {
+    felshvc_drain (self->fel);
+    ret = conv_push_units (self, duration);
+    conv_probe (self);
+  }
+  self->end_sequence = self->discont = TRUE;
+  return ret;
+}
+
+static gboolean
+conv_event (GstPad * pad, GstObject * parent, GstEvent * event)
+{
+  DoviFelConv *self = DOVI_FEL_CONV (parent);
+
+  switch (GST_EVENT_TYPE (event)) {
+    case GST_EVENT_STREAM_START:
+      if (self->mode == CONV_FEL && felshvc_drain (self->fel) == FELSHVC_OK)
+        conv_push_units (self, GST_CLOCK_TIME_NONE);
+      conv_reset (self);
+      break;
+    case GST_EVENT_CAPS:{
+      gboolean first = self->caps == NULL;
+      GstCaps *caps;
+
+      gst_event_parse_caps (event, &caps);
+      gst_caps_replace (&self->caps, caps);
+      conv_read_caps (self);
+      if (first) {
+        gboolean l5_full = dovi_l5_full_wanted ();
+
+        conv_note_caps ("profile 7:", caps);
+        g_object_set_data (G_OBJECT (self), DOVI_L5_FULL_KEY, GINT_TO_POINTER (l5_full));
+        conv_probe (self);
+        if (l5_full)
+          conv_refuse (self, "Full-frame Dolby Vision is on");
+      } else if (self->mode == CONV_PLAIN && !g_atomic_int_get (&self->two_layers)) {
+        conv_send_caps (self);
+      }
+      gst_event_unref (event);
+      return TRUE;
+    }
+    case GST_EVENT_FLUSH_STOP:
+      conv_drop_held (self);
+      conv_drop_first (self);
+      if (self->fel != NULL) {
+        felshvc_flush (self->fel);
+        conv_push_codec_data (self);
+      }
+      self->discont = TRUE;
+      self->end_sequence = FALSE;
+      break;
+    case GST_EVENT_EOS:
+      if (self->mode == CONV_PROBE && self->caps != NULL) {
+        if (self->fel != NULL && felshvc_drain (self->fel) == FELSHVC_OK && conv_has_unit (self))
+          conv_decide (self, CONV_FEL);
+        else
+          conv_refuse (self, "the film is too short");
+      } else if (self->mode == CONV_FEL) {
+        felshvc_drain (self->fel);
+      }
+      if (self->mode == CONV_FEL)
+        conv_push_units (self, GST_CLOCK_TIME_NONE);
+      break;
+    default:
+      break;
+  }
+  /* Nothing but the stream start goes in front of the caps. */
+  if (self->mode == CONV_PROBE && GST_EVENT_IS_SERIALIZED (event)
+      && GST_EVENT_TYPE (event) != GST_EVENT_STREAM_START
+      && GST_EVENT_TYPE (event) != GST_EVENT_FLUSH_STOP
+      && GST_EVENT_TYPE (event) != GST_EVENT_EOS) {
+    g_queue_push_tail (&self->held, event);
+    return TRUE;
+  }
+  return gst_pad_event_default (pad, parent, event);
+}
+
+static GstStateChangeReturn
+conv_change_state (GstElement * element, GstStateChange transition)
+{
+  DoviFelConv *self = DOVI_FEL_CONV (element);
+  GstStateChangeReturn ret;
+
+  if (transition == GST_STATE_CHANGE_READY_TO_PAUSED) {
+    conv_reset (self);
+    conv_find_decoders (self);
+  }
+  ret = GST_ELEMENT_CLASS (dovi_fel_conv_parent_class)->change_state (element, transition);
+  if (transition == GST_STATE_CHANGE_PAUSED_TO_READY
+      || (transition == GST_STATE_CHANGE_READY_TO_PAUSED && ret == GST_STATE_CHANGE_FAILURE)) {
+    conv_forget_decoders (self);
+    conv_reset (self);
+    g_atomic_int_set (&self->two_layers, FALSE);
+  }
+  return ret;
+}
+
+static void
+conv_finalize (GObject * object)
+{
+  DoviFelConv *self = DOVI_FEL_CONV (object);
+
+  g_clear_pointer (&self->dolby, gst_structure_free);
+  g_mutex_clear (&self->lock);
+  G_OBJECT_CLASS (dovi_fel_conv_parent_class)->finalize (object);
+}
+
+static void
+dovi_fel_conv_init (DoviFelConv * self)
+{
+  g_mutex_init (&self->lock);
+  g_queue_init (&self->held);
+  self->sink = gst_pad_new_from_static_template (&conv_sink_template, "sink");
+  self->src = gst_pad_new_from_static_template (&conv_src_template, "src");
+  gst_pad_set_chain_function (self->sink, conv_chain);
+  gst_pad_set_event_function (self->sink, conv_event);
+  gst_pad_use_fixed_caps (self->src);
+  gst_element_add_pad (GST_ELEMENT (self), self->sink);
+  gst_element_add_pad (GST_ELEMENT (self), self->src);
+}
+
+static void
+dovi_fel_conv_class_init (DoviFelConvClass * klass)
+{
+  GstElementClass *element = GST_ELEMENT_CLASS (klass);
+
+  G_OBJECT_CLASS (klass)->finalize = conv_finalize;
+  element->change_state = conv_change_state;
+  gst_element_class_add_static_pad_template (element, &conv_sink_template);
+  gst_element_class_add_static_pad_template (element, &conv_src_template);
+  gst_element_class_set_static_metadata (element, "Dolby Vision FEL converter",
+      "Codec/Converter/Video", "Dolby Vision profile 7 as two-layer HEVC",
+      "dts_restore_plus contributors");
+}
+
+/* --------------------------------------------------------------- dovifelparse */
+
+typedef struct {
+  GstBin parent;
+  DoviFelConv *conv;
+} DoviFelParse;
+
+typedef struct {
+  GstBinClass parent;
+} DoviFelParseClass;
+
+static GType dovi_fel_parse_get_type (void);
+G_DEFINE_TYPE (DoviFelParse, dovi_fel_parse, GST_TYPE_BIN)
+
+static GstStaticPadTemplate parse_sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
+    GST_PAD_SINK, GST_PAD_ALWAYS,
+    GST_STATIC_CAPS ("video/x-h265, dolby-vision = (boolean) true, "
+        "dolby-vision-profile = (int) 7"));
+static GstStaticPadTemplate parse_src_template = GST_STATIC_PAD_TEMPLATE ("src",
+    GST_PAD_SRC, GST_PAD_ALWAYS,
+    GST_STATIC_CAPS ("video/x-h265, parsed = (boolean) true"));
+
+static gboolean
+parse_take_dolby (GQuark field, GValue * value, gpointer dolby)
+{
+  if (!g_str_has_prefix (g_quark_to_string (field), "dolby-vision"))
+    return TRUE;
+  gst_structure_id_set_value (dolby, field, value);
+  return FALSE;
+}
+
+/* Our own h265parse rewrites the RPU of a profile 7 stream, and the converter
+ * needs the original: h265parse doesn't get to see what the stream is. */
+static GstPadProbeReturn
+parse_hide_dolby (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
+{
+  DoviFelConv *conv = user_data;
+  GstEvent *event = GST_PAD_PROBE_INFO_EVENT (info);
+  GstStructure *dolby;
+  GstCaps *caps;
+
+  (void) pad;
+  if (GST_EVENT_TYPE (event) != GST_EVENT_CAPS)
+    return GST_PAD_PROBE_OK;
+  gst_event_parse_caps (event, &caps);
+  caps = gst_caps_copy (caps);
+  dolby = gst_structure_new_empty ("dolby");
+  gst_structure_filter_and_map_in_place (gst_caps_get_structure (caps, 0),
+      parse_take_dolby, dolby);
+  g_clear_pointer (&conv->dolby, gst_structure_free);
+  conv->dolby = dolby;
+  gst_event_unref (event);
+  GST_PAD_PROBE_INFO_DATA (info) = gst_event_new_caps (caps);
+  gst_caps_unref (caps);
+  return GST_PAD_PROBE_OK;
+}
+
+static void
+dovi_fel_parse_init (DoviFelParse * self)
+{
+  GstElement *parser = gst_element_factory_make ("h265parse", NULL);
+  GstPad *pad;
+
+  self->conv = g_object_new (dovi_fel_conv_get_type (), NULL);
+  gst_bin_add (GST_BIN (self), GST_ELEMENT (self->conv));
+  if (parser == NULL)
+    return;
+  gst_bin_add (GST_BIN (self), parser);
+  gst_element_link (parser, GST_ELEMENT (self->conv));
+
+  pad = gst_element_get_static_pad (parser, "sink");
+  gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, parse_hide_dolby,
+      self->conv, NULL);
+  gst_element_add_pad (GST_ELEMENT (self), gst_ghost_pad_new_from_template ("sink", pad,
+          gst_static_pad_template_get (&parse_sink_template)));
+  gst_object_unref (pad);
+  gst_element_add_pad (GST_ELEMENT (self), gst_ghost_pad_new_from_template ("src",
+          self->conv->src, gst_static_pad_template_get (&parse_src_template)));
+}
+
+static void
+dovi_fel_parse_class_init (DoviFelParseClass * klass)
+{
+  GstElementClass *element = GST_ELEMENT_CLASS (klass);
+
+  gst_element_class_add_static_pad_template (element, &parse_sink_template);
+  gst_element_class_add_static_pad_template (element, &parse_src_template);
+  gst_element_class_set_static_metadata (element, "Dolby Vision FEL parser",
+      "Codec/Parser/Converter/Video",
+      "h265parse for Dolby Vision profile 7 with its full enhancement layer",
+      "dts_restore_plus contributors");
+}
+
+static gboolean
+plugin_init (GstPlugin * plugin)
+{
+  GST_DEBUG_CATEGORY_INIT (dovifel_debug, "dovifel", 0, "Dolby Vision FEL");
+  /* Above h265parse (128), and its caps are profile 7 only. */
+  return gst_element_register (plugin, "dovifelparse", GST_RANK_SECONDARY + 12,
+      dovi_fel_parse_get_type ());
+}
+
+GST_PLUGIN_DEFINE (GST_VERSION_MAJOR, GST_VERSION_MINOR, dovifel,
+    "Dolby Vision profile 7 with its full enhancement layer", plugin_init, VERSION,
+    "LGPL", GST_PACKAGE_NAME, GST_PACKAGE_ORIGIN)

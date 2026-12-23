@@ -33,6 +33,7 @@ var w25MultichOutput = require("./w25-optin").w25MultichOutput;
 var w25DvL5FullSteps = require("./w25-optin").w25DvL5FullSteps;
 var w25DvCmv40Steps = require("./w25-optin").w25DvCmv40Steps;
 var w25DvHdr10Steps = require("./w25-optin").w25DvHdr10Steps;
+var w25DvFelSteps = require("./w25-optin").w25DvFelSteps;
 var w25MultichSteps = require("./w25-optin").w25MultichSteps;
 var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
@@ -328,6 +329,33 @@ service.register("setDvHdr10", function (message) {
         summary: !want ? "Dolby Vision MKVs play as Dolby Vision again, from the next video."
           : parseInt(kv.MKVBIND, 10) > 0 ? "Dolby Vision MKVs play as HDR10, from the next video."
           : "On. It starts once the app's MKV reader is in use: press Enable." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setDvFel: {enabled:boolean}. webOS 25 only: Full Dolby Vision for profile 7 films. */
+service.register("setDvFel", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "Full Dolby Vision is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25DvFelSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.REFUSED || kv.DV_FEL !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || kv.REASON || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("dv-fel", d.profile, want ? "on" : "off", "live=" + (kv.DV_FEL_LIVE || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "Full Dolby Vision off, from the next video."
+          : kv.DV_FEL_LIVE === "1" ? "Full Dolby Vision on, from the next video."
+          : kv.FEL_RAN !== "1" || kv.FEL_STAGED !== "1" ? "Full Dolby Vision on. It starts after Apply."
+          : "Full Dolby Vision on, not registered yet. Use Restart TV in More settings." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

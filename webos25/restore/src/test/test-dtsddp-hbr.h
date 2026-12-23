@@ -84,6 +84,33 @@ static void test_hbr (void)
   stop ();
   set_output (2, 5, 0, 0, 0);
 
+  /* earc_route that can start eARC once: asked for with the lease, and it gets half a second
+   * once it has stopped eARC. */
+  gint64 before = g_get_monotonic_time ();
+  param ("es_connects", "3\n"); param ("skips", "4\n"); param ("quiet", "0\n");
+  start ("2");
+  push_group (0);
+  g_assert_true (g_file_get_contents (DDP_LEASE, &lease, NULL, NULL));
+  g_assert_cmpstr (lease, ==, "1q");
+  g_free (lease);
+  g_assert_cmpint (logged ("at the stop\n"), ==, 0);
+  g_assert_cmpint (g_get_monotonic_time () - before, <, G_TIME_SPAN_SECOND / 2);
+  stop ();
+  param ("quiet", "1\n");
+  before = g_get_monotonic_time ();
+  start ("2");
+  push_group (0);
+  g_assert_cmpint (g_get_monotonic_time () - before, >=, G_TIME_SPAN_SECOND / 2);
+  g_assert_cmpint (logged ("ddp: eARC connects 3, left out 4, quiet 1, at the stop\n"), ==, 1);
+  g_assert_true (holds (nth (0, TRUE), hbr_ref, 3 * DDP_HBR_BURST));
+  param ("es_connects", "4\n"); param ("quiet", "2\n");
+  g_usleep (G_TIME_SPAN_SECOND / 4);
+  push_group (32 * GST_MSECOND);
+  push_group (64 * GST_MSECOND);
+  g_assert_cmpint (logged ("ddp: eARC connects 4, left out 4, quiet 2, at a buffer\n"), ==, 1);
+  stop ();
+  param ("es_connects", NULL); param ("skips", NULL); param ("quiet", NULL);
+
   /* Back to dtsdec: the lease goes with the DDP chain. */
   start ("2");
   push_group (0);
@@ -333,6 +360,7 @@ static void test_truehd (const gchar *dir)
   g_assert_true (holds (nth (0, TRUE), mat_ref->data, DDP_HBR_CHUNK));
 
   /* Seek: FLUSH_STOP resets MAT accumulator and queue, new timeline starts cleanly. */
+  settle ();
   g_ptr_array_set_size (sunk, 0);
   g_array_set_size (fed, 0);
   push_event (gst_event_new_flush_start ());
