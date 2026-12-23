@@ -41,7 +41,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 |---|---|---|
 | `payload/c1/libgstdtsdec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` ported to GStreamer 1.16 (`restore/src/gst116/gstdtsdec116.c`), with FFmpeg's `dca` decoder linked in statically; built by `restore/build-gst116.sh` |
 | `payload/c1/libgsttruehddec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst116/gsttruehddec116.c`, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst116.sh` |
-| `payload/c1/libgstdovip7.so`, `libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | Dolby Vision profile 7 HEVC wrapper (`restore/src/gstdovip7.c`) and LG GStreamer 1.14.4 gst-plugins-good matroskademux with Dolby Vision profile 7 patches; built by `restore/build-p7-114.sh` |
+| `payload/c1/libgstdovip7.so`, `libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | Dolby Vision profile 7 HEVC wrapper (`restore/src/gstdovip7.c`) and LG GStreamer 1.14.4 gst-plugins-good matroskademux with Dolby Vision profile 7 patches and fewer gap events for subtitle tracks; built by `restore/build-p7-114.sh` |
 | `payload/c1/libgstdovifel.so` (CLI: `fel-114-out/`) | LGPL-2.1-or-later | this project, the same sources as `payload/webos25-demux/libgstdovifel.so` with `restore/src/compat-fel-114.h`; uses the TV's installed RPU library; built by `restore/build-fel-114.sh` |
 
 ### DTS-HD on kernel 4.4 (webOS 5 and 6)
