@@ -493,6 +493,60 @@ test("Play Dolby Vision MKVs as HDR10: shown where our MKV reader is bound, off 
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvHdr10.hidden, true);
 });
 
+test("DTS from HDMI devices: needs passthrough and a module that can load, says what it waits for", async function () {
+  var s = Object.assign(fx("w25-c5"), { hdmiDtsAvailable: true, passthroughRequested: true });
+  async function els(over) { return (await render(Object.assign({}, s, over))).els; }
+  var page = await render(s);
+  assert.strictEqual(page.els.cardExtras.hidden, false);
+  assert.strictEqual(page.els.rxHdmiDtsRow.hidden, false);
+  assert.strictEqual(page.els.hdmiDts.attrs["aria-checked"], "false");
+  assert.strictEqual(page.els.sHdmiDts.textContent, "Off");
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
+
+  var e = await els({ passthroughRequested: false });
+  assert.strictEqual(e.hdmiDts.disabled, true);
+  assert.strictEqual(e.sHdmiDts.textContent, "Pick DTS or DTS-HD on the Sound screen first.");
+  e = await els({ kmodRefusal: "No fit." });
+  assert.strictEqual(e.hdmiDts.disabled, true);
+  assert.strictEqual(e.sHdmiDts.textContent, "No fit.");
+  e = await els({ payloadStale: true, payloadStaleFiles: ["libedidaudio.so"] });
+  assert.strictEqual(e.hdmiDts.disabled, true);
+  assert.strictEqual(e.sHdmiDts.textContent, "Press Apply on the home screen first.");
+
+  var on = { hdmiDtsRequested: true, kmodLoaded: true };
+  e = await els(Object.assign({ hdmiDtsListed: true }, on));
+  assert.strictEqual(e.hdmiDts.attrs["aria-checked"], "true");
+  assert.strictEqual(e.sHdmiDts.textContent, "On. HDMI devices can send DTS");
+  assert.match((await els(on)).sHdmiDts.textContent, /^On, waiting for an optical or ARC receiver as the only sound output/);
+  assert.match((await els({ hdmiDtsRequested: true })).sHdmiDts.textContent, /kernel module isn't loaded/);
+  assert.strictEqual((await els(Object.assign({ passthroughRequested: false }, on))).hdmiDts.disabled, false, "can still be turned off");
+
+  // Hidden where the TV lists DTS from the factory, but not while it is on.
+  assert.strictEqual((await els({ hdmiDtsAvailable: false })).rxHdmiDtsRow.hidden, true);
+  assert.strictEqual((await els(Object.assign({ hdmiDtsAvailable: false }, on))).rxHdmiDtsRow.hidden, false);
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxHdmiDtsRow.hidden, true);
+});
+
+test("DTS from HDMI devices: an untested kernel or a crashed load takes a second press", async function () {
+  var page = await render(Object.assign(fx("w25-kmod-untested"), { hdmiDtsAvailable: true }));
+  assert.strictEqual(page.els.hdmiDts.disabled, false);
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), []);
+  assert.match(page.els.sHdmiDts.textContent, /^Press again to load it/);
+  page.els.hdmiDts.listeners.blur.forEach(function (fn) { fn.call(page.els.hdmiDts); });
+  assert.strictEqual(page.els.sHdmiDts.textContent, "Off", "moving away disarms it");
+  await click(page, "hdmiDts");
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true,"tryUnverified":true}']);
+
+  page = await render(Object.assign(fx("w25-c5"), { hdmiDtsAvailable: true, passthroughRequested: true, kmodRefusal: "Crashed.", kmodCrashed: true }));
+  await click(page, "hdmiDts");
+  assert.match(page.els.sHdmiDts.textContent, /Press again to retry$/);
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
+});
+
 test("My receiver plays DTS-HD anyway: off by default, shown with DTS-HD on webOS 25, calls the service", async function () {
   var s = fx("w25-c5");
   s.passthroughRequested = true; s.passthroughHdRequested = true;

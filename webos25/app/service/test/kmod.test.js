@@ -73,7 +73,7 @@ function holder(rmmodFails, loadFails) {
     ? 'echo "earc-route: REFUSED: test"; exit 1'
     : 'mkdir -p "' + module + '"; echo "earc-route: PASSTHROUGH ACTIVE (mode=7) EXPERIMENTAL"'));
   var vars = ["KMOD_DIR=" + kmod, "KMOD_OUT=" + run + "/hdmi-watch.out",
-    "KMOD_MODULE=" + module, "PT_FLAG=" + pt, "HD_FLAG=" + hd,
+    "KMOD_MODULE=" + module, "PT_FLAG=" + pt, "HD_FLAG=" + hd, "HDMI_DTS_FLAG=" + dir + "/hdmi-dts",
     "KMOD_UNIT=dts25-test.service", 'systemctl() { :; }',
     "LEGACY_HDMI_PID=" + run + "/hdmi.pid", "LEGACY_HDMI_FLAG=" + dir + "/hdmi-passthrough",
     oneLine("w25_alive"), initFn("w25_legacy_hdmi_stop"),
@@ -219,7 +219,7 @@ test("passthrough starts and stops the module; boot, stand-down, self-heal, Disa
   assert.ok(stop >= 0 && stop < disable.indexOf('rm -f "/var/lib/webosbrew/init.d/restore_dts25"'), "Disable stops it");
   var uninstall = service.w25Uninstall();
   assert.ok(uninstall.indexOf("\nw25_kmod_stop_soft\n") < uninstall.indexOf('rm -rf "'), "Uninstall stops it before deleting");
-  assert.strictEqual(/W25_HDMI|[^_]HDMI_FLAG/.test(body), false, "the HDMI opt-in is gone");
+  assert.strictEqual(/W25_HDMI(?!_DTS)|[^_]HDMI_FLAG/.test(body), false, "2.78's HDMI opt-in is gone");
 });
 
 test("install.sh and Enable stage the module and its loader", function () {
@@ -270,7 +270,7 @@ test("turning DTS-HD on refuses where the module cannot run; status says whether
   assert.doesNotMatch(steps, /: > "\$KMOD_DIR\/try-unverified"/, "no opt-in unless asked");
   var tried = service.w25PassthroughSteps(true, true, true);
   assert.ok(tried.indexOf(': > "$KMOD_DIR/try-unverified"') < tried.indexOf("R=$(w25_kmod_refusal)"), "opt-in lands before the refusal check");
-  assert.match(service.w25PassthroughSteps(true, false), /rm -f \S+passthrough-hd" "\S+\/try-unverified"/, "DTS-HD off drops the opt-in");
+  assert.match(service.w25PassthroughSteps(true, false), /\[ -f "\S+\/hdmi-dts" \] \|\| rm -f "\S+\/try-unverified"/, "DTS-HD off drops the opt-in, unless HDMI DTS needs it");
   return Promise.all([
     call(mockedService({}, "KMOD_REFUSED=kernel\nKMOD_KERNEL=6.6.1\n"), "setPassthrough", {enabled: true, hd: true}).then(function (res) {
       assert.strictEqual(res.returnValue, false);

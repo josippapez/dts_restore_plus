@@ -33,6 +33,7 @@ var w25MultichOutput = require("./w25-optin").w25MultichOutput;
 var w25DvL5FullSteps = require("./w25-optin").w25DvL5FullSteps;
 var w25DvHdr10Steps = require("./w25-optin").w25DvHdr10Steps;
 var w25DvFelSteps = require("./w25-optin").w25DvFelSteps;
+var w25HdmiDtsSteps = require("./w25-optin").w25HdmiDtsSteps;
 var w25MultichSteps = require("./w25-optin").w25MultichSteps;
 var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
@@ -328,6 +329,37 @@ service.register("setDvFel", function (message) {
           : kv.DV_FEL_LIVE === "1" ? "Full Dolby Vision on, from the next video."
           : kv.FEL_RAN !== "1" || kv.FEL_STAGED !== "1" ? "Full Dolby Vision on. It starts after Apply."
           : "Full Dolby Vision on, not registered yet. Use Restart TV in More settings." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setHdmiDts: {enabled:boolean, tryUnverified?:boolean}. webOS 25 only: basic DTS from HDMI
+ * devices for a receiver on optical or normal ARC. */
+service.register("setHdmiDts", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  var tryUnverified = !!(message.payload && message.payload.tryUnverified);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "DTS from HDMI devices is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25HdmiDtsSteps(want, tryUnverified)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      var refused = w25KmodReason(kv.KMOD_REFUSED, kv.KMOD_KERNEL);
+      if (refused || kv.ERROR || kv.HDMI_DTS !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: refused || kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      var listed = parseInt(kv.HDMI_DTS_LISTED, 10) > 0;
+      logActionResult("hdmi-dts", d.profile, want ? "on" : "off", "listed=" + listed + "\nsoundOutput=" + (kv.PT_OUT || ""));
+      // Turning it off can remove the hook, so a device that sleeps now can't be told later.
+      message.respond({ returnValue: true, profile: d.profile, enabled: want, listed: listed,
+        summary: want && !listed ? "DTS from HDMI devices on. It starts once an optical or ARC receiver is the only sound output, on Pass Through."
+          : want ? "DTS from HDMI devices on. A device picks it up about 10 seconds after its picture appears, and the screen goes black for a moment."
+          : "DTS from HDMI devices off. If a device was asleep, unplug its HDMI cable and plug it back in." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

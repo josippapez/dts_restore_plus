@@ -17,6 +17,11 @@ tools/dts-hd-route (https://github.com/dakenf/lg-g5-dts, GPL-2.0-only), which
 designed and qualified the DTS-from-HDMI kprobe route; its DSP instance values
 for DTS core and DTS-HD are what the HDMI input probes send.
 
+The optical rule for DTS core (output mask, output type, core only) follows
+mihir-io's LG-C5-DTS-Passthrough
+(https://github.com/mihir-io/LG-C5-DTS-Passthrough, GPL-2.0-only), which is built
+on this module and showed DTS over optical and ARC on a C5.
+
 The HBR hooks of the kernel 4.4 module (core/core.h, core/hook.h,
 target/legacy-audio and their host test) are by Theo Mathieu, GPL-2.0-only;
 here they are armed only while an es_* parameter is set.

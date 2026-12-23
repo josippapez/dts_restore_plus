@@ -155,6 +155,10 @@ service.register("status", function (message) {
         base.decodeDtsRequested = kv.DECODE_DTS === "1";
         base.multichRequested = kv.MULTICH === "1";
         base.rxPlaysDtshd = kv.RX_PLAYS_DTSHD === "1";
+        base.hdmiDtsRequested = kv.HDMI_DTS === "1";
+        base.hdmiDtsListed = parseInt(kv.HDMI_DTS_LISTED, 10) > 0;
+        // A TV that lists DTS from the factory keeps LG's own list. Unread counts as that.
+        base.hdmiDtsAvailable = !!kv.EDID_STOCK && !/dts/i.test(kv.EDID_STOCK);
         base.multichToReceiver = base.multichRequested && w25MultichOutput(kv.PT_OUT);
         base.dvL5FullRequested = kv.DV_L5_FULL === "1";
         base.dvHdr10Requested = kv.DV_HDR10 === "1";
@@ -166,6 +170,7 @@ service.register("status", function (message) {
         base.kmodKernel = p.KMOD_KERNEL || "";
         base.kmodRefusal = w25KmodReason(p.KMOD_REFUSAL, p.KMOD_KERNEL);
         base.kmodCanTry = p.KMOD_REFUSAL === "unverified";
+        base.kmodCrashed = p.KMOD_REFUSAL === "crashed";
         base.kmodLoaded = p.KMOD_LOADED === "1";
         base.kmodLoader = p.KMOD_LOADER || "";
         base.appDtsRequested = kv.APPDTS_FLAG === "1";

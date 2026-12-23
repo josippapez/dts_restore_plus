@@ -94,6 +94,8 @@ function init() {
     runPlan([{ method: "setMultich", params: { enabled: on } }],
       on ? "Turning on 5.1 PCM…" : "Turning off 5.1 PCM…");
   });
+  wireSwitch("hdmiDts", doHdmiDts);
+  $("hdmiDts").addEventListener("blur", function () { if (armedChoice === "hdmiDts") renderReceiver(lastStatus); });
   wireSwitch("rxPlaysDtshd", function (on) {
     runPlan([{ method: "setRxPlaysDtshd", params: { enabled: on } }],
       on ? "Sending DTS-HD to the receiver…" : "Letting the TV decode DTS again…");

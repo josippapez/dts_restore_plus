@@ -1,7 +1,8 @@
 # eARC route kernel module (webOS 25 and 26, C1 and CX)
 
 `earc_route-<generation>.ko` lets a DTS or TrueHD bitstream from an app, or DTS from an
-HDMI input, reach an eARC receiver. On webOS 25 and 26 one load opens LG's DTS check,
+HDMI input, reach an eARC receiver, and DTS core from an HDMI input also reach one on
+optical or ARC. On webOS 25 and 26 one load opens LG's DTS check,
 accepts DTS-HD in `_cb_output_status`, and overrides `_set_output` to LG's bypass for an
 HDMI DTS stream or an app holding the `/dev/earc_route` lease.
 
@@ -61,13 +62,15 @@ On any other webOS 25 or 26 kernel the app loads it only after a second press on
 
 - kernel 5.4.268-329.ptl4tv.2 (33.22.x), host-tested only;
 - DTS from an HDMI input on decoder 0, host-tested only. App playback has held LG's bypass
-  on decoder 0. Only a TV with an eARC receiver can confirm it: on the TV's own speakers
-  `_set_output` never matches (`mask=0x2`). Every `pass match`, `pass nomatch` and `hd`
+  on decoder 0. A TV on its own speakers can't confirm it: `_set_output` never matches there
+  (`mask=0x2` without `optical`). Every `pass match`, `pass nomatch` and `hd`
   line prints the decoder.
 
 DTS from an HDMI input has run on decoder 1: PS5 DTS on a C2, and a set-top box on a CS
 (OLED55CS6LA, 33.31.68), where a Samsung HW-Q930F showed DTS, DTS-HD and DTS:X. The CS run
 used a script to write the HDMI input's DSP properties, which the module now does itself.
+On a C5 (33.31.68) set to optical, DTS core from a Google TV Streamer matched and LG's status
+event was accepted as DTS. No receiver was connected.
 
 ## Files
 
@@ -241,7 +244,9 @@ DTS Enabler loads the module through a systemd oneshot (`dts25-earc.service`) wh
 unload is reported. On a C1 it loads with **DTS-HD**, on a CX only with
 **Full-rate DTS-HD**, and on both it stays until the TV restarts.
 
-No app setting offers DTS to HDMI devices; see [`../app/README.md`](../app/README.md).
+**DTS from HDMI devices** needs the module too and keeps it loaded while DTS-HD is off. The
+boot script sets `optical` for it: see
+[`../README.md`](../README.md#dts-from-hdmi-devices-opt-in).
 
 ## Design
 
@@ -545,6 +550,14 @@ setter after bypass routing, without changing output mute. Counter: `mute_fixes`
 a C2 (33.31.68), PS5 DTS surround survives PCM-to-DTS transitions and TV
 mute/unmute. The removed userspace bypass unmute had left this path muted.
 **Not verified:** the format-change path and live HDMI DTS on other profiles.
+
+**Optical.** LG's mask is 0x2 for optical, for optical with the TV's speakers and for the
+speakers alone, so it can't show that the speakers are off. The parameter `optical` (0 by
+default, writable) says so instead: the boot script sets it to 1 only while the sound output
+is `external_optical` on Pass Through. While it is 1, `_set_output` with mask 0x2 matches a
+decoder open and started on DTS core (48), never DTS-HD, and the status event 5 of that
+decoder is accepted for output type 2. ARC has eARC's mask and type and needs no parameter.
+The rule follows mihir-io's LG-C5-DTS-Passthrough (see [`NOTICE`](NOTICE)).
 
 ### Kernel 4.4 (webOS 6)
 

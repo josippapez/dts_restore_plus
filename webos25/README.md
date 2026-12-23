@@ -390,7 +390,8 @@ The app's **Show DTS tracks in apps** switch flips it to `TrueHD+dts`, or to `ac
 sets that report `ac3` (a UR7500 does). It is deliberately **not** part of Enable and
 defaults to off.
 
-**HDMI inputs keep their stock audio list (gate 48).** LG's `eim` builds the EDID for
+**The opt-in does not change the HDMI inputs' audio list (gate 48).** With an eARC receiver
+on Pass Through, LG itself offers that receiver's DTS on the inputs. Otherwise LG's `eim` builds the EDID for
 every HDMI input from the same value, so on its own the opt-in adds DTS and DTS-HD to
 all of them. The TV cannot decode DTS that arrives over HDMI: measured on a C5, a Google
 TV Streamer then sent a DTS 5.1 track as DTS and the TV stayed silent. So while the
@@ -466,11 +467,47 @@ lists no TrueHD`. Verified with the file on a C2 (33.31.68) with a Q700A: an Xbo
 and a PS5 Pro on an HDMI input both offered Dolby Atmos on Pass Through, and the bar
 showed Dolby Atmos.
 
-The library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
+The DTS:X library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
 C1 on 03.53.45 has glibc 2.28, and a build that needed `GLIBC_2.34` never loaded there.
 The C1's arccontroller reads the receiver's capability data with the same control
 (`0x0098B901`, 268 bytes, CDS at byte 8), so the hook applies there too. That the C1
 then passes DTS:X unmixed is not tested yet.
+
+### DTS from HDMI devices (opt-in)
+
+Without eARC, LG offers no DTS on its HDMI inputs, so a player, streamer or console there
+decodes DTS itself. The app's **DTS from HDMI devices** switch (**More settings**,
+**Receiver extras**, experimental) offers them basic DTS (the core) and sends it on to a
+receiver on optical or ARC. DTS-HD does not fit either cable. It needs:
+
+- **DTS** or **DTS-HD and TrueHD** picked on the **Sound** screen;
+- a kernel `earc_route` can load on;
+- a factory edidType without `dts`: a TV that has it already offers DTS on its inputs;
+- the receiver as the only sound output, with Digital Sound Output on Pass Through. LG keeps
+  that setting for each HDMI input, so set it while the device's input is on screen. While
+  the TV's speakers play along with optical, HDMI devices are not offered DTS, because raw
+  DTS could come out of them as noise.
+
+The app writes `/var/lib/webosbrew/dts25/hdmi-dts` and runs the boot script with
+`W25_HDMI_DTS=on|off`. While the sound output fits, the passthrough watcher creates
+`/run/dts25/hdmi-dts-core`, and `libedidaudio.so` in `eim` then adds DTS 5.1 at 48 kHz to
+the list LG builds for each input (gate 87). The watcher asks `eim` to build the lists again
+(`updateEdid` with `hpd_reset`), which makes a device re-read its list without a replug. For
+optical it also sets the module's `optical` parameter. On ARC it keeps DTS off the list when
+the receiver lists none.
+
+A Google TV Streamer misses the new list while it sleeps, also after it wakes, and it came up
+at 720p when the list arrived while it was waking. So the watcher announces the list to an
+input with a device only once that device's picture was the same for 5 s, read from
+`/proc/lg/hdmi20/port<n>/status` (`/run/dts25/hdmi-dts-pending` holds the inputs that wait).
+The screen goes black for about 2 s then. Turning the switch off tells devices at once, so one
+that is asleep keeps the old list: unplug its HDMI cable and plug it back in.
+
+**Status.** On a C5 (33.31.68) with sound on optical and no receiver connected, a Google TV
+Streamer picked up the new list and sent DTS, also after it had slept, the kernel took it as DTS
+for optical, and the TV's speakers stayed silent. Nobody has heard it on a receiver yet. mihir-io's
+[LG-C5-DTS-Passthrough](https://github.com/mihir-io/LG-C5-DTS-Passthrough), whose optical rule
+this follows, reports DTS over optical and ARC on another C5.
 
 ### Send DTS to a receiver (passthrough, opt-in)
 

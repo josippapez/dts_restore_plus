@@ -124,7 +124,8 @@ test("passthrough stop withdraws permission and clears watcher state", function 
     write(pid, "99999999\n");
     write(output, "99999999 external_arc passThrough\n");
     var fn = initFn("w25_pt_stop").replace("/run/dts25", runtime).split("/proc/").join(dir + "/proc/");
-    var result = sh([fn, "w25_pt_stop"].join("\n"));
+    var result = sh(["w25_hdmi_dts_set() { echo \"hdmi $*\"; }", fn, "w25_pt_stop"].join("\n"));
+    assert.equal(result.stdout, "hdmi 0 0 now\n", "HDMI devices are no longer offered DTS");
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.equal(fs.existsSync(output), false, "shutdown permission must be withdrawn");
@@ -487,7 +488,7 @@ test("passthrough stop also kills the watcher's grandchildren (the receiver foll
     write(path.join(proc, "400/stat"), "400 (other) S 1 1\n");
     var fn = initFn("w25_pt_stop").replace("/run/dts25", runtime).split("/proc/").join(proc + "/");
     var stub = 'kill() { echo "$1" >> "' + killed + '"; [ "$1" = 100 ] && echo "100 (sh) Z 1 1" > "' + proc + '/100/stat"; return 0; }';
-    var result = sh([stub, fn, "w25_pt_stop"].join("\n"));
+    var result = sh([stub, "w25_hdmi_dts_set() { :; }", fn, "w25_pt_stop"].join("\n"));
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.deepStrictEqual(fs.readFileSync(killed, "utf8").trim().split("\n").sort(), ["100", "200", "300"]);
   } finally {
@@ -578,8 +579,8 @@ test("the watcher is wanted for passthrough or 5.1 PCM", function () {
     assert.strictEqual(wanted(), "yes");
     assert.match(initFn("w25_pt_start"), /w25_pt_wanted \|\| return 0/);
     assert.strictEqual((initFn("w25_pt_watch").match(/w25_pt_wanted/g) || []).length, 2);
-    // Only passthrough loads the kernel module.
-    assert.match(body, /w25_module_wanted\(\) \{ \[ -f "\$PT_FLAG" \] && \[ -f "\$HD_FLAG" \]; \}/);
+    // Only passthrough loads the kernel module, for DTS-HD or for DTS from HDMI devices.
+    assert.match(body, /w25_module_wanted\(\) \{ \[ -f "\$PT_FLAG" \] && \{ \[ -f "\$HD_FLAG" \] \|\| \[ -f "\$HDMI_DTS_FLAG" \]; \}; \}/);
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
@@ -713,7 +714,7 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
     // A tester's report lists it with the other opt-ins.
     var report = fs.readFileSync(path.join(ROOT, "webos25", "restore", "report-tv.sh"), "utf8");
     assert.match(report, /^for f in passthrough .* dv-hdr10\b[^;]*; do$/m);
-    assert.match(report, /^echo "report_version=13"$/m);
+    assert.match(report, /^echo "report_version=14"$/m);
     assert.ok(report.includes('echo "optin_dv-fel=on" || echo "optin_dv-fel=off"'));
     assert.ok(report.includes('echo "fel_live=$([ -e /run/dts25/fel ]'));
     assert.ok(report.includes("tail -n 40 /run/dts25/fel.log"));

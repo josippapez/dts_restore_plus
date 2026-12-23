@@ -29,7 +29,7 @@ webos25/restore/out/         libgstdtsdec.so                     (DTS decoder, f
                               lgroute-control                     (ALSA mixer validation/recovery helper)
 webos25/restore/truehd-out/  libgstlibav.so + libav*/libsw*      (TrueHD/MLP)
 webos25/restore/switch-out/  libgstadecswitch.so                 (track A stream-switch bin)
-webos25/restore/edid-out/    libedidaudio.so                     (eim hook: no DTS in HDMI EDIDs)
+webos25/restore/edid-out/    libedidaudio.so                     (eim hook: DTS on the HDMI inputs only with its switch)
                               libearcdtsx.so                      (arccontroller hook: DTS:X for a
                               receiver that lists DTS-HD without it, the app's DTS:X switch;
                               with dts25/earc-mat, MAT on its TrueHD SAD)

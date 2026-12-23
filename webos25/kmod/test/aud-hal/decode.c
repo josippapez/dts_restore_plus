@@ -805,6 +805,16 @@ static void hd_refusal_tests(void) {
             !earc_session_policy_match(2, 0x20, 51, 1, 1) && !earc_session_policy_match(4, 0x20, 51, 1, 1) &&
             !earc_session_policy_match(12, 0x20, 48, 1, 1) && !earc_session_policy_match(0xffffffffULL, 0x20, 51, 1, 1) &&
             !earc_session_policy_match(0x100000001ULL, 0x20, 48, 1, 1));
+    hd_case("optical policy", "DTS core on optical alone, on either decoder",
+            earc_optical_policy_match(1, 0, 0x02, 48, 1, 1) && earc_optical_policy_match(1, 1, 0x02, 48, 1, 1));
+    hd_case("optical policy", "refuses DTS-HD, PCM, other outputs, a mask with a second output, a closed or stopped slot",
+            !earc_optical_policy_match(1, 0, 0x02, 51, 1, 1) && !earc_optical_policy_match(1, 0, 0x02, 0, 1, 1) &&
+            !earc_optical_policy_match(1, 0, 0x20, 48, 1, 1) && !earc_optical_policy_match(1, 0, 0x14, 48, 1, 1) &&
+            !earc_optical_policy_match(1, 0, 0x16, 48, 1, 1) && !earc_optical_policy_match(1, 0, 0x22, 48, 1, 1) &&
+            !earc_optical_policy_match(1, 0, 0x02, 48, 0, 1) && !earc_optical_policy_match(1, 0, 0x02, 48, 1, 0) &&
+            !earc_optical_policy_match(1, 2, 0x02, 48, 1, 1) && !earc_optical_policy_match(1, 0x100000000ULL, 0x02, 48, 1, 1));
+    hd_case("optical policy", "nothing while the output is not optical alone",
+            !earc_optical_policy_match(0, 0, 0x02, 48, 1, 1) && !earc_optical_policy_match(0, 1, 0x02, 48, 1, 1));
     hd_case("app lease policy", "forces the leased renderer on eARC only, and nothing without a lease",
             earc_app_policy_match(1, 0x20, 2) && earc_app_policy_match(0, 0x20, 1) &&
             !earc_app_policy_match(1, 0x20, 0) && !earc_app_policy_match(0, 0x20, 2) &&
@@ -854,6 +864,13 @@ static void hd_decoder_tests(void) {
             earc_hd_accept_decoder(7, 2, 0, on0, up) == -1);
     hd_case("hd decoder", "DTS core: codec 5 accepts on the matched slot started on 48",
             earc_hd_accept_decoder(5, 3, 1, core, up) == 1 && earc_hd_accept_decoder(5, 3, 0, core, up) == 0);
+    hd_case("optical accept", "DTS core on the matched decoder's slot",
+            earc_optical_accept(5, 2, 0, core, up) == 0 && earc_optical_accept(5, 2, 1, core, up) == 1);
+    hd_case("optical accept", "refuses without a match, another output, DTS-HD, another codec, a stopped slot",
+            earc_optical_accept(5, 2, EARC_NO_DECODER, core, up) == -1 && earc_optical_accept(5, 2, 0xffffffffU, core, up) == -1 &&
+            earc_optical_accept(5, 3, 0, core, up) == -1 && earc_optical_accept(5, 1, 0, core, up) == -1 &&
+            earc_optical_accept(7, 2, 0, on0, up) == -1 && earc_optical_accept(5, 2, 0, on0, up) == -1 &&
+            earc_optical_accept(1, 2, 0, core, up) == -1 && earc_optical_accept(5, 2, 0, core, down) == -1);
 }
 
 #define NOP 0xd503201fU
@@ -1548,6 +1565,9 @@ static void input_policy_tests(void) {
     check("input mute", "other renderer", earc_input_unmute(1, 0, 1, 1, 48, 1, 1), 0);
     check("input mute", "AMIXER input", earc_input_unmute(2, 1, 1, 1, 48, 1, 1), 0);
     check("input mute", "unmute unchanged", earc_input_unmute(1, 1, 0, 1, 48, 1, 1), 0);
+    check("input mute", "optical core", earc_optical_unmute(1, 1, 1, 1, 48, 1, 1), 1);
+    check("input mute", "optical HD", earc_optical_unmute(1, 1, 1, 1, 51, 1, 1), 0);
+    check("input mute", "optical other renderer", earc_optical_unmute(1, 0, 1, 1, 48, 1, 1), 0);
     check("input policy", "DTS start", earc_input_start_match(1, 48, 1, 1), 1);
     check("input policy", "HD start", earc_input_start_match(0, 51, 1, 1), 1);
     check("input policy", "closed decoder", earc_input_start_match(1, 48, 0, 1), 0);

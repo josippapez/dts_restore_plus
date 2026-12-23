@@ -53,7 +53,7 @@ function renderReceiver(s) {
   armedChoice = "";
   $("cardReceiver").hidden = $("rxPanel").hidden = true;
   if (!r.show) {
-    ["rxMultichRow", "rxPlaysDtshdRow", "rxHbrRow", "rxTrueHdRow"].forEach(function (id) { $(id).hidden = true; });
+    ["rxMultichRow", "rxHdmiDtsRow", "rxPlaysDtshdRow", "rxHbrRow", "rxTrueHdRow"].forEach(function (id) { $(id).hidden = true; });
     renderExtras();
     return;
   }
@@ -99,6 +99,11 @@ function renderReceiver(s) {
     $("sMultichDesc").textContent = r.multich.desc;
     setSwitchState("sMultich", r.multich.text, r.multich.cls, r.multich.note);
   }
+  $("rxHdmiDtsRow").hidden = !r.hdmiDts.show;
+  if (r.hdmiDts.show) {
+    setSwitch("hdmiDts", r.hdmiDts.checked, r.hdmiDts.disabled || receiverBusy);
+    setSwitchState("sHdmiDts", r.hdmiDts.text, r.hdmiDts.cls, r.hdmiDts.note);
+  }
   $("rxPlaysDtshdRow").hidden = !r.rxPlaysDtshd.show;
   if (r.rxPlaysDtshd.show) {
     setSwitch("rxPlaysDtshd", r.rxPlaysDtshd.checked, r.rxPlaysDtshd.disabled || receiverBusy);
@@ -134,7 +139,7 @@ function layoutSettings() {
 }
 
 function renderExtras() {
-  var any = ["rxMultichRow", "cardDtsx", "rxHbrRow", "rxTrueHdRow"].some(function (id) { return !$(id).hidden; });
+  var any = ["rxMultichRow", "rxHdmiDtsRow", "cardDtsx", "rxHbrRow", "rxTrueHdRow"].some(function (id) { return !$(id).hidden; });
   $("cardExtras").hidden = !any;
   layoutSettings();
 }
@@ -156,6 +161,20 @@ function runPlan(steps, busyText) {
     receiverBusy = false;
     return refreshStatus(true);
   });
+}
+
+function doHdmiDts(on) {
+  var arm = on ? V.receiver(lastStatus).hdmiDts.arm : "";
+  if (arm && armedChoice !== "hdmiDts") {
+    armedChoice = "hdmiDts";
+    setSwitchState("sHdmiDts", arm, "warn");
+    return;
+  }
+  armedChoice = "";
+  var params = { enabled: on };
+  if (arm && lastStatus.kmodCanTry) params.tryUnverified = true;
+  runPlan([{ method: "setHdmiDts", params: params }],
+    on ? "Offering DTS to HDMI devices…" : "Turning off DTS from HDMI devices…");
 }
 
 function pickChoice(to) {
