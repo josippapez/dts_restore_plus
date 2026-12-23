@@ -34,6 +34,7 @@ var md5hex = require("./runtime").md5hex;
 var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
 var W25_HDMI_DTS_FLAG = require("./w25-optin").W25_HDMI_DTS_FLAG;
 var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
+var W25_PLAIN_TRY_FLAG = require("./w25-optin").W25_PLAIN_TRY_FLAG;
 
 /* =======================================================================
  * webOS 25 mechanism shell builders  (mirror webos25/install.sh)
@@ -338,7 +339,7 @@ function w25Disable() {
 function w25Uninstall() {
   return w25DisableSteps().concat(dtsxOffLines(), [
     // A Try anyway must not outlive Remove, even when the deferral below keeps W25_DEST.
-    'rm -f "' + W25_SINK_TRY_FLAG + '"',
+    'rm -f "' + W25_SINK_TRY_FLAG + '" "' + W25_PLAIN_TRY_FLAG + '"',
     // DELETION IS GATED ON THE REGEN, exactly as uninstall.sh gates step 3 on
     // REG_OK. Deleting the plugins while the live registry still names them is the
     // failure that broke other apps' audio on a real C5 (2026-07-23) and that LG's

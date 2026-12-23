@@ -95,8 +95,12 @@ test("webOS 25 with the receiver off: Off is picked and DTS-HD is still offered"
 
 test("webOS 26 warns about DTS noise on the DTS tile and the tested list", function () {
   var s = fx("w25-g5-webos26");
-  assert.match(tile(V.receiver(s), "dts").note, /Loud noise reported on webOS 26/);
+  assert.match(tile(V.receiver(s), "dts").note, /Loud noise on webOS 26/);
   assert.strictEqual(V.testedRows(s)[1].state, "warn");
+  // Plain DTS works inside the DTS-HD carrier (a C4 with an S95TR, #97), so the app points there.
+  assert.match(V.testedRows(s)[1].note, /Use DTS-HD and TrueHD on eARC/);
+  assert.strictEqual(V.testedRows(with_(s, { kmodRefusal: "Not on this TV.", kmodCanTry: false }))[1].note, "Loud noise on webOS 26");
+  assert.strictEqual(tile(V.receiver(s), "dtshd").desc, "DTS, DTS-HD and TrueHD tracks over eARC.");
   assert.strictEqual(V.testedRows(s)[2].state, "ok");
   assert.strictEqual(V.testedRows(s)[2].note, "Works on a C3, C4 and G3. TrueHD also on a G5");
   for (var v of ["10.3.1", "6.5.0", "unknown"]) {
@@ -417,6 +421,31 @@ test("with DTS off, the webOS 25 choices that send it, the volume and the app sw
     [false, false, false, false]);
   var stuck = V.receiver(with_(s, { multichRequested: true })).multich;
   assert.deepStrictEqual([stuck.checked, stuck.disabled, stuck.note], [true, false, ""]);
+});
+
+/* #75: plain DTS reached receivers as loud noise on webOS 26, one press away. */
+test("webOS 26: DTS takes two presses, and without the second the TV decodes it", function () {
+  var held = with_(fx("w25-g5-webos26"), { passthroughHdRequested: false, passthroughHdReady: false, decodeDtsRequested: false });
+  // DTS picked in an older app: dtsdec decodes now, and the app says so.
+  assert.strictEqual(V.choiceOf(held), "off");
+  assert.strictEqual(V.receiver(held).now.text, "The TV decodes DTS and TrueHD.");
+  var plan = V.planChoice(held, "dts");
+  assert.deepStrictEqual(plan.steps, [{ method: "setPassthrough", params: { enabled: true, hd: false, tryPlainDts: true } }]);
+  assert.strictEqual(plan.arm, "Press again once the receiver is turned down");
+  assert.strictEqual(V.choiceOf(with_(held, { payloadStaleFiles: ["libgstdtsdec.so"] })), "dts", "the old decoder still sends it until Apply");
+  var tried = with_(held, { plainDtsForced: true });
+  assert.strictEqual(V.choiceOf(tried), "dts");
+  assert.match(tile(V.receiver(tried), "dts").note, /pick Let the TV decode it/);
+  assert.match(V.reportText(V.reportRows(tried, {})), /\nTried anyway: Plain DTS on webOS 26\n/);
+  // DTS-HD picked but its route not ready used to fall back to the same noise.
+  var waiting = with_(held, { passthroughHdRequested: true });
+  assert.strictEqual(V.choiceOf(waiting), "dtshd");
+  assert.deepStrictEqual(V.receiver(waiting).now, { text: "DTS-HD isn't ready, so the TV decodes DTS and TrueHD.", cls: "warn" });
+  // webOS 25 is as it was.
+  var w25 = with_(held, { webosVersion: "10.3.1" });
+  assert.strictEqual(V.choiceOf(w25), "dts");
+  assert.deepStrictEqual(V.planChoice(with_(w25, { passthroughRequested: false }), "dts"),
+    { steps: [{ method: "setPassthrough", params: { enabled: true, hd: false } }], arm: "" });
 });
 
 var SINK_TRY = "This TV's LG audio sink build is not on the tested list. Press twice to try it at your own risk.";

@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=16"
+echo "report_version=17"
 
 echo
 echo "--- loader / ABI ---"
@@ -236,7 +236,7 @@ for f in /var/lib/webosbrew/demux25/*.so; do
   [ -f "$f" ] && echo "demux25/${f##*/}.md5=$(hash_of md5 "$f")"
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
-for f in passthrough passthrough-hd try-untested-sink multich rx-plays-dtshd hdmi-dts appdts.enabled dv-l5-full dv-hdr10 earc-mat; do
+for f in passthrough passthrough-hd try-plain-dts try-untested-sink multich rx-plays-dtshd hdmi-dts appdts.enabled dv-l5-full dv-hdr10 earc-mat; do
   [ -e "$D/$f" ] && echo "optin_$f=on" || echo "optin_$f=off"
 done
 echo "hdmi_dts_list=$(cat /run/dts25/hdmi-dts-core 2>/dev/null || echo absent)"

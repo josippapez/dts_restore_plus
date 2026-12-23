@@ -73,6 +73,9 @@ var W25_HD_FLAG = W25_DEST + "/passthrough-hd";
 /* DTS-HD's Try anyway on an LG sink build that is not on the tested list: the boot script
  * writes sink-ok for it (init_dts25.sh, w25_pt_start). DTS-HD off and Remove drop it. */
 var W25_SINK_TRY_FLAG = W25_DEST + "/try-untested-sink";
+/* Plain DTS on webOS 26 is loud noise at the receiver, so dtsdec decodes it there unless this
+ * exists. Only the DTS tile's second press writes it, any other choice and Remove drop it. */
+var W25_PLAIN_TRY_FLAG = W25_DEST + "/try-plain-dts";
 /* Basic DTS from HDMI devices for a receiver on optical or normal ARC (init_dts25.sh,
  * w25_hdmi_dts_sync). It needs passthrough on, and earc_route like DTS-HD. */
 var W25_HDMI_DTS_FLAG = W25_DEST + "/hdmi-dts";
@@ -162,7 +165,7 @@ function w25KmodCheckSteps(tryUnverified) {
     'R=$(w25_kmod_refusal); [ -z "$R" ] || { echo "KMOD_REFUSED=$R"; echo "KMOD_KERNEL=$(uname -r)"; exit 1; }');
 }
 
-function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink) {
+function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink, tryPlainDts) {
   var lines = ["set -u", 'FLAG=' + W25_PT_FLAG];
   if (hd === true) {
     lines.push('[ -x ' + W25_DEST + '/lgroute-control ] || { echo "ERROR=The eARC helper is not installed. Enable DTS again to install it."; exit 1; }');
@@ -171,6 +174,7 @@ function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink) {
   if (hd === true) lines = lines.concat(w25KmodCheckSteps(tryUnverified));
   lines.push(w25InitInstall());
   lines.push('W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1');
+  lines.push(on && tryPlainDts ? ': > "' + W25_PLAIN_TRY_FLAG + '"' : 'rm -f "' + W25_PLAIN_TRY_FLAG + '"');
   if (typeof hd === "boolean") {
     lines.push(hd ? ': > "' + W25_HD_FLAG + '"' : 'rm -f "' + W25_HD_FLAG + '" "' + W25_SINK_TRY_FLAG + '"');
     // Basic DTS from HDMI devices uses the module too.
@@ -331,6 +335,7 @@ module.exports = {
   w25HdmiDtsState: w25HdmiDtsState,
   w25EdidStockSh: w25EdidStockSh,
   W25_SINK_TRY_FLAG: W25_SINK_TRY_FLAG,
+  W25_PLAIN_TRY_FLAG: W25_PLAIN_TRY_FLAG,
   W25_DECODE_DTS_FLAG: W25_DECODE_DTS_FLAG,
   W25_RX_PLAYS_DTSHD_FLAG: W25_RX_PLAYS_DTSHD_FLAG,
   W25_MULTICH_FLAG: W25_MULTICH_FLAG,

@@ -43,6 +43,7 @@ var W25_PT_FLAG = require("./w25-optin").W25_PT_FLAG;
 var W25_PT_RUN = require("./w25-optin").W25_PT_RUN;
 var W25_RX_PLAYS_DTSHD_FLAG = require("./w25-optin").W25_RX_PLAYS_DTSHD_FLAG;
 var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
+var W25_PLAIN_TRY_FLAG = require("./w25-optin").W25_PLAIN_TRY_FLAG;
 var w25HdReadinessSteps = require("./w25-optin").w25HdReadinessSteps;
 var w25FelWantedSh = require("./w25-optin").w25FelWantedSh;
 var w25EdidStockSh = require("./w25-optin").w25EdidStockSh;
@@ -109,6 +110,7 @@ function w25StatusProbe() {
     'SINK_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null)',
     'echo "PT_SINK_OK=$(w25_pt_sink_verified "${SINK_SHA%% *}" && echo 1 || echo 0)"',
     'echo "PT_SINK_TRY=$([ -f ' + W25_SINK_TRY_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "PT_PLAIN_TRY=$([ -f ' + W25_PLAIN_TRY_FLAG + ' ] && echo 1 || echo 0)"',
     // The boot hook's last apply outcome: "<epoch> <on|skipped|failed> <message>".
     'echo "APPDTS_LAST=$(head -n1 ' + W25_DEST + '/appdts.last 2>/dev/null)"',
     'echo "EDIDTYPE=$(script -q -e -c "luna-send -n 1 luna://com.webos.service.config/getConfigs \'{\\"configNames\\":[\\"tv.model.edidType\\"]}\'" /dev/null 2>/dev/null | sed -n \'s/.*"tv.model.edidType":"\\([^"]*\\)".*/\\1/p\' | head -n1)"'

@@ -56,10 +56,10 @@ libgstdtsdec.so
                 gst_element_register_dtsdec, gst_plugin_dtsdec_register,
                 gst_plugin_dtsdec_get_desc, gst_truehd_mat_get_type and the
                 lgroute_* / lgroute_control_* helpers
-  size        : 3472992 bytes
-  md5         : 67c1c872455cc6edd79b3618ee91916a
-  sha1        : e9be2c0d080de21f3d5589fe038d6e98c054834f
-  sha256      : 7ad839fdc1e8c2cf6e3ead012b607d9400bc5b28ed0e4912eeb1587e250b9b90
+  size        : 3473132 bytes
+  md5         : ab158f9458517d96b5c21c3a37b8852b
+  sha1        : 0b7eb242cadbda1134f52eb04fb6888d3453ea14
+  sha256      : dc2d9b12b2f66cc55f145b5228ba043b8732b5d25fc51e0e9b185637bf616b68
 
 lgroute-control
 ---------------
@@ -398,3 +398,49 @@ reporter's LG OLED55CX6LA (04.64.00) and on a C1.
     NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
                   libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
                   libpthread.so.0 libc.so.6
+
+The 2026-12-23 switch-out build waits for the old DTS or TrueHD decoder when a film closes: a
+switch to AC-3 takes that decoder down on another thread, and closing the film right after it could
+free the player while the thread still posted to it. gst_adecswitch_wait_sw_teardown() in
+src/gstadecswitch.c waits 2 s at most, only when the film stops, so skipping is as fast as before.
+Seen as a crash in about 1 of 110 runs of a stress loop of test-adecswitch-fallback.c on GStreamer
+1.24, and in none of 15285 runs with this build's source. Checked on a C5 (33.31.68, TV speakers):
+20 films closed 0 to 1 s after a switch to AC-3 and 15 switches between DTS, AC-3, TrueHD and
+E-AC-3 with 3 skips, no crash. Only switch-out/libgstadecswitch.so changes.
+  switch-out/libgstadecswitch.so
+    size        : 39000 bytes
+    sha256      : 87cecf313946640569709f6adebe61e908aa0e96e3b8690ee1e33e22ae55bd37
+    max GLIBC   : GLIBC_2.34
+    NEEDED      : libgstreamer-1.0.so.0 libgobject-2.0.so.0 libglib-2.0.so.0 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float]
+
+The 2026-12-23 out build moves a DTS-HD or TrueHD stream from native ES to the PCM carrier when the
+track changes within a second of the start (issue #97: a player resuming onto a saved track left the
+soundbar on PCM and silent). leave_native_es() in src/lgroute.c gives the earc_route lease back and
+restarts LG's renderer. By default only the OLED42C27LA on 33.31.68 starts on native ES. TVs whose
+own kernel takes DTS-HD keep native ES. Host tests only: NOT
+verified on a receiver. Pending: resuming onto a saved track on a C2 with native ES.
+  out/libgstdtsdec.so
+    size        : 3473192 bytes
+    sha256      : 4f67b42d1f967612b1023a21f595f91ff999529d4bc351fe5e528ccc181c0621
+    max GLIBC   : GLIBC_2.35
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The same out build decodes plain DTS on webOS 26 (GStreamer newer than
+1.24.0) instead of sending the core, which is loud noise there (issue #75), unless
+/var/lib/webosbrew/dts25/try-plain-dts exists. That includes the fallback when the DTS-HD
+route does not arm. Nothing changes on GStreamer 1.24.0. The host test (test-dtsdec-plain.c)
+covers both versions. 4.4-out/libgstdtsdec.so was rebuilt from the same source without this
+check: only the source line numbers in its log calls differ. Not run on a TV yet.
+
+The 2026-12-23 4.4-out build starts eARC once after a switch from AC-3 to DTS-HD on a CX (issue #86:
+the Denon stayed on Dolby Surround). LG's sink connected twice there, first to restart the last
+track's renderer. ddp_hold_restart() in src/gstdtsddp.c turns on the sink's "seamless" property while
+the new stream start passes, so only the new caps connect. Without the CX module's quiet parameter,
+so on every C1, nothing changes. Only 4.4-out/libgstdtsdec.so changes. Host tests only. Pending
+on-device verification on the reporter's LG OLED55CX6LA (04.64.00) and on a C1.
+  4.4-out/libgstdtsdec.so
+    size        : 4089056 bytes
+    sha256      : 9ba34adc7cb747eb18ff1630f8ad32070ad23a569e2f5a7ecaa8e50757d7c67f

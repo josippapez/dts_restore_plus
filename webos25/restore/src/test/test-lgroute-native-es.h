@@ -3,6 +3,78 @@
  * translation unit (lgroute.c is #included there with its I/O replaced) and its state.
  * Not compiled on its own. */
 
+#ifdef __linux__
+static const char native_graph[] =
+    "digraph {\nqueue_04180027_0000000000000001_out0 -> lipsync_04230029_0000000000000002_in0;\n}\n";
+
+/* A resume onto a saved track: the default track configures, the seek flushes
+ * twice and the saved track's stream follows within half a second. */
+static void native_es_resume (LgRoute *route, GstPad **pad, GstPad **source)
+{
+  reset (route);
+  route->native_es = TRUE;
+  g_unlink (ROUTE_LOG);
+  wire (route, pad, source);
+  graph = native_graph;
+  aren_tail = 0x04230029;
+  push_carrier (*source);
+  g_assert_true (route->configured);
+  g_assert_true (lease_open);
+  g_assert_cmpint (gst_element_set_state (route->sink, GST_STATE_PLAYING), ==, GST_STATE_CHANGE_SUCCESS);
+  for (int flush = 0; flush < 2; flush++) {
+    gst_pad_push_event (*source, gst_event_new_flush_start ());
+    gst_pad_push_event (*source, gst_event_new_flush_stop (TRUE));
+  }
+  g_assert_true (route->native_es);
+  g_assert_false (route->restart_pending);
+  gst_pad_push_event (*source, gst_event_new_stream_start ("saved-track"));
+  GstSegment segment;
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  gst_pad_push_event (*source, gst_event_new_segment (&segment));
+}
+
+static void native_es_resume_tests (void)
+{
+  LgRoute route;
+  GstPad *pad, *source;
+  /* A tester's C2 went silent there on native ES and played on the PCM carrier:
+   * the saved track runs on that, with the lease gone and LG's renderer restarted. */
+  g_assert_true (g_file_set_contents (LGROUTE_HD_PROBES, "2\n", -1, NULL));
+  native_es_resume (&route, &pad, &source);
+  g_assert_false (route.native_es);
+  g_assert_false (lease_open);
+  g_assert_true (route.restart_pending);
+  g_assert_true (((TestSink *) route.sink)->pcm);   /* set before LG's sink reopens */
+  graph = after;
+  aren_tail = 0;
+  int formats_before = formats;
+  push_carrier (source);
+  g_assert_false (route.failed);
+  g_assert_true (route.configured);
+  g_assert_false (route.restart_pending);
+  g_assert_cmpint (route.restarts, ==, 1);
+  g_assert_cmpint (formats, ==, formats_before + 1);
+  g_assert_false (lease_open);
+  g_assert_false (carrier_native);
+  gchar *id = pad_stream_id (pad);
+  g_assert_cmpstr (id, ==, "saved-track" RESTART_TAG "1");
+  g_free (id);
+  gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, after_route, NULL, NULL);
+  push_carrier (source);
+  g_assert_cmpint (pushed_byte, ==, 0x5a);
+  g_assert_true (((TestSink *) route.sink)->pcm);
+  unwire (&route, pad, source);
+  /* LG's own kernel takes DTS-HD: the saved track stays on native ES. */
+  g_assert_true (g_file_set_contents (LGROUTE_HD_PROBES, "0\n", -1, NULL));
+  native_es_resume (&route, &pad, &source);
+  g_assert_true (route.native_es);
+  g_assert_true (lease_open);
+  g_assert_false (route.restart_pending);
+  unwire (&route, pad, source);
+  g_unlink (LGROUTE_HD_PROBES);
+}
+#endif
+
 static void native_es_tests (void)
 {
   LgRoute selected;
@@ -70,6 +142,7 @@ static void native_es_tests (void)
   g_assert_false (route.restart_pending);
   g_assert_false (restart_wanted (&route, "track switch"));
   g_assert_cmpint (route.restarts, ==, 0);
+  route.configured_at -= 2 * G_TIME_SPAN_SECOND;   /* a track switch well into playback */
   send_event (&route, gst_event_new_stream_start ("native-next-track"));
   caps_event (&route);
   route.draining = TRUE;
@@ -134,6 +207,7 @@ static void native_es_tests (void)
   g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_DROP);
   g_assert_cmpint (formats, ==, formats_before);
   lgroute_disarm (&route);
+  native_es_resume_tests ();
   g_rmdir (LGROUTE_INSTANCES "/04230029");
   close (device);
 #endif

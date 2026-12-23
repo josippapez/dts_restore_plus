@@ -170,6 +170,7 @@ service.register("setPassthrough", function (message) {
   var hd = message.payload && message.payload.hd;
   var tryUnverified = !!(message.payload && message.payload.tryUnverified);
   var tryUntestedSink = !!(message.payload && message.payload.tryUntestedSink);
+  var tryPlainDts = !!(message.payload && message.payload.tryPlainDts);
   detectProfile().then(function (d) {
     if (d.profile === PROFILE_C1) {
       return rootExec(c1PassthroughSteps(want)).then(function (r) {
@@ -199,7 +200,7 @@ service.register("setPassthrough", function (message) {
       });
       return;
     }
-    return rootExec(w25PassthroughSteps(want, hd, tryUnverified, tryUntestedSink)).then(function (r) {
+    return rootExec(w25PassthroughSteps(want, hd, tryUnverified, tryUntestedSink, tryPlainDts)).then(function (r) {
       var kv = parseKv(r.stdout);
       var out = kv.PT_OUT || "";
       var refused = w25KmodReason(kv.KMOD_REFUSED, kv.KMOD_KERNEL);

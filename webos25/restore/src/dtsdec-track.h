@@ -34,4 +34,15 @@ dtsdec_decode_dts_rx (const char *hd_marker, const char *decode_marker,
   return dtsdec_decode_dts (hd_marker, decode_marker)
       || !access (nodts_marker, F_OK);
 }
+
+/* The DTS core packed as plain PCM is loud noise at the receiver on webOS 26 (a C5,
+ * a G5, a G3 and a C2, over eARC, ARC and optical), so it is decoded there unless the
+ * user's marker says to try it. webOS 25 has GStreamer 1.24.0, webOS 26 has 1.24.10. */
+static inline int
+dtsdec_core_is_noise (unsigned major, unsigned minor, unsigned micro,
+    const char *try_marker)
+{
+  return (major > 1 || (major == 1 && (minor > 24 || (minor == 24 && micro > 0))))
+      && access (try_marker, F_OK);
+}
 #endif

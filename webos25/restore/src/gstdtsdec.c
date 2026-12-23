@@ -159,6 +159,9 @@ enum
 #define DTS_PASSTHROUGH_MARKER "/var/lib/webosbrew/dts25/passthrough"
 #define DTS_DECODE_MARKER "/var/lib/webosbrew/dts25/decode-dts"
 #define DTS_RX_NODTS_MARKER "/var/lib/webosbrew/dts25/rx-no-dts"
+#ifndef DTS_TRY_PLAIN_MARKER
+#define DTS_TRY_PLAIN_MARKER "/var/lib/webosbrew/dts25/try-plain-dts"
+#endif
 #define DTS_PASSTHROUGH_RECHECK_US (G_USEC_PER_SEC)
 
 /* Full DTS-HD/TrueHD uses FFmpeg packing and LG-managed eARC routing. */
@@ -1875,6 +1878,17 @@ gst_dtsdec_passthrough_decide (GstDtsDec * dts, const guint8 * d, gsize size)
     lgroute_log ("dts: HD route not armed, core only");
   }
 
+#if GST_CHECK_VERSION (1, 20, 0)        /* not in the webOS 5 and 6 build */
+  /* Also where DTS-HD is on but its route is not: the fallback is the same core. */
+  guint major, minor, micro, nano;
+  gst_version (&major, &minor, &micro, &nano);
+  if (dts->passthrough == GST_DTSDEC_PASSTHROUGH_AUTO
+      && dtsdec_core_is_noise (major, minor, micro, DTS_TRY_PLAIN_MARKER)) {
+    lgroute_log ("dts: plain DTS is noise on webOS 26, decoding");
+    return FALSE;
+  }
+#endif
+
   gst_audio_info_init (&info);
   gst_audio_info_set_format (&info, GST_AUDIO_FORMAT_S16LE, 48000, 2, pos);
   if (!gst_audio_decoder_set_output_format (GST_AUDIO_DECODER (dts), &info)) {
@@ -2295,8 +2309,8 @@ gst_truehd_mat_handle_frame (GstAudioDecoder * decoder, GstBuffer * input)
     return GST_FLOW_OK;
   }
   if (!dts->spdif || dts->hd_route.failed) {
-    /* hd_open arms the route, which is where native_es is settled: it stays
-     * fixed until the route is disarmed, so it is known before any caps go out. */
+    /* hd_open arms the route, which settles native_es before any caps go out.
+     * Only a track change right after the start still leaves native ES. */
     if (dts->hd_route.failed || !gst_dtsdec_hd_open (dts, AV_CODEC_ID_TRUEHD)
         || (!dts->hd_route.native_es && !dts->hd_route.configured
             && !gst_dtsdec_hd_set_caps (dts)))

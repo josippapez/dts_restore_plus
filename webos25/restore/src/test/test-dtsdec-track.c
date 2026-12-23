@@ -44,6 +44,19 @@ main (void)
   assert (dtsdec_decode_dts_rx (hd, decode, nodts));
   remove (nodts);
   assert (!dtsdec_decode_dts_rx (hd, decode, nodts));
+
+  /* #75: the plain core is noise on webOS 26 (1.24.10), not on webOS 25 (1.24.0) or the
+   * webOS 6 build (1.16.2). The user's marker lets it through. */
+  char plain[64];
+  snprintf (plain, sizeof plain, "%s/try-plain-dts", dir);
+  assert (dtsdec_core_is_noise (1, 24, 10, plain));
+  assert (dtsdec_core_is_noise (1, 26, 0, plain));
+  assert (dtsdec_core_is_noise (2, 0, 0, plain));
+  assert (!dtsdec_core_is_noise (1, 24, 0, plain));
+  assert (!dtsdec_core_is_noise (1, 16, 2, plain));
+  fclose (fopen (plain, "w"));
+  assert (!dtsdec_core_is_noise (1, 24, 10, plain));
+  remove (plain);
   remove (dir);
   puts ("test-dtsdec-track: ok");
   return 0;

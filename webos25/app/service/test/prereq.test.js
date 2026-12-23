@@ -120,6 +120,12 @@ test("the webOS 25 status says when DTS-HD is tried on an untested LG sink", asy
   assert.strictEqual(sh(probe).stdout, "PT_SINK_TRY=1\n");
 });
 
+test("the webOS 25 status says when plain DTS is tried on webOS 26", async function () {
+  assert.strictEqual((await statusOf("webos25-armel-gst124", "PT_PLAIN_TRY=1\n")).plainDtsForced, true);
+  assert.strictEqual((await statusOf("webos25-armel-gst124", "PT_PLAIN_TRY=0\n")).plainDtsForced, false);
+  assert.ok(service.w25StatusProbe().includes('PT_PLAIN_TRY=$([ -f /var/lib/webosbrew/dts25/try-plain-dts ]'));
+});
+
 test("the C1 status says when DTS-HD is tried on untested LG libraries", async function () {
   var forced = function (stdout) { return statusOf("webos6-armel-gst116", stdout).then(function (s) { return s.hd44Forced; }); };
   assert.strictEqual(await forced("HD44_MATCH=0\nHD44_TRY=1\n"), true);

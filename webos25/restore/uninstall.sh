@@ -87,9 +87,9 @@ if [ "${STOP_VERSION:-0}" -ge 35 ] 2>/dev/null; then
   W25_PT=stop sh "$STOP_SCRIPT" || log "WARN passthrough stop failed; continuing (a reboot clears /run/dts25)"
 fi
 rm -f /run/dts25/fel
-# The app's Try anyway on an untested LG sink must not outlive Remove, even when step 3
-# keeps $DTS_DEST.
-rm -f "$DTS_DEST/try-untested-sink"
+# The app's Try anyway on an untested LG sink, or on plain DTS on webOS 26, must not
+# outlive Remove, even when step 3 keeps $DTS_DEST.
+rm -f "$DTS_DEST/try-untested-sink" "$DTS_DEST/try-plain-dts"
 
 # --- 1. Remove boot hook ---------------------------------------------------
 if [ -L "$HOOK" ] || [ -e "$HOOK" ]; then

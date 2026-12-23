@@ -519,6 +519,16 @@ static gboolean pad_has_carrier (GstPad *pad)
   return same;
 }
 
+/* LG's own kernel takes DTS-HD: earc_route placed no status probes for it. */
+static gboolean lg_takes_hd (void)
+{
+  gchar *probes = NULL;
+  gboolean takes = g_file_get_contents (LGROUTE_HD_PROBES, &probes, NULL, NULL)
+      && !strcmp (g_strstrip (probes), "0");
+  g_free (probes);
+  return takes;
+}
+
 /* At arm time: a sink still holding the carrier (a replay, or HD to HD) keeps
  * the last carrier's transport. One holding another codec's caps is a track
  * switch, where the PCM carrier kept the old track's pace, a quarter speed on a
@@ -527,11 +537,7 @@ static gboolean switch_native_es (GstPad *pad)
 {
   if (pad_has_carrier (pad))
     return carrier_native;
-  gchar *probes = NULL;
-  gboolean lg_takes_hd = g_file_get_contents (LGROUTE_HD_PROBES, &probes, NULL, NULL)
-      && !strcmp (g_strstrip (probes), "0");
-  g_free (probes);
-  return lg_takes_hd && gst_pad_has_current_caps (pad);
+  return lg_takes_hd () && gst_pad_has_current_caps (pad);
 }
 
 static void restart_pace (LgRoute *route)
@@ -564,6 +570,23 @@ static gboolean restart_wanted (LgRoute *route, const gchar *why)
   route->restart_after = 0;
   lgroute_log ("%s: restarting LG's renderer once the sink plays", why);
   return TRUE;
+}
+
+/* A player resuming onto a saved track opens the default one, seeks and then
+ * switches, within half a second. A C2 on native ES then showed PCM on the
+ * soundbar and stayed silent, through a later track switch too, while the PCM
+ * carrier with its renderer restart played the same resume. The lease goes as
+ * well: held from the start of a PCM carrier it left DTS:X silent on a G5. */
+static void leave_native_es (LgRoute *route)
+{
+  g_mutex_lock (&route_lock);
+  int lease_fd = route->lease_fd;
+  route->lease_fd = -1;
+  g_mutex_unlock (&route_lock);
+  if (lease_fd >= 0)
+    close (lease_fd);
+  route->native_es = FALSE;
+  restart_wanted (route, "track change right after the start (resume), leaving native ES");
 }
 
 #define RESTART_TAG "/lgroute-restart"
@@ -650,6 +673,11 @@ static GstPadProbeReturn event_probe (GstPad *pad, GstPadProbeInfo *info, gpoint
       GST_INFO_OBJECT (route->element, "lgroute: stream id \"%s\" -> \"%s\", renderer "
           "will restart, redoing route setup", route->stream_id, id);
       g_strlcpy (route->stream_id, id, sizeof route->stream_id);
+      /* Where LG's kernel takes DTS-HD, the PCM carrier would keep the old
+       * track's pace, so those TVs stay on native ES. */
+      if (route->native_es && !lg_takes_hd ()
+          && g_get_monotonic_time () - route->configured_at < G_TIME_SPAN_SECOND)
+        leave_native_es (route);
       route->configured = route->first = route->feeding = route->unmixed = FALSE;
       route->next_check = route->mixed_since = 0;
       restart_pace (route);

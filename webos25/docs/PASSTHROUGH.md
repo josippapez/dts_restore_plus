@@ -4,8 +4,9 @@ The TV can send DTS, DTS-HD and TrueHD to a receiver undecoded. It is an opt-in 
 app's **Sound** screen. LG's sink accepts only `audio/x-raw`, so the
 bitstream travels as IEC 61937 inside PCM caps, and LG's output has to pass it on untouched.
 
-On webOS 26 testers got loud noise from the plain DTS core. DTS-HD and TrueHD are reported
-working there. The tested TVs and receivers, and what happens when a receiver lists no DTS
+On webOS 26 testers got loud noise from the plain DTS core, so `dtsdec` decodes DTS there
+instead, unless `try-plain-dts` exists. DTS-HD and TrueHD are reported working there, and the
+DTS-HD carrier takes plain DTS tracks too. The tested TVs and receivers, and what happens when a receiver lists no DTS
 or no DTS-HD, are in
 [Send DTS to a receiver](../README.md#send-dts-to-a-receiver-passthrough-opt-in).
 
@@ -16,6 +17,9 @@ restarts. Other profiles use the PCM bypass. At a track switch, TVs whose own
 kernel already takes DTS-HD (C3/G3, C4/G4) switch to native ES, where LG kept the
 PCM carrier at the old track's pace. The rest keep the PCM carrier and restart
 LG's renderer, as in webos25-2.79: native ES there left DTS:X silent on a G5.
+When the track changes within a second of the start (a player resuming onto a saved
+track), that C2 build moves to the PCM bypass as well: a C2 on native ES went silent
+there (#97).
 Both carry FFmpeg's IEC 61937 packing at 192 kHz. HD needs Digital Sound Output
 on Pass Through: Auto re-encodes and mixes TV sounds in.
 
@@ -27,7 +31,8 @@ keeps the carrier mixed for a second, where 2.79 decoded, does the decoder take 
 DTS:X silent on a G5 (#39). Native ES takes the lease at once. Without the module
 loaded HD is not offered. The carrier stays silent until eARC is unmixed. While it holds
 the lease, the plugin clears LG's mix word itself. If eARC stays mixed for another second,
-the TV decodes the rest of that track. If HD never arms, DTS goes out as the core.
+the TV decodes the rest of that track. If HD never arms, DTS goes out as the core on webOS 25
+and is decoded on webOS 26.
 
 LG's mixer word is only its request. The kernel says which route it took in
 `/proc/lgtv-driver/audio/sndout`: `[ARC] OutputCodec=Pass-Through` is the bypass,

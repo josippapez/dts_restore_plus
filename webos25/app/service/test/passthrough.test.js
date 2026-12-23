@@ -714,7 +714,7 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
     // A tester's report lists it with the other opt-ins.
     var report = fs.readFileSync(path.join(ROOT, "webos25", "restore", "report-tv.sh"), "utf8");
     assert.match(report, /^for f in passthrough .* dv-hdr10\b[^;]*; do$/m);
-    assert.match(report, /^echo "report_version=16"$/m);
+    assert.match(report, /^echo "report_version=17"$/m);
     assert.ok(report.includes('echo "optin_dv-fel=on" || echo "optin_dv-fel=off"'));
     assert.ok(report.includes('echo "fel_live=$([ -e /run/dts25/fel ]'));
     assert.ok(report.includes("tail -n 40 /run/dts25/fel.log"));
@@ -1077,6 +1077,28 @@ test("DTS-HD's second press writes the sink marker before the watcher starts; DT
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
+});
+
+/* #75: dtsdec sends plain DTS on webOS 26 only while this marker exists. */
+test("only DTS's second press on webOS 26 writes the plain DTS marker, any other choice drops it", async function () {
+  var ran = [];
+  var m = loadService({
+    detectProfile: function () { return Promise.resolve({profile: "webos25-armel-gst124", probes: {}}); },
+    rootExec: function (cmd) { ran.push(cmd); return Promise.resolve({stdout: "OK\n", stderr: ""}); },
+    logActionResult: function () {}
+  });
+  var call = function (payload) { return new Promise(function (resolve) { m.handlers.setPassthrough({payload: payload, respond: resolve}); }); };
+  await call({enabled: true, hd: false, tryPlainDts: true});
+  await call({enabled: true, hd: false});
+  await call({enabled: true, hd: true});
+  await call({enabled: false, hd: false, tryPlainDts: true});
+  var write = ': > "/var/lib/webosbrew/dts25/try-plain-dts"', drop = 'rm -f "/var/lib/webosbrew/dts25/try-plain-dts"';
+  assert.deepStrictEqual(ran.map(function (c) { return [c.includes(write), c.includes(drop)]; }),
+    [[true, false], [false, true], [false, true], [false, true]]);
+  assert.ok(ran[0].indexOf(write) < ran[0].indexOf(': > "$FLAG"'), "before passthrough turns on");
+  // The file the decoder reads.
+  assert.ok(fs.readFileSync(path.join(ROOT, "webos25/restore/src/gstdtsdec.c"), "utf8")
+    .includes('#define DTS_TRY_PLAIN_MARKER "/var/lib/webosbrew/dts25/try-plain-dts"'));
 });
 
 test("setPassthrough passes the sink opt-in to the steps, and status reports it in effect", async function () {

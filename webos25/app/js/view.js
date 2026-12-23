@@ -35,13 +35,19 @@
 
   function isWebos26(s) { return /^11\./.test((s && s.webosVersion) || ""); }
 
+  /** Plain DTS is loud noise at the receiver on webOS 26, so dtsdec decodes it there until the
+   * second press on DTS. Right after an app update, until Apply, the old decoder still sends it. */
+  function plainDtsHeld(s) {
+    return isWebos26(s) && !s.plainDtsForced && (s.payloadStaleFiles || []).indexOf("libgstdtsdec.so") < 0;
+  }
+
   /** What the receiver gets now: off, dts or dtshd. */
   function choiceOf(s) {
     s = s || {};
     var k = kind(s);
     if (k === "w25") {
       if (s.passthroughRequested && s.passthroughHdRequested) return "dtshd";
-      return s.passthroughRequested ? "dts" : "off";
+      return s.passthroughRequested && !plainDtsHeld(s) ? "dts" : "off";
     }
     if (k === "c1") {
       if (s.hd44Requested) return "dtshd";
@@ -90,7 +96,8 @@
         row("DTS and TrueHD on the TV", s.verified ? "ok" : "warn",
           s.verified ? "Works on this firmware" : "Not tested on this firmware yet"),
         row("DTS to a receiver", w26 ? "warn" : "ok",
-          w26 ? "Loud noise on a C5 and a G5 with webOS 26" : "Works on webOS 25"),
+          !w26 ? "Works on webOS 25" : hd === "no" ? "Loud noise on webOS 26"
+            : "Loud noise on webOS 26. Use DTS-HD and TrueHD on eARC"),
         row("DTS-HD and TrueHD to a receiver", hd,
           hd === "no" ? "Not possible on this TV"
             : s.kmodCanTry ? "Not tested on this TV yet. You can try it on the Sound screen"
@@ -144,14 +151,16 @@
     var off = tile("off", "Let the TV decode it", "The TV decodes DTS and TrueHD. A receiver gets PCM.");
     var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over optical, ARC or eARC.");
     if (isWebos26(s)) {
-      dts.note = "Loud noise reported on webOS 26. Turn the receiver down first.";
+      dts.note = ch === "dts" ? "Loud noise on webOS 26. If you hear it, pick Let the TV decode it."
+        : "Loud noise on webOS 26. To try it, turn the receiver down and press twice.";
       dts.noteKind = "warn";
     }
     // Nothing of ours plays DTS while it is off, so a choice would only be saved.
     if (!s.active && ch !== "dts") {
       dts.disabled = true; dts.note = TURN_ON_FIRST; dts.noteKind = "warn";
     }
-    var hd = tile("dtshd", "DTS-HD and TrueHD", "Whole DTS-HD and TrueHD tracks over eARC.");
+    var hd = tile("dtshd", "DTS-HD and TrueHD", isWebos26(s) ? "DTS, DTS-HD and TrueHD tracks over eARC."
+      : "Whole DTS-HD and TrueHD tracks over eARC.");
     if (ch === "dtshd") {
       // Only a receiver that lists DTS-HD gets it whole, and the TV only knows that once it is sending.
       if (s.passthroughHdReady && s.passthroughToReceiver && !s.decodeDtsRequested) hd.badge = "Best for your receiver";
@@ -208,10 +217,10 @@
     return [off, dts, hd];
   }
 
-  /** A CX: DTS-HD over LG's E-AC-3 passthrough as on a C1, without the kernel module. */
+  /** A CX: DTS-HD over LG's E-AC-3 passthrough as on a C1. Only Full-rate loads the kernel module. */
   function cxTiles(s) {
     var tiles = unavailableTiles();
-    var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC. On a C1 the receiver shows DTS-HD HI RES.");
+    var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC.");
     var ch = choiceOf(s);
     if (!dtsOn(s) && ch !== "dtshd") {
       hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
@@ -271,9 +280,12 @@
     var k = kind(s);
     if (!dtsOn(s)) return { text: k === "w25" ? "DTS and TrueHD sound is off." : "DTS sound is off.", cls: "warn" };
     if (k === "w25") {
-      if (!s.passthroughRequested) return { text: "The TV decodes DTS and TrueHD.", cls: null };
+      if (ch === "off") return { text: "The TV decodes DTS and TrueHD.", cls: null };
       if (s.passthroughToReceiver && s.passthroughHdRequested && s.decodeDtsRequested) {
         return { text: "TrueHD goes to the receiver. The TV decodes DTS, because the receiver doesn't take DTS-HD.", cls: "ok" };
+      }
+      if (s.passthroughToReceiver && ch === "dtshd" && !s.passthroughHdReady && plainDtsHeld(s)) {
+        return { text: "DTS-HD isn't ready, so the TV decodes DTS and TrueHD.", cls: "warn" };
       }
       if (s.passthroughToReceiver) {
         return { text: ch === "dtshd" && s.passthroughHdReady ? "DTS-HD and TrueHD go to the receiver." : "DTS goes to the receiver.", cls: "ok" };
@@ -610,7 +622,11 @@
     if (to === ch) return { steps: [], arm: "" };
     if (k === "w25") {
       if (to === "off") return { steps: [{ method: "setPassthrough", params: { enabled: false, hd: false } }], arm: "" };
-      if (to === "dts") return { steps: [{ method: "setPassthrough", params: { enabled: true, hd: false } }], arm: "" };
+      if (to === "dts") {
+        var w26 = isWebos26(s);
+        return { steps: [{ method: "setPassthrough", params: w26 ? { enabled: true, hd: false, tryPlainDts: true } : { enabled: true, hd: false } }],
+          arm: w26 ? "Press again once the receiver is turned down" : "" };
+      }
       if (to === "dtshd") {
         var hdOn = { method: "setPassthrough", params: { enabled: true, hd: true } };
         if (s.kmodCanTry) hdOn.params.tryUnverified = true;
@@ -799,6 +815,7 @@
     ];
     // Testers' reports must say when DTS-HD runs past a tested list.
     if (s.passthroughSinkForced) rows.push(["Tried anyway", "DTS-HD on an untested LG audio sink build", "warn"]);
+    if (s.plainDtsForced) rows.push(["Tried anyway", "Plain DTS on webOS 26", "warn"]);
     if (s.hd44Forced) rows.push(["Tried anyway", "DTS-HD on untested LG audio libraries", "warn"]);
     var at = "";
     codecsFor(s).forEach(function (c) {

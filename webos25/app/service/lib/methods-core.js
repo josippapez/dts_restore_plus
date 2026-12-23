@@ -150,6 +150,7 @@ service.register("status", function (message) {
         base.passthroughSinkOk = kv.PT_SINK_OK === "1";
         // Try anyway is in effect only where the tested list does not already take the sink.
         base.passthroughSinkForced = kv.PT_SINK_TRY === "1" && !base.passthroughSinkOk;
+        base.plainDtsForced = kv.PT_PLAIN_TRY === "1";
         base.passthroughToReceiver = base.passthroughRequested && w25PtReceiver(kv.PT_OUT);
         base.passthroughHdRequested = kv.HD_FLAG === "1";
         base.decodeDtsRequested = kv.DECODE_DTS === "1";

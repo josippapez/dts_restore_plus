@@ -387,11 +387,20 @@ test("the DTS tile warns about noise on webOS 26 only", async function () {
     var on = (await render(Object.assign(fx("w25-c5"), { webosVersion: v, passthroughOutput: "external_arc passThrough" }))).els;
     assert.strictEqual(on.cardReceiver.hidden, false, v);
     assert.strictEqual(on["rxNote-dts"].hidden, false, v);
-    assert.match(on["rxNote-dts"].textContent, /Loud noise reported on webOS 26/);
+    assert.match(on["rxNote-dts"].textContent, /Loud noise on webOS 26/);
   }
   for (var w of ["10.3.1", "6.5.0", "unknown"]) {
     assert.strictEqual((await render(Object.assign(fx("w25-c5"), { webosVersion: w }))).els["rxNote-dts"].hidden, true, w);
   }
+});
+
+test("webOS 26: one press on DTS sends nothing, the second carries the opt-in", async function () {
+  var page = await render(Object.assign(fx("w25-c5"), { webosVersion: "11.2.0" }));
+  await click(page, "rxTile-dts");
+  assert.deepStrictEqual(serviceCalls(page), []);
+  assert.strictEqual(page.els["rxNote-dts"].textContent, "Press again once the receiver is turned down");
+  await click(page, "rxTile-dts");
+  assert.deepStrictEqual(serviceCalls(page), ['setPassthrough {"enabled":true,"hd":false,"tryPlainDts":true}']);
 });
 
 test("5.1 PCM is a switch on webOS 25, and on a C2 that can do it", async function () {
