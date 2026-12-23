@@ -383,3 +383,18 @@ OLED55CX6LA (04.64.00).
   kmod-out/earc_route-4.4-cx.ko
     size        : 19712 bytes
     sha256      : 76c9500ae0e316d85806d28554da671d383e0515902eadaecce6e88c545e4090
+
+The second 2026-12-23 4.4-out build ends the DTS-HD stream when LG writes the eARC output word of
+the next track (issue #86: on a CX, AC-3 stayed silent after a switch from a DTS-HD track of the
+same file). ddp_control() in src/gstdtsddp.c no longer writes over such a word: it drops this
+track's last buffers and gives earc_route's lease back, so LG connects the next track with that
+track's own format. Before, LG's connects within the .3 s until the stop were still forced to 8
+channels at 192 kHz. Only 4.4-out/libgstdtsdec.so changes. Pending on-device verification on the
+reporter's LG OLED55CX6LA (04.64.00) and on a C1.
+  4.4-out/libgstdtsdec.so
+    size        : 4088904 bytes
+    sha256      : 44768c5292cbe6672b41931e75db47c1d0cc6c766d61415860848d4e8d2fb7c7
+    max GLIBC   : GLIBC_2.28   [the webOS 6 cap]
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
+                  libpthread.so.0 libc.so.6

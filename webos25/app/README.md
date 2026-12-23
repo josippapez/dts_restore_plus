@@ -277,7 +277,7 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 - **DTS-HD** (experimental): on kernel `4.4.84-219.jcl4tvmr.6` the Sound screen offers the C1's
   DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`). Its Full-rate switch loads the
   CX's own `earc_route-4.4-cx.ko`: one CX plays DTS-HD 96/24 and TrueHD Atmos with it.
-  The receiver switches modes a few times at the start of each play.
+  Open problem: an AC-3 track can be silent after a switch from a DTS-HD track.
   Details: [Switches](#switches).
 - **Decode TrueHD** (experimental) stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
@@ -629,7 +629,8 @@ The boot-script side is `restore/init_dts25.sh`.
     read the registry before the bind, so the first DTS-HD play after a restart failed on a
     tester's CX. `init_4.4.sh` ends an idle player after it binds the registry, on a C1 too. A
     player is idle when LG's list has no entry of type `media`. The CX boot script does the
-    same after its own bind. No TV has run this yet.
+    same after its own bind. On the tester's CX it ended that player after each restart, and the
+    first DTS-HD play worked (#86).
   - **Full-rate DTS-HD**, an experimental switch under **More settings**, shown while a C1 or CX sends DTS-HD, calls
     `setHd44Hbr`. On writes the `4.4/hbr` marker and runs `init_4.4.sh`, which sets
     `earc_route` to 8 channels at 192 kHz; `dtsddp` then sends 768 kHz bursts, so frames too
@@ -639,10 +640,12 @@ The boot-script side is `restore/init_dts25.sh`.
     played DTS-HD 96/24 as DTS-HD and TrueHD Atmos. Plays there often started as Dolby
     Surround, noise or silence until a jump or a second start. The likely cause is in LG's audio
     DSP: it lines its four eARC lanes up only when it starts from a full stop, and LG goes from
-    stereo to our 8 channels with a stop and start back to back. `init_4.4.sh` on a CX therefore
-    disconnects eARC one to three seconds into each play, waits half a second and connects it
-    again (`Sndout Disconnect` and `Sndout Connect`). With that, both of the tester's files end up on
-    DTS-HD, and the Denon switches modes several times on the way (#86). Off removes the marker.
+    stereo to our 8 channels with a stop and start back to back. On a CX `earc_route` therefore
+    stops eARC when a play is set up, and LG's player starts it, once
+    ([how](../kmod/README.md#kernel-44-webos-6)). `init_4.4.sh` restarts eARC (`Sndout Disconnect` and
+    `Sndout Connect`) only for a play that LG's player did not start. With one start the tester's
+    Denon switches modes once and shows DTS-HD for both files (#86). Open problem: after a switch from a
+    DTS-HD track to an AC-3 track, the AC-3 sound can be missing. Off removes the marker.
   - **Test with my receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
     webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
     times. The report keeps one row per clip. **Report a problem** shows one screen to

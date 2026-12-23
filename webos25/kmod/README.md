@@ -659,11 +659,17 @@ Status: with the build before this hook, an OLED55CX6LA (04.64.00, Denon over eA
 mid-file (LG wrote the PCM word a fourth time) and sometimes after a start or a track switch
 (#86). With the hook (app 2.109.1) the same CX played 96/24 for 10 minutes and switched tracks
 several times without losing sound. Later plays on it, with app 2.109.3 to 2.109.7, often
-started as Dolby, stereo, noise or silence until a jump or a second start. App 2.109.8 stops
-LG's eARC output and starts it again one to three seconds into each play. With it, the first play
-after a restart ended up on DTS-HD for a 48 kHz and a 96 kHz file. The Denon switches modes several
-times at the start. The single start above is meant to fix that. It passes `test/legacy-audio` on
-the CX's kernel, but no TV has run it yet.
+started as Dolby, stereo, noise or silence until a jump or a second start. App 2.109.8 stopped
+LG's eARC output and started it again one to three seconds into each play. That ended up on
+DTS-HD, but the Denon switched modes several times first. With the single start above (app
+2.111.0) the Denon switches once and shows DTS-HD, for a 48 kHz and a 96 kHz file, and another
+app's sound works afterwards.
+
+Open problem on that CX: after a switch from a DTS-HD track to an AC-3 track, the AC-3 sound can be
+missing. LG connects the AC-3 track while `dtsddp` still holds the lease, so it is forced to 8
+channels at 192 kHz. `dtsddp` therefore gives the lease back as soon as LG writes the next track's
+output word. No TV has run that change yet. The Denon can also stay on Dolby Surround after a track
+switch while the sound is normal.
 
 ## Building and testing
 

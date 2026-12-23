@@ -84,6 +84,18 @@ static void test_hbr (void)
   stop ();
   set_output (2, 5, 0, 0, 0);
 
+  /* LG's word for the AC-3 track the user switches to: the lease goes at once, before LG
+   * connects that track (a CX, #86). */
+  start ("2");
+  push_group (0);
+  g_assert_cmpint (bin->lease_fd, >=, 0);
+  set_output (2, 2, 0, 0, 0);
+  push_group (32 * GST_MSECOND);
+  g_assert_cmpint (bin->lease_fd, ==, -1);
+  g_assert_true (output_is (2, 2, 0, 0, 0));
+  stop ();
+  set_output (2, 5, 0, 0, 0);
+
   /* earc_route that can start eARC once: asked for with the lease, and it gets half a second
    * once it has stopped eARC. */
   gint64 before = g_get_monotonic_time ();

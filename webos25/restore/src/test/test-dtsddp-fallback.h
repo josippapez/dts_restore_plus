@@ -260,8 +260,8 @@ static void test_control (void)
   stop ();
 
   /* A switch to the file's AC-3 track (a CX, issue #86): LG writes the next track's word
-   * while our buffers still flow. Ours goes over it, and LG's, not the word from before
-   * the DTS-HD track, is what the stop puts back. */
+   * while our buffers still flow. It stays, before and after the stop, and nothing more of
+   * this track goes out. */
   set_output (2, 1, 0, 0, 1);
   start ("2");
   push (0, 0);
@@ -274,11 +274,16 @@ static void test_control (void)
   g_mutex_lock (&bin->lock);
   bin->wrote_at -= G_TIME_SPAN_SECOND;
   g_mutex_unlock (&bin->lock);
+  guint sent = count (TRUE) + count (FALSE);
   push_group (32 * GST_MSECOND);
-  g_assert_true (output_is (2, 5, 0, 0, 0));
+  push_group (64 * GST_MSECOND);
+  g_assert_cmpint (count (TRUE) + count (FALSE), ==, sent);
+  g_assert_true (output_is (2, 2, 0, 0, 0));
+  g_assert_cmpint (logged ("ddp: LG set eARC up for the next track, this one ends\n"), ==, 1);
   stop ();
   g_assert_true (output_is (2, 2, 0, 0, 0));
-  g_assert_cmpint (logged ("ddp: eARC output back to 2,2,0,0,0: accepted\n"), ==, 1);
+  g_assert_cmpint (fake_writes, ==, 0);
+  g_assert_cmpint (logged ("ddp: eARC output back to"), ==, 0);
 
   /* LG's PCM word for our own stream while buffers flow (a C1, issue #72) is written over
    * but not kept: the stop puts back the word from before the DTS-HD track. */

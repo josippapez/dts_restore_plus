@@ -253,6 +253,7 @@ static gboolean
 ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
 {
   gint64 now = g_get_monotonic_time ();
+  gint lease_fd = -1;
   long out[5];
   gboolean ok;
 
@@ -266,6 +267,17 @@ ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
     self->logged_at = now;
     self->lines++;
   }
+  /* A non-PCM word LG writes while buffers flow is for the next track, when the user switches:
+   * in every log the stream stopped within .31 s of one. Written over, with eARC still forced
+   * to our shape by the lease, the AC-3 track was silent on a CX (#86). So this stream ends
+   * here: its last buffers are dropped, LG's word stays and the lease goes. */
+  if (ok && !point && !set_up && out[0] == 2 && out[1] > 1 && !(out[1] >= 5 && out[1] <= 7)
+      && now - self->wrote_at >= G_TIME_SPAN_SECOND) {
+    lgroute_log ("ddp: LG set eARC up for the next track, this one ends");
+    self->armed = ok = FALSE;
+    lease_fd = self->lease_fd;
+    self->lease_fd = -1;
+  }
   /* With our lease held, a mixed (out[4] == 1) output is ours to overwrite: LG writes
    * PCM-mixed when it switches from AC-3 to DTS-HD before the lease opens, and
    * waiting for it to clear left the track silent on a C1. */
@@ -274,14 +286,8 @@ ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
       && (set_up || (!point && self->rewrites < 3
               && now - self->wrote_at >= G_TIME_SPAN_SECOND))) {
     gboolean accepted;
-    if (!set_up) {
+    if (!set_up)
       self->rewrites++;
-      /* A non-PCM word LG writes while buffers flow is for the next track when the user
-       * switches (AC-3 on a CX came out as PCM): that is the word ddp_restore() puts back.
-       * LG's PCM words for our own stream keep the one from the start. */
-      if (out[1] != 1)
-        memcpy (self->start, out, sizeof out);
-    }
     self->wrote = TRUE;
     self->wrote_at = now;
     accepted = lgroute_control_set_output (ddp_output) == 0;
@@ -291,11 +297,12 @@ ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
         accepted ? "accepted" : "refused");
   }
   g_mutex_unlock (&self->lock);
+  if (lease_fd >= 0)
+    close (lease_fd);
   return ok && out[4] == 0;
 }
 
-/* Puts back the word LG had, the last one ddp_control() wrote over while buffers flowed or
- * else the one at the start, unless LG has changed it since. */
+/* Puts back the word LG had at the start, unless LG has changed it since. */
 static void
 ddp_restore (GstDtsDdp * self)
 {
