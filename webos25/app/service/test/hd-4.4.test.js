@@ -962,6 +962,27 @@ test("init_4.4.sh keeps the C1's PCM renderer at metadata type 0 while a DTS cor
   } finally { t.done(); }
 });
 
+test("init_4.4.sh still sees plain DTS after lgroute_log empties its file at 64 KB", function () {
+  var t = rendererTv(4), log = path.join(t.r, "run/dts25/lgroute.log");
+  try {
+    t.pipeline(true);
+    fs.appendFileSync(log, new Array(1200).join("14:46:31.442 ddp: ES buffer, 24576 bytes, f8724e1f00150180\n"));
+    assert.ok(fs.statSync(log).size > 65536);
+    t.settle();
+    assert.strictEqual(t.cmd(), "");
+    // As freopen "w" does it: the same file, emptied.
+    fs.writeFileSync(log, "14:46:32.001 " + CORE + "\n");
+    t.wait("missed the play that emptied the log", "0x64040004 0\n");
+    t.renderer(0);
+    t.pipeline(false);
+    t.wait("old value not put back after the video", "0x64040004 4\n");
+    t.renderer(4);
+    t.pipeline(true);
+    t.route(CORE);
+    t.wait("missed the play after that", "0x64040004 0\n");
+  } finally { t.done(); }
+});
+
 test("init_4.4.sh leaves the PCM renderer alone for DTS-HD, decoding and a safe type", function () {
   var t = rendererTv(4);
   try {

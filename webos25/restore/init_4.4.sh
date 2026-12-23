@@ -219,11 +219,15 @@ hd44_watch_renderer() {
   trap '[ -z "$REN_OLD" ] || sleep 2; hd44_ren_restore; rm -f "$RUN/renderer.pid"' EXIT
   trap 'exit 0' INT TERM HUP
   : >> "$RUN/lgroute.log"
+  SIZE=$(wc -c < "$RUN/lgroute.log")
   exec 3< "$RUN/lgroute.log"
   while read -r line <&3; do :; done   # plays from before this start
   hd44_ren_find   # slow, so not left for the first play
   while [ -f "$HD44_DIR/enabled" ] && [ ! -e "$RUN/stopping" ]; do
     CORE=''
+    # lgroute_log empties the file at 64 KB: read it from the start again.
+    WAS=$SIZE SIZE=$(wc -c < "$RUN/lgroute.log")
+    [ "${SIZE:-0}" -ge "${WAS:-0}" ] || { : >> "$RUN/lgroute.log"; exec 3< "$RUN/lgroute.log"; }
     while read -r line <&3; do
       case "$line" in *" dts: "*"core only") CORE=1 ;; esac
     done
