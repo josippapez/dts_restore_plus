@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=15"
+echo "report_version=16"
 
 echo
 echo "--- loader / ABI ---"
@@ -507,6 +507,27 @@ bounded arc_state
 echo "bypass chains:"
 bypass_chains() { grep -o -E "(rts|srcbin)_[0-9a-f]+_[0-9a-f]+_out0 -> (srcbin|lipsync)_[0-9a-f]+" /proc/aaudio/dot_module_connection 2>/dev/null; }
 bounded bypass_chains
+# LG's lip-sync parts skip or repeat sound to keep it with the picture. In TrueHD or DTS-HD sent
+# as PCM that is a crackle, and no underflow counts it (#113). The one that feeds eARC is at the
+# end of the chains above, and only a count that moves during the play means anything.
+lipsync_counts() {
+  for d in /proc/aaudio/processors/*/lipsync/*; do
+    [ -e "$d/lstatus" ] || continue
+    echo "$1 lipsync_${d##*/}: $(grep -E '^(= inbyte/outbyte|skip|repeat|discontinuity|freerun)' "$d/lstatus" 2>/dev/null | tr -d ' =' | tr '\n' ' ')"
+  done
+  echo "$1 [EARC] $(sed -n '/^\[EARC\]/,/^$/p' /proc/lgtv-driver/audio/sndout 2>/dev/null | grep Underflow)"
+}
+lipsync_state() {
+  set -- /proc/aaudio/processors/*/lipsync/*/prop
+  [ -e "$1" ] || return 0
+  echo "LG's lip-sync, counts read twice 2 s apart:"
+  for f in "$@"; do
+    d=${f%/prop}
+    echo "lipsync_${d##*/}: $(grep -E '^(LipsyncOnOff|lowerbound|upperbound|count_transition|ConstantOffset|clockType|BaseCT|BaseST|dataType|state|drop-output-data)=' "$f" 2>/dev/null | sed 's/=([a-z0-9]*)/=/' | tr '\n' ' ')"
+  done
+  lipsync_counts first; sleep 2; lipsync_counts second
+}
+bounded lipsync_state
 # On a CX or C1 (kernel 4.4) the chains above never match, and the graph leaves out the
 # modules that feed eARC (a CX tester's reports, #86), so only LG's output state is printed.
 output_state() {

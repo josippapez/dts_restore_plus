@@ -200,6 +200,44 @@ test("the full report prints LG's output state on a kernel 4.4 TV only", functio
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
+// TrueHD crackled for whole plays on a C2 while eARC's underflow count stood still (#113). The
+// files have the layout a C5 (33.31.68) printed.
+test("the full report reads LG's lip-sync counts twice, so one that moves during a play shows", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  try {
+    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+    var fn = src.slice(src.indexOf("lipsync_counts() {"), src.indexOf("bounded lipsync_state"));
+    assert.ok(fn.length > 20 && src.indexOf("bounded lipsync_state") !== -1);
+    var run = function () {
+      var res = h.sh(fn.split("/proc/").join(r + "/proc/") + "lipsync_state", {PATH: r + "/bin:" + process.env.PATH});
+      assert.strictEqual(res.status, 0, res.stderr);
+      return res.stdout;
+    };
+    assert.strictEqual(run(), "", "a TV without these files");
+    var dir = path.join(r, "proc/aaudio/processors/dsp2/lipsync");
+    var lstatus = function (bytes, skip, repeat) {
+      return "=== lipsync_04230002(69402626) Info \n= Processing byte         : 1024 \n= inbyte/outbyte          : " + bytes + " \n" +
+        "= upper bound             : 1 \n---------- Media info ----------\nskip: " + skip + " \nrepeat: " + repeat + " \ndiscontinuity: 0 \nfreerun: 0 \n";
+    };
+    h.write(path.join(dir, "status"), "name=lipsync\nimpl_num=35\n");
+    h.write(path.join(dir, "04230002/prop"), "thread-priority=(int)0\ndrop-output-data=(bool)false\nLipsyncOnOff=(int)1\nupperbound=(int)1\n" +
+      "lowerbound=(int)150\nfreerunupperbound=(int)5000\ncount_transition=(int)2\nstate=(int)1\nseamless-mode=(bool)false\n");
+    h.write(path.join(dir, "04230002/lstatus"), lstatus("4096/4096", 7, 0));
+    h.write(path.join(r, "next"), lstatus("9216/8192", 19, 3));
+    h.write(path.join(r, "proc/lgtv-driver/audio/sndout"), "[ARC]\nUnderflow=5\n\n[EARC]\nOpen=1\nUnderflow=62081\n\n[HP]\nUnderflow=491\n");
+    h.exe(path.join(r, "bin/sleep"), 'cp "' + r + '/next" "' + dir + '/04230002/lstatus"');
+    assert.strictEqual(run(), [
+      "LG's lip-sync, counts read twice 2 s apart:",
+      "lipsync_04230002: drop-output-data=false LipsyncOnOff=1 upperbound=1 lowerbound=150 count_transition=2 state=1 ",
+      "first lipsync_04230002: inbyte/outbyte:4096/4096 skip:7 repeat:0 discontinuity:0 freerun:0 ",
+      "first [EARC] Underflow=62081",
+      "second lipsync_04230002: inbyte/outbyte:9216/8192 skip:19 repeat:3 discontinuity:0 freerun:0 ",
+      "second [EARC] Underflow=62081",
+      ""
+    ].join("\n"));
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // Kept by init_4.4.sh on a CX only (#86).
 test("the full report prints earc_route's counters from the plays, and nothing on a TV that keeps none", function () {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
