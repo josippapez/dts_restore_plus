@@ -147,7 +147,7 @@ if [ -n "$REG" ] && [ -f "$REG" ]; then
       # file it finds: a decoder a switch staged after boot was only picked up at the next
       # restart. Without the file it scans, as at boot.
       rm -f "$GST_REGISTRY_1_0"
-      GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /tmp/gst-inspect.log 2>&1
+      GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /dev/null 2>&1
       # FEL is the most optional part: DTS and Profile 7 never depend on it.
       [ -n "$FEL" ] || break
       listed "$GST_REGISTRY_1_0" dovifelparse && listed "$GST_REGISTRY_1_0" dovip7parse && break
