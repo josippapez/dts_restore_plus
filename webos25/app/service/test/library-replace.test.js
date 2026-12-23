@@ -35,7 +35,9 @@ function copies(text) {
 // Destinations that are data, not loaded code: LG's media registry, the settings of an
 // install that moves, configd's file and the generated /etc overrides.
 var DATA = ["$CFG_OVR", "$GC_OVR", "$REG", "$REG_TARGET", "$t", "/run/dts25/$f.env.old",
-  "$W25_HOME/truehd/codec_capability.json", "$W25_HOME/truehd/gstcool.conf"];
+  "$W25_HOME/truehd/codec_capability.json", "$W25_HOME/truehd/gstcool.conf",
+  // The C2's settings on their way into the app's folder, which is emptied first.
+  "$C2_NEWSTATE${p#"];
 
 test("no installer or app script copies a file straight onto a staged library path", function () {
   var s = scripts();

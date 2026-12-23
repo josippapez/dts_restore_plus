@@ -16,7 +16,7 @@ set -u
 APP=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler
 [ -d "$APP" ] || APP=/usr/palm/applications/io.github.josippapez.dtsenabler
 INIT=$APP/payload/4.4/init_4.4.sh
-DIR=/var/lib/webosbrew/dts25/4.4
+DIR=$APP/installed/dts25/4.4; [ -d "$APP/installed/cx" ] || DIR=/var/lib/webosbrew/dts25/4.4
 RUN=/run/dts25
 REN=/proc/aaudio/module/PCMREN_P0/status
 SECONDS_TO_WATCH=${SECONDS_TO_WATCH:-300}

@@ -52,7 +52,8 @@ var PAYLOAD_TESTS   = APP_INSTALL + "/payload/testfiles";        // DTS containe
 // Kernel 4.4 (webOS 6) DTS-HD opt-in, EXPERIMENTAL: dtsdec built for GStreamer 1.16,
 // earc_route-4.4.ko and its loader, and init_4.4.sh. Staged only when the user opts in.
 var PAYLOAD_44      = APP_INSTALL + "/payload/4.4";
-var HD44_DIR          = "/var/lib/webosbrew/dts25/4.4";
+// In $DTS_HOME: the scripts that use these begin with one of the DIRS blocks in cx-constants.js.
+var HD44_DIR          = "$DTS_HOME/dts25/4.4";
 var HD44_INIT_SCRIPT  = HD44_DIR + "/init_4.4.sh";
 /* DTS-HD's Try anyway on LG libraries that are not the analysed builds (init_4.4.sh, TRY). */
 var HD44_TRY_FLAG     = HD44_DIR + "/try-untested-libs";

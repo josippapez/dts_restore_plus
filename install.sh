@@ -220,6 +220,7 @@ rm -f "$PAYLOAD_DIR/disabled"
 
 # --- Install the boot stub (idempotent) ---
 echo "Installing $INIT_STUB"
+rm -f "$INIT_STUB"   # DTS Enabler's hook is a link, and cat would write into the app's file
 cat > "$INIT_STUB" <<EOT
 #!/bin/sh
 exec $PAYLOAD_DIR/init_dts.sh

@@ -240,12 +240,17 @@ echo "DTS_DISABLE_MECHANISM_GUESS=$MECH"
 # What is installed and switched on: issues kept needing a follow-up for these.
 A=$APPBASE/appinfo.json
 echo "app_version=$(sed -n 's/.*"version"[^"]*"\([^"]*\)".*/\1/p' "$A" 2>/dev/null | head -n1)"
+# On webOS 5, 6 and 22 to 24 the app keeps its files in its own folder. A version up to 2.113
+# had them in /var/lib/webosbrew, and they stay there until Apply.
+I=$APPBASE/installed
+ours() { [ -e "$I/$1" ] && echo "$I/$1" || echo "/var/lib/webosbrew/$2"; }
+CX=$(ours cx dtsenabler/cx) C1=$(ours dtsc1 dtsc1) C2=$(ours c2 dtsenabler/c2) HD=$(ours dts25/4.4 dts25/4.4)
 echo "hook_gate_version=$(sed -n 's/^W25_GATE_VERSION=//p' "$D/init_dts25.sh" 2>/dev/null | head -n1)"
 for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
 # The file readers and the FEL plugin: a tester's own build looks like a release otherwise.
-for f in "$H"/demux25/*.so /var/lib/webosbrew/dtsenabler/cx/fel/*.so /var/lib/webosbrew/dts_restore/fel/*.so; do
+for f in "$H"/demux25/*.so "$CX"/fel/*.so /var/lib/webosbrew/dts_restore/fel/*.so; do
   [ -f "$f" ] && { d=${f%/*}; echo "${d##*/}/${f##*/}.md5=$(hash_of md5 "$f")"; }
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
@@ -260,7 +265,7 @@ echo "fel_live=$([ -e /run/dts25/fel ] && echo yes || echo no)"
 # with. The driver's lite model decides how many picture buffers that decoder adds, and
 # fel_buffers is what the plugin was told.
 if [ "$GST_MM" = 1.16 ]; then
-  [ -e /var/lib/webosbrew/dtsc1/dv-fel ] && echo "optin_c1_dv-fel=on" || echo "optin_c1_dv-fel=off"
+  [ -e "$C1/dv-fel" ] && echo "optin_c1_dv-fel=on" || echo "optin_c1_dv-fel=off"
   echo "p7_live=$([ -e /run/dts25/p7-dv ] && echo yes || echo no)"
   echo "fel_buffers=$(cat /run/dts25/fel 2>/dev/null || echo absent)"
   echo "vdec_lite_model=$(cat /sys/module/fwload_vdec/parameters/vdec_lite_model 2>/dev/null || echo unreadable)"
@@ -286,9 +291,9 @@ video_log() {
 echo "Video decoder log (last plays):"
 bounded video_log
 for f in truehd multich; do
-  [ -e "/var/lib/webosbrew/dtsenabler/c2/$f.on" ] && echo "optin_c2_$f=on" || echo "optin_c2_$f=off"
+  [ -e "$C2/$f.on" ] && echo "optin_c2_$f=on" || echo "optin_c2_$f=off"
 done
-echo "C2 decoders: $(ls /var/lib/webosbrew/dtsenabler/c2/decoders 2>/dev/null | tr '\n' ' ')"
+echo "C2 decoders: $(ls "$C2/decoders" 2>/dev/null | tr '\n' ' ')"
 echo "C2 5.1 log:"
 tail -n 40 /run/dtsc2/51.log 2>/dev/null
 sound_output() {
@@ -377,8 +382,7 @@ echo "C2_GATE_FAIL=$C2_GATE_FAIL"
 
 echo
 echo "--- app log (if the app has run) ---"
-L=$APPBASE/installed/log/dtsenabler.log
-[ -f "$L" ] || L=/var/lib/webosbrew/dtsenabler/dtsenabler.log
+L=$(ours log/dtsenabler.log dtsenabler/dtsenabler.log)
 if [ -f "$L" ]; then
   # Status entries are long, so a plain tail pushed Enable's outcome out of the
   # report (#18). Show what each button press did, then the latest status.
@@ -449,12 +453,13 @@ dmesg 2>/dev/null | grep -a -E "earc_route|Key was rejected|Unknown symbol|modul
 echo "kernel audio symbols: $(grep -E "_earc|earc_|bm_connect_block|aud_clock_update_output|output_set_earc_on|renderer_get_pcm_bypass|_cb_output_status|aud_hal_dts_supported" /proc/kallsyms 2>/dev/null | awk '{ print $3 }' | sort -u | head -n 60 | tr '\n' ' ')"
 
 # webOS 6 (C1/G1) DTS-HD keeps its own log and files.
-if [ -d "$D/4.4" ] || [ -f /var/lib/webosbrew/dtsenabler/hd-4.4.log ]; then
+L=$(ours log/hd-4.4.log dtsenabler/hd-4.4.log)
+if [ -d "$HD" ] || [ -f "$L" ]; then
   echo
   echo "--- webOS 6 DTS-HD ---"
-  echo "files: $(ls "$D/4.4" 2>/dev/null | tr '\n' ' ')"
-  [ -e "$D/4.4/try-untested-libs" ] && echo "optin_try-untested-libs=on" || echo "optin_try-untested-libs=off"
-  tail -n 40 /var/lib/webosbrew/dtsenabler/hd-4.4.log 2>/dev/null
+  echo "files: $(ls "$HD" 2>/dev/null | tr '\n' ' ')"
+  [ -e "$HD/try-untested-libs" ] && echo "optin_try-untested-libs=on" || echo "optin_try-untested-libs=off"
+  tail -n 40 "$L" 2>/dev/null
 fi
 
 # What LG's side did with the route. Every receiver report so far needed a

@@ -12,12 +12,12 @@ var APP_LOG = "$APPBASE/installed/log/dtsenabler.log";
 
 function run(script, dir) {
   return h.sh(script.split("/run/dts25").join(dir + "/run")
-    .split("/var/lib/webosbrew").join(dir + "/var"), {APPBASE: dir + "/app"});
+    .split("/var/lib/webosbrew").join(dir + "/var").split("/media/developer").join(dir + "/media/developer"), {APPBASE: dir + "/" + h.APP_DIR});
 }
 
 test("the report reads the route log first on webOS 25, else the app log", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-"));
-  h.write(path.join(dir, "app/installed/log/dtsenabler.log"), "a1\na2\na3\na4\na5\n");
+  h.write(path.join(dir, h.INSTALLED, "log/dtsenabler.log"), "a1\na2\na3\na4\na5\n");
   var w25 = h.service.reportSteps("webos25-armel-gst124");
   var r = run(w25, dir);
   assert.match(r.stdout, /^KERNEL=\S+\nLOG=a2\nLOG=a3\nLOG=a4\nLOG=a5\n$/);
@@ -30,11 +30,11 @@ test("the report reads the route log first on webOS 25, else the app log", funct
 
 test("on a C1 the DTS-HD log is read only while DTS-HD is on", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-"));
-  h.write(path.join(dir, "app/installed/log/dtsenabler.log"), "app\n");
-  h.write(path.join(dir, "var/dtsenabler/hd-4.4.log"), "hd\n");
+  h.write(path.join(dir, h.INSTALLED, "log/dtsenabler.log"), "app\n");
+  h.write(path.join(dir, h.INSTALLED, "log/hd-4.4.log"), "hd\n");
   var c1 = h.service.reportSteps("webos6-armel-gst116");
   assert.match(run(c1, dir).stdout, /LOG=app\n$/);
-  h.write(path.join(dir, "var/dts25/4.4/enabled"), "");
+  h.write(path.join(dir, h.INSTALLED, "dts25/4.4/enabled"), "");
   assert.match(run(c1, dir).stdout, /LOG=hd\n$/);
 });
 
@@ -143,11 +143,11 @@ test("the full report lists the Try anyway markers for an untested LG sink and u
   var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
   var from = src.indexOf("for f in passthrough passthrough-hd");
   var loop = src.slice(from, src.indexOf("\ndone\n", from) + 6);
-  var c1 = src.split("\n").filter(function (l) { return l.indexOf('"$D/4.4/try-untested-libs"') !== -1; });
+  var c1 = src.split("\n").filter(function (l) { return l.indexOf('"$HD/try-untested-libs"') !== -1; });
   assert.ok(from !== -1 && c1.length === 1);
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-try-"));
   try {
-    var script = ['D="' + dir + '"', loop, c1[0]].join("\n");
+    var script = ['D="' + dir + '"; HD=$D/4.4', loop, c1[0]].join("\n");
     var r = h.sh(script);
     assert.match(r.stdout, /^optin_try-untested-sink=off$/m);
     assert.match(r.stdout, /^optin_try-untested-libs=off$/m);
@@ -159,7 +159,7 @@ test("the full report lists the Try anyway markers for an untested LG sink and u
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
   // The same files the app writes.
   assert.ok(h.service.w25PassthroughSteps(true, true, false, true).includes(': > "$W25_HOME/dts25/try-untested-sink"'));
-  assert.ok(h.service.hd44Steps(true, true).includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
+  assert.ok(h.service.hd44Steps(true, true).includes(': > "$DTS_HOME/dts25/4.4/try-untested-libs"'));
 });
 
 // The count came from ps w, which a CX's procps ps answers with its own terminal's processes
@@ -293,14 +293,14 @@ test("the full report says for a C1 whether Full Dolby Vision is on, and why not
     h.exe(path.join(r, "bin/sha256sum"), 'echo "25564df1  $1"');
     h.exe(path.join(r, "bin/md5sum"), 'echo "0a1b  $1"');
     var run = function (mm) {
-      var res = h.sh("set -u; H=" + r + "/none; GST_MM=" + mm + "\n" + script, {PATH: r + "/bin:" + process.env.PATH});
+      var res = h.sh("set -u; H=" + r + "/none; GST_MM=" + mm + "; I=" + r + "/installed\n" + src.slice(src.indexOf("ours() {"), src.indexOf("\necho \"hook_gate_version")).replace(/ \/var|"\/var/g, function (s) { return s[0] + r + "/var"; }) + "\n" + script, {PATH: r + "/bin:" + process.env.PATH});
       assert.strictEqual(res.status, 0, res.stderr);
       return res.stdout;
     };
     assert.strictEqual(run("1.14"), "", "a CX");
     assert.match(run("1.16"), /^optin_c1_dv-fel=off\np7_live=no\nfel_buffers=absent\nvdec_lite_model=unreadable\nvdec_bin_sha256=25564df1$/m);
-    h.write(path.join(r, "var/lib/webosbrew/dtsc1/dv-fel"), "");
-    h.write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/fel/libgstdovifel.so"), "fel");
+    h.write(path.join(r, "installed/dtsc1/dv-fel"), "");
+    h.write(path.join(r, "installed/cx/fel/libgstdovifel.so"), "fel");
     h.write(path.join(r, "run/dts25/p7-dv"), "");
     h.write(path.join(r, "run/dts25/fel"), "4\n");
     h.write(path.join(r, "sys/module/fwload_vdec/parameters/vdec_lite_model"), "N\n");

@@ -26,11 +26,11 @@ stock files on a CX with firmware 04.64.00.
 
 The profiles share only these immutable package files:
 
-* CX and webOS 6 copy them under /var/lib/webosbrew/dtsenabler/cx/gst/, use the
-  inherited /var/lib/webosbrew/init.d/restore_dts hook, refresh the registry, and
-  raise avdec_dca from 0 to 290.
-* C2 uses dedicated /var/lib/webosbrew/dtsenabler/c2 state and the authenticated
-  regular hook /var/lib/webosbrew/init.d/restore_dts_c2. It is offered only for
+* CX and webOS 6 copy them to installed/cx/gst/ in the app's folder, use the
+  inherited /var/lib/webosbrew/init.d/restore_dts hook (a link to installed/cx/init_dts.sh),
+  refresh the registry, and raise avdec_dca from 0 to 290.
+* C2 keeps its own state in installed/c2, and its hook
+  /var/lib/webosbrew/init.d/restore_dts_c2 is a link into it. It is offered only for
   the exact firmware and stock SHA-256 sets described in ../../README.md, which
   also lists the tested TVs. It always needs the two-step opt-in.
 

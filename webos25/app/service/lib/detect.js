@@ -22,7 +22,12 @@ var W25_DEST = require("./constants").W25_DEST;
 var W25_DMX_DEST = require("./constants").W25_DMX_DEST;
 var W25_THD_DEST = require("./constants").W25_THD_DEST;
 var W25_THD_LIBS = require("./constants").W25_THD_LIBS;
-var C2_BASELINE = require("./cx-constants").C2_BASELINE;
+var C2_HOOK = require("./cx-constants").C2_HOOK;
+var C2_OLD_STATE = require("./cx-constants").C2_OLD_STATE;
+var CX_DIRS = require("./cx-constants").CX_DIRS;
+var CX_HOOK = require("./cx-constants").CX_HOOK;
+var CX_OPTED_IN = require("./cx-constants").CX_OPTED_IN;
+var OLD_CX = require("./cx-constants").OLD_CX;
 var C2_EXPECTED_SETS = require("./cx-constants").C2_EXPECTED_SETS;
 var c2IsNativeLibav = require("./cx-constants").c2IsNativeLibav;
 var c2MatchSet = require("./cx-constants").c2MatchSet;
@@ -228,7 +233,13 @@ var DETECT_PROBE = [
   'esac',
   'echo "PROFILE=$PROFILE"',
   ''
-].concat(c2InspectorLines(c2Config()), [
+].concat([
+  '# --- webOS 5, 6 and 22-24: opted in, and files still where 2.113 and older kept them ---',
+  CX_DIRS,
+  // The versions that wrote that boot script turned DTS on without asking.
+  'echo "CX_OPTED_IN=$({ [ -f "' + CX_OPTED_IN + '" ] || [ -f ' + OLD_CX + '/init_dts.sh ]; } && echo 1 || echo 0)"',
+  'echo "OLD_FOLDERS=$({ { [ -e ' + CX_HOOK + ' ] && [ -d ' + OLD_CX + ' ]; } || { [ -f ' + C2_HOOK + ' ] && [ ! -L ' + C2_HOOK + ' ] && [ -d ' + C2_OLD_STATE + ' ]; }; } && echo 1 || echo 0)"'
+], c2InspectorLines(c2Config()), [
   '# --- C2 compatibility/ownership measurements (read-only, fail closed) ---',
   'c2_sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" 2>/dev/null | awk "{print \\$1}"; elif command -v busybox >/dev/null 2>&1; then busybox sha256sum "$1" 2>/dev/null | awk "{print \\$1}"; fi; }',
   'C2_HASH_TOOL=0; command -v sha256sum >/dev/null 2>&1 && C2_HASH_TOOL=1; [ "$C2_HASH_TOOL" = 1 ] || { command -v busybox >/dev/null 2>&1 && busybox sha256sum /dev/null >/dev/null 2>&1 && C2_HASH_TOOL=1; }',
@@ -237,7 +248,7 @@ var DETECT_PROBE = [
   'C2_OWNED=0; [ -f "$C2_OWNER" ] && C2_OWNED=1; C2_BASELINE_VALID=0; c2_baseline_complete && C2_BASELINE_VALID=1; C2_RECOVERY_PRESENT=0; [ -f "$C2_RECOVERY" ] && C2_RECOVERY_PRESENT=1; C2_INSPECT_OK=1; c2_inspect || C2_INSPECT_OK=0',
   'echo "C2_OWNED=$C2_OWNED"; echo "C2_BASELINE_VALID=$C2_BASELINE_VALID"; echo "C2_RECOVERY_PRESENT=$C2_RECOVERY_PRESENT"; echo "C2_INSPECT_OK=$C2_INSPECT_OK"; echo "C2_INIT_KIND=$C2_INIT_KIND"; echo "C2_HOOK_KIND=$C2_HOOK_KIND"',
   'echo "C2_MOUNT_LIBAV=$C2_MOUNT_LIBAV"; echo "C2_MOUNT_ISO=$C2_MOUNT_ISO"; echo "C2_MOUNT_MKV=$C2_MOUNT_MKV"; echo "C2_MOUNT_ISO18=$C2_MOUNT_ISO18"; echo "C2_MOUNT_TS=$C2_MOUNT_TS"; echo "C2_MOUNT_CONFIG=$C2_MOUNT_CONFIG"; echo "C2_MOUNT_REGISTRY=$C2_MOUNT_REGISTRY"; echo "C2_INSPECT_REASON=$C2_INSPECT_REASON"; echo "C2_MOUNT_DEBUG=$C2_MOUNT_DEBUG"',
-  'c2_fp_probe() { sed -n "s/^$1=//p" "' + C2_BASELINE + '" 2>/dev/null | head -n1; }',
+  'c2_fp_probe() { sed -n "s/^$1=//p" "$C2_BASELINE" 2>/dev/null | head -n1; }',
   'for k in hardware_id product_id board_type firmware webos gstreamer libgstlibav libgstisomp4 libgstmatroska gstcool; do v=$(c2_fp_probe "$k"); key=$(printf "%s" "$k" | tr "[:lower:]" "[:upper:]"); echo "C2_FP_${key}=$v"; done',
   'C2_FOREIGN=0; [ "$C2_INSPECT_OK" = 1 ] || C2_FOREIGN=1; if [ "$C2_OWNED" = 0 ]; then { [ ! -e "$C2_LEGACYHOOK" ] && [ ! -L "$C2_LEGACYHOOK" ] && [ "$C2_HOOK_KIND" = absent ]; } || C2_FOREIGN=1; c2_any_mount && C2_FOREIGN=1; fi; echo "C2_FOREIGN=$C2_FOREIGN"'
 ]).concat(W25_COMPAT_SH, [
@@ -435,11 +446,15 @@ function addCompatFields(res, c) {
  * this app is reported as `hookNewer`, never as stale, because the remedy there is
  * to update the app -- advising Enable would downgrade the gate.
  *
- * Returns null for profiles without this mechanism (CX), so the caller omits the
- * fields entirely, the same way it does for the compatibility verdict.
+ * The other profiles have no gate version in their boot script. Theirs is only old while it is
+ * still the one 2.113 or older left under /var/lib/webosbrew; else this returns null, and the
+ * caller omits the fields.
  */
 function hookStaleness(profile, kv, expectedMd5) {
-  if (profile !== PROFILE_W25) return null;
+  if (profile !== PROFILE_W25) {
+    return kv.OLD_FOLDERS !== "1" ? null : { hookStale: true, hookNewer: false,
+      hookStaleReason: "The app's files are still in the folder an older version used. Press Apply to move them into the app." };
+  }
   var appVer = kv.APP_GATE_VERSION || "";
   var hookVer = kv.HOOK_GATE_VERSION || "";
   var out = {

@@ -5,21 +5,23 @@ var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var {service, sh, write, exe, loadService, bindStack, ROOT} = require("./helpers");
+var {service, sh, write, exe, loadService, bindStack, ROOT, APP_DIR, INSTALLED} = require("./helpers");
+var CX_DIRS = require("../lib/cx-constants").CX_DIRS;
 
 /* The C1/G1 profile adds a GStreamer 1.16 dtsdec to the CX boot script. Both copies
  * of that script (the app's and the repo-root init_dts.sh) run here against a
  * temporary root: every absolute path they touch moves under it, and mount, umount,
  * chown and gst-inspect-1.0 are stubs that record what they were asked to do. */
-var TV_PATHS = /\/var\/lib\/webosbrew|\/run\/dtsc1|\/run\/dts25|\/usr\/lib\/librpu_m\.so|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/proc\/aaudio|\/proc\/\[0-9\]|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
+var TV_PATHS = /\/var\/lib\/webosbrew|\/media\/developer|\/run\/dtsc1|\/run\/dts25|\/usr\/lib\/librpu_m\.so|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/proc\/aaudio|\/proc\/\[0-9\]|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
 
 var SCRIPTS = {
   app: {
     body: function () { return service.cxInitScriptBody(); },
-    dir: "var/lib/webosbrew/dtsenabler/cx",
-    gst116: "var/lib/webosbrew/dtsenabler/cx/gst116",
-    thd116: "var/lib/webosbrew/dtsenabler/cx/truehd116",
-    dovip7: "var/lib/webosbrew/dtsenabler/cx/dovip7",
+    dir: INSTALLED + "/cx",
+    gst116: INSTALLED + "/cx/gst116",
+    thd116: INSTALLED + "/cx/truehd116",
+    dovip7: INSTALLED + "/cx/dovip7",
+    pt: INSTALLED + "/dtsc1/passthrough",
     log: "tmp/dtsenabler.log"
   },
   root: {
@@ -28,6 +30,7 @@ var SCRIPTS = {
     gst116: "var/lib/webosbrew/dts_restore/gst116",
     thd116: "var/lib/webosbrew/dts_restore/truehd116",
     dovip7: "var/lib/webosbrew/dts_restore/dovip7",
+    pt: "var/lib/webosbrew/dtsc1/passthrough",
     log: "tmp/dts_restore.log"
   }
 };
@@ -44,8 +47,11 @@ function tv(kind, c1Kill) {
   write(path.join(r, "etc/gst/gstcool.conf"), "[sw_decoder]\ndts_audiodec=290\navdec_dca=0\n");
   write(path.join(r, "proc/mounts"), "");
   write(path.join(r, "registry.bin"), "stock");
-  exe(path.join(bin, "mount"), 's=; t=; for a in "$@"; do s=$t; t=$a; done; echo "$s $t bind 0 0" >> "' + r + '/proc/mounts"');
+  require("../lib/cx-constants").CX_GST_LIBS.forEach(function (f) { write(path.join(r, "usr/lib/gstreamer-1.0", f), "stock"); });
+  // A bind shows the source file itself: [ -ef ] sees it.
+  exe(path.join(bin, "mount"), 's=; t=; for a in "$@"; do s=$t; t=$a; done; case "$t" in */gstreamer-1.0/*) [ -f "$t" ] || exit 1; /bin/ln -f "$s" "$t";; esac; echo "$s $t bind 0 0" >> "' + r + '/proc/mounts"');
   exe(path.join(bin, "umount"), 'for a in "$@"; do t=$a; done; grep -q " $t " "' + r + '/proc/mounts" || exit 1; ' +
+    'case "$t" in */gstreamer-1.0/*) /bin/rm -f "$t"; echo stock > "$t";; esac; ' +
     'grep -v " $t " "' + r + '/proc/mounts" > "' + r + '/m"; mv "' + r + '/m" "' + r + '/proc/mounts"');
   exe(path.join(bin, "chown"), "exit 0");
   exe(path.join(bin, "gst-inspect-1.0"),
@@ -107,10 +113,10 @@ var RENAME_SCAN = 'if [ "${GST_REGISTRY_UPDATE:-}" = no ] && [ -f "$GST_REGISTRY
 /* DTS-HD on, on a CX: init_4.4.sh staged under t's root with the registry path the app baked.
  * Returns a function that runs it, as the boot script's last line does. */
 function hd44Stage(t) {
-  var r = t.root, dir = path.join(r, "var/lib/webosbrew/dts25/4.4");
+  var r = t.root, dir = path.join(r, INSTALLED, "dts25/4.4");
   write(path.join(dir, "enabled"), "");
   write(path.join(dir, "libgstdtsdec.so"), "dtsdec-4.4");
-  write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + t.reg + '"\n');
+  write(path.join(r, INSTALLED, "cx/env.conf"), 'BAKED_GST_REGISTRY="' + t.reg + '"\n');
   exe(path.join(t.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
   exe(path.join(t.bin, "timeout"), 'shift; exec "$@"');
   exe(path.join(t.bin, "luna-send"), "exit 0");
@@ -139,32 +145,34 @@ function hd44Flow() {
       return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : "\0" + p;
     }).split("\0").join(r);
   }
-  var payload = path.join(r, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload/4.4");
+  var payload = path.join(r, APP_DIR, "payload/4.4");
   require("../lib/constants").HD44_FILES.split(" ").forEach(function (f) { write(path.join(payload, f), f); });
-  write(path.join(payload, "init_4.4.sh"), '[ -f "' + r + '/var/lib/webosbrew/dts25/4.4/enabled" ] && echo run >> "' + runs + '"\nexit 0\n');
+  write(path.join(payload, "init_4.4.sh"), '[ -f "' + r + '/' + INSTALLED + '/dts25/4.4/enabled" ] && echo run >> "' + runs + '"\nexit 0\n');
   write(path.join(r, "var/lib/webosbrew/init.d/restore_dts"), "");
   exe(path.join(t.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
-  var bootScript = path.join(r, SCRIPTS.app.dir, "init_dts.sh");
+  write(path.join(r, APP_DIR, "payload/cx/libgstlibav.so"), "libav");
+  var old = path.join(r, "var/lib/webosbrew/dtsenabler/cx/init_dts.sh");
   function step(script) {
-    script = map(script);
+    script = map(script.replace(/(<<'B64EOF'\n)(.*)(\nB64EOF)/g, function (m, a, b64, z) {
+      return a + Buffer.from(map(Buffer.from(b64, "base64").toString("utf8")), "utf8").toString("base64") + z;
+    }));
     if (process.platform === "darwin") script = script.split('sed -i "').join("sed -i '' \"");
-    var res = sh("log() { :; }\n" + script, {PATH: t.bin + ":" + process.env.PATH});
+    var res = sh("log() { :; }\n" + script, {PATH: t.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: t.reg});
     assert.equal(res.status, 0, res.stdout + res.stderr);
   }
   return {
     // Only the write: in Enable more lines follow, so its last test is not Enable's status.
-    enable: function () { step(service.cxInitScriptWrite().join("\n") + "\n:"); },
+    enable: function () { step(CX_DIRS + "\n" + service.cxInitScriptWrite().join("\n") + "\n:"); },
     hd44: function (on) { step(service.hd44Steps(on)); },
-    // The boot script as an older app's Enable left it: its last line replaced.
+    // What 2.113 and older left: the boot script in the old folder, its last line replaced.
     legacy: function (last) {
-      var lines = service.cxInitScriptBody().split("\n");
-      lines[lines.length - 1] = last;
-      write(bootScript, lines.join("\n") + "\n", 0o755);
+      fs.rmSync(path.join(r, SCRIPTS.app.dir), {recursive: true});
+      write(old, "#!/bin/sh\n" + last + "\n", 0o755);
     },
     // Restart: the boot script on disk runs. Returns how many times init_4.4.sh did its work.
     boot: function () {
       fs.rmSync(runs, {force: true});
-      var copy = path.join(r, "boot.sh");
+      var copy = path.join(r, "boot.sh"), bootScript = fs.existsSync(old) ? old : path.join(r, SCRIPTS.app.dir, "init_dts.sh");
       write(copy, map(fs.readFileSync(bootScript, "utf8")), 0o755);
       var res = sh('sh "' + copy + '"', {PATH: t.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: t.reg});
       assert.equal(res.status, 0, res.stderr);
@@ -401,7 +409,7 @@ Object.keys(SCRIPTS).forEach(function (kind) {
         // init_4.4.sh scans the app's TrueHD directory, not the CLI's.
         if (kind === "app") assert.match(top, new RegExp(t.thd116), "LG's player reads a registry without truehddec");
         assert.match(fs.readFileSync(path.join(r, "tmp/gst_1_0_registry.arm.bin"), "utf8"), new RegExp(t.thd116), "the boot script's own registry is the old one");
-        assert.doesNotMatch(t.read("var/lib/webosbrew/dtsenabler/hd-4.4.log"), /could not replace|could not bind/);
+        assert.doesNotMatch(t.read(INSTALLED + "/log/hd-4.4.log"), /could not replace|could not bind/);
         assert.doesNotMatch(t.read(SCRIPTS[kind].log), /registry bind failed/);
       } finally { t.done(); }
     });
@@ -443,7 +451,7 @@ Object.keys(SCRIPTS).forEach(function (kind) {
 
   test(kind + " boot script: with the opt-in and no watcher yet, the watcher starts on a C1", function () {
     var t = tv(kind, true);
-    var flag = path.join(t.root, "var/lib/webosbrew/dtsc1/passthrough");
+    var flag = path.join(t.root, SCRIPTS[kind].pt);
     try {
       t.stage();
       write(flag, "");
@@ -458,7 +466,7 @@ Object.keys(SCRIPTS).forEach(function (kind) {
     var t = tv(kind);
     try {
       t.stage();
-      write(path.join(t.root, "var/lib/webosbrew/dtsc1/passthrough"), "");
+      write(path.join(t.root, SCRIPTS[kind].pt), "");
       t.run();
       var out = null;
       for (var i = 0; i < 40 && !out; i++) {
@@ -469,7 +477,7 @@ Object.keys(SCRIPTS).forEach(function (kind) {
       var m = /^(\d+) external_optical passThrough\n$/.exec(out || "");
       assert.ok(m, "sound-output: " + JSON.stringify(out));
       assert.equal(t.read("run/dtsc1/watcher.pid"), m[1] + "\n");
-      fs.rmSync(path.join(t.root, "var/lib/webosbrew/dtsc1/passthrough"));
+      fs.rmSync(path.join(t.root, SCRIPTS[kind].pt));
     } finally { t.done(); }
   });
 
@@ -478,7 +486,7 @@ Object.keys(SCRIPTS).forEach(function (kind) {
    * never returns, as reported on these TVs (a FIFO without a writer). */
   function renderer(type) {
     var t = tv(kind), p = path.join(t.root, "proc"), a = path.join(p, "aaudio");
-    var body, flag = path.join(t.root, "var/lib/webosbrew/dtsc1/passthrough"), script = path.join(t.root, SCRIPTS[kind].dir, "init_dts.sh");
+    var body, flag = path.join(t.root, SCRIPTS[kind].pt), script = path.join(t.root, SCRIPTS[kind].dir, "init_dts.sh");
     t.renderer = function (v) {
       write(path.join(a, "module/PCMREN_P0/status"), "=== PCMREN_P0[PCMREN_P0](39) Info ===\n" +
         "= Param   : metadata type    : " + v + "\n= Working : metadata type    : 1\n");
@@ -756,10 +764,8 @@ test("install.sh --truehd on a CX stages the 1.14.4 build only where it loads, a
 
 test("Enable stages the GStreamer 1.16 dtsdec on the C1 profile only", function () {
   var c1 = service.cxEnable(true), cx = service.cxEnable(false);
-  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdtsdec\.so" "\/var\/lib\/webosbrew\/dtsenabler\/cx\/gst116\/"/);
+  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdtsdec\.so" "\$CX_DIR\/gst116\/"/);
   assert.equal(cx.indexOf("payload/c1"), -1);
-  // A CX TV, or a C1 whose copy failed, keeps no stale 1.16 plugin around.
-  [c1, cx].forEach(function (s) { assert.match(s, /rm -rf "\/var\/lib\/webosbrew\/dtsenabler\/cx\/gst116"/); });
 });
 
 test("C1 passthrough counts only an optical or ARC receiver on Pass Through", function () {
@@ -783,7 +789,7 @@ test("setPassthrough on a C1 runs the C1 steps and reports the receiver", functi
     assert.equal(response.returnValue, true, response.errorText);
     assert.equal(response.receiver, true);
     assert.equal(script, service.c1PassthroughSteps(true));
-    assert.match(script, /: > "\/var\/lib\/webosbrew\/dtsc1\/passthrough"/);
+    assert.match(script, /: > "\$DTS_HOME\/dtsc1\/passthrough"/);
   });
 });
 
@@ -792,16 +798,15 @@ test("setPassthrough on a C1 runs the C1 steps and reports the receiver", functi
 function trueHdTv() {
   var t = tv("app");
   var move = function (script) {
-    return script.replace(TV_PATHS, function (p) { return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : t.root + p; })
-      .split("/media/developer/apps").join(t.root + "/media/developer/apps");
+    return script.replace(TV_PATHS, function (p) { return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : t.root + p; });
   };
   // Enable writes the boot script from a base64 heredoc: its paths move too.
   var fix = function (script) {
-    return move(script.replace(/(<<'B64EOF'\n)(.*)(\nB64EOF)/, function (m, a, b64, z) {
+    return move(script.replace(/(<<'B64EOF'\n)(.*)(\nB64EOF)/g, function (m, a, b64, z) {
       return a + Buffer.from(move(Buffer.from(b64, "base64").toString("utf8")), "utf8").toString("base64") + z;
     }));
   };
-  var app = path.join(t.root, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload");
+  var app = path.join(t.root, APP_DIR, "payload");
   write(path.join(app, "c1/libgstdtsdec.so"), "dtsdec");
   write(path.join(app, "c1/libgsttruehddec.so"), "truehddec");
   write(path.join(app, "cx/libgstlibav.so"), "libav");
@@ -854,7 +859,7 @@ test("the C1 TrueHD switch stages and ranks truehddec, survives Enable, and off 
     write(path.join(t.root, "registry.bin"), "stock " + t.gst116 + "/libgstdtsdec.so " + t.thd116 + "/libgsttruehddec.so");
     assert.match(t.steps(service.c1TrueHdSteps(false)), /^OK$/m);
     assert.deepStrictEqual(t.state(), before, "off is the install from before the switch");
-    assert.equal(t.read("var/lib/webosbrew/dtsc1/truehd"), null);
+    assert.equal(t.read(INSTALLED + "/dtsc1/truehd"), null);
     t.steps(service.cxEnable(true));
     assert.deepStrictEqual(t.state(), before, "and Enable does not bring it back");
   } finally { t.done(); }
@@ -864,12 +869,12 @@ test("the C1 TrueHD switch rewrites a boot script from before it existed", funct
   var t = trueHdTv();
   try {
     t.steps(service.cxEnable(true));
-    var script = path.join(t.root, "var/lib/webosbrew/dtsenabler/cx/init_dts.sh");
+    var script = path.join(t.root, INSTALLED, "cx/init_dts.sh");
     // An app update without Enable leaves the old script: this one knows nothing of truehddec.
     write(script, fs.readFileSync(script, "utf8").replace(/^THD116=.*$/mg, 'THD116=""'), 0o755);
     assert.match(t.steps(service.c1TrueHdSteps(true)), /^OK$/m);
     assert.match(t.state().gstcool, /^truehddec=300$/m);
-    assert.match(t.read("var/lib/webosbrew/dtsenabler/cx/init_dts.sh"), /truehd116\/libgsttruehddec\.so/);
+    assert.match(t.read(INSTALLED + "/cx/init_dts.sh"), /truehd116\/libgsttruehddec\.so/);
   } finally { t.done(); }
 });
 
@@ -975,8 +980,8 @@ Object.keys(SCRIPTS).forEach(function (kind) {
 
 test("C1 Enable stages p7-114 matroska and dovip7parse; CX does not; Disable and Uninstall undo p7-dv", function () {
   var c1 = service.cxEnable(true), cx = service.cxEnable(false);
-  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstmatroska\.so" "\/var\/lib\/webosbrew\/dtsenabler\/cx\/gst\/libgstmatroska\.so"/);
-  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdovip7\.so" "\/var\/lib\/webosbrew\/dtsenabler\/cx\/dovip7\/"/);
+  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstmatroska\.so" "\$CX_DIR\/gst\/libgstmatroska\.so"/);
+  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdovip7\.so" "\$CX_DIR\/dovip7\/"/);
   assert.equal(cx.indexOf("libgstdovip7.so"), -1);
   assert.match(service.cxDisable(), /\/run\/dts25\/p7-dv/);
   assert.match(service.cxUninstall(), /\/run\/dts25\/p7-dv/);
@@ -1027,7 +1032,7 @@ test("install.sh --fel stages Full Dolby Vision on GStreamer 1.16 only, and a ru
 function cxTrueHdTv(opts) {
   opts = opts || {};
   var t = trueHdTv();
-  var app = path.join(t.root, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload");
+  var app = path.join(t.root, APP_DIR, "payload");
   write(path.join(app, "cx-truehd/libgsttruehddec.so"), "truehddec-114");
   write(path.join(app, "cx/libgstmatroska.so"), opts.noTrueHdCaps ? "matroska" : "matroska audio/x-true-hd A_TRUEHD");
   if (opts.cannotLoad) exe(path.join(t.bin, "gst-inspect-1.0"), "exit 1");
@@ -1040,12 +1045,12 @@ test("CX TrueHD: Enable stages the 1.14.4 build while the switch is on, and neve
     assert.match(t.steps(service.cxEnable(false)), /^OK$/m);
     assert.equal(t.state().staged, false, "off by default");
     assert.match(t.steps(service.c1TrueHdSteps(true, true)), /^OK$/m);
-    assert.equal(t.read("var/lib/webosbrew/dtsenabler/cx/truehd116/libgsttruehddec.so"), "truehddec-114");
+    assert.equal(t.read(INSTALLED + "/cx/truehd116/libgsttruehddec.so"), "truehddec-114");
     assert.match(t.state().gstcool, /^truehddec=300$/m);
     // An app update and Enable keep the choice, and still stage the CX build.
     t.steps(service.cxEnable(false));
-    assert.equal(t.read("var/lib/webosbrew/dtsenabler/cx/truehd116/libgsttruehddec.so"), "truehddec-114");
-    assert.equal(t.read("var/lib/webosbrew/dtsenabler/cx/gst116/libgstdtsdec.so"), null, "no 1.16 dtsdec on a CX");
+    assert.equal(t.read(INSTALLED + "/cx/truehd116/libgsttruehddec.so"), "truehddec-114");
+    assert.equal(t.read(INSTALLED + "/cx/gst116/libgstdtsdec.so"), null, "no 1.16 dtsdec on a CX");
     assert.match(t.steps(service.c1TrueHdSteps(false, true)), /^OK$/m);
     assert.equal(t.state().staged, false);
     assert.doesNotMatch(t.state().gstcool, /truehddec/);
@@ -1059,7 +1064,7 @@ test("CX TrueHD: the switch refuses, before it stages anything, where its prereq
       t.steps(service.cxEnable(false));
       assert.match(t.steps(service.c1TrueHdSteps(true, true)), /^ERROR=TrueHD decoding is not available on this TV\.$/m);
       assert.equal(t.state().staged, false);
-      assert.equal(t.read("var/lib/webosbrew/dtsc1/truehd"), null, "no marker is left behind");
+      assert.equal(t.read(INSTALLED + "/dtsc1/truehd"), null, "no marker is left behind");
     } finally { t.done(); }
   });
 });

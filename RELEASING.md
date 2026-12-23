@@ -167,6 +167,11 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   has run it yet, so its first run has to include several switches in both directions, and one between
   two DTS-HD tracks.
 
+**Rebuilt on 2026-12-23 for a new settings path, not run on a TV yet:** `4.4-out/libgstdtsdec.so`,
+`gst116-out/libgstdtsdec.so`, `fel-114-out/libgstdovifel.so` and both files in `gst118-out/`. They
+read their settings under `/run/dts25/home` instead of `/var/lib/webosbrew`. The disassembly has the
+same instructions as before, with only addresses changed, and the QEMU tests pass.
+
 The C1's and the CX's builds share one ABI, so `init_4.4.sh` deletes the other kernel's build
 before the loader runs.
 

@@ -6,9 +6,14 @@ var fs = require("node:fs");
 var path = require("node:path");
 var spawnSync = require("node:child_process").spawnSync;
 var os = require("node:os");
-var {service, loadService, ROOT, sh, write, exe, bindStack} = require("./helpers");
+var {service, loadService, ROOT, sh, write, exe, bindStack, APP_DIR, INSTALLED} = require("./helpers");
+var CX_DIRS = require("../lib/cx-constants").CX_DIRS;
 
-var HD44_INIT = "/var/lib/webosbrew/dts25/4.4/init_4.4.sh";
+var HD44_INIT = "$DTS_HOME/dts25/4.4/init_4.4.sh";
+function underRoot(script, r) {
+  fs.mkdirSync(path.join(r, APP_DIR), {recursive: true});
+  return script.replace(/\/var\/lib\/webosbrew|\/media\/developer|\/run\/dts/g, function (p) { return r + p; });
+}
 
 /* 4.4 DTS-HD is an experimental opt-in on top of the CX restore: the steps refuse
  * anything but the analysed kernel, stage the 4.4 payload, chain init_4.4.sh after
@@ -17,11 +22,11 @@ test("4.4 DTS-HD steps refuse other kernels and a TV without the DTS restore", f
   var on = service.hd44Steps(true);
   assert.strictEqual(spawnSync("sh", ["-n"], { input: on, encoding: "utf8" }).status, 0);
   assert.ok(on.includes('case "$(uname -r)" in 4.4.84-229.kcl4tv.6|4.4.84-219.jcl4tvmr.6) ;; *) echo "ERROR=DTS-HD needs kernel'));
-  assert.ok(on.indexOf("/var/lib/webosbrew/init.d/restore_dts") < on.indexOf('cp -f'), "needs Enable first");
+  assert.ok(on.lastIndexOf("/var/lib/webosbrew/init.d/restore_dts") < on.lastIndexOf('cp -f'), "needs Enable first");
   ["libgstdtsdec.so", "earc_route-4.4.ko", "earc-route-load.sh", "init_4.4.sh"].forEach(function (f) {
     assert.ok(on.includes(f), "stages " + f);
   });
-  assert.ok(on.indexOf("/enabled\"") < on.indexOf('sh "' + HD44_INIT + '"'), "marker before the apply");
+  assert.ok(on.indexOf(': > "$DTS_HOME/dts25/4.4/enabled"') < on.lastIndexOf('sh "' + HD44_INIT + '"'), "marker before the apply");
 });
 
 test("turning 4.4 DTS-HD on says whether this TV's LG audio build gets DTS-HD", function () {
@@ -43,8 +48,8 @@ test("turning 4.4 DTS-HD on says whether this TV's LG audio build gets DTS-HD", 
 test("full-rate DTS-HD needs DTS-HD on, then sets earc_route up through init_4.4.sh", function () {
   var on = service.hd44HbrSteps(true), off = service.hd44HbrSteps(false);
   assert.strictEqual(spawnSync("sh", ["-n"], { input: on, encoding: "utf8" }).status, 0);
-  assert.ok(on.indexOf('[ -f "/var/lib/webosbrew/dts25/4.4/enabled" ] || { echo "ERROR=Turn DTS-HD on first."') === 0);
-  assert.ok(on.indexOf(': > "/var/lib/webosbrew/dts25/4.4/hbr"') < on.indexOf('sh "' + HD44_INIT + '"'), "marker before the apply");
+  assert.ok(on.indexOf('[ -f "$DTS_HOME/dts25/4.4/enabled" ] || { echo "ERROR=Turn DTS-HD on first."') < on.indexOf(': > "$DTS_HOME/dts25/4.4/hbr"'));
+  assert.ok(on.indexOf(': > "$DTS_HOME/dts25/4.4/hbr"') < on.lastIndexOf('sh "' + HD44_INIT + '"'), "marker before the apply");
   assert.strictEqual(spawnSync("sh", ["-n"], { input: off, encoding: "utf8" }).status, 0);
   function set(want, stdout, profile) {
     var m = loadService({
@@ -75,10 +80,10 @@ test("4.4 DTS-HD off stops the watcher and never unloads the 4.4 module", functi
 // the next turn-on applied Full-rate again unasked.
 test("4.4 DTS-HD off clears the Full-rate marker too", function () {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-off-")));
-  var dir = path.join(r, "var/lib/webosbrew/dts25/4.4");
+  var dir = path.join(r, INSTALLED, "dts25/4.4");
   try {
     ["enabled", "hbr"].forEach(function (f) { write(path.join(dir, f), ""); });
-    assert.strictEqual(sh(service.hd44Steps(false).split("/var/lib/webosbrew").join(r + "/var/lib/webosbrew")).status, 0);
+    assert.strictEqual(sh(underRoot(service.hd44Steps(false), r)).status, 0);
     assert.strictEqual(fs.existsSync(path.join(dir, "enabled")), false);
     assert.strictEqual(fs.existsSync(path.join(dir, "hbr")), false, "Full-rate marker survived DTS-HD off");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
@@ -90,7 +95,7 @@ test("the boot script runs the 4.4 chain, Disable stops it before the hook, Unin
   var disable = service.cxDisable();
   var stop = disable.indexOf("HD44=stop");
   assert.ok(stop >= 0 && stop < disable.indexOf('rm -f "/var/lib/webosbrew/init.d/restore_dts"'));
-  assert.ok(service.cxUninstall().includes('rm -rf "/var/lib/webosbrew/dts25/4.4"'));
+  assert.ok(service.cxUninstall().includes('"${DTS_HOME:?}/dts25/4.4"'));
 });
 
 // A C1 tester updated the app and pressed Enable: the boot chain kept running 2.86.1's init_4.4.sh.
@@ -98,13 +103,13 @@ test("Enable with DTS-HD on refreshes the staged 4.4 files from the updated app"
   var enable = service.cxEnable(true);
   var refresh = service.hd44RefreshSteps();
   var at = enable.indexOf(refresh);
-  assert.ok(at >= 0 && at < enable.indexOf('sh "/var/lib/webosbrew/dtsenabler/cx/init_dts.sh"\n'), "refresh before the apply");
+  assert.ok(at >= 0 && at < enable.indexOf('sh "$CX_DIR/init_dts.sh" </dev/null'), "refresh before the apply");
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-refresh-")));
   var files = ["libgstdtsdec.so", "earc_route-4.4.ko", "earc-route-load.sh", "init_4.4.sh"];
-  var staged = path.join(r, "var/lib/webosbrew/dts25/4.4");
+  var staged = path.join(r, INSTALLED, "dts25/4.4");
   try {
     files.forEach(function (f) { write(path.join(r, "app/payload/4.4", f), "new " + f); write(path.join(staged, f), "old " + f); });
-    var script = 'log() { :; }\nAPPBASE="' + r + '/app"\n' + refresh.split("/var/lib/webosbrew").join(r + "/var/lib/webosbrew");
+    var script = 'log() { :; }\nAPPBASE="' + r + '/app"; DTS_HOME="' + path.join(r, INSTALLED) + '"\n' + refresh;
     assert.strictEqual(sh(script).status, 0);
     files.forEach(function (f) { assert.strictEqual(fs.readFileSync(path.join(staged, f), "utf8"), "old " + f, "DTS-HD off: untouched"); });
     write(path.join(staged, "enabled"), "");
@@ -141,9 +146,9 @@ function hd44Tv(flavour) {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-")));
   var bin = path.join(r, "bin"), live = path.join(r, "registry.bin");
   exe(path.join(bin, "timeout"), TIMEOUTS[flavour]);
-  write(path.join(r, "var/lib/webosbrew/dts25/4.4/enabled"), "");
-  write(path.join(r, "var/lib/webosbrew/dts25/4.4/libgstdtsdec.so"), "dtsdec-4.4");
-  write(path.join(r, "var/lib/webosbrew/dts25/4.4/earc-route-load.sh"), "echo loaded");
+  write(path.join(r, INSTALLED, "dts25/4.4/enabled"), "");
+  write(path.join(r, INSTALLED, "dts25/4.4/libgstdtsdec.so"), "dtsdec-4.4");
+  write(path.join(r, INSTALLED, "dts25/4.4/earc-route-load.sh"), "echo loaded");
   write(live, "stock");
   write(path.join(r, "proc/mounts"), "x " + live + " bind 0 0\n");
   exe(path.join(bin, "uname"), "echo 4.4.84-229.kcl4tv.6");
@@ -155,8 +160,9 @@ function hd44Tv(flavour) {
     .replace(/\/usr\/bin\/gst-inspect-1\.0/g, "gst-inspect-1.0")
     .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/proc\/mounts|\/sys\/module|\/tmp\/|\/usr\/lib\/|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return r + p; });
   fs.mkdirSync(path.join(r, "tmp"));
-  write(path.join(r, "init_4.4.sh"), script, 0o755);
-  return {r: r, bin: bin, live: live};
+  var init = path.join(r, INSTALLED, "dts25/4.4/init_4.4.sh");
+  write(init, script, 0o755);
+  return {r: r, bin: bin, live: live, init: init};
 }
 Object.keys(TIMEOUTS).forEach(function (flavour) {
 test("init_4.4.sh binds the rescanned registry over one the CX hook already bound (" + flavour + " timeout)", function () {
@@ -165,8 +171,8 @@ test("init_4.4.sh binds the rescanned registry over one the CX hook already boun
     // As the CX hook runs it: GST_REGISTRY_1_0 is the hook's copy, env.conf has LG's path.
     var copy = path.join(r, "tmp/gst_1_0_registry.arm.bin");
     write(copy, "cx");
-    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + live + '"\n');
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: copy});
+    write(path.join(r, INSTALLED, "cx/env.conf"), 'BAKED_GST_REGISTRY="' + live + '"\n');
+    var res = sh('sh "' + tv.init + '"', {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: copy});
     assert.strictEqual(res.status, 0, res.stderr);
     var reg = path.join(r, "run/dts25/registry.bin");
     assert.strictEqual(fs.readFileSync(reg, "utf8"), "with-dtsdec\n");
@@ -178,11 +184,11 @@ test("init_4.4.sh binds the rescanned registry over one the CX hook already boun
 test("init_4.4.sh logs why the new registry could not replace the old one", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   try {
-    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    write(path.join(r, INSTALLED, "cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
     exe(path.join(tv.bin, "mv"), 'case "$2" in *.c1) echo "mv: can\'t rename \'$2\': Device or resource busy" >&2; exit 1;; esac; exec /bin/mv "$@"');
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
-    assert.match(fs.readFileSync(path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log"), "utf8"),
+    assert.match(fs.readFileSync(path.join(r, INSTALLED, "log/hd-4.4.log"), "utf8"),
       /WARN the new registry could not replace the old one, which stays: mv: can't rename '.*registry\.bin\.c1': Device or resource busy/);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
@@ -192,20 +198,20 @@ test("init_4.4.sh logs why the new registry could not replace the old one", func
 // turning DTS-HD on would take TrueHD away again.
 test("init_4.4.sh scans the C1 TrueHD decoder's directory when it is staged", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
-  var thd = path.join(r, "var/lib/webosbrew/dtsenabler/cx/truehd116");
+  var thd = path.join(r, INSTALLED, "cx/truehd116");
   var boot = function () {
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
     return fs.readFileSync(path.join(r, "scan.path"), "utf8");
   };
   try {
-    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    write(path.join(r, INSTALLED, "cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
     exe(path.join(tv.bin, "gst-inspect-1.0"), '[ "${GST_REGISTRY_UPDATE:-}" = yes ] && { echo "$GST_PLUGIN_PATH_1_0" > "' + r + '/scan.path"; echo with-dtsdec > "$GST_REGISTRY_1_0"; }; [ -f "$GST_REGISTRY_1_0" ]');
-    var stock = r + "/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:" + r + "/var/lib/webosbrew/dts25/4.4";
+    var stock = r + "/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:" + path.join(r, INSTALLED, "dts25/4.4");
     assert.strictEqual(boot(), stock + "\n", "without it the scan is what it was");
     write(path.join(thd, "libgsttruehddec.so"), "truehddec");
     assert.strictEqual(boot(), stock + ":" + thd + "\n");
-    var dovi = path.join(r, "var/lib/webosbrew/dtsenabler/cx/dovip7");
+    var dovi = path.join(r, INSTALLED, "cx/dovip7");
     write(path.join(dovi, "libgstdovip7.so"), "dovip7");
     // Unverified librpu_m.so keeps dovip7 out of the scan; verified hash includes it.
     assert.strictEqual(boot(), stock + ":" + thd + "\n");
@@ -222,14 +228,14 @@ test("init_4.4.sh scans the C1 TrueHD decoder's directory when it is staged", fu
 test("init_4.4.sh takes its own and replaced registry binds off before binding again", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r, bin = tv.bin, live = tv.live;
   var reg = path.join(r, "run/dts25/registry.bin"), state = path.join(r, "stale");
-  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var log = path.join(r, INSTALLED, "log/hd-4.4.log");
   var read = function (f) { return fs.existsSync(f) ? fs.readFileSync(f, "utf8") : ""; };
   var boot = function () {
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('sh "' + tv.init + '"', {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
   };
   try {
-    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + live + '"\n');
+    write(path.join(r, INSTALLED, "cx/env.conf"), 'BAKED_GST_REGISTRY="' + live + '"\n');
     // A replaced file shows 0 links through its bind; each umount takes the top bind off.
     exe(path.join(bin, "ls"), 'n=$(cat "' + state + '" 2>/dev/null || echo 0); if [ "$2" = "' + live + '" ] && [ "$n" -gt 0 ]; then echo "-rw-r--r-- 0 root root 5 Jan 1 00:00 $2"; else exec /bin/ls "$@"; fi');
     exe(path.join(bin, "umount"), 'echo "umount $1" >> "' + r + '/binds"; n=$(cat "' + state + '" 2>/dev/null || echo 0)\n' +
@@ -267,14 +273,14 @@ test("init_4.4.sh replaces its registry when a CX boot script's bind is on top o
   var reg = path.join(r, "run/dts25/registry.bin"), cx = path.join(r, "tmp/gst_1_0_registry.arm.bin");
   var env = {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""};
   try {
-    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + live + '"\n');
+    write(path.join(r, INSTALLED, "cx/env.conf"), 'BAKED_GST_REGISTRY="' + live + '"\n');
     var stack = bindStack(r, tv.bin, live);
     write(cx, "cx");
     write(reg, "from the last restart");
     [cx, reg, cx].forEach(function (src) { assert.strictEqual(sh('mount -n --bind "' + src + '" "' + live + '"', env).status, 0); });
-    var res = sh('sh "' + r + '/init_4.4.sh"', env);
+    var res = sh('sh "' + tv.init + '"', env);
     assert.strictEqual(res.status, 0, res.stderr);
-    assert.doesNotMatch(fs.readFileSync(path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log"), "utf8"), /could not replace/);
+    assert.doesNotMatch(fs.readFileSync(path.join(r, INSTALLED, "log/hd-4.4.log"), "utf8"), /could not replace/);
     assert.strictEqual(fs.readFileSync(live, "utf8"), "with-dtsdec\n", "LG's player reads the new registry");
     assert.deepStrictEqual(stack.sources(), [reg]);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
@@ -285,7 +291,7 @@ test("init_4.4.sh replaces its registry when a CX boot script's bind is on top o
 // "This video does not support audio" and the next one worked (#86).
 test("init_4.4.sh ends LG's idle media player after the bind, and none while LG lists a pipeline", async function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
-  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log"), asked = path.join(r, "asked");
+  var log = path.join(r, INSTALLED, "log/hd-4.4.log"), asked = path.join(r, "asked");
   var player = require("node:child_process").spawn("sleep", ["10"]);
   var ended = new Promise(function (resolve) { player.on("exit", function (code, signal) { resolve(signal); }); });
   // What LG answers to each getActivePipelines call, in order; the last one repeats.
@@ -293,11 +299,11 @@ test("init_4.4.sh ends LG's idle media player after the bind, and none while LG 
     write(path.join(r, "answers"), answers.join("\n") + "\n");
     fs.rmSync(asked, {force: true});
     if (mount) exe(path.join(tv.bin, "mount"), mount);
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
   };
   try {
-    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    write(path.join(r, INSTALLED, "cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
     exe(path.join(tv.bin, "pidof"), '[ "$1" = starfish-media-pipeline ] && echo ' + player.pid);
     exe(path.join(tv.bin, "luna-send"), 'case "$*" in *com.webos.media/getActivePipelines*) ;; *) exit 0;; esac\n' +
       'echo x >> "' + asked + '"; n=$(grep -c . "' + asked + '"); a=$(sed -n "${n}p" "' + r + '/answers")\n' +
@@ -320,16 +326,16 @@ test("init_4.4.sh ends LG's idle media player after the bind, and none while LG 
 // tester's first play still failed (#86). Whatever else LG answers goes in the log.
 test("init_4.4.sh ends LG's idle media player on a CX, whose umediaserver says \"pipeline empty\"", async function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
-  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var log = path.join(r, INSTALLED, "log/hd-4.4.log");
   var player = require("node:child_process").spawn("sleep", ["10"]);
   var ended = new Promise(function (resolve) { player.on("exit", function (code, signal) { resolve(signal); }); });
   var boot = function (answer) {
     exe(path.join(tv.bin, "luna-send"), 'case "$*" in *com.webos.media/getActivePipelines*) ;; *) exit 0;; esac\n' + answer);
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
   };
   try {
-    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    write(path.join(r, INSTALLED, "cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
     exe(path.join(tv.bin, "pidof"), '[ "$1" = starfish-media-pipeline ] && echo ' + player.pid);
     boot("echo '{\"returnValue\":false,\"errorText\":\"Unknown method\"}'");
     boot("exit 1");
@@ -349,18 +355,18 @@ test("init_4.4.sh ends LG's idle media player on a CX, whose umediaserver says \
 // strings: the tester's log line ends there.
 test("init_4.4.sh ends LG's idle media player when LG lists no media pipeline, only its TV input connector", async function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
-  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var log = path.join(r, INSTALLED, "log/hd-4.4.log");
   var player = require("node:child_process").spawn("sleep", ["10"]);
   var ended = new Promise(function (resolve) { player.on("exit", function (code, signal) { resolve(signal); }); });
   var connector = '{"resource":[],"sub_type":"card","sub_level":0,"type":"avconnector","level":4,"id":"_0wJRCVp8I5U4xa","is_managed":false,' +
     '"is_foreground":false,"policy_state":0,"is_boundary":false,"timestamp":51342,"is_focus":false}';
   var boot = function (answer) {
     write(path.join(r, "answer"), answer + "\n");
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
   };
   try {
-    write(path.join(r, "var/lib/webosbrew/dtsenabler/cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
+    write(path.join(r, INSTALLED, "cx/env.conf"), 'BAKED_GST_REGISTRY="' + tv.live + '"\n');
     exe(path.join(tv.bin, "pidof"), '[ "$1" = starfish-media-pipeline ] && echo ' + player.pid);
     exe(path.join(tv.bin, "luna-send"), 'case "$*" in *com.webos.media/getActivePipelines*) cat "' + r + '/answer";; esac');
     boot("[" + connector + ', {"resource": [], "sub_type": "overlay", "type": "media", "id": "_1aBcD"}]');
@@ -378,7 +384,7 @@ test("init_4.4.sh ends LG's idle media player when LG lists no media pipeline, o
 test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and a tester can turn it off", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var run = path.join(r, "run/dts25"), gc = path.join(r, "tmp/gstcool.conf");
-  var marker = path.join(r, "var/lib/webosbrew/dts25/4.4/ddp-test");
+  var marker = path.join(r, INSTALLED, "dts25/4.4/ddp-test");
   var GSTCOOL = "[buffering]\nlow=1\n\n[rank]\ndecproxy=300\n\n[sw_decoder]\navdec_dca=290\n";
   var libs = {
     "gstreamer-1.0/libgstlxaudiosink.so": "a3e8dc6ad3ed584c29008ca48579eed94ac7b27284982648f9d65d2a32d26f8d",
@@ -387,7 +393,7 @@ test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and a tester ca
   };
   var lib = function (name) { return path.join(r, "usr/lib", name); };
   var boot = function (env) {
-    var res = sh((env || "") + ' sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh((env || "") + ' sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
     assert.strictEqual(res.stderr, "");
   };
@@ -453,19 +459,19 @@ test("init_4.4.sh: dtsddp needs the three analysed LG libraries, and a tester ca
 test("init_4.4.sh sets earc_route's high bitrate only with the hbr marker", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var params = path.join(r, "sys/module/earc_route/parameters");
-  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var log = path.join(r, INSTALLED, "log/hd-4.4.log");
   var values = function () {
     return ["es_ch", "es_rate", "es_out"].map(function (name) { return fs.readFileSync(path.join(params, name), "utf8"); });
   };
   var boot = function () {
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
   };
   try {
     ["es_ch", "es_rate", "es_out"].forEach(function (name) { write(path.join(params, name), "0\n"); });
     boot();
     assert.deepStrictEqual(values(), ["0\n", "0\n", "0\n"]);
-    write(path.join(r, "var/lib/webosbrew/dts25/4.4/hbr"), "");
+    write(path.join(r, INSTALLED, "dts25/4.4/hbr"), "");
     fs.chmodSync(path.join(params, "es_out"), 0o444);
     boot();
     assert.match(fs.readFileSync(log, "utf8"), /earc_route: high bitrate refused: 8 192000 0 \n$/);
@@ -488,8 +494,8 @@ function hbrParams(r, values) {
 }
 test("Full-rate off puts earc_route's high bitrate back to 0, only after our own Full-rate", function () {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hbr-")));
-  var hbr = path.join(r, "var/lib/webosbrew/dts25/4.4/hbr");
-  var off = service.hd44HbrSteps(false).replace(/\/var\/lib\/webosbrew|\/sys\/module/g, function (p) { return r + p; });
+  var hbr = path.join(r, INSTALLED, "dts25/4.4/hbr");
+  var off = underRoot(service.hd44HbrSteps(false), r).split("/sys/module").join(r + "/sys/module");
   try {
     var values = hbrParams(r, ["8", "192000", "1"]);
     write(hbr, "");
@@ -505,7 +511,7 @@ test("Full-rate off puts earc_route's high bitrate back to 0, only after our own
 test("init_4.4.sh HD44=stop puts earc_route's high bitrate back to 0, only after our own Full-rate", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var stop = function () {
-    var res = sh('HD44=stop sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('HD44=stop sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
   };
   try {
@@ -513,10 +519,10 @@ test("init_4.4.sh HD44=stop puts earc_route's high bitrate back to 0, only after
     var values = hbrParams(r, ["8", "192000", "1"]);
     stop();
     assert.deepStrictEqual(values(), ["8", "192000", "1"], "Native Jelly's own setting stays");
-    write(path.join(r, "var/lib/webosbrew/dts25/4.4/hbr"), "");
+    write(path.join(r, INSTALLED, "dts25/4.4/hbr"), "");
     stop();
     assert.deepStrictEqual(values(), ["0", "0", "0"]);
-    assert.match(fs.readFileSync(path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log"), "utf8"), /high bitrate reset/);
+    assert.match(fs.readFileSync(path.join(r, INSTALLED, "log/hd-4.4.log"), "utf8"), /high bitrate reset/);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
@@ -524,14 +530,14 @@ test("init_4.4.sh HD44=stop puts earc_route's high bitrate back to 0, only after
 // the old staged init_4.4.sh, so ddp-ok and the dtsddp rank never came.
 test("init_4.4.sh at boot takes the app's newer 4.4 files and runs the new script once", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
-  var staged = path.join(r, "var/lib/webosbrew/dts25/4.4"), runs = path.join(r, "runs");
+  var staged = path.join(r, INSTALLED, "dts25/4.4"), runs = path.join(r, "runs");
   var app = "/usr/palm/applications/io.github.josippapez.dtsenabler/payload/4.4";
   var media = path.join(r, "media/developer/apps" + app), rom = path.join(r, app.slice(1));
-  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var log = path.join(r, INSTALLED, "log/hd-4.4.log");
   var others = ["libgstdtsdec.so", "earc_route-4.4.ko", "earc-route-load.sh"];
   // This release's script is the staged one; the app's is it with a line that counts its runs
   // (and ends a loop at the tenth).
-  var current = fs.readFileSync(path.join(r, "init_4.4.sh"), "utf8");
+  var current = fs.readFileSync(tv.init, "utf8");
   var next = current.replace("\nset -u\n", '\nset -u\necho "new ${HD44_REFRESHED:-}" >> "' + runs +
     '"; [ "$(wc -l < "' + runs + '")" -lt 10 ] || exit 0\n');
   assert.notStrictEqual(next, current);
@@ -547,6 +553,7 @@ test("init_4.4.sh at boot takes the app's newer 4.4 files and runs the new scrip
     write(path.join(dir, "init_4.4.sh"), next, 0o644);
   };
   try {
+    fs.mkdirSync(path.join(r, "media/developer/apps"), {recursive: true});
     others.forEach(function (f) { write(path.join(staged, f), "old " + f + (f === "earc-route-load.sh" ? "\necho loaded" : "")); });
     write(path.join(staged, "init_4.4.sh"), current, 0o755);
     payload(media, "new");
@@ -558,7 +565,7 @@ test("init_4.4.sh at boot takes the app's newer 4.4 files and runs the new scrip
     assert.ok(!fs.readdirSync(staged).some(function (f) { return /\.new$/.test(f); }));
     assert.strictEqual(read(runs), "new 1\n", "the new script ran once, without refreshing again");
     assert.ok(read(log).includes("refreshed from the app: libgstdtsdec.so earc_route-4.4.ko earc-route-load.sh init_4.4.sh\n"));
-    assert.ok(fs.existsSync(path.join(r, "var/lib/webosbrew/dts25/passthrough")), "and went on to set up");
+    assert.ok(fs.existsSync(path.join(r, INSTALLED + "/dts25/passthrough")), "and went on to set up");
     // Unchanged: nothing copied, no second start.
     boot();
     assert.strictEqual(read(runs), "new 1\nnew \n");
@@ -576,7 +583,11 @@ test("init_4.4.sh at boot takes the app's newer 4.4 files and runs the new scrip
     assert.strictEqual(read(path.join(staged, "libgstdtsdec.so")), "new libgstdtsdec.so");
     // An app in the TV's own /usr/palm when /media has none.
     write(path.join(staged, "enabled"), "");
-    fs.rmSync(path.join(r, "media"), {recursive: true});
+    var romApp = path.join(rom, "../..");
+    fs.mkdirSync(path.dirname(romApp), {recursive: true});
+    fs.renameSync(path.join(r, APP_DIR), romApp);
+    staged = path.join(romApp, "installed/dts25/4.4");
+    log = path.join(romApp, "installed/log/hd-4.4.log");
     payload(rom, "rom");
     boot();
     assert.strictEqual(read(path.join(staged, "libgstdtsdec.so")), "rom libgstdtsdec.so");
@@ -589,15 +600,15 @@ test("init_4.4.sh at boot takes the app's newer 4.4 files and runs the new scrip
 test("init_4.4.sh takes untested LG libraries only with the Try anyway marker, never another kernel", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var run = path.join(r, "run/dts25"), gc = path.join(r, "tmp/gstcool.conf");
-  var marker = path.join(r, "var/lib/webosbrew/dts25/4.4/try-untested-libs");
-  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
+  var marker = path.join(r, INSTALLED, "dts25/4.4/try-untested-libs");
+  var log = path.join(r, INSTALLED, "log/hd-4.4.log");
   var GSTCOOL = "[rank]\ndecproxy=300\n";
   var lib = function (name) { return path.join(r, "usr/lib", name); };
   var names = ["gstreamer-1.0/libgstlxaudiosink.so", "gstreamer-1.0/libgstlxaudiodec.so", "liblxa.so.2.0.0"];
   var boot = function () {
     fs.rmSync(log, {force: true});
     write(gc, GSTCOOL);
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
     return {sink: fs.existsSync(path.join(run, "sink-ok")), ddp: fs.existsSync(path.join(run, "ddp-ok")),
       ranked: /dtsddp=310/.test(fs.readFileSync(gc, "utf8")), log: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : ""};
@@ -633,10 +644,10 @@ test("init_4.4.sh takes untested LG libraries only with the Try anyway marker, n
 test("init_4.4.sh on a CX: dtsddp with Try anyway, its own kernel module only with Full-rate", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var gc = path.join(r, "tmp/gstcool.conf"), params = path.join(r, "sys/module/earc_route/parameters");
-  var log = path.join(r, "var/lib/webosbrew/dtsenabler/hd-4.4.log");
-  var dir = path.join(r, "var/lib/webosbrew/dts25/4.4"), app = path.join(r, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload/4.4");
+  var log = path.join(r, INSTALLED, "log/hd-4.4.log");
+  var dir = path.join(r, INSTALLED, "dts25/4.4"), app = path.join(r, APP_DIR, "payload/4.4");
   var boot = function () {
-    var res = sh('sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh('sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
     return fs.readFileSync(log, "utf8");
   };
@@ -671,20 +682,20 @@ test("init_4.4.sh on a CX: dtsddp with Try anyway, its own kernel module only wi
 });
 
 test("C1 DTS-HD's second press writes the libraries marker after the kernel check; off, Disable and Remove drop it", function () {
-  var MARKER = "/var/lib/webosbrew/dts25/4.4/try-untested-libs";
+  var MARKER = "$DTS_HOME/dts25/4.4/try-untested-libs";
   var tried = service.hd44Steps(true, true), plain = service.hd44Steps(true);
   assert.strictEqual(spawnSync("sh", ["-n"], { input: tried, encoding: "utf8" }).status, 0);
   var write_ = tried.indexOf(': > "' + MARKER + '"');
   assert.ok(write_ > tried.indexOf('case "$(uname -r)" in'), "after the kernel check");
-  assert.ok(write_ < tried.indexOf('sh "' + HD44_INIT + '"'), "before init_4.4.sh reads it");
+  assert.ok(write_ < tried.lastIndexOf('sh "' + HD44_INIT + '"'), "before init_4.4.sh reads it");
   assert.ok(plain.includes('rm -f "' + MARKER + '"') && !plain.includes(': > "' + MARKER + '"'), "a press without Try anyway drops it");
-  assert.ok(service.cxDisable().includes('rm -f "/var/lib/webosbrew/dts25/4.4/enabled" "' + MARKER + '"'), "Disable turns DTS-HD off");
-  assert.ok(service.cxUninstall().includes('rm -rf "/var/lib/webosbrew/dts25/4.4"'), "Remove");
+  assert.ok(service.cxDisable().includes('rm -f "$DTS_HOME/dts25/4.4/enabled" "' + MARKER + '"'), "Disable turns DTS-HD off");
+  assert.ok(service.cxUninstall().includes('"${DTS_HOME:?}/dts25/4.4"'), "Remove");
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-try-off-")));
-  var dir = path.join(r, "var/lib/webosbrew/dts25/4.4");
+  var dir = path.join(r, INSTALLED, "dts25/4.4");
   try {
     ["enabled", "try-untested-libs"].forEach(function (f) { write(path.join(dir, f), ""); });
-    assert.strictEqual(sh(service.hd44Steps(false).split("/var/lib/webosbrew").join(r + "/var/lib/webosbrew")).status, 0);
+    assert.strictEqual(sh(underRoot(service.hd44Steps(false), r)).status, 0);
     assert.strictEqual(fs.existsSync(path.join(dir, "try-untested-libs")), false, "DTS-HD off");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
@@ -698,7 +709,7 @@ test("setHd44Passthrough runs on a CX, and turning it off there names no kernel 
   });
   var call = function (payload) { return new Promise(function (resolve) { m.handlers.setHd44Passthrough({payload: payload, respond: resolve}); }); };
   assert.match((await call({enabled: true, tryUntested: true})).summary, /^DTS-HD on \(experimental\)/);
-  assert.ok(ran[0].includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
+  assert.ok(ran[0].includes(': > "$DTS_HOME/dts25/4.4/try-untested-libs"'));
   assert.strictEqual((await call({enabled: false})).summary, "DTS-HD off: DTS is decoded again.");
 });
 
@@ -712,15 +723,15 @@ test("setHd44Passthrough passes the libraries opt-in to the steps", async functi
   var call = function (payload) { return new Promise(function (resolve) { m.handlers.setHd44Passthrough({payload: payload, respond: resolve}); }); };
   await call({enabled: true, tryUntested: true});
   await call({enabled: true});
-  assert.ok(ran[0].includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
-  assert.ok(!ran[1].includes(': > "/var/lib/webosbrew/dts25/4.4/try-untested-libs"'));
+  assert.ok(ran[0].includes(': > "$DTS_HOME/dts25/4.4/try-untested-libs"'));
+  assert.ok(!ran[1].includes(': > "$DTS_HOME/dts25/4.4/try-untested-libs"'));
 });
 
 test("init_4.4.sh ranks truehdddp only with ddp-ok, ddp-test != 0 and hbr, and HD44=stop clears it", function () {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var gc = path.join(r, "tmp/gstcool.conf");
-  var hbr = path.join(r, "var/lib/webosbrew/dts25/4.4/hbr");
-  var marker = path.join(r, "var/lib/webosbrew/dts25/4.4/ddp-test");
+  var hbr = path.join(r, INSTALLED, "dts25/4.4/hbr");
+  var marker = path.join(r, INSTALLED, "dts25/4.4/ddp-test");
   var GSTCOOL = "[buffering]\nlow=1\n\n[rank]\ndecproxy=300\n";
   var libs = {
     "gstreamer-1.0/libgstlxaudiosink.so": "9b1e153f36dcca8d5cb6630a479c6be2ee48deaa319f18b29c5920cde26d929d",
@@ -728,7 +739,7 @@ test("init_4.4.sh ranks truehdddp only with ddp-ok, ddp-test != 0 and hbr, and H
     "liblxa.so.2.0.0": "356c47d1567d3c0ebd7eabd9e9d6a8dcb4ba9c4679085d3cfc69c2f412ac737e",
   };
   var boot = function (env) {
-    var res = sh((env || "") + ' sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh((env || "") + ' sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
   };
   try {
@@ -857,7 +868,7 @@ test("init_4.4.sh starts the route recorder on a CX only, and HD44=stop ends it"
   var tv = hd44Tv("busybox before 1.30"), r = tv.r;
   var pid = path.join(r, "run/dts25/recorder.pid");
   var run = function (prefix) {
-    var res = sh((prefix || "") + 'sh "' + r + '/init_4.4.sh"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+    var res = sh((prefix || "") + 'sh "' + tv.init + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
     assert.strictEqual(res.status, 0, res.stderr);
   };
   var waitFor = function (file) {
@@ -882,7 +893,7 @@ test("init_4.4.sh starts the route recorder on a CX only, and HD44=stop ends it"
  * never answers (a FIFO without a writer). */
 function rendererTv(type, kernel) {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r, p = path.join(r, "proc"), a = path.join(p, "aaudio");
-  var script = path.join(r, "init_4.4.sh"), log = path.join(r, "run/dts25/lgroute.log");
+  var script = tv.init, log = path.join(r, "run/dts25/lgroute.log");
   var body = fs.readFileSync(script, "utf8").replace(/\/proc\/(aaudio|\[0-9\]\*\/maps)/g, function (s) { return r + s; });
   // Without Linux's /proc/self/stat (macOS) the watcher gets a pid no process has.
   if (!fs.existsSync("/proc/self/stat")) {
@@ -903,7 +914,7 @@ function rendererTv(type, kernel) {
     route: function (line) { fs.appendFileSync(log, "14:46:31.442 " + line + "\n"); },
     // The video's pipeline process has our dtsdec mapped until it exits.
     pipeline: function (runs) {
-      if (runs) write(path.join(p, "4242/maps"), "b6f00000-b6f10000 r-xp 00000000 b3:37 99 " + r + "/var/lib/webosbrew/dts25/4.4/libgstdtsdec.so\n");
+      if (runs) write(path.join(p, "4242/maps"), "b6f00000-b6f10000 r-xp 00000000 b3:37 99 " + path.join(r, INSTALLED, "dts25/4.4/libgstdtsdec.so") + "\n");
       else fs.rmSync(path.join(p, "4242"), {recursive: true});
     },
     wait: function (what, expected) {
@@ -916,7 +927,7 @@ function rendererTv(type, kernel) {
       assert.strictEqual(res.status, 0, res.stderr);
     },
     done: function () {
-      fs.rmSync(path.join(r, "var/lib/webosbrew/dts25/4.4/enabled"), {force: true});
+      fs.rmSync(path.join(r, INSTALLED, "dts25/4.4/enabled"), {force: true});
       sh("sleep 1");
       fs.rmSync(r, {recursive: true, force: true});
     }
@@ -1029,10 +1040,10 @@ test("init_4.4.sh HD44=stop puts the PCM renderer's metadata type back",
  * renderer takes a type written to its cmd. */
 function cxTestTv(dsp, sound) {
   var tv = hd44Tv("busybox before 1.30"), r = tv.r, a = path.join(r, "proc/aaudio");
-  var payload = path.join(r, "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload/4.4");
-  var dir = path.join(r, "var/lib/webosbrew/dts25/4.4"), status = path.join(a, "module/PCMREN_P0/status");
+  var payload = path.join(r, APP_DIR, "payload/4.4");
+  var dir = path.join(r, INSTALLED, "dts25/4.4"), status = path.join(a, "module/PCMREN_P0/status");
   var paths = function (s) { return s.replace(/\/proc\/(aaudio|\[0-9\]\*\/maps)/g, function (x) { return r + x; }); };
-  var init = paths(fs.readFileSync(path.join(r, "init_4.4.sh"), "utf8"));
+  var init = paths(fs.readFileSync(tv.init, "utf8"));
   var script = paths(fs.readFileSync(path.join(ROOT, "webos25/restore/cx-dts-test.sh"), "utf8"))
     .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return r + p; });
   if (!fs.existsSync("/proc/self/stat")) {
@@ -1045,6 +1056,7 @@ function cxTestTv(dsp, sound) {
   write(path.join(payload, "init_4.4.sh"), init);
   write(path.join(payload, "libgstdtsdec.so"), "dtsdec-4.4");
   write(path.join(r, "var/lib/webosbrew/init.d/restore_dts"), "");
+  write(path.join(r, INSTALLED, "cx/init_dts.sh"), "");
   write(path.join(r, "cx-dts-test.sh"), script);
   write(path.join(a, "instances/03180001/prop"), "id=(int)39\n");
   write(path.join(a, "instances/03180001/cmd"), "");
@@ -1083,7 +1095,7 @@ test("cx-dts-test.sh sends plain DTS only with the noise guard running, then tur
     assert.match(res.stdout, /takes the order \(type 4 -> 0\)[\s\S]*LOWEST volume[\s\S]*NOW PLAY[\s\S]*Turned off/);
     assert.strictEqual(fs.readFileSync(path.join(t.r, "seen"), "utf8"), "0\n", "plain DTS, not DTS-HD");
     ["enabled", "ddp-test"].forEach(function (f) { assert.ok(!fs.existsSync(path.join(t.dir, f)), f + " left behind"); });
-    assert.ok(!fs.existsSync(path.join(t.r, "var/lib/webosbrew/dts25/passthrough")));
+    assert.ok(!fs.existsSync(path.join(t.r, INSTALLED + "/dts25/passthrough")));
     assert.strictEqual(t.type(), "4", "LG's own type is back");
   } finally { t.done(); }
 });
@@ -1110,6 +1122,6 @@ test("cx-dts-test.sh turns nothing on when noise can't be ruled out", function (
     assert.strictEqual(res.status, 1, res.stdout);
     assert.match(res.stdout, /noise guard did not start/);
     assert.ok(!fs.existsSync(path.join(t.dir, "enabled")));
-    assert.ok(!fs.existsSync(path.join(t.r, "var/lib/webosbrew/dts25/passthrough")));
+    assert.ok(!fs.existsSync(path.join(t.r, INSTALLED + "/dts25/passthrough")));
   } finally { t.done(); }
 });

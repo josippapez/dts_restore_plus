@@ -5,7 +5,7 @@ var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var {ROOT, service, loadService, sh, write, ok, initFn} = require("./helpers");
+var {ROOT, service, loadService, sh, write, ok, initFn, APP_DIR, INSTALLED} = require("./helpers");
 
 var boot = service.w25InitScriptBody();
 var publish = /^w25_bind_registry\(\) \{\n[\s\S]+$/m.exec(boot)[0];
@@ -271,14 +271,14 @@ var C1_PATHS = /\/var\/lib\/webosbrew|\/run\/dts(c1|25)\b|\/usr\/lib\/|\/lib\/fi
 
 function c1Tv(t) {
   var r = fs.realpathSync(fixture(t)), bin = path.join(r, "bin"), reg = path.join(r, "lg/registry.bin");
-  var cx = "var/lib/webosbrew/dtsenabler/cx";
+  var cx = INSTALLED + "/cx";
   function move(s) {
     return s.split(r).join("\0").replace(C1_PATHS, function (p, x, at, all) {
       return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : all[at - 1] === "\0" ? p : "\0" + p;
     }).split("\0").join(r);
   }
   function moveB64(s) {
-    return move(s.replace(/(<<'B64EOF'\n)(.*)(\nB64EOF)/, function (m, a, b64, z) {
+    return move(s.replace(/(<<'B64EOF'\n)(.*)(\nB64EOF)/g, function (m, a, b64, z) {
       return a + Buffer.from(move(Buffer.from(b64, "base64").toString()), "utf8").toString("base64") + z;
     }));
   }
@@ -288,8 +288,8 @@ function c1Tv(t) {
   write(reg, "stock");
   write(path.join(r, "vdec.sha"), VDEC);
   function stub(name, body) { write(path.join(bin, name), "#!/bin/sh\n" + body + "\n", 0o755); }
-  stub("mount", 's=; t=; for a in "$@"; do s=$t; t=$a; done; case "$t" in *registry.bin) cat "$s" > "$t" ;; esac; echo "$s $t bind 0 0" >> "' + r + '/proc/mounts"');
-  stub("umount", "exit 1");
+  stub("mount", 's=; t=; for a in "$@"; do s=$t; t=$a; done; case "$t" in *registry.bin) cat "$s" > "$t" ;; */gstreamer-1.0/*) ln -f "$s" "$t" ;; esac; echo "$s $t bind 0 0" >> "' + r + '/proc/mounts"');
+  stub("umount", 'case "$1" in */gstreamer-1.0/*) ;; *) exit 1 ;; esac; rm "$1" && grep -v " $1 " "' + r + '/proc/mounts" > "' + r + '/m"; mv "' + r + '/m" "' + r + '/proc/mounts"');
   stub("chown", "exit 0");
   stub("luna-send", "exit 0");
   stub("pidof", "exit 1");
@@ -311,7 +311,7 @@ function c1Tv(t) {
     'IFS=:; for d in $GST_PLUGIN_PATH_1_0; do ls "$d"/*.so 2>/dev/null; done > "$GST_REGISTRY_1_0"',
     'exit 0'].join("\n"));
   var env = {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: reg, GST_PLUGIN_PATH: ""};
-  var app = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload";
+  var app = APP_DIR + "/payload";
   return {
     r: r, env: env, cx: cx, app: app, reg: reg, move: move,
     path: function (p) { return path.join(r, p); },
@@ -327,7 +327,7 @@ function c1Tv(t) {
   };
 }
 
-[["app", "var/lib/webosbrew/dtsenabler/cx", "tmp/dtsenabler.log", function () { return service.cxInitScriptBody(); }],
+[["app", INSTALLED + "/cx", "tmp/dtsenabler.log", function () { return service.cxInitScriptBody(); }],
   ["root", "var/lib/webosbrew/dts_restore", "tmp/dts_restore.log", function () { return fs.readFileSync(path.join(ROOT, "init_dts.sh"), "utf8"); }]
 ].forEach(function (kind) {
   function boot(t, over) {
@@ -397,7 +397,7 @@ function c1Tv(t) {
 
 test("init_4.4.sh keeps a live FEL plugin in its own scan, and drops it when that scan fails with it", function (t) {
   function run(over) {
-    var tv = c1Tv(t), hd = "var/lib/webosbrew/dts25/4.4";
+    var tv = c1Tv(t), hd = INSTALLED + "/dts25/4.4";
     tv.write(hd + "/enabled", "");
     tv.write(hd + "/libgstdtsdec.so", "dtsdec-4.4");
     tv.write(hd + "/earc-route-load.sh", "echo loaded");
@@ -406,8 +406,8 @@ test("init_4.4.sh keeps a live FEL plugin in its own scan, and drops it when tha
     tv.write(tv.cx + "/" + FEL_SO, "fel");
     tv.write("tmp/gstcool.conf", "[rank]\navdec_dca=290\ndovip7parse=130\n");
     if (over.live !== false) tv.write("run/dts25/fel", "");
-    tv.write("init_4.4.sh", tv.move(fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")), 0o755);
-    ok(sh('sh "' + tv.path("init_4.4.sh") + '"', Object.assign({}, tv.env, {GST_REGISTRY_1_0: "", BAD: over.bad || ""})), "init_4.4.sh");
+    tv.write(hd + "/init_4.4.sh", tv.move(fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")), 0o755);
+    ok(sh('sh "' + tv.path(hd + "/init_4.4.sh") + '"', Object.assign({}, tv.env, {GST_REGISTRY_1_0: "", BAD: over.bad || ""})), "init_4.4.sh");
     fs.rmSync(tv.path(hd + "/enabled"));   // ends its watchers
     return tv;
   }
@@ -422,13 +422,13 @@ test("init_4.4.sh keeps a live FEL plugin in its own scan, and drops it when tha
     assert.deepEqual(tv.scans(), ["with", "without"], bad);
     assert.match(fs.readFileSync(tv.reg, "utf8"), /4\.4\/libgstdtsdec\.so/);
     assert.ok(!tv.has("run/dts25/fel") && tv.has("run/dts25/p7-dv"), bad);
-    assert.match(tv.read("var/lib/webosbrew/dtsenabler/hd-4.4.log"), /FEL off: the registry failed with it/);
+    assert.match(tv.read(INSTALLED + "/log/hd-4.4.log"), /FEL off: the registry failed with it/);
   });
 });
 
 /* The app on a C1: Enable, the switch, Turn off and Remove, with the app's payload. */
 function c1App(t) {
-  var tv = c1Tv(t), flag = "var/lib/webosbrew/dtsc1/dv-fel", plugin = tv.cx + "/" + FEL_SO;
+  var tv = c1Tv(t), flag = INSTALLED + "/dtsc1/dv-fel", plugin = tv.cx + "/" + FEL_SO;
   ["libgstdtsdec.so", "libgstdovip7.so", "libgstmatroska.so", "libgstdovifel.so"].forEach(function (f) { tv.write(tv.app + "/c1/" + f, f); });
   tv.write(tv.app + "/cx/libgstlibav.so", "libav");
   tv.fel = function () { return {flag: tv.has(flag), plugin: tv.has(plugin), live: tv.has("run/dts25/fel")}; };

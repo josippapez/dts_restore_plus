@@ -50,7 +50,7 @@ service.register("setHd44Passthrough", function (message) {
         errorText: "DTS-HD on kernel 4.4 is only available on the C1 and CX profiles (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(hd44Steps(want, tryUntested)).then(function (r) {
+    return rootExec(hd44Steps(want, tryUntested, d.profile === PROFILE_CX)).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
         message.respond({ returnValue: false, errorText: kv.ERROR || "DTS-HD could not be changed." });
@@ -81,7 +81,7 @@ service.register("setHd44Hbr", function (message) {
         errorText: "Full-rate DTS-HD is only available on the C1 and CX profiles (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(hd44HbrSteps(want)).then(function (r) {
+    return rootExec(hd44HbrSteps(want, d.profile === PROFILE_CX)).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
         message.respond({ returnValue: false, errorText: kv.ERROR || "Full-rate DTS-HD could not be changed." });

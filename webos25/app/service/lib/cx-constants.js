@@ -2,10 +2,43 @@
  * service.js; the code is moved as it was. */
 "use strict";
 
+var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
+
+/* =======================================================================
+ * Where the files live. Everything is in the app's own folder, so removing the app removes it.
+ * The names below hold shell variables, so every script starts with one of these blocks:
+ *   CX_DIRS      the app's folder
+ *   CX_DIRS_NOW  the same, or the folders under /var/lib/webosbrew while 2.113 or
+ *                older still has its files there. Enable, Turn off and Remove clear those.
+ * ===================================================================== */
+var OLD_HOME = "/var/lib/webosbrew";
+var OLD_CX   = OLD_HOME + "/dtsenabler/cx";
+var CX_DIRS = [
+  APPBASE_PRELUDE,
+  'DTS_HOME="$APPBASE/installed"; CX_DIR="$DTS_HOME/cx"; HD44_LOG="$DTS_HOME/log/hd-4.4.log"'
+].join("\n");
+var CX_DIRS_NOW = [
+  CX_DIRS,
+  'OLD_LAYOUT=0; if [ -d ' + OLD_CX + ' ]; then OLD_LAYOUT=1',
+  '  DTS_HOME=' + OLD_HOME + '; CX_DIR=' + OLD_CX + '; HD44_LOG=' + OLD_HOME + '/dtsenabler/hd-4.4.log; fi'
+].join("\n");
+/* The compiled decoders read their settings through this link, whatever folder holds them. */
+var DTS_HOME_LINK = "/run/dts25/home";
+function linkHomeLines(home, link) {
+  link = link || DTS_HOME_LINK;
+  return [
+    'if [ "$(readlink "' + link + '" 2>/dev/null)" != "' + home + '" ]; then',
+    '  mkdir -p "$(dirname "' + link + '")"; rm -f "' + link + '.new"; ln -s "' + home + '" "' + link + '.new"',
+    '  # The C1\'s mv has no -T, and would move the new link into the folder the old one names.',
+    '  mv -fT "' + link + '.new" "' + link + '" 2>/dev/null || { ln -sfn "' + home + '" "' + link + '"; rm -f "' + link + '.new"; }',
+    'fi'
+  ];
+}
+
 /* =======================================================================
  * CX mechanism constants  (mirror repo-root install.sh / init_dts.sh)
  * ===================================================================== */
-var CX_STATE       = "/var/lib/webosbrew/dtsenabler/cx";
+var CX_STATE       = "$CX_DIR";
 var CX_GST         = CX_STATE + "/gst";
 var CX_INIT_SCRIPT = CX_STATE + "/init_dts.sh";
 var CX_ENV_CONF    = CX_STATE + "/env.conf";
@@ -27,6 +60,9 @@ var CX_GST_LIBS = [
 // constants only -- never caller-supplied.
 var CX_DOWNMIX = { front: "1.25", center: "0.75", lfe: "0.75", rear: "0.75", rear2: "0.70" };
 var CX_DCA_RANK = "290";
+/* Try anyway on a TV that isn't on the tested list below, or DTS already on from a version that
+ * did not ask. Stays after Turn off, goes with Remove. */
+var CX_OPTED_IN    = "$DTS_HOME/dtsc1/opted-in";
 /* C1/G1 (GStreamer 1.16) only: a dtsdec built for 1.16, staged beside the CX
  * payload. It is compiled at rank 256, so gstcool.conf puts it above avdec_dca.
  * The passthrough opt-in and the sound-output watcher's paths are compiled in. */
@@ -37,8 +73,8 @@ var C1_DTSDEC_RANK  = "300";
  * of its own: init_4.4.sh adds it to its registry scan, which leaves gst116's dtsdec out. */
 var C1_THD          = CX_STATE + "/truehd116";
 var C1_THD_RANK     = "300";
-var C1_THD_FLAG     = "/var/lib/webosbrew/dtsc1/truehd";
-var C1_PT_FLAG      = "/var/lib/webosbrew/dtsc1/passthrough";
+var C1_THD_FLAG     = "$DTS_HOME/dtsc1/truehd";
+var C1_PT_FLAG      = "$DTS_HOME/dtsc1/passthrough";
 var C1_PT_RUN       = "/run/dtsc1";
 /* C1/G1 Dolby Vision Profile 7: thin GstBin wrapper around stock h265parse.
  * Registered at GST_RANK_NONE; ranked in gstcool.conf above h265parse (128)
@@ -57,10 +93,12 @@ var C1_RPU_SHA256   = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb
  * firmware it was checked with: how that one hands out its picture buffers decides whether a
  * film plays or stands still. */
 var C1_FEL          = CX_STATE + "/fel";
-var C1_FEL_FLAG     = "/var/lib/webosbrew/dtsc1/dv-fel";
+var C1_FEL_FLAG     = "$DTS_HOME/dtsc1/dv-fel";
 var C1_VDEC         = "/lib/firmware/vdec.bin";
 var C1_VDEC_SHA256  = "25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b";   // 03.53.45
-var C2_STATE       = "/var/lib/webosbrew/dtsenabler/c2";
+var C2_STATE       = "$APPBASE/installed/c2";
+// Where 2.113 and older kept it. c2-shell.js uses it until the next Enable moves it.
+var C2_OLD_STATE   = OLD_HOME + "/dtsenabler/c2";
 var C2_GST         = C2_STATE + "/gst";
 var C2_OWNER       = C2_STATE + "/owner";
 var C2_BASELINE    = C2_STATE + "/baseline";
@@ -132,6 +170,14 @@ function c2IsNativeLibav(libav) {
 }
 
 module.exports = {
+  OLD_HOME: OLD_HOME,
+  OLD_CX: OLD_CX,
+  CX_DIRS: CX_DIRS,
+  CX_DIRS_NOW: CX_DIRS_NOW,
+  DTS_HOME_LINK: DTS_HOME_LINK,
+  linkHomeLines: linkHomeLines,
+  CX_OPTED_IN: CX_OPTED_IN,
+  C2_OLD_STATE: C2_OLD_STATE,
   CX_STATE: CX_STATE,
   CX_GST: CX_GST,
   CX_INIT_SCRIPT: CX_INIT_SCRIPT,

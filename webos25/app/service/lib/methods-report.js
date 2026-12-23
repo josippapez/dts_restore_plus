@@ -3,6 +3,7 @@
 "use strict";
 
 var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
+var CX_DIRS_NOW = require("./cx-constants").CX_DIRS_NOW;
 var HD44_DIR = require("./constants").HD44_DIR;
 var PROFILE_C1 = require("./constants").PROFILE_C1;
 var PROFILE_W25 = require("./constants").PROFILE_W25;
@@ -33,9 +34,10 @@ service.register("routeLog", function (message) {
  * is on, then this app's own log. */
 function reportSteps(profile) {
   var logs = profile === PROFILE_W25 ? '"' + W25_PT_RUN + '/lgroute.log" "' + APP_LOG + '"'
-    : profile === PROFILE_C1 ? '$([ -f "' + HD44_DIR + '/enabled" ] && echo /var/lib/webosbrew/dtsenabler/hd-4.4.log) "' + APP_LOG + '"'
+    : profile === PROFILE_C1 ? '$([ -f "' + HD44_DIR + '/enabled" ] && echo "$HD44_LOG") "' + APP_LOG + '"'
     : '"' + APP_LOG + '"';
   return [
+    CX_DIRS_NOW,
     'echo "KERNEL=$(uname -r)"',
     'for f in ' + logs + '; do [ -s "$f" ] || continue; tail -n 4 "$f" | cut -c1-160 | sed "s/^/LOG=/"; break; done',
     'exit 0'

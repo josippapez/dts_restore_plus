@@ -20,6 +20,7 @@ var C2_HOOK_SOURCE = require("./cx-constants").C2_HOOK_SOURCE;
 var C2_INIT_SCRIPT = require("./cx-constants").C2_INIT_SCRIPT;
 var C2_MC_FLAG = require("./cx-constants").C2_MC_FLAG;
 var C2_NATIVE_SETS = require("./cx-constants").C2_NATIVE_SETS;
+var C2_OLD_STATE = require("./cx-constants").C2_OLD_STATE;
 var C2_OWNER = require("./cx-constants").C2_OWNER;
 var C2_RECOVERY = require("./cx-constants").C2_RECOVERY;
 var C2_REGISTRY_SRC = require("./cx-constants").C2_REGISTRY_SRC;
@@ -29,7 +30,9 @@ var C2_THD_FLAG = require("./cx-constants").C2_THD_FLAG;
 var CX_DCA_RANK = require("./cx-constants").CX_DCA_RANK;
 var CX_GST_TARGET = require("./cx-constants").CX_GST_TARGET;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
+var DTS_HOME_LINK = require("./cx-constants").DTS_HOME_LINK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
+var linkHomeLines = require("./cx-constants").linkHomeLines;
 var dtsxOffLines = require("./dtsx").dtsxOffLines;
 var sha256hex = require("./runtime").sha256hex;
 var TEST_WAV_MIN = require("./self-test").TEST_WAV_MIN;
@@ -39,7 +42,7 @@ var TEST_WAV_MIN = require("./self-test").TEST_WAV_MIN;
  * calling the exported internal builder, never through a Luna payload. */
 function c2Config(testOverrides) {
   var c = {
-    state: C2_STATE, gst: C2_GST, owner: C2_OWNER, baseline: C2_BASELINE,
+    state: C2_STATE, oldState: C2_OLD_STATE, homeLink: DTS_HOME_LINK, gst: C2_GST, owner: C2_OWNER, baseline: C2_BASELINE,
     recovery: C2_RECOVERY, init: C2_INIT_SCRIPT, env: C2_ENV_CONF,
     hookSource: C2_HOOK_SOURCE,
     configSource: C2_GSTCOOL_SRC, registrySource: C2_REGISTRY_SRC,
@@ -61,6 +64,10 @@ var C2_DECODERS = ["truehddec.so", "dtsdec51.so", "truehddec51.so", "truehddec.s
   .map(function (f) { return '"$C2_DEC/libgst' + f + '"'; });
 
 function c2Q(value) { return "'" + String(value).replace(/'/g, "'\\''") + "'"; }
+// Our own paths hold $APPBASE, which the shell has to expand; everything else is quoted whole.
+function c2QPath(v) {
+  return typeof v === "string" && v.indexOf("$APPBASE") === 0 && !/['"`\\$;|&<>()]/.test(v.slice(8)) ? '"' + v + '"' : c2Q(v);
+}
 function c2Vars(c) {
   var lines = [];
   // Define $APPBASE here rather than trusting each caller to prepend the prelude.
@@ -76,40 +83,44 @@ function c2Vars(c) {
     lines.push(APPBASE_PRELUDE);
   }
   Object.keys(c).forEach(function (k) {
-    // c2Q() single-quotes everything, which is right for every value EXCEPT the
-    // payload path: it is the one config value that deliberately contains a shell
-    // variable ($APPBASE, resolved by APPBASE_PRELUDE at the top of the script).
-    // Single-quoting it emitted C2_PAYLOAD='$APPBASE/payload/cx' literally, so the
+    // c2Q() single-quotes everything, which is right for every value EXCEPT our own
+    // paths: they deliberately contain a shell variable ($APPBASE, resolved by
+    // APPBASE_PRELUDE at the top of the script). Single-quoting the payload one emitted C2_PAYLOAD='$APPBASE/payload/cx' literally, so the
     // existence check tested a path containing a dollar sign, always failed, and
     // every C2 enable died as "payload file absent" then rolled back -- which is
     // why no C2/G2 TV had ever completed one (issue #1). Double-quote just this
     // shape so $APPBASE expands; the suffix is our own literal, never user input.
-    var v = c[k];
-    var quoted = (typeof v === "string" && v.indexOf("$APPBASE") === 0 && !/['"`\\$;|&<>()]/.test(v.slice(8)))
-      ? '"' + v + '"'
-      : c2Q(v);
-    lines.push("C2_" + k.toUpperCase() + "=" + quoted);
+    lines.push("C2_" + k.toUpperCase() + "=" + c2QPath(c[k]));
   });
+  // An install of 2.113 or older keeps its state under /var/lib/webosbrew, and its boot hook is a
+  // file. Until Enable, Turn off or Remove moves it, every script here works on that one.
+  lines.push(
+    'C2_NEWSTATE=$C2_STATE',
+    'c2_paths() { for v in GST OWNER BASELINE RECOVERY INIT ENV HOOKSOURCE CONFIGSOURCE REGISTRYSOURCE DEC THDON MCON; do eval "C2_$v=\\$1\\${C2_$v#\"\\$C2_STATE\"}"; done; C2_STATE=$1; }',
+    'if [ -f "$C2_OLDSTATE/owner" ] && [ "$(readlink "$C2_HOOK" 2>/dev/null)" != "$C2_HOOKSOURCE" ]; then c2_paths "$C2_OLDSTATE"; fi'
+  );
   return lines;
 }
 
 function c2InspectorLines(c) {
   var targets = [
-    ["LIBAV", c.gstTarget + "/libgstlibav.so", c.gst + "/libgstlibav.so"],
-    ["ISO", c.gstTarget + "/libgstisomp4.so", c.gst + "/libgstisomp4.so"],
-    ["MKV", c.gstTarget + "/libgstmatroska.so", c.gst + "/libgstmatroska.so"],
-    ["ISO18", c.gstTarget + "/libgstisomp4_1_8.so", c.gst + "/libgstisomp4_1_8.so"],
+    ["LIBAV", "$C2_GSTTARGET/libgstlibav.so", "$C2_GST/libgstlibav.so"],
+    ["ISO", "$C2_GSTTARGET/libgstisomp4.so", "$C2_GST/libgstisomp4.so"],
+    ["MKV", "$C2_GSTTARGET/libgstmatroska.so", "$C2_GST/libgstmatroska.so"],
+    ["ISO18", "$C2_GSTTARGET/libgstisomp4_1_8.so", "$C2_GST/libgstisomp4_1_8.so"],
     // Optional, like ISO18: `none` is a valid state when the TS demuxer was not
     // shipped, could not stage, or failed its loader trace on this TV.
-    ["TS", c.gstTarget + "/libgstmpegtsdemux.so", c.gst + "/libgstmpegtsdemux.so"],
-    ["CONFIG", c.gstcool, c.configSource]
+    ["TS", "$C2_GSTTARGET/libgstmpegtsdemux.so", "$C2_GST/libgstmpegtsdemux.so"],
+    ["CONFIG", "$C2_GSTCOOL", "$C2_CONFIGSOURCE"]
   ];
   var lines = c2Vars(c).concat([
     'c2_fp() { sed -n "s/^$1=//p" "$C2_BASELINE" 2>/dev/null | head -n1; }',
     'c2_file_hash() { h=$(sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ -n "$h" ] || h=$(busybox sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ "${#h}" -eq 64 ] && case "$h" in *[!0-9a-f]*) return 1;; *) printf "%s" "$h";; esac; }',
     'c2_registry_valid() { case "$1" in /*) case "$1" in *[!A-Za-z0-9_./-]*) return 1;; esac; [ -f "$1" ];; *) return 1;; esac; }',
     'c2_init_kind() { if [ -f "$C2_INIT" ] && [ ! -L "$C2_INIT" ]; then expected=$(c2_fp init_sha256); actual=$(c2_file_hash "$C2_INIT"); [ -n "$expected" ] && [ "$actual" = "$expected" ] && echo exact || echo foreign; elif [ -e "$C2_INIT" ] || [ -L "$C2_INIT" ]; then echo foreign; else echo absent; fi; }',
-    'c2_hook_kind() { if [ -f "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ]; then expected=$(c2_fp hook_sha256); actual=$(c2_file_hash "$C2_HOOK"); [ -n "$expected" ] && [ "$actual" = "$expected" ] && echo exact || echo foreign; elif [ -e "$C2_HOOK" ] || [ -L "$C2_HOOK" ]; then echo foreign; else echo absent; fi; }',
+    // Ours is a link to hook.sh in the state folder. With the app removed it points nowhere, and
+    // the app can be installed again over it.
+    'c2_hook_kind() { if [ -L "$C2_HOOK" ] && [ "$(readlink "$C2_HOOK")" = "$C2_HOOKSOURCE" ] && [ ! -e "$C2_HOOK" ]; then echo absent; elif [ -f "$C2_HOOK" ] && { [ ! -L "$C2_HOOK" ] || [ "$(readlink "$C2_HOOK")" = "$C2_HOOKSOURCE" ]; }; then expected=$(c2_fp hook_sha256); actual=$(c2_file_hash "$C2_HOOK"); [ -n "$expected" ] && [ "$actual" = "$expected" ] && echo exact || echo foreign; elif [ -e "$C2_HOOK" ] || [ -L "$C2_HOOK" ]; then echo foreign; else echo absent; fi; }',
     // Every plausible (dev|root) for this source, longest mountpoint first -- not
     // just the longest. Taking only the longest assumes the file lives on the
     // filesystem mounted there, which is false when the path crosses further
@@ -145,7 +156,7 @@ function c2InspectorLines(c) {
     }).join(' || ') + '; }',
     'c2_inspect() { C2_INSPECT_REASON=; C2_MOUNT_DEBUG=; rc=0; C2_INIT_KIND=$(c2_init_kind); C2_HOOK_KIND=$(c2_hook_kind); C2_REGISTRY=$(c2_fp registry); [ -n "$C2_REGISTRY" ] || C2_REGISTRY=${GST_REGISTRY_1_0:-};'
   ]);
-  targets.forEach(function (t) { lines.push('  c2_mount_one ' + t.map(c2Q).join(" ") + ' || rc=1;'); });
+  targets.forEach(function (t) { lines.push('  c2_mount_one ' + t.map(function (v) { return '"' + v + '"'; }).join(" ") + ' || rc=1;'); });
   lines.push('  if [ -n "$C2_REGISTRY" ]; then c2_registry_valid "$C2_REGISTRY" || { [ -n "$C2_INSPECT_REASON" ] || C2_INSPECT_REASON="invalid persisted registry target"; rc=1; }; if c2_registry_valid "$C2_REGISTRY"; then c2_mount_one REGISTRY "$C2_REGISTRY" "$C2_REGISTRYSOURCE" || rc=1; else C2_MOUNT_REGISTRY=none; fi; else C2_MOUNT_REGISTRY=none; fi');
   lines.push('  return "$rc"; }');
   lines.push('c2_any_mount() { for s in "$C2_MOUNT_LIBAV" "$C2_MOUNT_ISO" "$C2_MOUNT_MKV" "$C2_MOUNT_ISO18" "$C2_MOUNT_CONFIG" "$C2_MOUNT_REGISTRY"; do [ "$s" = none ] || return 0; done; return 1; }');
@@ -183,14 +194,22 @@ function c2EngineLines(c) {
     'c2_dec_one() { C2_DEC_WHY=; if ! { "$C2_MKDIR" -p "$C2_DEC" && "$C2_CP" -f "$1/libgst$2.so" "$C2_DEC/libgst$2.so.new" && "$C2_MV" -f "$C2_DEC/libgst$2.so.new" "$C2_DEC/libgst$2.so" && [ -s "$C2_DEC/libgst$2.so" ]; }; then C2_DEC_WHY="the decoder could not be copied"; elif ! c2_dec_loads "$C2_DEC" "$2"; then C2_DEC_WHY="this TV cannot load the decoder"; else C2_DEC_ON="$C2_DEC_ON $2"; return 0; fi; "$C2_RM" -f "$C2_DEC/libgst$2.so" "$C2_DEC/libgst$2.so.new"; return 1; }',
     'c2_dec_stage() { C2_DEC_ON=; C2_THD_SKIP=; C2_MC_SKIP=; c2_dec_remove || { C2_PAYLOAD_FAIL="cannot replace our decoders"; return 1; }; if [ -f "$C2_THDON" ]; then c2_dec_one "$C2_PAYLOADTHD" truehddec || C2_THD_SKIP=$C2_DEC_WHY; fi; if [ -f "$C2_MCON" ]; then c2_dec_one "$C2_PAYLOAD51" dtsdec51 || C2_MC_SKIP=$C2_DEC_WHY; if [ -f "$C2_THDON" ]; then c2_dec_one "$C2_PAYLOAD51" truehddec51 || C2_MC_SKIP=$C2_DEC_WHY; fi; fi; return 0; }',
     'c2_dec_skip() { [ ! -f "$C2_THDON" ] || C2_THD_SKIP=$1; [ ! -f "$C2_MCON" ] || C2_MC_SKIP=$1; }',
-    'c2_state_known() { [ -d "$C2_STATE" ] && [ ! -L "$C2_STATE" ] || return 1; for p in "$C2_OWNER" "$C2_BASELINE" "$C2_BASELINE.tmp" "$C2_RECOVERY" "$C2_INIT" "$C2_INIT.tmp" "$C2_ENV" "$C2_HOOKSOURCE" "$C2_CONFIGSOURCE" "$C2_REGISTRYSOURCE" "$C2_THDON" "$C2_MCON" "$C2_STATE/trace.libgstlibav.so" "$C2_STATE/trace.libgstisomp4.so" "$C2_STATE/trace.libgstmatroska.so" "$C2_STATE/trace.libgstisomp4_1_8.so" "$C2_STATE/trace.libgstmpegtsdemux.so"; do c2_regular_or_absent "$p" || return 1; done; if [ -e "$C2_DEC" ] || [ -L "$C2_DEC" ]; then [ -d "$C2_DEC" ] && [ ! -L "$C2_DEC" ] || return 1; for p in "$C2_DEC"/* "$C2_DEC"/.[!.]* "$C2_DEC"/..?*; do { [ -e "$p" ] || [ -L "$p" ]; } || continue; case "$p" in ' + C2_DECODERS.join("|") + ') c2_regular_or_absent "$p" || return 1;; *) return 1;; esac; done; fi; if [ -e "$C2_GST" ] || [ -L "$C2_GST" ]; then [ -d "$C2_GST" ] && [ ! -L "$C2_GST" ] || return 1; for p in "$C2_GST"/* "$C2_GST"/.[!.]* "$C2_GST"/..?*; do { [ -e "$p" ] || [ -L "$p" ]; } || continue; case "$p" in "$C2_GST/libgstlibav.so"|"$C2_GST/libgstisomp4.so"|"$C2_GST/libgstmatroska.so"|"$C2_GST/libgstisomp4_1_8.so"|"$C2_GST/libgstmpegtsdemux.so") c2_regular_or_absent "$p" || return 1;; *) return 1;; esac; done; fi; for p in "$C2_STATE"/* "$C2_STATE"/.[!.]* "$C2_STATE"/..?*; do { [ -e "$p" ] || [ -L "$p" ]; } || continue; case "$p" in "$C2_GST"|"$C2_DEC"|"$C2_THDON"|"$C2_MCON"|"$C2_OWNER"|"$C2_BASELINE"|"$C2_BASELINE.tmp"|"$C2_RECOVERY"|"$C2_INIT"|"$C2_INIT.tmp"|"$C2_ENV"|"$C2_HOOKSOURCE"|"$C2_CONFIGSOURCE"|"$C2_REGISTRYSOURCE"|"$C2_STATE/trace.libgstlibav.so"|"$C2_STATE/trace.libgstisomp4.so"|"$C2_STATE/trace.libgstmatroska.so"|"$C2_STATE/trace.libgstisomp4_1_8.so"|"$C2_STATE/trace.libgstmpegtsdemux.so") :;; *) return 1;; esac; done; }',
-    'c2_snapshot_state() { c2_state_known && c2_baseline_complete && [ -f "$C2_OWNER" ] && [ -f "$C2_INIT" ] && [ ! -L "$C2_INIT" ] && [ -f "$C2_ENV" ] && [ ! -L "$C2_ENV" ] || return 1; C2_KEEP_BASELINE=$(cat "$C2_BASELINE") || return 1; C2_KEEP_INIT=$(cat "$C2_INIT") || return 1; C2_KEEP_ENV=$(cat "$C2_ENV") || return 1; C2_KEEP_HOOK_KIND=$(c2_hook_kind); [ "$C2_KEEP_HOOK_KIND" != foreign ] || return 1; C2_KEEP_HOOK=; if [ "$C2_KEEP_HOOK_KIND" = exact ]; then C2_KEEP_HOOK=$(cat "$C2_HOOK") || return 1; fi; }',
-    'c2_restore_snapshot() { "$C2_MKDIR" -p "$C2_STATE" || return 1; printf "%s\n" "$C2_KEEP_BASELINE" > "$C2_BASELINE" || return 1; printf "%s\n" "$C2_KEEP_INIT" > "$C2_INIT" || return 1; "$C2_CHMOD" 0755 "$C2_INIT" || return 1; printf "%s\n" "$C2_KEEP_ENV" > "$C2_ENV" || return 1; true > "$C2_OWNER" || return 1; true > "$C2_RECOVERY" || return 1; if [ "$C2_KEEP_HOOK_KIND" = exact ]; then printf "%s\n" "$C2_KEEP_HOOK" > "$C2_HOOK" && "$C2_CHMOD" 0755 "$C2_HOOK" || return 1; else [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ] || return 1; fi; c2_state_known && c2_baseline_complete && [ "$(c2_init_kind)" = exact ] && { [ "$C2_KEEP_HOOK_KIND" != exact ] || [ "$(c2_hook_kind)" = exact ]; }; }',
+    'c2_state_known() { [ -d "$C2_STATE" ] && [ ! -L "$C2_STATE" ] || return 1; for p in "$C2_OWNER" "$C2_BASELINE" "$C2_BASELINE.tmp" "$C2_RECOVERY" "$C2_INIT" "$C2_INIT.tmp" "$C2_ENV" "$C2_HOOKSOURCE" "$C2_HOOKSOURCE.tmp" "$C2_CONFIGSOURCE" "$C2_REGISTRYSOURCE" "$C2_THDON" "$C2_MCON" "$C2_STATE/trace.libgstlibav.so" "$C2_STATE/trace.libgstisomp4.so" "$C2_STATE/trace.libgstmatroska.so" "$C2_STATE/trace.libgstisomp4_1_8.so" "$C2_STATE/trace.libgstmpegtsdemux.so"; do c2_regular_or_absent "$p" || return 1; done; if [ -e "$C2_DEC" ] || [ -L "$C2_DEC" ]; then [ -d "$C2_DEC" ] && [ ! -L "$C2_DEC" ] || return 1; for p in "$C2_DEC"/* "$C2_DEC"/.[!.]* "$C2_DEC"/..?*; do { [ -e "$p" ] || [ -L "$p" ]; } || continue; case "$p" in ' + C2_DECODERS.join("|") + ') c2_regular_or_absent "$p" || return 1;; *) return 1;; esac; done; fi; if [ -e "$C2_GST" ] || [ -L "$C2_GST" ]; then [ -d "$C2_GST" ] && [ ! -L "$C2_GST" ] || return 1; for p in "$C2_GST"/* "$C2_GST"/.[!.]* "$C2_GST"/..?*; do { [ -e "$p" ] || [ -L "$p" ]; } || continue; case "$p" in "$C2_GST/libgstlibav.so"|"$C2_GST/libgstisomp4.so"|"$C2_GST/libgstmatroska.so"|"$C2_GST/libgstisomp4_1_8.so"|"$C2_GST/libgstmpegtsdemux.so") c2_regular_or_absent "$p" || return 1;; *) return 1;; esac; done; fi; for p in "$C2_STATE"/* "$C2_STATE"/.[!.]* "$C2_STATE"/..?*; do { [ -e "$p" ] || [ -L "$p" ]; } || continue; case "$p" in "$C2_GST"|"$C2_DEC"|"$C2_THDON"|"$C2_MCON"|"$C2_OWNER"|"$C2_BASELINE"|"$C2_BASELINE.tmp"|"$C2_RECOVERY"|"$C2_INIT"|"$C2_INIT.tmp"|"$C2_ENV"|"$C2_HOOKSOURCE"|"$C2_HOOKSOURCE.tmp"|"$C2_CONFIGSOURCE"|"$C2_REGISTRYSOURCE"|"$C2_STATE/trace.libgstlibav.so"|"$C2_STATE/trace.libgstisomp4.so"|"$C2_STATE/trace.libgstmatroska.so"|"$C2_STATE/trace.libgstisomp4_1_8.so"|"$C2_STATE/trace.libgstmpegtsdemux.so") :;; *) return 1;; esac; done; }',
+    'c2_snapshot_state() { c2_state_known && c2_baseline_complete && [ -f "$C2_OWNER" ] && [ -f "$C2_INIT" ] && [ ! -L "$C2_INIT" ] && [ -f "$C2_ENV" ] && [ ! -L "$C2_ENV" ] || return 1; C2_KEEP_BASELINE=$(cat "$C2_BASELINE") || return 1; C2_KEEP_INIT=$(cat "$C2_INIT") || return 1; C2_KEEP_ENV=$(cat "$C2_ENV") || return 1; C2_KEEP_HOOK_KIND=$(c2_hook_kind); [ "$C2_KEEP_HOOK_KIND" != foreign ] || return 1; C2_KEEP_HOOK=; C2_KEEP_LINK=; [ ! -L "$C2_HOOK" ] || C2_KEEP_LINK=$C2_HOOKSOURCE; if [ "$C2_KEEP_HOOK_KIND" = exact ]; then C2_KEEP_HOOK=$(cat "$C2_HOOK") || return 1; fi; }',
+    'c2_restore_snapshot() { "$C2_MKDIR" -p "$C2_STATE" || return 1; printf "%s\n" "$C2_KEEP_BASELINE" > "$C2_BASELINE" || return 1; printf "%s\n" "$C2_KEEP_INIT" > "$C2_INIT" || return 1; "$C2_CHMOD" 0755 "$C2_INIT" || return 1; printf "%s\n" "$C2_KEEP_ENV" > "$C2_ENV" || return 1; true > "$C2_OWNER" || return 1; true > "$C2_RECOVERY" || return 1; if [ "$C2_KEEP_HOOK_KIND" = exact ]; then printf "%s\n" "$C2_KEEP_HOOK" > "${C2_KEEP_LINK:-$C2_HOOK}" && "$C2_CHMOD" 0755 "${C2_KEEP_LINK:-$C2_HOOK}" || return 1; [ -z "$C2_KEEP_LINK" ] || [ -L "$C2_HOOK" ] || "$C2_LN" -s "$C2_KEEP_LINK" "$C2_HOOK" || return 1; else [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ] || return 1; fi; c2_state_known && c2_baseline_complete && [ "$(c2_init_kind)" = exact ] && { [ "$C2_KEEP_HOOK_KIND" != exact ] || [ "$(c2_hook_kind)" = exact ]; }; }',
     'c2_remove_files() { "$C2_RM" -f "$@" || return 1; for p in "$@"; do [ ! -e "$p" ] && [ ! -L "$p" ] || return 1; done; }',
-    'c2_cleanup_state() { c2_state_known && c2_dec_remove || return 1; c2_remove_files "$C2_GST/libgstlibav.so" "$C2_GST/libgstisomp4.so" "$C2_GST/libgstmatroska.so" "$C2_GST/libgstisomp4_1_8.so" "$C2_GST/libgstmpegtsdemux.so" || return 1; if [ -d "$C2_GST" ]; then "$C2_RMDIR" "$C2_GST" || return 1; fi; c2_remove_files "$C2_STATE/trace.libgstlibav.so" "$C2_STATE/trace.libgstisomp4.so" "$C2_STATE/trace.libgstmatroska.so" "$C2_STATE/trace.libgstisomp4_1_8.so" "$C2_STATE/trace.libgstmpegtsdemux.so" "$C2_BASELINE.tmp" "$C2_INIT.tmp" "$C2_HOOKSOURCE" "$C2_CONFIGSOURCE" "$C2_REGISTRYSOURCE" || return 1; c2_remove_files "$C2_THDON" "$C2_MCON" "$C2_INIT" "$C2_ENV" "$C2_BASELINE" "$C2_RECOVERY" "$C2_OWNER" || return 1; "$C2_RMDIR" "$C2_STATE" && [ ! -e "$C2_STATE" ] && [ ! -L "$C2_STATE" ]; }',
+    'c2_cleanup_state() { c2_state_known && c2_dec_remove || return 1; c2_remove_files "$C2_GST/libgstlibav.so" "$C2_GST/libgstisomp4.so" "$C2_GST/libgstmatroska.so" "$C2_GST/libgstisomp4_1_8.so" "$C2_GST/libgstmpegtsdemux.so" || return 1; if [ -d "$C2_GST" ]; then "$C2_RMDIR" "$C2_GST" || return 1; fi; c2_remove_files "$C2_STATE/trace.libgstlibav.so" "$C2_STATE/trace.libgstisomp4.so" "$C2_STATE/trace.libgstmatroska.so" "$C2_STATE/trace.libgstisomp4_1_8.so" "$C2_STATE/trace.libgstmpegtsdemux.so" "$C2_BASELINE.tmp" "$C2_INIT.tmp" "$C2_HOOKSOURCE" "$C2_HOOKSOURCE.tmp" "$C2_CONFIGSOURCE" "$C2_REGISTRYSOURCE" || return 1; c2_remove_files "$C2_THDON" "$C2_MCON" "$C2_INIT" "$C2_ENV" "$C2_BASELINE" "$C2_RECOVERY" "$C2_OWNER" || return 1; "$C2_RMDIR" "$C2_STATE" && [ ! -e "$C2_STATE" ] && [ ! -L "$C2_STATE" ]; }',
     'c2_detach_one() { state=$1; target=$2; [ "$state" = owned ] || return 0; "$C2_UMOUNT" "$target" 2>/dev/null || "$C2_UMOUNT" -l "$target" 2>/dev/null; }',
     'c2_detach() { c2_inspect || return 1; c2_detach_one "$C2_MOUNT_REGISTRY" "$C2_REGISTRY" && c2_detach_one "$C2_MOUNT_CONFIG" "$C2_GSTCOOL" && c2_detach_one "$C2_MOUNT_TS" "$C2_GSTTARGET/libgstmpegtsdemux.so" && c2_detach_one "$C2_MOUNT_ISO18" "$C2_GSTTARGET/libgstisomp4_1_8.so" && c2_detach_one "$C2_MOUNT_MKV" "$C2_GSTTARGET/libgstmatroska.so" && c2_detach_one "$C2_MOUNT_ISO" "$C2_GSTTARGET/libgstisomp4.so" && c2_detach_one "$C2_MOUNT_LIBAV" "$C2_GSTTARGET/libgstlibav.so"; }',
-    'c2_recovery_fail() { why=$1; if [ ! -f "$C2_RECOVERY" ]; then true > "$C2_RECOVERY" 2>/dev/null || { echo "REFUSED=recovery"; echo "REASON=$why; recovery marker could not be written, so no further cleanup mutation was attempted"; exit 0; }; fi; c2_state_known || { echo "REFUSED=recovery"; echo "REASON=$why; unexpected C2 state was retained before detach"; exit 0; }; C2_SNAPSHOT=0; if [ "${WAS_OWNED:-1}" = 0 ] && c2_snapshot_state; then C2_SNAPSHOT=1; fi; c2_inspect && c2_detach || { echo "REFUSED=recovery"; echo "REASON=$why; detach incomplete, so C2 ownership, baseline, hook, and recovery state were retained"; exit 0; }; if [ "${WAS_OWNED:-1}" = 0 ]; then hook_kind=$(c2_hook_kind); [ "$hook_kind" != foreign ] || { echo "REFUSED=recovery"; echo "REASON=$why; hook ownership is ambiguous, so recovery state was retained"; exit 0; }; [ "$hook_kind" != exact ] || { echo "REFUSED=recovery"; echo "REASON=$why; exact hook and dedicated state were retained together for guarded Disable or Uninstall"; exit 0; }; if c2_cleanup_state; then echo "REFUSED=rollback"; echo "REASON=$why; first-install rollback completed"; exit 0; fi; if [ "$C2_SNAPSHOT" = 1 ]; then c2_restore_snapshot || { echo "REFUSED=recovery"; echo "REASON=$why; checked rollback failed and recovery snapshot restoration failed"; exit 0; }; fi; fi; echo "REFUSED=recovery"; echo "REASON=$why; C2 ownership, baseline, exact hook when installed, and recovery marker retained"; exit 0; }',
+    // Out of the old folder: the install's record, its settings and its boot script. Everything else
+    // is made anew. c2_unmove is for an Apply that failed before the boot hook was switched over.
+    'c2_move_state() { "$C2_RM" -rf "${C2_NEWSTATE:?}" && "$C2_MKDIR" -p "$C2_NEWSTATE" || return 1; for p in "$C2_OWNER" "$C2_BASELINE" "$C2_ENV" "$C2_INIT" "$C2_THDON" "$C2_MCON"; do [ ! -f "$p" ] || "$C2_CP" -f "$p" "$C2_NEWSTATE${p#"$C2_STATE"}" || return 1; done; c2_paths "$C2_NEWSTATE"; }',
+    'c2_unmove() { c2_paths "$C2_OLDSTATE"; "$C2_RM" -rf "${C2_NEWSTATE:?}"; "$C2_RM" -f "$C2_RECOVERY"; echo "REFUSED=rollback"; echo "REASON=$1; the earlier install was left as it was, and DTS is back after a restart"; exit 0; }',
+    'c2_drop_old() { [ ! -d "$C2_OLDSTATE" ] || ( c2_paths "$C2_OLDSTATE"; c2_cleanup_state ); "$C2_RMDIR" "${C2_OLDSTATE%/*}" 2>/dev/null; return 0; }',
+    'c2_link_home() { home=${C2_STATE%/*}',
+  ], linkHomeLines("$home", "$C2_HOMELINK"), [
+    '}',
+    'c2_recovery_fail() { why=$1; [ "${C2_MOVING:-0}" = 0 ] || c2_unmove "$why"; if [ ! -f "$C2_RECOVERY" ]; then true > "$C2_RECOVERY" 2>/dev/null || { echo "REFUSED=recovery"; echo "REASON=$why; recovery marker could not be written, so no further cleanup mutation was attempted"; exit 0; }; fi; c2_state_known || { echo "REFUSED=recovery"; echo "REASON=$why; unexpected C2 state was retained before detach"; exit 0; }; C2_SNAPSHOT=0; if [ "${WAS_OWNED:-1}" = 0 ] && c2_snapshot_state; then C2_SNAPSHOT=1; fi; c2_inspect && c2_detach || { echo "REFUSED=recovery"; echo "REASON=$why; detach incomplete, so C2 ownership, baseline, hook, and recovery state were retained"; exit 0; }; if [ "${WAS_OWNED:-1}" = 0 ]; then hook_kind=$(c2_hook_kind); [ "$hook_kind" != foreign ] || { echo "REFUSED=recovery"; echo "REASON=$why; hook ownership is ambiguous, so recovery state was retained"; exit 0; }; [ "$hook_kind" != exact ] || { echo "REFUSED=recovery"; echo "REASON=$why; exact hook and dedicated state were retained together for guarded Disable or Uninstall"; exit 0; }; if c2_cleanup_state; then echo "REFUSED=rollback"; echo "REASON=$why; first-install rollback completed"; exit 0; fi; if [ "$C2_SNAPSHOT" = 1 ]; then c2_restore_snapshot || { echo "REFUSED=recovery"; echo "REASON=$why; checked rollback failed and recovery snapshot restoration failed"; exit 0; }; fi; fi; echo "REFUSED=recovery"; echo "REASON=$why; C2 ownership, baseline, exact hook when installed, and recovery marker retained"; exit 0; }',
     'c2_bind() { "$C2_MOUNT" -n --bind -o ro "$1" "$2" || c2_recovery_fail "bind failed for $2"; }',
     'c2_registered() { GST_REGISTRY_1_0="$C2_REGISTRYSOURCE" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no "$C2_INSPECT" "$1" >/dev/null 2>&1; }',
     // Built with our decoders first. If that fails, c2_apply builds it once more without them.
@@ -206,9 +225,10 @@ function c2HookScriptBody(testOverrides, initHash) {
   var c = c2Config(testOverrides);
   return [
     "#!/bin/sh",
-    'c2_hash() { h=$(sha256sum ' + c2Q(c.init) + ' 2>/dev/null | awk \'{print $1}\'); [ -n "$h" ] || h=$(busybox sha256sum ' + c2Q(c.init) + ' 2>/dev/null | awk \'{print $1}\'); printf "%s" "$h"; }',
+    c.init.indexOf("$APPBASE") === 0 ? APPBASE_PRELUDE : ":",
+    'c2_hash() { h=$(sha256sum ' + c2QPath(c.init) + ' 2>/dev/null | awk \'{print $1}\'); [ -n "$h" ] || h=$(busybox sha256sum ' + c2QPath(c.init) + ' 2>/dev/null | awk \'{print $1}\'); printf "%s" "$h"; }',
     '[ "$(c2_hash)" = ' + c2Q(initHash) + ' ] || exit 0',
-    'exec ' + c2Q(c.init)
+    'exec ' + c2QPath(c.init)
   ].join("\n") + "\n";
 }
 
@@ -226,7 +246,7 @@ function c2InitScriptBody(testOverrides) {
     'c2_identity && c2_stock_hashes && c2_baseline_matches || c2_recovery_fail "persisted identity or hashes drifted"',
     'C2_NATIVE=0; c2_baseline_native && C2_NATIVE=1',
     'c2_payload || c2_recovery_fail "payload or dynamic-loader trace failed: ${C2_PAYLOAD_FAIL:-no detail}"',
-    'c2_apply', 'exit 0'
+    'c2_link_home', 'c2_apply', 'exit 0'
   ]).join("\n") + "\n";
 }
 
@@ -259,6 +279,7 @@ function c2Enable(firstForce, testOverrides, switches) {
     (switches.multich ? 'c2_mc_usable || { echo "ERROR=5.1 PCM is not available on this TV."; exit 0; }' : ':'),
     'if [ "$OWNED" = 0 ]; then [ "$C2_HOOK_KIND" = absent ] || c2_refuse foreign "C2 hook already exists"; { [ ! -e "$C2_LEGACYHOOK" ] && [ ! -L "$C2_LEGACYHOOK" ]; } || c2_refuse foreign "legacy hook exists"; c2_any_mount && c2_refuse foreign "managed target is already mounted"; { [ ! -e "$C2_STATE" ] && [ ! -L "$C2_STATE" ]; } || c2_refuse foreign "unowned C2 state exists"; else [ "$C2_INIT_KIND" = exact ] || c2_refuse drift "C2 init content is foreign"; [ "$C2_HOOK_KIND" != foreign ] || c2_refuse drift "C2 hook is foreign"; fi',
     'if [ "$OWNED" = 1 ]; then true > "$C2_RECOVERY" || c2_refuse recovery "cannot write recovery marker"; c2_detach || c2_recovery_fail "refresh detach incomplete"; fi',
+    'C2_MOVING=0; if [ "$OWNED" = 1 ] && [ "$C2_STATE" = "$C2_OLDSTATE" ]; then C2_MOVING=1; c2_move_state || c2_recovery_fail "cannot copy the install into the app folder"; fi',
     'c2_identity && c2_stock_hashes && c2_expected || c2_refuse drift "exact C2 identity or hashes do not match"',
     'C2_NATIVE=0; c2_expected_native && C2_NATIVE=1',
     'if [ "$OWNED" = 1 ]; then c2_baseline_matches || c2_recovery_fail "persisted baseline drifted"; fi',
@@ -270,13 +291,14 @@ function c2Enable(firstForce, testOverrides, switches) {
     'if [ "$OWNED" = 0 ]; then { echo "hardware_id=$HW"; echo "product_id=$PID"; echo "board_type=$BT"; echo "firmware=$FW"; echo "webos=$WOS"; echo "gstreamer=$GST"; echo "libgstlibav=$H_LIBAV"; echo "libgstisomp4=$H_ISO"; echo "libgstmatroska=$H_MKV"; echo "gstcool=$H_GC"; echo "registry=$reg"; echo "init_sha256=' + initHash + '"; echo "hook_sha256=' + hookHash + '"; } > "$C2_BASELINE.tmp" || c2_tx_fail "cannot write baseline" state; else "$C2_SED" "s/^init_sha256=.*/init_sha256=' + initHash + '/;s/^hook_sha256=.*/hook_sha256=' + hookHash + '/" "$C2_BASELINE" > "$C2_BASELINE.tmp" || c2_recovery_fail "cannot refresh generated-file baseline"; fi',
     'base64 -d > "$C2_INIT.tmp" <<\'C2INIT\'', b64, 'C2INIT',
     '[ "$?" -eq 0 ] && "$C2_CHMOD" 0755 "$C2_INIT.tmp" && [ "$(c2_file_hash "$C2_INIT.tmp")" = ' + c2Q(initHash) + ' ] || c2_tx_fail "cannot write exact init script" state',
-    'base64 -d > "$C2_HOOKSOURCE" <<\'C2HOOK\'', hookB64, 'C2HOOK',
-    '[ "$?" -eq 0 ] && "$C2_CHMOD" 0755 "$C2_HOOKSOURCE" && [ "$(c2_file_hash "$C2_HOOKSOURCE")" = ' + c2Q(hookHash) + ' ] || c2_tx_fail "cannot write exact hook guard" state',
-    '"$C2_MV" -f "$C2_INIT.tmp" "$C2_INIT" && "$C2_MV" -f "$C2_BASELINE.tmp" "$C2_BASELINE" || c2_tx_fail "cannot commit init or baseline" state',
+    'base64 -d > "$C2_HOOKSOURCE.tmp" <<\'C2HOOK\'', hookB64, 'C2HOOK',
+    '[ "$?" -eq 0 ] && "$C2_CHMOD" 0755 "$C2_HOOKSOURCE.tmp" && [ "$(c2_file_hash "$C2_HOOKSOURCE.tmp")" = ' + c2Q(hookHash) + ' ] || c2_tx_fail "cannot write exact hook guard" state',
+    '"$C2_MV" -f "$C2_INIT.tmp" "$C2_INIT" && "$C2_MV" -f "$C2_HOOKSOURCE.tmp" "$C2_HOOKSOURCE" && "$C2_MV" -f "$C2_BASELINE.tmp" "$C2_BASELINE" || c2_tx_fail "cannot commit init or baseline" state',
     'if [ "$OWNED" = 0 ]; then true > "$C2_OWNER" || c2_tx_fail "cannot write owner" state; printf "GST_REGISTRY_1_0=%s\\n" "$reg" > "$C2_ENV" || c2_tx_fail "cannot write registry config" state; fi',
-    '"$C2_MV" -f "$C2_HOOKSOURCE" "$C2_HOOK" && [ "$(c2_hook_kind)" = exact ] || c2_recovery_fail "cannot install exact hook guard"',
+    '"$C2_RM" -f "$C2_HOOK.new" && "$C2_LN" -s "$C2_HOOKSOURCE" "$C2_HOOK.new" && "$C2_MV" -f "$C2_HOOK.new" "$C2_HOOK" || { "$C2_RM" -f "$C2_HOOK.new"; c2_recovery_fail "cannot link the boot hook"; }',
+    'C2_MOVING=0; [ "$(c2_hook_kind)" = exact ] || c2_recovery_fail "the boot hook is not exact"',
     'true > "$C2_RECOVERY" || c2_recovery_fail "cannot write recovery marker"',
-    'c2_apply', 'killall starfish-media-pipeline 2>/dev/null || :', 'exit 0'
+    'c2_link_home', 'c2_apply', 'c2_drop_old', 'killall starfish-media-pipeline 2>/dev/null || :', 'exit 0'
   ]).join("\n");
 }
 
@@ -293,6 +315,8 @@ function c2Disable(removeState, testOverrides) {
     'c2_detach || c2_recovery_fail "detach incomplete"',
     (removeState ? ':' : 'if [ "$HOOK_KIND" = exact ]; then "$C2_RM" -f "$C2_HOOK" && { [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ]; } || c2_recovery_fail "cannot remove exact hook"; fi'),
     (removeState ? 'if ! c2_cleanup_state; then if c2_restore_snapshot; then c2_refuse recovery "checked C2 cleanup failed; exact ownership snapshot and hook were retained"; else c2_refuse recovery "checked C2 cleanup failed and ownership snapshot restoration failed"; fi; fi; if [ "$HOOK_KIND" = exact ]; then if ! { "$C2_RM" -f "$C2_HOOK" && [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ]; }; then if c2_restore_snapshot; then c2_refuse recovery "exact hook removal failed; ownership snapshot and hook were restored"; else c2_refuse recovery "exact hook removal and ownership snapshot restoration failed"; fi; fi; fi' : '"$C2_RM" -f "$C2_RECOVERY" || c2_refuse cleanup "cannot clear recovery marker"'),
+    (removeState ? '[ "$C2_STATE" = "$C2_NEWSTATE" ] || "$C2_RM" -rf "${C2_NEWSTATE:?}"' : '[ "$C2_STATE" = "$C2_NEWSTATE" ] || c2_move_state'),
+    'c2_drop_old',
     // Remove takes the DTS:X switch's env file and library with it; Disable keeps them.
     (removeState ? dtsxOffLines().join("\n") : ':'),
     'killall starfish-media-pipeline 2>/dev/null || :', 'echo OK', 'exit 0'

@@ -54,6 +54,12 @@ if [ -f "$PAYLOAD_DIR/disabled" ]; then
   exit 0
 fi
 
+# The compiled decoders read their settings through this link.
+if [ "$(readlink "/run/dts25/home" 2>/dev/null)" != "/var/lib/webosbrew" ]; then
+  mkdir -p "$(dirname "/run/dts25/home")"; rm -f "/run/dts25/home.new"; ln -s "/var/lib/webosbrew" "/run/dts25/home.new"
+  # The C1's mv has no -T, and would move the new link into the folder the old one names.
+  mv -fT "/run/dts25/home.new" "/run/dts25/home" 2>/dev/null || { ln -sfn "/var/lib/webosbrew" "/run/dts25/home"; rm -f "/run/dts25/home.new"; }
+fi
 # webOS 6 (OLED C1/G1, GStreamer 1.16): install.sh stages a dtsdec there and
 # nowhere else. It decodes DTS, or passes it to an optical/ARC receiver when
 # passthrough is on. Both paths below are compiled into that dtsdec.

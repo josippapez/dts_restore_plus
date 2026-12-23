@@ -14,6 +14,9 @@ var ROOT = path.resolve(__dirname, "..", "..", "..", "..");
 var SERVICE = serviceLoader.SERVICE;
 // What rootExec puts before every command.
 var HOME_PRELUDE = require("../lib/constants").HOME_PRELUDE;
+/* The app's folder on a TV, and what it installs, relative to the root. Removing the app deletes both. */
+var APP_DIR = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
+var INSTALLED = APP_DIR + "/installed";
 
 function loadService(mocks) {
   var handlers = {};
@@ -31,7 +34,7 @@ function loadService(mocks) {
   var loaded = serviceLoader.loadService(FakeService);
   var get = loaded.get;
   var exported = {
-    compatVerdict: get("compatVerdict"), isKnownProfile: get("isKnownProfile"),
+    compatVerdict: get("compatVerdict"), hookStaleness: get("hookStaleness"), isKnownProfile: get("isKnownProfile"),
     c2OwnerRoute: get("c2OwnerRoute"),
     c2Config: get("c2Config"), c2InitScriptBody: get("c2InitScriptBody"),
     c2Enable: get("c2Enable"), c2Disable: get("c2Disable"), c2StatusProbe: get("c2StatusProbe"),
@@ -148,7 +151,7 @@ function fixture() {
     registrySource: path.join(state, "registry.bin"), gstcool: path.join(dir, "etc/gstcool.conf"),
     core: path.join(target, "libgstcoreelements.so"), loader: path.join(bin, "loader"),
     command: function (name) { return path.join(bin, name); },
-    overrides: function () { return {state: state, gst: gst, owner: path.join(state, "owner"), baseline: path.join(state, "baseline"), recovery: path.join(state, "recovery"), init: path.join(state, "init.sh"), env: path.join(state, "env"), hookSource: path.join(state, "hook.sh"), configSource: path.join(state, "gstcool.conf"), registrySource: path.join(state, "registry.bin"), hook: path.join(dir, "hook"), legacyHook: path.join(dir, "legacy"), payload: payload, payloadts: payloadts, payloadthd: payloadthd, payload51: payload51, dec: path.join(state, "decoders"), thdon: path.join(state, "truehd.on"), mcon: path.join(state, "multich.on"), run: path.join(dir, "run"), mountinfo: mountinfo, gstTarget: target, gstcool: path.join(dir, "etc/gstcool.conf"), core: path.join(target, "libgstcoreelements.so"), loader: path.join(bin, "loader"), inspect: path.join(bin, "gst-inspect-1.0"), mount: path.join(bin, "mount"), umount: path.join(bin, "umount"), cp: path.join(bin, "cp"), rm: path.join(bin, "rm"), rmdir: path.join(bin, "rmdir"), mkdir: path.join(bin, "mkdir"), mv: path.join(bin, "mv"), chmod: path.join(bin, "chmod"), ln: path.join(bin, "ln"), readlink: "/usr/bin/readlink", sed: path.join(bin, "sed")}; }
+    overrides: function () { return {state: state, oldState: path.join(dir, "old/c2"), homeLink: path.join(dir, "home-link"), gst: gst, owner: path.join(state, "owner"), baseline: path.join(state, "baseline"), recovery: path.join(state, "recovery"), init: path.join(state, "init.sh"), env: path.join(state, "env"), hookSource: path.join(state, "hook.sh"), configSource: path.join(state, "gstcool.conf"), registrySource: path.join(state, "registry.bin"), hook: path.join(dir, "hook"), legacyHook: path.join(dir, "legacy"), payload: payload, payloadts: payloadts, payloadthd: payloadthd, payload51: payload51, dec: path.join(state, "decoders"), thdon: path.join(state, "truehd.on"), mcon: path.join(state, "multich.on"), run: path.join(dir, "run"), mountinfo: mountinfo, gstTarget: target, gstcool: path.join(dir, "etc/gstcool.conf"), core: path.join(target, "libgstcoreelements.so"), loader: path.join(bin, "loader"), inspect: path.join(bin, "gst-inspect-1.0"), mount: path.join(bin, "mount"), umount: path.join(bin, "umount"), cp: path.join(bin, "cp"), rm: path.join(bin, "rm"), rmdir: path.join(bin, "rmdir"), mkdir: path.join(bin, "mkdir"), mv: path.join(bin, "mv"), chmod: path.join(bin, "chmod"), ln: path.join(bin, "ln"), readlink: "/usr/bin/readlink", sed: path.join(bin, "sed")}; }
   };
 }
 function run(f, script, extra) { return sh(script, Object.assign({PATH: f.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: f.registry}, extra || {})); }
@@ -203,4 +206,4 @@ function bindStack(r, bin, live) {
   };
 }
 
-module.exports = {HOME_PRELUDE: HOME_PRELUDE, bindStack, ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};
+module.exports = {HOME_PRELUDE: HOME_PRELUDE, APP_DIR, INSTALLED, bindStack, ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};

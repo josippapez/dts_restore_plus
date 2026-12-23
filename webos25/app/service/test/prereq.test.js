@@ -134,7 +134,7 @@ test("the C1 status says when DTS-HD is tried on untested LG libraries", async f
   var line = lines(service.cxStatusProbe(), 'echo "HD44_TRY=', 'echo "HD44_TRY=');
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-c1-try-probe-"));
   process.once("exit", function () { fs.rmSync(dir, {recursive: true, force: true}); });
-  var probe = line.split("/var/lib/webosbrew/dts25/4.4").join(dir);
+  var probe = line.split("$DTS_HOME/dts25/4.4").join(dir);
   assert.strictEqual(sh(probe).stdout, "HD44_TRY=0\n");
   write(path.join(dir, "try-untested-libs"), "");
   assert.strictEqual(sh(probe).stdout, "HD44_TRY=1\n");

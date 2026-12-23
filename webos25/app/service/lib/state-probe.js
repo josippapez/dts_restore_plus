@@ -28,6 +28,7 @@ var W25_TSD_LIVE = require("./constants").W25_TSD_LIVE;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_THD_FLAG = require("./cx-constants").C1_THD_FLAG;
+var CX_DIRS_NOW = require("./cx-constants").CX_DIRS_NOW;
 var CX_GST = require("./cx-constants").CX_GST;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
@@ -133,14 +134,15 @@ function c1Hd44MatchSh() {
 }
 function cxStatusProbe() {
   return [
+    CX_DIRS_NOW,
     'echo "HOOK=$([ -e ' + CX_HOOK + ' ] && echo 1 || echo 0)"',
     'echo "MOUNTS=$(grep -c gstreamer-1.0 /proc/mounts 2>/dev/null)"',
     'echo "RANK=$(grep -oE \'avdec_dca=[0-9]+\' ' + GSTCOOL + ' 2>/dev/null | head -1 | cut -d= -f2)"',
-    'echo "LIBSTAGED=$([ -d ' + CX_GST + ' ] && echo 1 || echo 0)"',
+    'echo "LIBSTAGED=$([ -d "' + CX_GST + '" ] && echo 1 || echo 0)"',
     // C1 passthrough, same contract as webOS 25: the output only while the watcher is alive.
-    'echo "PT_FLAG=$([ -f ' + C1_PT_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "PT_FLAG=$([ -f "' + C1_PT_FLAG + '" ] && echo 1 || echo 0)"',
     'P=$(cat ' + C1_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + C1_PT_RUN + '/sound-output 2>/dev/null)"',
-    'echo "THD_FLAG=$([ -f ' + C1_THD_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "THD_FLAG=$([ -f "' + C1_THD_FLAG + '" ] && echo 1 || echo 0)"',
     c1TrueHdProbe(),
     // The CX switch is offered only where its prerequisites hold on this TV.
     cxTrueHdPrereq(),
@@ -150,14 +152,14 @@ function cxStatusProbe() {
     c1FelPrereq(),
     'echo "FEL_NO=$FEL_NO"',
     'echo "HD44_KERNEL=$(uname -r)"',
-    'echo "HD44_ENABLED=$([ -f ' + HD44_DIR + '/enabled ] && echo 1 || echo 0)"',
+    'echo "HD44_ENABLED=$([ -f "' + HD44_DIR + '/enabled" ] && echo 1 || echo 0)"',
     'echo "HD44_KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',
     'P=$(cat /run/dts25/watcher.pid 2>/dev/null); echo "HD44_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- /run/dts25/sound-output 2>/dev/null)"',
-    'echo "HD44_LAST=$(tail -n1 /var/lib/webosbrew/dtsenabler/hd-4.4.log 2>/dev/null | cut -c1-200)"',
-    'echo "HD44_HBR=$([ -f ' + HD44_DIR + '/hbr ] && echo 1 || echo 0)"',
+    'echo "HD44_LAST=$(tail -n1 "$HD44_LOG" 2>/dev/null | cut -c1-200)"',
+    'echo "HD44_HBR=$([ -f "' + HD44_DIR + '/hbr" ] && echo 1 || echo 0)"',
     'echo "HD44_HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"',
     'echo "HD44_DDP=$([ -f /run/dts25/ddp-ok ] && echo 1 || echo 0)"',
-    'echo "HD44_TRY=$([ -f ' + HD44_TRY_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "HD44_TRY=$([ -f "' + HD44_TRY_FLAG + '" ] && echo 1 || echo 0)"',
     // Are LG's sink, decoder and liblxa the builds init_4.4.sh analysed? Its own lists decide, as at boot.
     c1Hd44MatchSh()
   ].join("\n");

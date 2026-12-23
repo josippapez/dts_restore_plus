@@ -24,7 +24,8 @@ send() { luna "$AUDIO" "{\"category\":\"external_arc\",\"value\":$1}"; }
 WEBOS=$(nyx-cmd OSInfo query webos_release 2>/dev/null | head -n1)
 echo "webOS $WEBOS, firmware $(nyx-cmd OSInfo query webos_manufacturing_version 2>/dev/null | head -n1), $(nyx-cmd DeviceInfo query product_id 2>/dev/null | head -n1)"
 case "$WEBOS" in 8.*) ;; *) stop "this test is for webOS 23 (8.x) only" ;; esac
-[ ! -e /var/lib/webosbrew/dtsenabler/c2/multich.on ] ||
+APP=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler
+{ [ ! -e "$APP/installed/c2/multich.on" ] && [ ! -e /var/lib/webosbrew/dtsenabler/c2/multich.on ]; } ||
   stop "turn off '5.1 when the TV decodes' in DTS Enabler and restart the TV first"
 
 SOUND=$(luna luna://com.webos.settingsservice/getSystemSettings '{"category":"sound","keys":["soundOutput","soundOutputDigital"]}')

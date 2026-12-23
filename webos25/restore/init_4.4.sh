@@ -11,9 +11,19 @@
 #                          without the lease, so LG's audio is stock
 # Always exits 0 at boot: a non-zero webosbrew init script disables root customisations.
 set -u
-HD44_DIR=/var/lib/webosbrew/dts25/4.4
+# This file is in $BASE/dts25/4.4, and the other files of the app are in $BASE too: its own
+# folder, or /var/lib/webosbrew until Apply moves what 2.113 or older put there. That app's boot
+# script runs the new version of this file from the old folder.
+HERE=$(cd "$(dirname "$0")" && pwd)
+BASE=${HERE%/dts25/4.4}
+case "$HERE" in
+  */payload/4.4) # cx-dts-test.sh runs the app's own copy
+    BASE=${HERE%/payload/4.4}/installed; [ -d "$BASE/cx" ] || BASE=/var/lib/webosbrew ;;
+esac
+HD44_DIR=$BASE/dts25/4.4
+CX_DIR=$BASE/cx LOG=$BASE/log/hd-4.4.log
+if [ -d "$BASE/dtsenabler/cx" ]; then CX_DIR=$BASE/dtsenabler/cx LOG=$BASE/dtsenabler/hd-4.4.log; fi
 RUN=/run/dts25
-LOG=/var/lib/webosbrew/dtsenabler/hd-4.4.log
 PARAMS=/sys/module/earc_route/parameters
 MYDTS=$HD44_DIR/libgstdtsdec.so
 # The analysed LG builds, one per firmware: 03.53.45, then webOS 6.4.0 (a C1 tester's,
@@ -31,15 +41,15 @@ REG_TMP=$RUN/registry.bin
 # LG's registry path, which the CX boot hook has already bound its own registry over. Not
 # GST_REGISTRY_1_0 first: that hook exports it as its own copy in /tmp, and a bind over the
 # copy never reaches LG's player (a C1 tester got the plain DTS decoder after every restart).
-[ -f /var/lib/webosbrew/dtsenabler/cx/env.conf ] && . /var/lib/webosbrew/dtsenabler/cx/env.conf
+[ -f "$CX_DIR/env.conf" ] && . "$CX_DIR/env.conf"
 REG_LIVE=${BAKED_GST_REGISTRY:-${GST_REGISTRY_1_0:-}}
 # The C1's TrueHD decoder, which the CX hook stages. The scan below names its own
 # directories, so it is named too, or turning DTS-HD on would take TrueHD away.
-THD116=/var/lib/webosbrew/dtsenabler/cx/truehd116
+THD116=$CX_DIR/truehd116
 [ -f "$THD116/libgsttruehddec.so" ] || THD116=
 # The C1's Dolby Vision P7 wrapper, gated on verified librpu_m.so SHA-256: webOS 6.4.0 and
 # 6.5.3 (03.53.45, #107).
-DOVIP7=/var/lib/webosbrew/dtsenabler/cx/dovip7
+DOVIP7=$CX_DIR/dovip7
 RPU_SHA=$(sha256sum /usr/lib/librpu_m.so 2>/dev/null)
 case "${RPU_SHA%% *}" in
   2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2) [ -f "$DOVIP7/libgstdovip7.so" ] || DOVIP7= ;;
@@ -47,7 +57,7 @@ case "${RPU_SHA%% *}" in
 esac
 # The C1's Full Dolby Vision plugin. The CX hook runs first, and this file says it found the
 # plugin and the TV good.
-FEL=/var/lib/webosbrew/dtsenabler/cx/fel
+FEL=$CX_DIR/fel
 [ -n "$DOVIP7" ] && [ -f "$RUN/fel" ] && [ -f "$FEL/libgstdovifel.so" ] || FEL=
 
 # hd44_known SHA LIST: SHA is one of the space-separated LIST.
@@ -239,7 +249,7 @@ hd44_watch_renderer() {
     if [ -n "$CORE" ]; then
       TYPE=$(hd44_ren_type)
       case "$TYPE" in ''|0|1) ;; *) hd44_ren_set "$TYPE" 0 && REN_OLD=$TYPE ;; esac
-      [ -z "$REN_OLD" ] || REN_MAPS=$($T2 grep -l "$MYDTS" /proc/[0-9]*/maps)
+      [ -z "$REN_OLD" ] || REN_MAPS=$($T2 grep -l /dts25/4.4/libgstdtsdec.so /proc/[0-9]*/maps)
     fi
     if [ -n "$REN_OLD" ]; then
       LIVE=''
@@ -256,8 +266,8 @@ hd44_stop() {
     P=$(cat "$RUN/$f" 2>/dev/null)
     [ -n "$P" ] && kill "$P" 2>/dev/null
   done
-  rm -f "$RUN/sound-output" "$RUN/watcher.pid" "$RUN/recorder.pid" "$RUN/sink-ok" "$RUN/ddp-ok" /var/lib/webosbrew/dts25/passthrough \
-    /var/lib/webosbrew/dts25/passthrough-hd
+  rm -f "$RUN/sound-output" "$RUN/watcher.pid" "$RUN/recorder.pid" "$RUN/sink-ok" "$RUN/ddp-ok" "${BASE:?}/dts25/passthrough" \
+    "${BASE:?}/dts25/passthrough-hd"
   [ -f /tmp/gstcool.conf ] && sed '/^dtsdec=/d;/^dtsddp=/d;/^truehdddp=/d' /tmp/gstcool.conf > "$RUN/gstcool.conf" \
     && cat "$RUN/gstcool.conf" > /tmp/gstcool.conf; rm -f "$RUN/gstcool.conf"
   hd44_hbr_reset
@@ -312,9 +322,14 @@ rm -f "$HD44_DIR/$OTHER_KO"
 mkdir -p "$RUN" && rm -f "$RUN/stopping"
 
 # dtsdec passes the DTS core with the first marker; dtsddp also needs the second one, and
-# LG's libraries to be the analysed builds.
-: > /var/lib/webosbrew/dts25/passthrough
-: > /var/lib/webosbrew/dts25/passthrough-hd
+# LG's libraries to be the analysed builds. Both read them through this link.
+if [ "$(readlink "$RUN/home" 2>/dev/null)" != "$BASE" ]; then
+  rm -f "$RUN/home.new"; ln -s "$BASE" "$RUN/home.new"
+  # The C1's mv has no -T, and would move the new link into the folder the old one names.
+  mv -fT "$RUN/home.new" "$RUN/home" 2>/dev/null || { ln -sfn "$BASE" "$RUN/home"; rm -f "$RUN/home.new"; }
+fi
+: > "$BASE/dts25/passthrough"
+: > "$BASE/dts25/passthrough-hd"
 SHA=$(sha256sum "$SINK" 2>/dev/null)
 if hd44_lib_ok "${SHA%% *}" "$SINK_SHA256"; then : > "$RUN/sink-ok"
 else hd44_log "HD refused: untested LG sink build (${SHA%% *})"; rm -f "$RUN/sink-ok"; fi
