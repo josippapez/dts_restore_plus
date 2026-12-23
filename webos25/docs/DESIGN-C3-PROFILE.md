@@ -86,10 +86,10 @@ runs it.
 
 ### An upgraded C3 does NOT come here
 
-A C3 on webOS 25 reports GStreamer 1.24 and uses `webos25-armel-gst124`. On `33.31.68` its stock
-plugins match the tested G2 set, but there is no C3 row, so it goes through the opt-in. An
-OLED55C35LA there sent DTS-HD and TrueHD to a Denon receiver (issue #68). LG's `dts_audiodec` is
-still registered on that firmware.
+A C3 on webOS 25 or 26 reports GStreamer 1.24 and uses `webos25-armel-gst124`. Its stock plugins on
+`33.31.68` and `43.21.71` are in the
+[tested list](../README.md#compatibility-gate-reversibility-and-self-heal). LG's `dts_audiodec` is
+still registered on both.
 
 ## State, ownership, teardown
 

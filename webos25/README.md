@@ -311,8 +311,8 @@ and DTS in MKV are unaffected.
   (issue #88). MEL keeps its mapping.
 - **Only where that parser runs.** The boot script writes `/run/dts25/p7-dv` once the
   parser is bound, and the three demuxers signal profile 7 as Dolby Vision only while that
-  file exists. Without it (an RPU library the parser was not tested with, such as a C3 on
-  43.21.71) profile 7 plays as HDR10, as on a stock TV, instead of washed out or with bars.
+  file exists. Without it (an RPU library the parser was not tested with) profile 7 plays as
+  HDR10, as on a stock TV, instead of washed out or with bars.
 - **MP4 too (since webos25-2.44):** `qtdemux.c` has the same gate, folded the same way in
   `libgstisomp4.so`. It reads the DOVI config only from the `dvcC`/`dvvC` box, so the MKV
   `hvcE` fix has no MP4 counterpart. Verified with P7 MEL/FEL MP4s (DV badge, sound), a P8.1
@@ -553,6 +553,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | CS | 33.31.68 | Samsung HW-Q930F | DTS, DTS-HD and DTS:X demos (discussion #17) |
   | G2 OLED55G26LA | 33.22.95 | Denon AVR-S770H | DTS-HD, TrueHD 7.1 |
   | C3 OLED55C32LA | 43.21.71 | Denon DHT-S517 | TrueHD Atmos |
+  | C3 OLED65C31LA | 43.21.71 | Denon | DTS:X, TrueHD Atmos |
   | C3 OLED55C35LA | 33.31.68 | Denon AVR-X1700H | DTS-HD, TrueHD (issue #68) |
   | G3 OLED77G36LA | 33.31.68 | Marantz | TrueHD Atmos |
   | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
@@ -655,6 +656,8 @@ GStreamer major.minor version:
 | LG B6 OLED55B62LA (firmware 43.22.31) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C4 OLED77C47LA (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
 | LG B3 OLED55B33LA (webOS 10.3.2, firmware 33.31.75) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
+| LG C3 OLED55C35LA (webOS 10.3.1, firmware 33.31.68) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
+| LG C3 OLED65C31LA (webOS 11.2.0, firmware 43.21.71) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
 
 A TV whose stock hashes are **not** in the table is refused by default — Enable/the boot
 hook show the probed values so they can be reported for a future entry — with an explicit

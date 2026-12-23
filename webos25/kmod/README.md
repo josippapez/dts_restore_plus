@@ -49,7 +49,7 @@ Experimental. It has run on these kernels:
 
 | Kernel | TVs |
 |---|---|
-| 5.4.268-329.ptl4tv.5 (33.31.x) | C2, CS, C5, G5 |
+| 5.4.268-329.ptl4tv.5 (33.31.x) | C2, C3, CS, C5, G5 |
 | 6.12.44-352 (43.21.x, 43.22.x) | C3, C4, G3, G5 |
 | 4.4.84-229.kcl4tv.6 | C1, see [Kernel 4.4](#kernel-44-webos-6) |
 | 4.4.84-219.jcl4tvmr.6 | one CX, see [Kernel 4.4](#kernel-44-webos-6) |
