@@ -23,11 +23,11 @@ They are the committed, on-device-verified binaries in webos25/restore/:
 
 (rebuild with restore/build.sh and restore/build-switch.sh; see RELEASING.md).
 
-At enable time the JS service copies both to /var/lib/webosbrew/dts25/, then
+At enable time the JS service copies both to installed/dts25/ in the
+app's folder, then
 regenerates the media GStreamer registry including dtsdec. libgstdtsdec.so
 needs nothing but GStreamer, GLib and libc from the TV: no bundled library and
-no RPATH. (Builds before webos25-2.43 also shipped libdca.so.0 into
-/var/lib/webosbrew/dts25/libs/; a copy left there is unused.)
+no RPATH.
 
 ABI constraints (must hold or the plugin will not load on the C5)
 -----------------------------------------------------------------

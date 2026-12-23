@@ -10,15 +10,16 @@
 # Without the kernel module the HD route never arms: HD stops at "not armed" and TrueHD,
 # run through adecswitch as LG's player does, falls back to decoding. "exit 124" is a timeout.
 T=$(mktemp -d /tmp/silent-decoder.XXXXXX) || exit 1
-D=/var/lib/webosbrew/dts25
+H=$(readlink /run/dts25/home) || H=/var/lib/webosbrew   # up to 2.113
+D=$H/dts25
 APP=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload/testfiles
 cp "$1" "$T/old.so" && cp "$2" "$T/new.so" || exit 1
 mount --make-rprivate / || exit 1
-mkdir "$T/dts25" "$T/run" && cp -a $D/. "$T/dts25/" || exit 1
+mkdir "$T/dts25" "$T/run" && ln -s "$H" "$T/run/home" && cp -a $D/. "$T/dts25/" || exit 1
 mount --bind "$T/dts25" $D && mount --bind "$T/run" /run/dts25 || exit 1
 sleep 900 & W=$!
 trap 'kill $W 2>/dev/null; cd /; umount $D /run/dts25; rm -rf "$T"' EXIT
-export LD_LIBRARY_PATH=/var/lib/webosbrew/truehd/libs GST_REGISTRY_1_0=/mnt/flash/data/gst_1_0_registry.arm.bin
+export LD_LIBRARY_PATH=$H/truehd/libs GST_REGISTRY_1_0=/mnt/flash/data/gst_1_0_registry.arm.bin
 export GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no
 flags() { rm -f $D/passthrough $D/passthrough-hd $D/decode-dts; for f in "$@"; do : > $D/$f; done; }
 out() { echo "$W $1" > /run/dts25/sound-output; }

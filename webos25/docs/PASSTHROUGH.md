@@ -69,7 +69,7 @@ non-Dolby PCM. Two changes together give multichannel PCM over eARC: LG's sink p
 codec `pcm` with the channel count. Seen at a soundbar on a G5 (#16), on a CS (discussion
 #17), and on a C2 with [webos-lghd](https://github.com/File48/webos-lghd) (discussion #44).
 
-`adecswitch` does both while the file `/var/lib/webosbrew/dts25/multich` exists (the
+`adecswitch` does both while the file `/run/dts25/home/dts25/multich` exists (the
 app's **5.1 when the TV decodes**) and the sound output is ARC/eARC. It does not change
 what the app's **DTS** choice sends undecoded.
 

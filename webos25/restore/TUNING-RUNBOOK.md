@@ -62,8 +62,8 @@ For users who prefer editing directly instead of the app:
 
 | Codec | Path |
 |---|---|
-| DTS | `/var/lib/webosbrew/dts25/gain.conf` |
-| TrueHD/MLP | `/var/lib/webosbrew/truehd/gain.conf` |
+| DTS | `/run/dts25/home/dts25/gain.conf` |
+| TrueHD/MLP | `/run/dts25/home/truehd/gain.conf` |
 
 Both files are **pre-seeded on first install** (`install.sh`'s
 `seed_gain_conf`, mirrored by the app's Enable) with `5.0` + `drc=line`
@@ -79,15 +79,15 @@ existing single-line config keeps working exactly as before. Optionally,
 additional `key=value` lines add DRC + dialogue boost:
 
 ```sh
-mkdir -p /var/lib/webosbrew/dts25 /var/lib/webosbrew/truehd
-cat > /var/lib/webosbrew/dts25/gain.conf <<'EOF'
+mkdir -p /run/dts25/home/dts25 /run/dts25/home/truehd
+cat > /run/dts25/home/dts25/gain.conf <<'EOF'
 6.0
 drc=line
 drc_boost=100
 drc_cut=100
 center=2.0
 EOF
-cat > /var/lib/webosbrew/truehd/gain.conf <<'EOF'
+cat > /run/dts25/home/truehd/gain.conf <<'EOF'
 4.0
 drc=rf
 drc_boost=100

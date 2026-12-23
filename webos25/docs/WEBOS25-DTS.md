@@ -111,8 +111,8 @@ output:
   translation unit — it cannot touch AAC/AC-3/E-AC-3/ALAC decoding in the
   shared `libgstlibav.so` (see [`TRUEHD-BUILD.md`](../restore/src/TRUEHD-BUILD.md)).
 
-**Config files.** DTS reads `/var/lib/webosbrew/dts25/gain.conf`, TrueHD/MLP reads
-`/var/lib/webosbrew/truehd/gain.conf`. The keys, ranges and presets are in the
+**Config files.** DTS reads `/run/dts25/home/dts25/gain.conf`, TrueHD/MLP reads
+`/run/dts25/home/truehd/gain.conf`. The keys, ranges and presets are in the
 [tuning runbook](../restore/TUNING-RUNBOOK.md). Both decoders parse them the same way:
 
 - A single ASCII float is the make-up gain in dB. Other lines are `key=value`. `#` comments,

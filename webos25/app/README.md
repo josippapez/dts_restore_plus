@@ -106,15 +106,15 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
 - **Enable:** re-detect, then run the same **compatibility gate** the CLI boot hook
   runs (see below) — refuse unless the TV's stock plugins match a verified set, or
   the caller opted into `force`. If the gate passes, stage the payloads — DTS
-  (`libgstdtsdec.so` → `/var/lib/webosbrew/dts25/`), the same-family
+  (`libgstdtsdec.so` → `/run/dts25/home/dts25/`), the same-family
   stream-switch bin (`libgstadecswitch.so`, compiled rank 320, also →
-  `/var/lib/webosbrew/dts25/` — see `../README.md`), TrueHD (`libgstlibav.so` +
-  ffmpeg libs → `/var/lib/webosbrew/truehd/`), and the container demuxers (patched
+  `/run/dts25/home/dts25/` — see `../README.md`), TrueHD (`libgstlibav.so` +
+  ffmpeg libs → `/run/dts25/home/truehd/`), and the container demuxers (patched
   `libgstisomp4.so` + `libgstmpegtsdemux.so` with DTS and TrueHD support, and
   `libgstmatroska.so`, all three with Dolby Vision
   profile 7 enabled, plus `libgstmpegpsdemux.so`, the HEVC parser
   `libgstvideoparsersbad.so` and the FEL plugin `libgstdovifel.so`, which stays unused until its
-  switch is on → `/var/lib/webosbrew/demux25/`).
+  switch is on → `/run/dts25/home/demux25/`).
   Generate the two `/etc` overrides
   (codec-capability TRUEHD/MLP; gstcool `avdec_truehd/mlp=310`, and
   `adecswitch=320` in `[rank]` with
@@ -122,18 +122,20 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   Write the canonical `init_dts25.sh`, which bind-mounts our libav, the demuxers, and
   the overrides, then regenerates the media GStreamer registry and — only if `dtsdec`,
   `avdec_truehd`, `adecswitch`, `qtdemux`, `tsdemux`, **and** `matroskademux` all
-  survive the scan — writes it to `/mnt/flash/data/gst_1_0_registry.arm.bin`. Symlink
-  the boot hook and apply while playback is stopped. After committing the registry,
+  survive the scan — bind-mounts it over `/mnt/flash/data/gst_1_0_registry.arm.bin`. Symlink
+  the boot hook and apply while playback is stopped. After mounting the registry,
   the hook checks for idle playback before refreshing the media workers.
   Enable and the CLI installer both require `libgstadecswitch.so` alongside
   `libgstdtsdec.so` and `libgstlibav.so`. The payload-drift check also covers it.
 - **Disable:** remove the boot hook, drop every bind (libav, demuxers, both `/etc`
   overrides — with a lazy-detach (`umount -l`) fallback if a target is busy, e.g. the
-  live C5's `WebAppMgr` holding `libgstlibav.so` mapped), then regenerate a clean
-  **stock** registry and `cp -f` it over the media one (the registry is a persistent
-  copy, not a bind, so it is reverted this way rather than unmounted) → LG originals
-  restored. Staged libs kept.
-- **Uninstall:** disable + `rm -rf /var/lib/webosbrew/{dts25,truehd,demux25}`.
+  live C5's `WebAppMgr` holding `libgstlibav.so` mapped), the registry's included → LG
+  originals restored. A registry that a release up to 2.113 wrote over LG's is rebuilt from
+  LG's plugins. Staged libs kept.
+- **Uninstall:** disable + remove `dts25`, `truehd`, `demux25` and `fel25` in the app's folder
+  and in `/var/lib/webosbrew`.
+- **Where the files are:** see "Where the files are" in `../README.md`. `rootExec` sets
+  `$W25_HOME` to the folder in use before every command.
 - **Test (self-check):** the `test` method decodes a bundled DTS sample per
   container (mp4/ts/m2ts) through the media registry and returns PASS/FAIL — an
   objective "is the patch working" check independent of the speaker/output stage.
@@ -167,7 +169,7 @@ no compatibility verdict is reported at all.
 The **payload** has the same timing caveat. An app update replaces the bundled `payload/**`
 `.so` but never re-runs Enable, so the TV keeps decoding with whatever it was last enabled
 with. The binaries carry no version stamp. Both copies live on
-the TV (the bundle under the app directory, the staged copy under `/var/lib/webosbrew/`),
+the TV (the bundle in `payload/` and the staged copy in `installed/`, or in `/var/lib/webosbrew/` before Apply),
 so the detect probe md5s them against each other — no hash has to be embedded in the app.
 It reports `payloadStale`, `payloadStaleReason` and `payloadStaleFiles`, naming the files
 that differ, and the home card asks the user to press **Apply**.
@@ -386,15 +388,15 @@ Full mechanism, measurements and dead ends: `../README.md` § "Show DTS tracks i
 ### DTS:X to an eARC receiver (separate opt-in, any profile)
 
 For a receiver that plays DTS:X but lists DTS-HD without it, like an LG SN8Y. Turn on
-copies `payload/webos25/libearcdtsx.so` to `/var/lib/webosbrew/dts25/`, writes
-`/var/systemd/system/env/arccontroller.env` and restarts `arccontroller`, which then
+copies `payload/webos25/libearcdtsx.so` to `/run/dts25/home/dts25/`, links
+`/var/systemd/system/env/arccontroller.env` to a file next to it and restarts `arccontroller`, which then
 lists DTS:X for the receiver and stops mixing it. It refuses when that env file is
 someone else's, and takes it back out when arccontroller does not load the library.
 Turn off and Uninstall remove it again. The app calls it **DTS:X to the receiver** and shows it wherever arccontroller reads that
 env file. Details: `../README.md` § "DTS:X to an eARC receiver".
 
 **Dolby Atmos for HDMI devices** sits under it and is greyed out until the DTS:X hook is
-loaded. It calls `setEarcMat`, which writes or removes `/var/lib/webosbrew/dts25/earc-mat`
+loaded. It calls `setEarcMat`, which writes or removes `/run/dts25/home/dts25/earc-mat`
 and restarts arccontroller, so the hook also sets the MAT bit on the receiver's TrueHD
 entry. An Xbox or PS5 on an HDMI input then offers Dolby Atmos on Pass Through. Turning
 DTS:X off removes the file. Issue #104.
@@ -422,7 +424,7 @@ while DTS-HD is off.
   lg-dts-core or Glasshouse DTS forwarding is enabled. Elsewhere passthrough sends the
   DTS core.
 - **Files.** Enable and `install.sh` stage both modules and `earc-route-load.sh` into
-  `/var/lib/webosbrew/dts25/hdmi/`. The systemd unit `dts25-earc.service` loads the module,
+  `/run/dts25/home/dts25/hdmi/`. The systemd unit `dts25-earc.service` loads the module,
   with the loader's output in `/run/dts25/hdmi-watch.out`. The loader's exit code 20 means the
   module would not unload, which the app reports as "restart the TV".
 
@@ -431,7 +433,7 @@ while DTS-HD is off.
 ### Diagnostic log
 
 `detect`, `status`, and every `enable`/`disable`/`uninstall` attempt append to
-**`/var/lib/webosbrew/dtsenabler/dtsenabler.log`** — profile, verdict, `canForce`,
+**`installed/log/dtsenabler.log`** in the app's folder — profile, verdict, `canForce`,
 the refusal reason, the identity values (`PRODUCT_ID`, `HARDWARE_ID`, firmware,
 webOS, GStreamer, loader, float ABI), `C2_GATE_FAIL`, and the measured stock
 plugin hashes. Action entries add the outcome plus the builder's raw
@@ -588,7 +590,7 @@ The boot-script side is `restore/init_dts25.sh`.
 - **Full Dolby Vision (FEL)** (experimental): a switch on webOS 25, shown where the Dolby
   Vision parser runs and while it is on. It calls `setDvFel`, which writes `on` or `off` to
   `dts25/dv-fel` and runs the boot script: that registers `libgstdovifel.so` from
-  `/var/lib/webosbrew/fel25/`, or takes it out again. `/run/dts25/fel` marks it live. Any
+  `/run/dts25/home/fel25/`, or takes it out again. `/run/dts25/fel` marks it live. Any
   failure with it in the registry scan is retried without it, so sound never depends on it.
   LG's waiting player is retired after a change, so it counts from the next video. What it does:
   [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).

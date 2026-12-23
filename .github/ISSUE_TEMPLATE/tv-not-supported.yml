@@ -69,7 +69,7 @@ body:
     attributes:
       label: App log (optional)
       description: |
-        If you used the app, `/var/lib/webosbrew/dtsenabler/dtsenabler.log`.
+        If you used the app, `/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/installed/log/dtsenabler.log`, or `/var/lib/webosbrew/dtsenabler/dtsenabler.log` up to 2.113.
         The report already includes the recent button presses, so skip this if you ran it.
       render: text
     validations:

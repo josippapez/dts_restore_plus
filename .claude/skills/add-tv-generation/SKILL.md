@@ -206,7 +206,7 @@ Every round-trip costs hours. Aggregate messages cost several.
 - Log the **inputs** behind a verdict, not just the verdict: the measured values, the
   mount states, and the raw `REFUSED=`/`REASON=` output of the apply.
 - Name the specific file and missing library, never "one of four failed".
-- The log lives at `/var/lib/webosbrew/dtsenabler/dtsenabler.log`. Do not use `/tmp`;
+- The log lives at `installed/log/dtsenabler.log` in the app's folder. Do not use `/tmp`;
   it is cleared on these TVs, which is why an owner asked for a log and found nothing.
 - Remember the UI toast auto-hides after ~5s, so anything only shown there is lost.
 

@@ -121,21 +121,31 @@ LG ships webOS 25 with **no DTS decoder and no TrueHD decoder**, and:
 ### How the fix works
 
 Everything below is applied at boot by the canonical `init_dts25.sh` (installed
-verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
+verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`).
+
+**Where the files are.** The app keeps them in its own folder:
+`/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/installed/`,
+with `dts25/`, `truehd/`, `demux25/`, `fel25/` and `log/` in it. `install.sh` keeps the same
+folders in `/var/lib/webosbrew/`, and so did the app up to 2.113. On the TV
+`/run/dts25/home` always links to the one in use, so this page uses that path. An app update
+changes nothing by itself: **Apply** moves an older install and its settings, and removes the
+old folders once the new ones work. If that fails, the older install goes on. The app and
+`install.sh` take over from each other the same way.
+
 
 1. **DTS decoder** — the patched `dtsdec` (sink caps widened to also accept
    `audio/x-unknown, codec-id=A_DTS`; output S32LE; ffmpeg's `dca` decoder linked in
-   statically, so nothing else is bundled) is staged in `/var/lib/webosbrew/dts25/`.
+   statically, so nothing else is bundled) is staged in `/run/dts25/home/dts25/`.
    `decodebin`/`decproxy` autoplug it directly onto LG's retagged stream.
 
 2. **TrueHD decoder** — our `libgstlibav.so` (with `avdec_truehd`/`avdec_mlp`)
-   + minimal ffmpeg libs are staged in `/var/lib/webosbrew/truehd/{,libs/}`, and
+   + minimal ffmpeg libs are staged in `/run/dts25/home/truehd/{,libs/}`, and
    our libgstlibav is **bind-mounted over** LG's TrueHD-less
    `/usr/lib/gstreamer-1.0/libgstlibav.so` (name-dedup would otherwise pick LG's).
 
 2c. **Container demuxers (mp4/ts/m2ts DTS)** — patched `libgstisomp4.so` and
    `libgstmpegtsdemux.so` (built with `dca=true` **and** `dts_support` defaulting
-   TRUE) are staged in `/var/lib/webosbrew/demux25/` and **bind-mounted over** LG's
+   TRUE) are staged in `/run/dts25/home/demux25/` and **bind-mounted over** LG's
    `/usr/lib/gstreamer-1.0/libgst{isomp4,mpegtsdemux}.so` **before** the registry
    regen, so the demuxers emit `audio/x-dts` for mp4/ts/m2ts instead of an
    untargetable fourcc. A patched `libgstmatroska.so` is staged and bound the same way. All
@@ -156,7 +166,7 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
    an edited copy.
 
 4b. **`adecswitch` (same-family stream-switch bin)** — `libgstadecswitch.so`
-   (compiled rank 320) is staged in `/var/lib/webosbrew/dts25/` alongside
+   (compiled rank 320) is staged in `/run/dts25/home/dts25/` alongside
    `dtsdec`. `gstcool.conf` gets `adecswitch=320` in `[rank]` and `adecswitch=0`
    in `[sw_decoder]` (see "Where it is ranked" below). It fronts Dolby
    (AC-3/E-AC-3), TrueHD/MLP and DTS caps ahead
@@ -209,11 +219,12 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`):
    behaviour without touching the boot script. TrueHD passthrough needs the bin.
 
 5. **Registry** — the media GStreamer registry is regenerated (with
-   `LD_LIBRARY_PATH=/var/lib/webosbrew/truehd/libs` and a plugin path that
-   includes `/var/lib/webosbrew/dts25`) so it contains `dtsdec`, `avdec_truehd`
-   and `adecswitch` alongside the container demuxers, then written to
-   `/mnt/flash/data/gst_1_0_registry.arm.bin`. See "Compatibility gate,
-   reversibility, and self-heal" below for exactly what gates that write.
+   `LD_LIBRARY_PATH=/run/dts25/home/truehd/libs` and a plugin path that
+   includes `/run/dts25/home/dts25`) so it contains `dtsdec`, `avdec_truehd`
+   and `adecswitch` alongside the container demuxers, then bind-mounted
+   from `/run/dts25/registry.bin` over `/mnt/flash/data/gst_1_0_registry.arm.bin`. The
+   file on disk stays LG's own. See "Compatibility gate, reversibility, and self-heal"
+   below for exactly what gates that.
 
 ### Per-codec status
 
@@ -337,13 +348,13 @@ and DTS in MKV are unaffected.
 - **Full-frame Dolby Vision (opt-in, issue #89).** Some TVs dim what falls outside the L5
   active area. A release cropped to the picture that keeps the master's L5, or one whose L5
   stays at 2.39:1 while the picture opens up, then shows dimmed bands over real picture.
-  While `/var/lib/webosbrew/dts25/dv-l5-full` exists when a stream starts (More settings >
+  While `/run/dts25/home/dts25/dv-l5-full` exists when a stream starts (More settings >
   Full-frame Dolby Vision), the parser writes every L5 active area as the full frame and
   also rewrites profile 8 RPUs. Letterbox bars are black either way. Without the flag
   nothing changes. On a C2 (43.22.27), a P8 IMAX encode cropped to 3840x2016 with L5
   top/bottom 72 lost its bands with the flag and showed them again without it.
 - **Dolby Vision MKVs as HDR10 (opt-in, issue #104).** While
-  `/var/lib/webosbrew/dts25/dv-hdr10` exists when a stream starts (More settings > Play
+  `/run/dts25/home/dts25/dv-hdr10` exists when a stream starts (More settings > Play
   Dolby Vision MKVs as HDR10), our MKV reader leaves the Dolby Vision caps fields off
   profile 8.1 (compatibility id 1) and profile 7 (id 6) tracks, so LG plays their HDR10 base
   layer. Profile 5 has no HDR10 base layer and stays Dolby Vision, as do 8.2 and 8.4.
@@ -446,16 +457,16 @@ call `setConfigs` (`configd.internal`), so the app runs it through the boot scri
 `W25_APPDTS=on|off` mode on the Homebrew exec bridge. `luna-send` prints its reply only
 to a terminal, so the script wraps it in `script(1)`.
 
-configd keeps the value as a user override in `/var/preferences/configd_factory_db.json`
-and applies it again at every boot; the boot hook re-applies it too while the marker
-`/var/lib/webosbrew/dts25/appdts.enabled` exists. **Turn off** and **uninstall** set the
-factory value back (read from `/tmp/var/run/tvconfig/lls/factorydb.json`) and delete
-that override file when our key is all it holds.
+configd saves the value in `/var/preferences/configd_factory_db.json` and would apply it at
+every boot, also with the app gone. So the script takes it out of that file again (gate 90)
+and the live value stays. The boot hook sets it at each boot while the marker
+`/run/dts25/home/dts25/appdts.enabled` exists. **Turn off** and **uninstall** set the
+factory value back (read from `/tmp/var/run/tvconfig/lls/factorydb.json`).
 
 **Every attempt reports its outcome.** A toast says whether DTS tracks turned on or
-failed and why. The same line goes to `/var/lib/webosbrew/dts25/appdts.last` (shown in
+failed and why. The same line goes to `/run/dts25/home/dts25/appdts.last` (shown in
 the app as "Last attempt") and to a 50-line history in
-`/var/lib/webosbrew/dts25/appdts.log`.
+`/run/dts25/home/dts25/appdts.log`.
 
 **Why the old method is gone.** Up to app 2.7.64 the boot hook bound an edited
 `factorydb.json`, patched `configd_db.json` and restarted configd. That restart killed
@@ -473,13 +484,14 @@ and the soundbar gets no DTS:X. With the bit set (`5f5403`), LG picks DTS:X itse
 
 The app's **DTS:X to the receiver** switch (**More settings**, **Receiver extras**) turns it
 on. It copies `libearcdtsx.so`
-(`src/earcdtsx.c`, built by `build-edid.sh`) to `/var/lib/webosbrew/dts25/`, writes
-`/var/systemd/system/env/arccontroller.env` with an `LD_PRELOAD` for it, and restarts
-`arccontroller`. The library sets the bit on the receiver's DTS-HD SAD in the one
+(`src/earcdtsx.c`, built by `build-edid.sh`) to `/run/dts25/home/dts25/`, links
+`/var/systemd/system/env/arccontroller.env` to a file next to it with an `LD_PRELOAD` for
+it, and restarts `arccontroller`. The library sets the bit on the receiver's DTS-HD SAD in the one
 `VIDIOC_G_EXT_CTRLS` reply arccontroller reads it from, so no LG file changes and
 nothing depends on one firmware build. Its verdict goes to `/run/dts25/earcdtsx`:
 `dtsx 5f5401->5f5403`, `off: the receiver lists no DTS-HD`, or `waiting: no capability
-data from the receiver`. The env file persists, so arccontroller has the hook from boot.
+data from the receiver`. The link persists, so arccontroller has the hook from boot. With the app gone it points at
+nothing, which the unit ignores.
 
 It is separate from Enable and shows on any TV whose arccontroller unit reads that env
 file, TVs with LG's own DTS decoder included. Turn off and Uninstall remove the env file
@@ -492,7 +504,7 @@ theater only when the HDMI input's TrueHD SAD has bit 0 of byte 3 set (MAT). On 
 Through LG copies the receiver's TrueHD SAD to the HDMI inputs, and a Samsung Q700A
 lists `677f00`, so the Xbox refuses Atmos. On Auto the inputs get LG's own `670407` and
 the Xbox offers it. The app's **Dolby Atmos for HDMI devices** switch, under the DTS:X
-one, writes `/var/lib/webosbrew/dts25/earc-mat` and restarts arccontroller, and the
+one, writes `/run/dts25/home/dts25/earc-mat` and restarts arccontroller, and the
 library also sets that bit. It needs the DTS:X switch on, and turning that off removes
 the file too. The verdict gets a second line: `mat 677f00->677f01` or `mat: the receiver
 lists no TrueHD`. Verified with the file on a C2 (33.31.68) with a Q700A: an Xbox Series X
@@ -520,7 +532,7 @@ receiver on optical or ARC. DTS-HD does not fit either cable. It needs:
   the TV's speakers play along with optical, HDMI devices are not offered DTS, because raw
   DTS could come out of them as noise.
 
-The app writes `/var/lib/webosbrew/dts25/hdmi-dts` and runs the boot script with
+The app writes `/run/dts25/home/dts25/hdmi-dts` and runs the boot script with
 `W25_HDMI_DTS=on|off`. While the sound output fits, the passthrough watcher creates
 `/run/dts25/hdmi-dts-core`, and `libedidaudio.so` in `eim` then adds DTS 5.1 at 48 kHz to
 the list LG builds for each input (gate 87). The watcher asks `eim` to build the lists again
@@ -592,12 +604,12 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   reports "This TV's LG audio sink build is not on the tested list", and HD is refused
   (core and decode still work). The only things that read `/run/dts25/sink-ok` are the app's readiness check and the
   plugin, and they test only that the file exists. A second press on **DTS-HD and TrueHD**
-  writes `/var/lib/webosbrew/dts25/try-untested-sink`, and while it exists the boot script
+  writes `/run/dts25/home/dts25/try-untested-sink`, and while it exists the boot script
   writes `sink-ok` for any sink build it can hash. That is untested. It lifts only the sink
   list: the kernel module keeps its own refusals. Picking **DTS** or **Let the TV decode it**, or
   **Remove from TV**, deletes it.
 - **Receivers without DTS-HD.** The boot script follows arccontroller's `getARCState` and
-  writes the marker `/var/lib/webosbrew/dts25/decode-dts` when the receiver's audio
+  writes the marker `/run/dts25/home/dts25/decode-dts` when the receiver's audio
   descriptors have no DTS-HD (format code 11), and removes it when they do. An empty list
   (no receiver, eARC not up yet) keeps the last decision. With **DTS-HD and TrueHD** picked,
   the marker makes `dtsdec` decode every DTS track while TrueHD still goes out as a
@@ -606,10 +618,10 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   Some receivers play DTS-HD without listing it (a Samsung HW-Q70T plays DTS:X and lists
   none, issue #71) and their list cannot be told from a Sonos Beam Gen 2's. The app's
   **My receiver plays DTS-HD anyway** switch (off by default, shown with DTS-HD on) writes
-  `/var/lib/webosbrew/dts25/rx-plays-dtshd`. While it exists the watcher never writes
+  `/run/dts25/home/dts25/rx-plays-dtshd`. While it exists the watcher never writes
   `decode-dts` and removes it, so DTS-HD goes to the receiver. The DTS:X hook above does not
   help such a receiver: it only sets a bit on a DTS-HD descriptor the receiver already lists.
-- **Receivers without any DTS.** The same watcher writes `/var/lib/webosbrew/dts25/rx-no-dts`
+- **Receivers without any DTS.** The same watcher writes `/run/dts25/home/dts25/rx-no-dts`
   when the list has no DTS of any kind (a Klipsch Flexus Core 200, issue #59). DTS is then
   decoded on the TV with only **DTS** picked too, and the route log says `dts: decoding, only
   TrueHD goes to the receiver`. The list comes from the HDMI ARC receiver, so the marker holds
@@ -630,12 +642,12 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   - On optical, or on a TV that can't load the kernel module (C6, G6, B6), nothing gets DTS to
     the receiver on webOS 26 yet. The TV decodes it.
   - To hear for yourself whether your TV has the noise, turn the receiver down and press **DTS**
-    twice, or create `/var/lib/webosbrew/dts25/try-plain-dts` next to `passthrough`. Any other
+    twice, or create `/run/dts25/home/dts25/try-plain-dts` next to `passthrough`. Any other
     choice, or **Remove from TV**, deletes that file.
 - **48 kHz, 16-bit DTS core** (every DTS track in MKV, MP4 and TS). Anything else is
   decoded.
 
-How it works: the marker `/var/lib/webosbrew/dts25/passthrough` turns it on. A watcher
+How it works: the marker `/run/dts25/home/dts25/passthrough` turns it on. A watcher
 started by the boot hook (and by the app's toggle) keeps
 `/run/dts25/sound-output` as `<pid> <soundOutput> <soundOutputDigital>` from a
 `getSystemSettings` subscription. `dtsdec` reads it when a stream starts and once a
@@ -706,11 +718,11 @@ a soname-equality check against stock: the verified C5's **stock** `libgstlibav.
 **ffmpeg 5.x** (`libavcodec.so.59`, `libavformat.so.59`, `libavutil.so.57`,
 `libavfilter.so.8`, 145352 B, md5 `0fd6d65ac9e3a78b393a615eaff8ac0b`), while **ours** links
 **ffmpeg 4.4** (`.58`/`.58`/`.56`/`.7`) resolved through
-`RUNPATH=/var/lib/webosbrew/truehd/libs` — a check that demanded matching stock sonames
+`RUNPATH=/run/dts25/home/truehd/libs` — a check that demanded matching stock sonames
 would reject the very TV the payload is verified on. Enabling therefore moves gst-libav's
 software decoders from LG's ffmpeg 5 build to our ffmpeg 4.4 build.
 
-**Firmware-drift stand-down.** `/var/lib/webosbrew/dts25/stock.fp` records, from the last time the
+**Firmware-drift stand-down.** `/run/dts25/home/dts25/stock.fp` records, from the last time the
 gate passed, the pristine hashes of the plugins we shadow **and** of the two live `/etc` files we
 bind snapshots of (`device_codec_capability_config.json`, `gstcool.conf`). If a firmware update changes
 any of them, the boot hook stands itself down — toast, nothing bound — instead of applying a payload
@@ -727,24 +739,28 @@ not a key of the verified-sets table above, whose rows predate it. It is drift-c
 pair: an older `stock.fp` without it is not drift, and protection engages from the next unbound
 measurement (the next boot or Enable).
 
-**Registry commit gate.** After binding, the regenerated registry is only copied over
+**Registry commit gate.** After binding, the regenerated registry is only mounted over
 `/mnt/flash/data/gst_1_0_registry.arm.bin` if `dtsdec`, `avdec_truehd`, `adecswitch`,
 `qtdemux`, `tsdemux`, **and** `matroskademux` all survive the scan; if any is missing, the
 binds are dropped instead and the TV is left on its stock registry.
 
-**Self-heal on removal.** Removing the payload (app or CLI) while still enabled no longer
-leaves a dangling override: at the next boot, finding neither the app's install directory
-nor `/var/lib/webosbrew/dts25/.cli-install`, the hook drops every bind, regenerates the
-clean stock registry (the same routine `uninstall.sh` step 2b uses), removes the state
-directories, and unlinks itself. `.cli-install` is written by `install.sh` so an SSH/CLI
-install is never healed away by mistake; the app's Enable removes it, so whichever surface you last
-used to manage the install is the one that owns it.
+**Removing the app without Turn off.** The boot script and all our files go with the app's
+folder, so nothing of ours runs at the next boot. Nothing else on disk names them: the registry
+there is LG's, edidType is not saved, and the hook and the two env files are links that point
+at nothing, which the TV ignores. Until then a small watcher the boot script starts sees that
+the app's folder is gone and undoes the rest within a minute: binds, registry,
+edidType, the links. LG's registry is put on disk before ours is mounted over it. If LG's
+can't be rebuilt, the file is emptied and LG's own service scans again at the next boot.
+
+**Self-heal for an install in `/var/lib/webosbrew`.** At boot, finding neither the app's
+folder nor `/var/lib/webosbrew/dts25/.cli-install`, the hook does the same clean-up, removes
+the state folders and unlinks itself. `.cli-install` is written by `install.sh`, so an SSH
+install is never healed away by mistake.
 
 **A refused install reverts, it does not stop half-way.** Both installers drop existing binds before
 they measure (so the fingerprints they read are pristine), which means a refusal on a TV that *was*
 enabled would otherwise leave it with the binds gone but our registry still live. Every refusal branch
-therefore stands the TV down properly — binds dropped, stock registry regenerated if one of ours was
-live — and the message says what happened rather than claiming nothing changed.
+therefore stands the TV down properly — binds dropped, ours over the registry included — and the message says what happened rather than claiming nothing changed.
 
 **Disable and Uninstall can report a deferral.** Both are gated on the stock-registry rebuild
 succeeding. If it fails, the app answers with `registryReverted: false` (and `uninstallDeferred: true`
@@ -754,22 +770,19 @@ restored to stock" — because in that state our decoder may keep working until 
 is never reported as a clean one; the same applies to an override that could not be detached even
 lazily, which surfaces as `unmountWarning`.
 
-**Cleanup is deferred rather than half-done.** The heal regenerates LG's registry *first* and deletes
-our files only if that succeeded. That regen is a cold-cache full plugin scan under `timeout`, running at
-boot — the busiest moment on the box — and if it times out, deleting the plugins anyway would leave the
-live registry pointing at files that no longer exist, which is exactly what broke other apps' audio on a
-real C5 on 2026-07-23. So on failure the hook keeps the binds dropped, keeps the state, keeps itself
-installed, toasts that cleanup was deferred, and retries at the next boot. `uninstall.sh` follows the
-same rule: if it cannot rebuild a stock registry it says so loudly and leaves the files in place for a
-re-run, rather than reporting a clean uninstall it did not achieve.
+**Cleanup is deferred rather than half-done.** While one of our plugins can't be detached, or a
+registry an older release left on disk still names them, deleting the files would leave the live
+registry pointing at nothing, which broke other apps' audio on a real C5 on 2026-07-23. So the
+clean-up rebuilds LG's registry *first* and deletes our files only if that worked. If not, it keeps
+the files, says so, and tries again at the next boot. `uninstall.sh` follows the same rule and asks
+for a re-run.
 
 **An incomplete install is refused, not deleted.** Self-heal only fires when nothing owns the
 install any more (no app directory *and* no `.cli-install`). A payload that is merely incomplete —
 `libgstdtsdec.so` or `libgstlibav.so` missing — is a different case: the hook binds nothing, deletes
 nothing and keeps the boot hook, so re-opening the app or re-running `install.sh` repairs it. It does
-repair one thing: if a registry *we* wrote is still live while our plugins are gone (the `cp -f`
-registry outlives our files, which is what broke other apps' audio on a real C5 on 2026-07-23), it
-regenerates the stock registry. The two container demuxers stay **optional** — a build without
+repair one thing: if a registry of ours is still live while our plugins are gone, it puts LG's
+back. The two container demuxers stay **optional** — a build without
 `demux-out/` is a normal MKV-only install, not a fault.
 
 **Forcing from the CLI.** The app's two-step **Try anyway (risky)** only ever offers itself for
@@ -787,7 +800,7 @@ removes `stock.fp`, so **Uninstall then Enable** puts the TV back into the `unve
 ordinary two-step opt-in applies — the same explicit consent, without a special case for drift. Reporting
 the new fingerprints so the set can be added to the table is the durable fix.
 
-**Read-only preflight.** `W25_CHECK=1 sh /var/lib/webosbrew/dts25/init_dts25.sh` runs the whole gate
+**Read-only preflight.** `W25_CHECK=1 sh /run/dts25/home/dts25/init_dts25.sh` runs the whole gate
 and prints `VERDICT=`, `REASON=`, `LABEL=`, `CANFORCE=`, `LOADER=`, `LOADER_STAGED=`, `GST_MM=`,
 `PRODUCT_ID=`, `WEBOS_RELEASE=` and the measured `MD5_*` values, without mounting, copying or writing
 anything. (`REFUSED=`/`REASON=` are what the *apply* path prints when it stands down — don't parse for
@@ -811,10 +824,9 @@ Enable *would* write against what is installed, so an un-bumped stamp is still c
 file, undone by Disable/Uninstall. Note a reboot does *not* disable anything: it drops the
 mounts, then the boot hook re-applies them. Only Disable/Uninstall removes the hook. (A
 half-applied Enable is the exception — its recovery marker survives, so the next boot
-detaches and refuses instead of retrying.) The one exception is the GStreamer
-plugin registry: it is written with a persistent `cp -f`, not a bind, so Disable/Uninstall
-explicitly regenerate a clean stock registry from the pristine on-disk plugins to revert
-it (`uninstall.sh` step 2b). A bind can also be **busy** at Disable time — on the C5,
+detaches and refuses instead of retrying.) The GStreamer plugin
+registry is a bind too. Only one that a release up to 2.113 copied over LG's has to be
+regenerated from the pristine on-disk plugins (`uninstall.sh` step 2b). A bind can also be **busy** at Disable time — on the C5,
 `umount /usr/lib/gstreamer-1.0/libgstlibav.so` returns `target is busy` because
 `WebAppMgr` (pid 3492) has it mapped live; the fallback is a lazy detach (`umount -l`), and
 existing mappings finish out against our lib until a reboot clears them fully.

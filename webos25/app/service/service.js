@@ -20,9 +20,9 @@
  *   webos25-armel-gst124  (LG C5 etc.)  -- VERIFIED mechanism (DTS + TrueHD).
  *       "decoder-inject": stage TWO payloads --
  *         DTS:    patched libgstdtsdec.so (FFmpeg dca linked in statically,
- *                 S32LE output) to /var/lib/webosbrew/dts25.
+ *                 S32LE output) to installed/dts25 in the app's folder.
  *         TrueHD: our libgstlibav.so (avdec_truehd/avdec_mlp) + minimal ffmpeg
- *                 libs to /var/lib/webosbrew/truehd.
+ *                 libs to installed/truehd.
  *       Then apply THREE bind-mounted overrides + regenerate the registry:
  *         (1) bind our libgstlibav over LG's TrueHD-less one;
  *         (2) add TRUEHD+MLP to the umediaserver codec capability config
@@ -32,12 +32,10 @@
  *             and adecswitch=320 to [rank] with adecswitch=0 in [sw_decoder],
  *             which keeps adecswitch out of LG's static players (web apps);
  *         (4) regenerate the media GStreamer registry (dtsdec + avdec_truehd,
- *             LD_LIBRARY_PATH=truehd/libs) and write it to
+ *             LD_LIBRARY_PATH=truehd/libs) and bind it over
  *             /mnt/flash/data/gst_1_0_registry.arm.bin.
- *       Overrides (1)-(3) are bind-mounts. (4) is NOT: the plugin registry is a
- *       persistent `cp -f` over the media registry, which no unmount can revert,
- *       so Disable/Uninstall revert it by regenerating a clean STOCK registry
- *       from LG's own plugins. A bind whose target is busy (a live mapping such
+ *       All four are bind-mounts, so nothing of ours is on disk outside the app's
+ *       folder. A bind whose target is busy (a live mapping such
  *       as WebAppMgr holding the .so) is detached lazily rather than left
  *       applied. Both codecs proven on a real LG C5.
  *       Mirrors webos25/install.sh + webos25/init_dts25.sh exactly.

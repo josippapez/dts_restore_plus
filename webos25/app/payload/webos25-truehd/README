@@ -17,7 +17,7 @@ HERE before packaging the .ipk:
 
 Keep the version symlinks (libavcodec.so.58 -> libavcodec.so.58.x.y): the load
 chain libgstlibav -> libavcodec -> libavutil resolves by soname, and every real
-.so carries RPATH /var/lib/webosbrew/truehd/libs.
+.so carries RPATH /run/dts25/home/truehd/libs, a link the boot script makes.
 
 Where they come from
 --------------------
@@ -28,14 +28,14 @@ container command under "Reproduce" in webos25/restore/src/TRUEHD-BUILD.md.
     cp -P truehd-out/libgstlibav.so truehd-out/libav*.so* truehd-out/libsw*.so* \
        ../app/payload/webos25-truehd/
 
-At enable time the JS service copies these to:
-    /var/lib/webosbrew/truehd/libgstlibav.so
-    /var/lib/webosbrew/truehd/libs/libav*.so* , libsw*.so*
+At enable time the JS service copies these to, in the app's folder:
+    installed/truehd/libgstlibav.so
+    installed/truehd/libs/libav*.so* , libsw*.so*
 then bind-mounts our libgstlibav over LG's TrueHD-less
 /usr/lib/gstreamer-1.0/libgstlibav.so, adds TRUEHD/MLP to the umediaserver codec
 capability config and avdec_truehd/mlp=310 to gstcool.conf [sw_decoder] (both by
 editing the TV's own live /etc files -- no LG config is shipped), and regenerates
-the media GStreamer registry with LD_LIBRARY_PATH=/var/lib/webosbrew/truehd/libs.
+the media GStreamer registry with LD_LIBRARY_PATH=installed/truehd/libs.
 
 ABI constraints (must hold or the plugin will not load on the C5)
 -----------------------------------------------------------------

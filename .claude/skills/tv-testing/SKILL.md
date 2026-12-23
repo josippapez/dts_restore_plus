@@ -36,9 +36,9 @@ The rest of this file was written on the C2. On the C5 use `c5` for `webos-tv`.
 
 | What | Where on the TV |
 |---|---|
-| `restore/out/libgstdtsdec.so` | copy to `/var/lib/webosbrew/dts25/libgstdtsdec.so.new`, then `mv` it over `libgstdtsdec.so`. It is found through the registry, not bind-mounted, and a process can have the old one mapped. Keep a copy to put back |
-| `restore/init_dts25.sh` | `/var/lib/webosbrew/dts25/init_dts25.sh` (the boot hook `/var/lib/webosbrew/init.d/restore_dts25` runs it) |
-| `kmod-out/*.ko`, `kmod/earc-route-load.sh` | `/var/lib/webosbrew/dts25/hdmi/` |
+| `restore/out/libgstdtsdec.so` | copy to `/run/dts25/home/dts25/libgstdtsdec.so.new`, then `mv` it over `libgstdtsdec.so`. It is found through the registry, not bind-mounted, and a process can have the old one mapped. Keep a copy to put back |
+| `restore/init_dts25.sh` | `/run/dts25/home/dts25/init_dts25.sh` (the boot hook `/var/lib/webosbrew/init.d/restore_dts25` runs it) |
+| `kmod-out/*.ko`, `kmod/earc-route-load.sh` | `/run/dts25/home/dts25/hdmi/` |
 | app `index.html`, `css/`, every changed `js/*.js` | `/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/` |
 | app `service/service.js`, `report-server.js`, every changed `lib/*.js` | `/media/developer/apps/usr/palm/services/io.github.josippapez.dtsenabler.service/`, then `pkill -f io.github.josippapez.dtsenabler.service` |
 
@@ -62,14 +62,14 @@ It cannot show HD or TrueHD reaching a receiver.
 ```sh
 ssh c5 'cat > /tmp/silent-decoder.sh' < .claude/skills/tv-testing/silent-decoder.sh
 ssh c5 'cat > /tmp/new.so' < webos25/restore/out/libgstdtsdec.so
-ssh c5 'cp /var/lib/webosbrew/dts25/libgstdtsdec.so /tmp/old.so; unshare -m sh /tmp/silent-decoder.sh /tmp/old.so /tmp/new.so; rm -f /tmp/old.so /tmp/new.so /tmp/silent-decoder.sh'
+ssh c5 'cp /run/dts25/home/dts25/libgstdtsdec.so /tmp/old.so; unshare -m sh /tmp/silent-decoder.sh /tmp/old.so /tmp/new.so; rm -f /tmp/old.so /tmp/new.so /tmp/silent-decoder.sh'
 ```
 
 ## Boot script modes
 
-`sh /var/lib/webosbrew/dts25/init_dts25.sh` with: `W25_PT=start|stop` (passthrough
+`sh /run/dts25/home/dts25/init_dts25.sh` with: `W25_PT=start|stop` (passthrough
 watcher and the earc_route holder), `W25_APPDTS=on|off`, `W25_CHECK=1` (report only),
-`W25_STAND_DOWN=1`. Flags in `/var/lib/webosbrew/dts25/`: `passthrough`, `passthrough-hd`, `decode-dts`.
+`W25_STAND_DOWN=1`. Flags in `/run/dts25/home/dts25/`: `passthrough`, `passthrough-hd`, `decode-dts`.
 Run modes with `</dev/null`, detached ones with `setsid`.
 
 ## Play audio (C2 only)
@@ -94,7 +94,7 @@ Run modes with `</dev/null`, detached ones with `setsid`.
   `/run/dts25/hdmi-watch.out`, unit `systemctl status dts25-earc`.
 - Sound output: `/run/dts25/sound-output` (`<pid> external_arc passThrough`). HD needs
   Digital Sound Output on Pass Through.
-- Boot script log: `/tmp/dts25.log`. App log: `/var/lib/webosbrew/dtsenabler/dtsenabler.log`,
+- Boot script log: `/tmp/dts25.log`. App log: `installed/log/dtsenabler.log` in the app's folder,
   with the raw shell output in `/tmp/dtsenabler.log`.
 
 ## Rules
