@@ -149,6 +149,13 @@ function w25Enable(force) {
     'else',
     '  rm -f "$MYPARSE" || log "WARN: could not remove the previously staged Profile 7 parser"',
     'fi',
+    // Full Dolby Vision's plugin, optional. Mirrors install.sh step 2c.
+    'FEL_SOURCE="' + PAYLOAD_W25_DMX + '/libgstdovifel.so"',
+    'if [ -f "$FEL_SOURCE" ]; then',
+    '  replace_file "$FEL_SOURCE" "$MYFEL" && log "installed libgstdovifel.so" || log "WARN: staging the Full Dolby Vision plugin failed"',
+    'else',
+    '  rm -f "$MYFEL" || log "WARN: could not remove the previously staged Full Dolby Vision plugin"',
+    'fi',
     // 2d. Seed first-run audio defaults (only when no config exists yet).
     w25GainConfSeedScript(DTS_GAIN_CONF),
     w25GainConfSeedScript(THD_GAIN_CONF),
@@ -285,6 +292,9 @@ function w25DisableSteps() {
     // loadable, so DTS would keep working after a "successful" Disable.
     'if w25_stock_registry; then REG_REVERTED=1; else REG_REVERTED=0; fi',
     'echo "REG_REVERTED=$REG_REVERTED"',
+    // Full Dolby Vision's copy goes once no registry names it. The choice stays.
+    'rm -f "$FEL_LIVE"',
+    '[ "$REG_REVERTED" != 1 ] || w25_fel_drop',
     'rm -f "' + W25_REG_TMP + '" 2>/dev/null',
     'if killall starfish-media-pipeline 2>>"$LOG"; then log "restarted media pipeline"; else log "note: media pipeline not running"; fi',
     // Show DTS tracks in apps: with the TV unable to decode DTS, apps must not keep

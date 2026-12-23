@@ -1,0 +1,358 @@
+/* Runs ../gstdovifel.c in a pipeline against a stand-in for LG's decoder, and compares every
+ * buffer the decoder gets with what felshvc makes of the same access units.
+ *
+ * usage: test-dovifel film.hevc refused.hevc    (single-track profile 7, Annex B, with AUDs) */
+
+#define _GNU_SOURCE             /* memmem */
+
+#include "../gstdovifel.c"
+
+#include <gst/app/gstappsrc.h>
+
+static gint failed;
+
+#define CHECK(ok, ...) G_STMT_START { gboolean good_ = (ok); \
+    g_print ("%s ", good_ ? "ok  " : "FAIL"); g_print (__VA_ARGS__); g_print ("\n"); \
+    failed += !good_; } G_STMT_END
+
+/* --- the stand-in for LG's decoder ------------------------------------------------------ */
+
+typedef struct { GstElement parent; GstPad *sink; gchar *layer; GPtrArray *buffers; GstCaps *caps; gint ncaps; gboolean eos; } Decoder;
+typedef struct { GstElementClass parent; } DecoderClass;
+static GType decoder_get_type (void);
+G_DEFINE_TYPE (Decoder, decoder, GST_TYPE_ELEMENT)
+static GstStaticPadTemplate decoder_template = GST_STATIC_PAD_TEMPLATE ("sink", GST_PAD_SINK,
+    GST_PAD_ALWAYS, GST_STATIC_CAPS ("video/x-h265"));
+static GMutex lock;
+static GCond cond;
+
+static GstFlowReturn
+decoder_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
+{
+  g_mutex_lock (&lock);
+  g_ptr_array_add (((Decoder *) parent)->buffers, buffer);
+  g_mutex_unlock (&lock);
+  return GST_FLOW_OK;
+}
+
+static gboolean
+decoder_event (GstPad * pad, GstObject * parent, GstEvent * event)
+{
+  Decoder *self = (Decoder *) parent;
+  GstCaps *caps;
+
+  g_mutex_lock (&lock);
+  if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
+    gst_event_parse_caps (event, &caps);
+    gst_caps_replace (&self->caps, caps);
+    self->ncaps++;
+  } else if (GST_EVENT_TYPE (event) == GST_EVENT_EOS) {
+    self->eos = TRUE;
+    g_cond_signal (&cond);
+  }
+  g_mutex_unlock (&lock);
+  gst_event_unref (event);
+  return TRUE;
+}
+
+static void
+decoder_set (GObject * object, guint id, const GValue * value, GParamSpec * spec)
+{
+  g_free (((Decoder *) object)->layer);
+  ((Decoder *) object)->layer = g_value_dup_string (value);
+}
+
+static void
+decoder_get (GObject * object, guint id, GValue * value, GParamSpec * spec)
+{
+  g_value_set_string (value, ((Decoder *) object)->layer);
+}
+
+static void
+decoder_init (Decoder * self)
+{
+  self->sink = gst_pad_new_from_static_template (&decoder_template, "sink");
+  self->layer = g_strdup ("none");
+  self->buffers = g_ptr_array_new_with_free_func ((GDestroyNotify) gst_buffer_unref);
+  gst_pad_set_chain_function (self->sink, decoder_chain);
+  gst_pad_set_event_function (self->sink, decoder_event);
+  gst_element_add_pad (GST_ELEMENT (self), self->sink);
+  GST_OBJECT_FLAG_SET (self, GST_ELEMENT_FLAG_SINK);
+}
+
+static void
+decoder_class_init (DecoderClass * klass)
+{
+  G_OBJECT_CLASS (klass)->set_property = decoder_set;
+  G_OBJECT_CLASS (klass)->get_property = decoder_get;
+  g_object_class_install_property (G_OBJECT_CLASS (klass), 1,
+      g_param_spec_string ("shvc-layer", "", "", "none", G_PARAM_READWRITE));
+  gst_element_class_add_static_pad_template (GST_ELEMENT_CLASS (klass), &decoder_template);
+  gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "LG", "Decoder", "LG", "LG");
+}
+
+/* --- the film --------------------------------------------------------------------------- */
+
+typedef struct { guint8 *data; gsize size; gboolean key; GstClockTime pts; } Unit;
+
+static GArray *
+film_load (const gchar * path)
+{
+  static const guint8 aud[] = { 0, 0, 0, 1, 0x46, 1 };
+  GArray *units = g_array_new (FALSE, TRUE, sizeof (Unit));
+  gchar *text;
+  gsize size;
+
+  if (!g_file_get_contents (path, &text, &size, NULL))
+    g_error ("cannot read %s", path);
+  for (guint8 * at = (guint8 *) text, *end = at + size; at < end;) {
+    guint8 *next = memmem (at + 6, end - at - 6, aud, 6);
+    Unit unit = { at, (next ? next : end) - at, FALSE, units->len * GST_SECOND / 24 };
+
+    for (guint8 * nal = at; (nal = memmem (nal, at + unit.size - nal, aud + 1, 3)) != NULL; nal += 3) {
+      guint type = nal[3] >> 1 & 63;
+
+      if (type >= 16 && type <= 23)
+        unit.key = TRUE;
+    }
+    g_array_append_val (units, unit);
+    at += unit.size;
+  }
+  return units;
+}
+
+/* --- one playback ----------------------------------------------------------------------- */
+
+typedef struct { GstElement *pipeline, *source; Decoder *decoder; } Player;
+
+/* As decodebin3 does it: the decoder is made once the caps are there. */
+static void
+caps_known (GstPad * pad, GParamSpec * spec, gpointer user_data)
+{
+  Player *player = user_data;
+  GstCaps *caps = gst_pad_get_current_caps (pad);
+  GstPad *sink;
+
+  if (caps == NULL)
+    return;
+  gst_caps_unref (caps);
+  if (player->decoder != NULL)
+    return;
+  player->decoder = gst_object_ref_sink (g_object_new (decoder_get_type (), "name", "dvbin0", NULL));
+  gst_bin_add (GST_BIN (player->pipeline), gst_object_ref (player->decoder));
+  gst_element_sync_state_with_parent (GST_ELEMENT (player->decoder));
+  sink = gst_element_get_static_pad (GST_ELEMENT (player->decoder), "sink");
+  if (gst_pad_link (pad, sink) != GST_PAD_LINK_OK)
+    g_error ("cannot link the decoder");
+  gst_object_unref (sink);
+}
+
+static Player *
+player_new (void)
+{
+  Player *player = g_new0 (Player, 1);
+  GstElement *parse = gst_element_factory_make ("dovifelparse", NULL);
+  GstCaps *caps = gst_caps_from_string ("video/x-h265, stream-format=byte-stream, alignment=au, "
+      "width=3840, height=2160, framerate=24000/1001, dolby-vision=(boolean)true, "
+      "dolby-vision-profile=7");
+  GstPad *pad;
+
+  player->pipeline = gst_pipeline_new (NULL);
+  player->source = gst_element_factory_make ("appsrc", NULL);
+  g_object_set (player->source, "caps", caps, "format", GST_FORMAT_TIME, "max-bytes", (guint64) 0, NULL);
+  gst_caps_unref (caps);
+  gst_bin_add_many (GST_BIN (player->pipeline), player->source, parse, NULL);
+  gst_element_link (player->source, parse);
+  pad = gst_element_get_static_pad (parse, "src");
+  g_signal_connect (pad, "notify::caps", G_CALLBACK (caps_known), player);
+  gst_object_unref (pad);
+  gst_element_set_state (player->pipeline, GST_STATE_PLAYING);
+  return player;
+}
+
+static void
+player_push (Player * player, GArray * film, guint from, guint to)
+{
+  for (guint i = from; i < to && i < film->len; i++) {
+    Unit *unit = &g_array_index (film, Unit, i);
+    GstBuffer *buffer = gst_buffer_new_allocate (NULL, unit->size, NULL);
+
+    gst_buffer_fill (buffer, 0, unit->data, unit->size);
+    GST_BUFFER_PTS (buffer) = unit->pts;
+    GST_BUFFER_DURATION (buffer) = GST_SECOND / 24;
+    gst_app_src_push_buffer (GST_APP_SRC (player->source), buffer);
+  }
+}
+
+static void
+player_wait (Player * player)
+{
+  gint64 end = g_get_monotonic_time () + 20 * G_TIME_SPAN_SECOND;
+
+  gst_app_src_end_of_stream (GST_APP_SRC (player->source));
+  g_mutex_lock (&lock);
+  while (player->decoder == NULL || !player->decoder->eos)
+    if (!g_cond_wait_until (&cond, &lock, end))
+      break;
+  g_mutex_unlock (&lock);
+}
+
+static void
+player_free (Player * player)
+{
+  gst_element_set_state (player->pipeline, GST_STATE_NULL);
+  gst_object_unref (player->pipeline);
+  if (player->decoder)
+    gst_object_unref (player->decoder);
+  g_free (player);
+}
+
+/* What felshvc makes of the same units: Units, and where @flush says so a seek. */
+static GArray *
+expected (GArray * film, guint from, guint to, FelShvc ** shvc, gboolean end)
+{
+  GArray *out = g_array_new (FALSE, TRUE, sizeof (FelShvcUnit));
+  FelShvcUnit unit;
+
+  if (*shvc == NULL) {
+    *shvc = felshvc_new (0);
+    felshvc_set_buffers (*shvc, DOVIFEL_BUFFERS);
+    felshvc_set_rate (*shvc, 24000, 1001);
+  }
+  for (guint i = from; i < to && i < film->len; i++) {
+    Unit *u = &g_array_index (film, Unit, i);
+
+    felshvc_push (*shvc, FELSHVC_BL, u->data, u->size, u->pts);
+    while (felshvc_pull (*shvc, &unit))
+      g_array_append_val (out, unit);
+  }
+  if (end) {
+    felshvc_drain (*shvc);
+    while (felshvc_pull (*shvc, &unit))
+      g_array_append_val (out, unit);
+  }
+  return out;
+}
+
+static gboolean
+same (Decoder * decoder, guint from, GArray * want)
+{
+  gboolean ok = decoder->buffers->len - from == want->len;
+
+  for (guint i = 0; ok && i < want->len; i++) {
+    GstBuffer *buffer = g_ptr_array_index (decoder->buffers, from + i);
+    FelShvcUnit *unit = &g_array_index (want, FelShvcUnit, i);
+
+    ok = gst_buffer_get_size (buffer) == unit->size
+        && gst_buffer_memcmp (buffer, 0, unit->data, unit->size) == 0
+        && GST_BUFFER_PTS (buffer) == (GstClockTime) unit->pts
+        && !GST_BUFFER_FLAG_IS_SET (buffer, GST_BUFFER_FLAG_DELTA_UNIT) == unit->key;
+    if (!ok)
+      g_print ("     unit %u of %u: %u bytes for %u\n", i, want->len,
+          (guint) gst_buffer_get_size (buffer), (guint) unit->size);
+  }
+  if (decoder->buffers->len - from != want->len)
+    g_print ("     %u units for %u\n", decoder->buffers->len - from, want->len);
+  return ok;
+}
+
+static guint
+next_key (GArray * film, guint i)
+{
+  while (i < film->len && !g_array_index (film, Unit, i).key)
+    i++;
+  return i;
+}
+
+static void
+seek (Player * player, guint wait_for)
+{
+  GstPad *pad = gst_element_get_static_pad (player->source, "src");
+  GstSegment segment;
+
+  /* everything pushed so far has arrived */
+  for (guint i = 0; i < 2000; i++) {
+    gboolean there;
+
+    g_mutex_lock (&lock);
+    there = player->decoder && player->decoder->buffers->len >= wait_for;
+    g_mutex_unlock (&lock);
+    if (there)
+      break;
+    g_usleep (5000);
+  }
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  gst_pad_push_event (pad, gst_event_new_flush_start ());
+  gst_pad_push_event (pad, gst_event_new_flush_stop (TRUE));
+  gst_pad_push_event (pad, gst_event_new_segment (&segment));
+  gst_object_unref (pad);
+  g_mutex_lock (&lock);
+  g_ptr_array_set_size (player->decoder->buffers, 0);
+  g_mutex_unlock (&lock);
+}
+
+int
+main (int argc, char **argv)
+{
+  GArray *film, *refused, *want;
+  FelShvc *shvc = NULL;
+  GstStructure *caps;
+  Player *player;
+  guint key, half;
+  gint num, denom, profile;
+
+  if (argc < 3)
+    return 2;
+  gst_init (NULL, NULL);
+  plugin_init (NULL);
+  film = film_load (argv[1]);
+  refused = film_load (argv[2]);
+  g_print ("     %u and %u film frames\n", film->len, refused->len);
+
+  player = player_new ();
+  player_push (player, film, 0, film->len);
+  player_wait (player);
+  want = expected (film, 0, film->len, &shvc, TRUE);
+  CHECK (player->decoder && !g_strcmp0 (player->decoder->layer, "el"), "the decoder is told about two layers");
+  CHECK (same (player->decoder, 0, want), "the whole film: %u units, bit for bit", want->len);
+  caps = gst_caps_get_structure (player->decoder->caps, 0);
+  CHECK (player->decoder->ncaps == 1 && gst_structure_get_int (caps, "dolby-vision-profile", &profile)
+      && profile == 8 && !gst_structure_has_field (caps, "codec_data")
+      && !g_strcmp0 (gst_structure_get_string (caps, "stream-format"), "byte-stream")
+      && gst_structure_get_fraction (caps, "framerate", &num, &denom) && num == 24000 && denom == 1001,
+      "one caps: profile 8, Annex B, the film's rate");
+  player_free (player);
+  felshvc_free (shvc);
+  shvc = NULL;
+
+  half = film->len / 2;
+  key = next_key (film, half + 3);
+  player = player_new ();
+  player_push (player, film, 0, half);
+  want = expected (film, 0, half, &shvc, FALSE);
+  seek (player, want->len);
+  felshvc_flush (shvc);
+  player_push (player, film, key, film->len);
+  player_wait (player);
+  want = expected (film, key, film->len, &shvc, TRUE);
+  CHECK (want->len > 0 && same (player->decoder, 0, want), "a jump from frame %u to %u: %u units, bit for bit", half, key, want->len);
+  player_free (player);
+  felshvc_free (shvc);
+
+  player = player_new ();
+  player_push (player, refused, 0, refused->len);
+  player_wait (player);
+  caps = gst_caps_get_structure (player->decoder->caps, 0);
+  CHECK (!g_strcmp0 (player->decoder->layer, "none") && player->decoder->buffers->len == refused->len
+      && gst_structure_get_int (caps, "dolby-vision-profile", &profile) && profile == 7,
+      "a film felshvc refuses: all %u of %u frames as they are, one layer", player->decoder->buffers->len, refused->len);
+  player_free (player);
+
+  player = player_new ();
+  gst_element_set_state (player->pipeline, GST_STATE_NULL);
+  CHECK (TRUE, "stopped before the first frame");
+  player_free (player);
+
+  g_print ("%s\n", failed ? "FAILED" : "all good");
+  return failed != 0;
+}

@@ -63,7 +63,7 @@ jobs:
                    switch-out/libgstadecswitch.so edid-out/libedidaudio.so edid-out/libearcdtsx.so \
                    demux-out/libgstisomp4.so demux-out/libgstmpegtsdemux.so \
                    demux-out/libgstmatroska.so demux-out/libgstmpegpsdemux.so \
-                   demux-out/libgstvideoparsersbad.so \
+                   demux-out/libgstvideoparsersbad.so fel-out/libgstdovifel.so \
                    gst116-out/libgstdtsdec.so gst116-out/libgsttruehddec.so \
                    gst114-out/libgsttruehddec.so \
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
@@ -142,7 +142,7 @@ jobs:
           cp -Pf ../restore/truehd-out/libav*.so* ../restore/truehd-out/libsw*.so* payload/webos25-truehd/
           cp -f  ../restore/demux-out/libgstisomp4.so ../restore/demux-out/libgstmpegtsdemux.so \
                  ../restore/demux-out/libgstmatroska.so ../restore/demux-out/libgstmpegpsdemux.so \
-                 ../restore/demux-out/libgstvideoparsersbad.so \
+                 ../restore/demux-out/libgstvideoparsersbad.so ../restore/fel-out/libgstdovifel.so \
                  payload/webos25-demux/
           # earc_route for both kernel generations, used by HDMI and app DTS-HD passthrough.
           mkdir -p payload/webos25-hdmi
@@ -243,7 +243,8 @@ jobs:
 
             **Dolby Vision profile 7** plays as Dolby Vision on tested webOS 25 and 26 firmware
             (MKV and MP4), and on a C1 with webOS 6.4.0 or firmware 03.53.45 (MKV). On other
-            firmware of those TVs it plays as HDR10.
+            firmware of those TVs it plays as HDR10. The full enhancement layer (FEL) is an
+            experimental switch on webOS 25 and 26 firmware, off at first and tested on one C5.
 
             LG's firmware files are not edited. The restore stays on after a restart. **Turn off**
             in the app, or `uninstall.sh`, undoes it.

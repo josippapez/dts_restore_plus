@@ -349,6 +349,7 @@ var DETECT_PROBE = [
   "w25_pd_cmp \"" + PAYLOAD_W25_DMX + "/libgstmatroska.so\" \"" + W25_DMX_DEST + "/libgstmatroska.so\" libgstmatroska.so",
   "w25_pd_cmp \"" + PAYLOAD_W25_DMX + "/libgstmpegpsdemux.so\" \"" + W25_DMX_DEST + "/libgstmpegpsdemux.so\" libgstmpegpsdemux.so",
   "w25_pd_cmp \"" + PAYLOAD_W25_DMX + "/libgstvideoparsersbad.so\" \"" + W25_DMX_DEST + "/libgstvideoparsersbad.so\" libgstvideoparsersbad.so",
+  "w25_pd_cmp \"" + PAYLOAD_W25_DMX + "/libgstdovifel.so\" \"" + W25_DMX_DEST + "/libgstdovifel.so\" libgstdovifel.so",
   "# The ffmpeg libs move as a set with libgstlibav.so, so one representative is",
   "# enough to detect a TrueHD payload swap without hashing a dozen files.",
   "w25_pd_cmp \"" + PAYLOAD_W25_THD + "/libavcodec.so.58\" \"" + W25_THD_LIBS + "/libavcodec.so.58\" libavcodec.so.58",

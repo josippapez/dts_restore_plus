@@ -8,6 +8,9 @@ var w25InitScriptBody = require("./boot-script").w25InitScriptBody;
 var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
 var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var W25_DEST = require("./constants").W25_DEST;
+var W25_DMX_DEST = require("./constants").W25_DMX_DEST;
+var W25_FEL_LIVE = require("./constants").W25_FEL_LIVE;
+var W25_HOOK = require("./constants").W25_HOOK;
 var W25_INIT_SCRIPT = require("./constants").W25_INIT_SCRIPT;
 var W25_KMOD_DEST = require("./constants").W25_KMOD_DEST;
 var W25_MKV_LIVE = require("./constants").W25_MKV_LIVE;
@@ -49,10 +52,7 @@ function w25AppDtsSteps(on) {
   // The mode lives in the boot script, so install the CURRENT one first: a TV
   // enabled by an older app still runs that app's script, which would not know
   // the mode and would run its whole apply instead.
-  lines.push('base64 -d > "' + W25_INIT_SCRIPT + '" <<\'B64EOF\'');
-  lines.push(Buffer.from(w25InitScriptBody(), "utf8").toString("base64"));
-  lines.push('B64EOF');
-  lines.push('chmod 0755 "' + W25_INIT_SCRIPT + '"');
+  lines.push(w25InitInstall());
   // Its HDMI EDID hook too, which an app update ships before the next Enable.
   // Through a rename: eim may have the old one mapped, and `cp -f` over it crashed eim on a C5.
   if (on) lines.push('[ -f "' + PAYLOAD_W25 + '/libedidaudio.so" ] && { cp -f "' + PAYLOAD_W25 + '/libedidaudio.so" "' + W25_DEST + '/libedidaudio.so.new" && mv -f "' + W25_DEST + '/libedidaudio.so.new" "' + W25_DEST + '/libedidaudio.so" || rm -f "' + W25_DEST + '/libedidaudio.so.new"; }');
@@ -85,6 +85,16 @@ var W25_DV_L5_FULL_FLAG = W25_DEST + "/dv-l5-full";
 /* Our MKV reader leaves the Dolby Vision caps fields off profile 7 and 8.1 tracks that
  * start while this exists, so LG plays their HDR10 base layer (build-demux.sh, issue #104). */
 var W25_DV_HDR10_FLAG = W25_DEST + "/dv-hdr10";
+
+/* Full Dolby Vision. The marker says "on" or "off"; the boot script reads it (w25_fel_wanted). */
+var W25_DV_FEL_FLAG = W25_DEST + "/dv-fel";
+
+/* The boot script's own answer to "is it wanted", so the app never decides the default. */
+function w25FelWantedSh() {
+  var from = W25_COMPAT_SH.indexOf("w25_fel_wanted() {");
+  return W25_COMPAT_SH.filter(function (l) { return /^FEL_(FLAG|DEFAULT)=/.test(l); })
+    .concat(W25_COMPAT_SH.slice(from, W25_COMPAT_SH.indexOf("}", from) + 1)).join("\n");
+}
 
 /* The newest route log lines, for testers without SSH to photograph. */
 function w25RouteLogSteps() {
@@ -208,6 +218,25 @@ function w25DvHdr10Steps(on) {
   ].join("\n");
 }
 
+/* The plugin is in the registry only after the boot script's rescan, and LG's idle player
+ * keeps the registry it started with: run the installed script, which retires it. Never
+ * while DTS is off (that would apply it), nor with a script from before this switch. */
+function w25DvFelSteps(on) {
+  return ["set -u",
+    'mkdir -p ' + W25_DEST + ' && echo ' + (on ? "on" : "off") + ' > ' + W25_DV_FEL_FLAG,
+    w25FelWantedSh(),
+    'echo "DV_FEL=$(w25_fel_wanted && echo 1 || echo 0)"',
+    'if [ -e ' + W25_HOOK + ' ] && grep -q "^w25_fel_wanted()" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
+    '  APPLY=$(W25_REFRESH_MEDIA=1 W25_NO_APPDTS=1 sh "' + W25_INIT_SCRIPT + '" </dev/null 2>/dev/null)',
+    '  printf "%s\\n" "$APPLY" | grep -e "^REFUSED=" -e "^REASON=" -e "^ERROR="',
+    '  echo "FEL_RAN=1"',
+    'fi',
+    'echo "FEL_STAGED=$([ -s ' + W25_DMX_DEST + '/libgstdovifel.so ] && echo 1 || echo 0)"',
+    'echo "DV_FEL_LIVE=$([ -e ' + W25_FEL_LIVE + ' ] && echo 1 || echo 0)"',
+    "exit 0"
+  ].join("\n");
+}
+
 /* On: the marker goes in and decode-dts goes out now. Off: the marker goes and a running
  * watcher restarts, so its follower reads the receiver's list again and applies it. */
 function w25RxPlaysDtshdSteps(on) {
@@ -257,6 +286,9 @@ module.exports = {
   W25_MULTICH_FLAG: W25_MULTICH_FLAG,
   W25_DV_L5_FULL_FLAG: W25_DV_L5_FULL_FLAG,
   W25_DV_HDR10_FLAG: W25_DV_HDR10_FLAG,
+  W25_DV_FEL_FLAG: W25_DV_FEL_FLAG,
+  w25FelWantedSh: w25FelWantedSh,
+  w25DvFelSteps: w25DvFelSteps,
   w25RouteLogSteps: w25RouteLogSteps,
   w25HdReadinessSteps: w25HdReadinessSteps,
   w25HdReason: w25HdReason,

@@ -112,8 +112,9 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   ffmpeg libs → `/var/lib/webosbrew/truehd/`), and the container demuxers (patched
   `libgstisomp4.so` + `libgstmpegtsdemux.so` with DTS and TrueHD support, and
   `libgstmatroska.so` with Dolby Vision
-  profile 7 enabled, plus `libgstmpegpsdemux.so` and the HEVC parser
-  `libgstvideoparsersbad.so` → `/var/lib/webosbrew/demux25/`).
+  profile 7 enabled, plus `libgstmpegpsdemux.so`, the HEVC parser
+  `libgstvideoparsersbad.so` and the FEL plugin `libgstdovifel.so`, which stays unused until its
+  switch is on → `/var/lib/webosbrew/demux25/`).
   Generate the two `/etc` overrides
   (codec-capability TRUEHD/MLP; gstcool `avdec_truehd/mlp=310`, and
   `adecswitch=320` in `[rank]` with
@@ -573,6 +574,13 @@ The boot-script side is `restore/init_dts25.sh`.
   play as HDR10, and profile 5 files stay Dolby Vision. From the next video; with it off
   nothing changes. Right after an app update the staged reader is still the old one, which
   ignores the flag, so until Apply the switch says it starts after Apply. Issue #104.
+- **Full Dolby Vision (FEL)** (experimental): a switch on webOS 25, shown where the Dolby
+  Vision parser runs and while it is on. It calls `setDvFel`, which writes `on` or `off` to
+  `dts25/dv-fel` and runs the boot script: that registers `libgstdovifel.so` from
+  `/var/lib/webosbrew/fel25/`, or takes it out again. `/run/dts25/fel` marks it live. Any
+  failure with it in the registry scan is retried without it, so sound never depends on it.
+  LG's waiting player is retired after a change, so it counts from the next video. What it does:
+  [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-and-mp4).
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.
   Every switch and tile follows the same rule: if it has a prerequisite, it is greyed out

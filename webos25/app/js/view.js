@@ -365,6 +365,29 @@
     };
   }
 
+  /** More settings: Full Dolby Vision (FEL). Offered where the service found every prerequisite,
+   * and while it is on so it can be turned off. The other two Dolby Vision switches rule it out. */
+  function dvFelView(s) {
+    var on = s.dvFelRequested === true;
+    var ready = s.dvFelReady === true;
+    // A plugin that was never staged is "missing", which payloadStaleFiles does not list.
+    var apply = (s.payloadStaleFiles || []).indexOf("libgstdovifel.so") >= 0 ||
+      (!ready && !!(s.payloadStale || s.hookStale));
+    var conflict = s.dvHdr10Requested ? "Play Dolby Vision MKVs as HDR10"
+      : s.dvL5FullRequested ? "Full-frame Dolby Vision" : "";
+    return lock({
+      show: kind(s) === "w25" && (s.dvFelAvailable === true || on),
+      checked: on,
+      desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
+        (/^OLED\d+C5/.test(s.model || "") ? "Works on a C5." : "Not tested on this TV yet."),
+      text: !on ? "Off"
+        : apply ? "On. It starts after Apply"
+        : !ready ? "On, not registered yet. Use Restart TV in More settings."
+        : conflict ? "On, not used while " + conflict + " is on" : "On",
+      cls: on ? (ready && !apply && !conflict ? "ok" : "warn") : null
+    }, conflict ? "Turn off " + conflict + " first." : "");
+  }
+
   /** Full-rate DTS-HD, shown while DTS-HD is picked. A CX loads its kernel module only once this is on. */
   function hbrView(s, ch, k) {
     if (ch !== "dtshd") return { show: false };
@@ -810,6 +833,7 @@
     volumeView: volumeView,
     dvL5FullView: dvL5FullView,
     dvHdr10View: dvHdr10View,
+    dvFelView: dvFelView,
     isWebos26: isWebos26,
     DISPLAY: DISPLAY,
     SKIP: SKIP

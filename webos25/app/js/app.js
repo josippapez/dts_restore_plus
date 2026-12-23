@@ -71,6 +71,7 @@ function init() {
   wireSwitch("earcMat", doEarcMat);
   wireSwitch("dvFull", doDvFull);
   wireSwitch("dvHdr10", doDvHdr10);
+  wireSwitch("dvFel", doDvFel);
   $("btnRouteLog").addEventListener("click", function () {
     var box = $("routeLog");
     box.hidden = false;

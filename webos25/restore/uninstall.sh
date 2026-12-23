@@ -18,7 +18,7 @@
 #        - /usr/lib/gstreamer-1.0/libgstmpegpsdemux.so  (DTS in .vob)
 #        - /mnt/flash/data/gst_1_0_registry.arm.bin
 #   2c. Regenerates a clean STOCK registry -- and this gates step 3.
-#   3. Removes dts25/stock.fp and /var/lib/webosbrew/{dts25,truehd,demux25},
+#   3. Removes dts25/stock.fp and /var/lib/webosbrew/{dts25,truehd,demux25,fel25},
 #      but ONLY if 2c succeeded. If the registry could not be rebuilt the staged
 #      files are kept on purpose (deleting plugins the live registry still names
 #      breaks other apps' audio) and the script says so loudly; re-run it.
@@ -34,6 +34,7 @@ LOG=/tmp/dts25.log
 DTS_DEST=/var/lib/webosbrew/dts25
 THD_DEST=/var/lib/webosbrew/truehd
 DMX_DEST=/var/lib/webosbrew/demux25
+FEL_DIR=/var/lib/webosbrew/fel25
 HOOK=/var/lib/webosbrew/init.d/restore_dts25
 
 CFG_LIVE=/etc/umediaserver/device_codec_capability_config.json
@@ -85,6 +86,7 @@ STOP_VERSION=$(sed -n 's/^W25_GATE_VERSION=//p' "$STOP_SCRIPT" 2>/dev/null | hea
 if [ "${STOP_VERSION:-0}" -ge 35 ] 2>/dev/null; then
   W25_PT=stop sh "$STOP_SCRIPT" || log "WARN passthrough stop failed; continuing (a reboot clears /run/dts25)"
 fi
+rm -f /run/dts25/fel
 # The app's Try anyway on an untested LG sink must not outlive Remove, even when step 3
 # keeps $DTS_DEST.
 rm -f "$DTS_DEST/try-untested-sink"
@@ -182,7 +184,7 @@ if [ "$REG_OK" = 1 ]; then
   else
     log "$STOCK_FP not present"
   fi
-  for D in "$DTS_DEST" "$THD_DEST" "$DMX_DEST"; do
+  for D in "$DTS_DEST" "$THD_DEST" "$DMX_DEST" "$FEL_DIR"; do
     if [ -d "$D" ]; then
       rm -rf "$D" && log "removed $D"
     else
@@ -190,7 +192,7 @@ if [ "$REG_OK" = 1 ]; then
     fi
   done
 else
-  log "DEFERRED: kept $DTS_DEST, $THD_DEST and $DMX_DEST because LG's registry could not be rebuilt"
+  log "DEFERRED: kept $DTS_DEST, $THD_DEST, $DMX_DEST and $FEL_DIR because LG's registry could not be rebuilt"
 fi
 
 # --- 4. Restart media pipeline ---------------------------------------------

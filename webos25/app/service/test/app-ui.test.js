@@ -438,6 +438,37 @@ test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by 
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvFull.hidden, true);
 });
 
+test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, states and conflicts", async function () {
+  var s = Object.assign(fx("w25-c5"), { dvFelAvailable: true, model: "OLED77C51LA.DEUQLJP" });
+  var page = await render(s);
+  assert.strictEqual(page.els.cardDvFel.hidden, false);
+  assert.strictEqual(page.els.dvFel.attrs["aria-checked"], "false");
+  assert.strictEqual(page.els.sDvFel.textContent, "Off");
+  assert.strictEqual(page.els.sDvFelDesc.textContent, "For profile 7 films. Adds the detail and brightness of the second layer. Works on a C5.");
+  await click(page, "dvFel");
+  assert.deepStrictEqual(serviceCalls(page), ['setDvFel {"enabled":true}']);
+  async function els(over) { return (await render(Object.assign({}, s, over))).els; }
+  assert.match((await els({ model: "OLED65G54LW" })).sDvFelDesc.textContent, /Not tested on this TV yet\.$/);
+  var on = { dvFelRequested: true, dvFelReady: true };
+  assert.strictEqual((await els(on)).sDvFel.textContent, "On");
+  assert.strictEqual((await els({ dvFelRequested: true })).sDvFel.textContent, "On, not registered yet. Use Restart TV in More settings.");
+  assert.strictEqual((await els({ dvFelRequested: true, payloadStale: true })).sDvFel.textContent, "On. It starts after Apply");
+  assert.strictEqual((await els(Object.assign({ payloadStale: true, payloadStaleFiles: ["libgstdovifel.so"] }, on))).sDvFel.textContent, "On. It starts after Apply");
+  for (var [flag, name] of [["dvHdr10Requested", "Play Dolby Vision MKVs as HDR10"], ["dvL5FullRequested", "Full-frame Dolby Vision"]]) {
+    var over = {};
+    over[flag] = true;
+    var off = await els(over);
+    assert.strictEqual(off.dvFel.disabled, true, name);
+    assert.strictEqual(off.sDvFel.textContent, "Turn off " + name + " first.");
+    var both = await els(Object.assign(over, on));
+    assert.strictEqual(both.dvFel.disabled, false, "can still be turned off");
+    assert.strictEqual(both.sDvFel.textContent, "On, not used while " + name + " is on");
+  }
+  assert.strictEqual((await els({ dvFelAvailable: false })).cardDvFel.hidden, true);
+  assert.strictEqual((await els({ dvFelAvailable: false, dvFelRequested: true })).cardDvFel.hidden, false);
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvFel.hidden, true);
+});
+
 test("Play Dolby Vision MKVs as HDR10: shown where our MKV reader is bound, off by default, calls the service", async function () {
   var s = Object.assign(fx("w25-c5"), { matroskaBound: true });
   var page = await render(s);

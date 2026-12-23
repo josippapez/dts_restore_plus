@@ -10,6 +10,17 @@ var {ROOT, service, sh, write, ok} = require("./helpers");
 var init = service.w25InitScriptBody();
 var workerRefresh = init.match(/^w25_refresh_media_workers\(\) \([\s\S]*?^\)/m)[0];
 
+// From a C5 (webOS 25): nothing plays, an HDMI input is in the background.
+var LEFTOVERS = [
+  {currentAppId: "com.webos.app.hdmi4", type: "avconnector", is_foreground: false, resource: []},
+  {type: "media", is_foreground: false, resource: []},
+  {currentAppId: "com.webos.app.hdmi4", type: "tv", resource: [{index: 3, resource: "HDMI_INPUT"}, {index: 1, resource: "ADEC"}]},
+  {type: "vtclient", is_foreground: false, resource: []}
+];
+function video(pid) {
+  return Object.assign({type: "media", mediaState: "play", resource: [{index: 0, resource: "VDEC"}]}, pid ? {pid: pid} : {});
+}
+
 test("worker refresh requires two idle snapshots and rechecks process identity", function (t) {
   var proc = fs.mkdtempSync(path.join(os.tmpdir(), "dts-media-workers-"));
   t.after(function () { fs.rmSync(proc, {recursive: true, force: true}); });
@@ -51,6 +62,14 @@ test("worker refresh requires two idle snapshots and rechecks process identity",
   assert.equal(refresh("[]", '[{"pid":42}]'), "");
   assert.equal(refresh("[{}]", "[]"), "");
   assert.equal(refresh("[]", "[]", {TIMEOUT: "1"}), "");
+  var idle = JSON.stringify(LEFTOVERS, null, 1);
+  var list = function (entry) { return JSON.stringify(LEFTOVERS.concat(entry)); };
+  assert.equal(refresh(idle, idle), "-TERM 42", "TV inputs and leftovers don't keep an idle player");
+  assert.equal(refresh(idle, list(video(42))), "", "a player that got a video");
+  assert.equal(refresh(list(video(42)), idle), "", "a player whose video just ended");
+  assert.equal(refresh(list(video(420)), list(video(420))), "-TERM 42", "the video of another player");
+  assert.equal(refresh(idle, list(video())), "", "a video without a player");
+  assert.equal(refresh(idle, idle.slice(0, -1)), "", "a reply cut short");
   assert.equal(refresh("[]", "[]", {REUSED: "1"}), "");
   write(mapped, "current");
   assert.equal(refresh("[]", "[]"), "");

@@ -159,7 +159,9 @@ EXPECT_GST=1.24
 #   84 verified set for the B6 OLED55B62LA on firmware 43.22.31 (issue #94).
 #   85 rx-no-dts holds on HDMI ARC only: the ARC receiver's list no longer makes
 #      DTS decode on optical (issue #94).
-W25_GATE_VERSION=85
+#   86 opt-in Full Dolby Vision (FEL): libgstdovifel.so is registered from fel25/ while
+#      dv-fel is on; /run/dts25/fel marks it live.
+W25_GATE_VERSION=86
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -194,6 +196,23 @@ MYTSD=/var/lib/webosbrew/demux25/libgstmpegtsdemux.so
 MYMKV=/var/lib/webosbrew/demux25/libgstmatroska.so
 MYPSD=/var/lib/webosbrew/demux25/libgstmpegpsdemux.so
 MYPARSE=/var/lib/webosbrew/demux25/libgstvideoparsersbad.so
+# OPT-IN: Full Dolby Vision (FEL), a plugin of its own that does nothing unless registered.
+# Its folder is outside dts25/ on purpose: the registry scan descends into subfolders.
+MYFEL=/var/lib/webosbrew/demux25/libgstdovifel.so
+FEL_DIR=/var/lib/webosbrew/fel25
+FEL_FLAG=/var/lib/webosbrew/dts25/dv-fel
+FEL_LIVE=/run/dts25/fel
+LXVDEC=/usr/lib/gstreamer-1.0/libgstlxvideodec.so
+# The switch records "on" or "off"; this is what a TV without a record gets.
+FEL_DEFAULT=off
+w25_fel_wanted() {
+  [ "$(cat "$FEL_FLAG" 2>/dev/null || echo "$FEL_DEFAULT")" != off ]
+}
+w25_fel_drop() {
+  rm -f "${FEL_DIR:?}/libgstdovifel.so" "${FEL_DIR:?}/libgstdovifel.so.new" "$FEL_LIVE"
+  rmdir "${FEL_DIR:?}" 2>/dev/null
+  return 0
+}
 MYCFG=/var/lib/webosbrew/truehd/codec_capability.json
 MYGC=/var/lib/webosbrew/truehd/gstcool.conf
 MYLIBS=/var/lib/webosbrew/truehd/libs:/var/lib/webosbrew/dts25/libs
@@ -373,13 +392,16 @@ w25_stand_down() {
   w25_drop_binds
   # A failed write can leave a truncated registry without our ownership string.
   if [ "${1:-}" = restore-registry ]; then
-    w25_stock_registry
-    return $?
+    w25_stock_registry || return 1
+    w25_fel_drop
+    return 0
   fi
   if w25_reg_is_ours; then
     w25_log "a registry of ours is still live; regenerating the stock registry so nothing of ours stays registered"
-    w25_stock_registry
+    # A registry we could not replace still names the FEL plugin, so its file stays.
+    w25_stock_registry || return 0
   fi
+  w25_fel_drop
   return 0
 }
 w25_md5() { [ -f "$1" ] || return 0; md5sum "$1" 2>/dev/null | cut -d" " -f1; }
@@ -412,11 +434,20 @@ w25_refresh_media_workers() (
       w25_pool_hash=$(w25_md5 "$w25_pool_mapped")
       [ -n "$w25_pool_hash" ] && [ "$w25_pool_hash" != "$w25_pool_expected" ] || continue
     fi
-    # Require two empty activity lists to reduce the chance of racing a new
-    # load. An active pipeline or an unknown reply leaves the pool alone.
+    # LG's list names the player ("pid") of every video. This one is idle when two lists
+    # in a row, to reduce the chance of racing a new load, don't name it: TV inputs and
+    # leftover entries of closed apps stay listed without one. An unknown reply, or a
+    # video without a player, leaves the pool alone.
     for w25_pool_check in 1 2; do
       w25_pool_active=$(timeout 3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' 2>/dev/null) || exit 0
-      [ "$(printf '%s' "$w25_pool_active" | tr -d '[:space:]')" = '[]' ] || exit 0
+      w25_pool_active=$(printf '%s' "$w25_pool_active" | tr -d '[:space:]')
+      case "$w25_pool_active" in
+        '[]') continue;;
+        *"\"pid\":$w25_pool_pid"[,}]*) continue 2;;
+        '[{'*'"type":"'*'}]') ;;
+        *) exit 0;;
+      esac
+      [ "$(printf '%s' "$w25_pool_active" | grep -o '"mediaState":' | wc -l)" -le "$(printf '%s' "$w25_pool_active" | grep -o '"pid":' | wc -l)" ] || exit 0
     done
     [ "$(awk '{ sub(/^.*\) /, ""); print $20 }' "$w25_pool_dir/stat" 2>/dev/null)" = "$w25_pool_start" ] || continue
     if [ "${W25_REFRESH_MEDIA:-0}" != 1 ]; then
@@ -832,6 +863,9 @@ w25_reg_has_all() {
         return 1
       fi
     done
+  fi
+  if [ "${FEL_ON:-0}" = 1 ]; then
+    GST_REGISTRY_1_0="$1" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 dovifelparse >/dev/null 2>&1 || { REG_MISS=dovifelparse; return 1; }
   fi
   return 0
 }
@@ -1444,9 +1478,10 @@ w25_self_heal() {
   # once the app is gone. Detached like the apply: this runs before configd is up.
   if [ -f "$APPDTS_FLAG" ]; then ( w25_wait_boot; w25_appdts_off ) </dev/null >/dev/null 2>&1 & fi
   w25_dtsx_off
-  for d in /var/lib/webosbrew/dts25 /var/lib/webosbrew/truehd /var/lib/webosbrew/demux25; do
+  for d in /var/lib/webosbrew/dts25 /var/lib/webosbrew/truehd /var/lib/webosbrew/demux25 /var/lib/webosbrew/fel25; do
     [ -d "$d" ] && rm -rf "$d"
   done
+  rm -f /run/dts25/fel
   rm -f "$HOOK"
   toast "DTS Enabler is gone: DTS/TrueHD overrides reverted and the boot hook removed."
   return 0
@@ -1589,6 +1624,22 @@ elif [ "$(w25_bound "$LGPARSE")" = 1 ] && ! w25_umount "$LGPARSE"; then
   echo "REASON=could not detach the inactive P7 parser override"
   exit 0
 fi
+# Full Dolby Vision needs our profile 7 parser and a decoder that takes the second layer.
+# Sets FEL_ON and, when off, FEL_WHY. A rename, so a player keeps the bytes it mapped.
+w25_fel_prepare() {
+  FEL_ON=0
+  FEL_WHY='not switched on'
+  w25_fel_drop
+  w25_fel_wanted || return 0
+  if [ "$(w25_bound "$LGPARSE")" != 1 ]; then FEL_WHY='our Profile 7 parser is not bound'
+  elif [ ! -s "$MYFEL" ]; then FEL_WHY="$MYFEL is not installed"
+  elif ! grep -q shvc-layer "$LXVDEC" 2>/dev/null; then FEL_WHY="this TV's video decoder takes no second layer"
+  elif mkdir -p "$FEL_DIR" && cp -f "$MYFEL" "$FEL_DIR/libgstdovifel.so.new" && mv -f "$FEL_DIR/libgstdovifel.so.new" "$FEL_DIR/libgstdovifel.so"; then FEL_ON=1
+  else w25_fel_drop; FEL_WHY="$MYFEL could not be copied"
+  fi
+  return 0
+}
+w25_fel_prepare
 # --- APPLY 3) regenerate the media registry (fresh) with dtsdec + our libav, then write it to the media path.
 #    Bounded by `timeout` and scanned in-process (GST_REGISTRY_FORK=no) so a hang can't trip HBC
 #    failsafe and no gst-plugin-scanner child lingers past the timeout.
@@ -1597,7 +1648,7 @@ w25_scan_registry() {
   rm -f "$REG_TMP" 2>>"$LOG" || { REG_MISS='could not clear the temporary registry cache'; return 1; }
   LD_LIBRARY_PATH=/var/lib/webosbrew/truehd/libs \
   GST_REGISTRY_1_0="$REG_TMP" \
-  GST_PLUGIN_PATH_1_0="$(w25_gst_path):/var/lib/webosbrew/dts25" \
+  GST_PLUGIN_PATH_1_0="$(w25_gst_path):/var/lib/webosbrew/dts25$([ "${FEL_ON:-0}" != 1 ] || echo ":$FEL_DIR")" \
   GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes timeout 30 /usr/bin/gst-inspect-1.0 >/dev/null 2>>"$LOG" ||
     { REG_MISS='fresh registry scan failed'; return 1; }
   # Without a valid cache, GStreamer can rescan despite GST_REGISTRY_UPDATE=no.
@@ -1608,8 +1659,18 @@ w25_scan_registry() {
 #         elements intact. Otherwise drop our own binds -- that is what turns "the
 #         override did not match" from a broken media pipeline into a no-op.
 w25_prove_registry() {
-  w25_scan_registry || return 1
-  w25_reg_has_all "$REG_TMP" && return 0
+  REG_P7_MISS=0
+  w25_scan_registry && w25_reg_has_all "$REG_TMP" && return 0
+  # FEL is the most optional part: any failure with it in the scan is retried without it
+  # first, so DTS, TrueHD and profile 7 never depend on it.
+  if [ "${FEL_ON:-0}" = 1 ]; then
+    FEL_ON=0
+    FEL_WHY="the registry failed with it ($REG_MISS)"
+    w25_log "FEL removed: $FEL_WHY; rescanning without it"
+    w25_fel_drop
+    REG_P7_MISS=0
+    w25_scan_registry && w25_reg_has_all "$REG_TMP" && return 0
+  fi
   # Only a failed factory from the optional parser can trigger a stock rescan.
   [ "$REG_P7_MISS" = 1 ] && w25_umount "$LGPARSE" && [ "$(w25_bound "$LGPARSE")" = 0 ] || return 1
   w25_log "P7 parser removed after registry proof failed ($REG_MISS); rescanning with the stock parser"
@@ -1624,6 +1685,11 @@ if w25_prove_registry; then
       w25_log "P7 plays as Dolby Vision through our parser"
     else
       w25_log "P7 plays as HDR10: our parser is not bound"
+    fi
+    if [ "${FEL_ON:-0}" = 1 ] && mkdir -p "${FEL_LIVE%/*}" && : > "$FEL_LIVE"; then
+      w25_log "FEL on: profile 7 films use their enhancement layer"
+    else
+      w25_log "FEL off: ${FEL_WHY:-not switched on}"
     fi
     echo "APPLIED=$VERDICT"
     exit 0

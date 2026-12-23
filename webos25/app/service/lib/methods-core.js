@@ -158,6 +158,9 @@ service.register("status", function (message) {
         base.multichToReceiver = base.multichRequested && w25MultichOutput(kv.PT_OUT);
         base.dvL5FullRequested = kv.DV_L5_FULL === "1";
         base.dvHdr10Requested = kv.DV_HDR10 === "1";
+        base.dvFelRequested = kv.DV_FEL === "1";
+        base.dvFelReady = kv.DV_FEL_LIVE === "1";
+        base.dvFelAvailable = base.dtsActive && base.p7DolbyVision && kv.FEL_PAYLOAD === "1" && kv.FEL_DECODER === "1";
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
         base.kmodKernel = p.KMOD_KERNEL || "";
