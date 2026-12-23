@@ -72,10 +72,11 @@ HDMI audio status adds a few lines to the kernel log. It prints the
 loader/ABI, GStreamer and identity values, the stock plugin hashes, any existing
 install, what the live registry loads, the profile the app would pick, the app, service,
 boot and eARC route logs, LG audio sink, output setup and DSP crash lines, the eARC and
-HDMI input state, and the DTS-HD kernel module's state with its kernel log lines. It also
-prints `KERNEL_RELEASE` (`uname -r`), which decides whether the kernel module in
-[`kmod/`](kmod/README.md) can support the TV. Run it right after the problem, before a
-restart: the route log and the kernel log start over at every boot.
+HDMI input state, and the DTS-HD kernel module's state with its kernel log lines. For Dolby
+Vision it prints which FEL and demuxer builds are installed, why FEL is off, and what LG's
+video decoder logged. It also prints `KERNEL_RELEASE` (`uname -r`), which decides whether the
+kernel module in [`kmod/`](kmod/README.md) can support the TV. Run it right after the problem,
+before a restart: the route log and the kernel log start over at every boot.
 
 ## How it works
 
@@ -376,6 +377,7 @@ and DTS in MKV are unaffected.
     So never more than four grey ones go out together. With five, the first picture after a skip
     was wrong, for as long as the player was still loading.
   - It logs to `/run/dts25/fel.log`: whether a film uses its enhancement layer, and why not.
+    If the picture breaks, send the [full report](#reporting-a-tv) right after playing the file.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
   This can still happen when normalization fails and the parser passes through the

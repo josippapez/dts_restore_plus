@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=14"
+echo "report_version=15"
 
 echo
 echo "--- loader / ABI ---"
@@ -231,6 +231,10 @@ echo "hook_gate_version=$(sed -n 's/^W25_GATE_VERSION=//p' "$D/init_dts25.sh" 2>
 for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
+# The file readers and the FEL plugin: a tester's own build looks like a release otherwise.
+for f in /var/lib/webosbrew/demux25/*.so; do
+  [ -f "$f" ] && echo "demux25/${f##*/}.md5=$(hash_of md5 "$f")"
+done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
 for f in passthrough passthrough-hd try-untested-sink multich rx-plays-dtshd hdmi-dts appdts.enabled dv-l5-full dv-hdr10 earc-mat; do
   [ -e "$D/$f" ] && echo "optin_$f=on" || echo "optin_$f=off"
@@ -241,6 +245,16 @@ echo "hdmi_dts_list=$(cat /run/dts25/hdmi-dts-core 2>/dev/null || echo absent)"
 echo "fel_live=$([ -e /run/dts25/fel ] && echo yes || echo no)"
 echo "FEL log:"
 tail -n 40 /run/dts25/fel.log 2>/dev/null
+# A broken picture leaves nothing in the FEL log (a C2, #111). LG's decoder says in the kernel
+# log what it was given, the size it shows after each start and skip (1920x1080 there is the
+# wrong layer), its errors, and the pictures it dropped.
+# "overread" is left out: a good FEL play on a C5 gives over a hundred of them.
+video_log() {
+  dmesg | grep -a "vmcu:" | grep -a -E "init_codec|_PodiOpen|display_picture|monitor .*VDISP|close vdisp| ERR | WAR " |
+    grep -a -v "\] overread" | cut -c1-240 | awk '/ ERR / { if (++e > 12) next } / WAR / { if (++w > 12) next } { print } END { print "decoder errors: " e + 0 ", warnings: " w + 0 }' | tail -n 80
+}
+echo "Video decoder log (last plays):"
+bounded video_log
 for f in truehd multich; do
   [ -e "/var/lib/webosbrew/dtsenabler/c2/$f.on" ] && echo "optin_c2_$f=on" || echo "optin_c2_$f=off"
 done
@@ -357,7 +371,7 @@ echo "--- boot hook log (since the last restart) ---"
 if [ -f /tmp/dts25.log ]; then tail -n 30 /tmp/dts25.log; else echo "no boot hook log"; fi
 # Tagged lines from earlier in the log, which the tail misses.
 echo "tagged lines:"
-grep -E "app-dts|multich:|hb-permission:|earc_route" /tmp/dts25.log 2>/dev/null | tail -n 30
+grep -E "app-dts|multich:|hb-permission:|earc_route|FEL |P7 " /tmp/dts25.log 2>/dev/null | tail -n 30
 # webOS 3-6 (CX, C1) boot hook.
 [ -f /tmp/dts_restore.log ] && { echo "CX/webOS 6 boot hook log:"; tail -n 30 /tmp/dts_restore.log; }
 

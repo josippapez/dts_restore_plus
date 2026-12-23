@@ -714,7 +714,7 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
     // A tester's report lists it with the other opt-ins.
     var report = fs.readFileSync(path.join(ROOT, "webos25", "restore", "report-tv.sh"), "utf8");
     assert.match(report, /^for f in passthrough .* dv-hdr10\b[^;]*; do$/m);
-    assert.match(report, /^echo "report_version=14"$/m);
+    assert.match(report, /^echo "report_version=15"$/m);
     assert.ok(report.includes('echo "optin_dv-fel=on" || echo "optin_dv-fel=off"'));
     assert.ok(report.includes('echo "fel_live=$([ -e /run/dts25/fel ]'));
     assert.ok(report.includes("tail -n 40 /run/dts25/fel.log"));

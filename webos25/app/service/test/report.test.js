@@ -213,3 +213,31 @@ test("the full report prints earc_route's counters from the plays, and nothing o
     assert.strictEqual(run(), "earc_route during plays:\n10:00:00 lease=1 overrides=4 \n");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
+
+// A C2 broke the picture with FEL on, and nothing in the report said how (#111).
+test("the full report shows what LG's video decoder logged, with its errors and warnings counted", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  try {
+    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+    var fn = src.slice(src.indexOf("video_log() {"), src.indexOf('echo "Video decoder log'));
+    assert.ok(fn.length > 20 && src.indexOf("bounded video_log") !== -1);
+    var kept = [
+      "[ 10.1] vmcu: [ 0.1]     vdec NOT  (029)               init_codec 3547: vdec:506d8000, ch0,hevc,dovi,dovi_bl,tiled,4k_cont,shvc_el res 3840x2160",
+      "[ 10.2] vmcu: [ 0.2]     vdec NOT  (033)          display_picture 1847: vdec:506d8000, 0(0), res 1920x1080, fr 24000/1001",
+      "[ 11.2] vmcu: [ 1.2]    vdisp NOT *(033)                  monitor 1839: [VDISP0] 3840x2160p23.97,q1,m15,d0,n0,f0,o17"
+    ];
+    var error = "[ 12.0] vmcu: [ 2.0] vpu_vcore ERR  (043)            _InsertNewDpb   40: dpb_base[19] 0x683a9000";
+    var warning = "[ 12.5] vmcu: [ 2.5] vx_codec WAR  (043)        derive_dpb_params  491: dpb_max_dec_pic_buffering(16) over MaxDpbSize(6)";
+    var close = "[ 13.0] vmcu: [ 3.0]    vdisp NOT  (031)     vdisp_close_instance 1306: [VDISP0] close vdisp:50731000, out 279, drop 0";
+    var log = kept.concat(["[ 11.5] vmcu: read command..", "[ 11.6] demod ERR  (1) not the decoder",
+      "[ 11.7] vmcu: [ 1.7]      ves WAR  (026)      ves_cpb_update_rptr  303: [VES0] overread - read:0xABA64E read_next:0xAB6FDC"]);
+    for (var i = 0; i < 30; i++) log.push(error);
+    for (i = 0; i < 20; i++) log.push(warning);
+    h.write(path.join(r, "log"), log.concat(close).join("\n") + "\n");
+    h.exe(path.join(r, "bin/dmesg"), 'cat "' + r + '/log"');
+    var res = h.sh(fn + "video_log", {PATH: r + "/bin:" + process.env.PATH});
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.deepStrictEqual(res.stdout.trim().split("\n"),
+      kept.concat(Array(12).fill(error), Array(12).fill(warning), close, "decoder errors: 30, warnings: 20"));
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});

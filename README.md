@@ -129,8 +129,9 @@ curl -fsSL https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/we
 ```
 
 The script is read-only. It prints your model and firmware, the stock plugin hashes, what the
-app would pick for this TV, the app and boot logs, the eARC and HDMI state and the kernel module
-state. What each part means: [`webos25/README.md`](webos25/README.md#reporting-a-tv).
+app would pick for this TV, the app and boot logs, the eARC and HDMI state, the kernel module
+state and the Dolby Vision state. What each part means:
+[`webos25/README.md`](webos25/README.md#reporting-a-tv).
 
 **Where to report.** [Issues](https://github.com/josippapez/dts_restore_plus/issues) for an
 unsupported TV or a playback problem (there are templates for both), or
