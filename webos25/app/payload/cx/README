@@ -22,7 +22,8 @@ From the repository root, the equivalent local packaging step is:
 These are the shipping dts_restore binaries built from LG's GStreamer 1.14.4
 sources: gst-plugins-good for Matroska/isomp4 and gst-libav for dca decode with
 the forced stereo-integer downmix. They are ELF32 ARM EABI5 soft-float, like the
-stock files on a CX with firmware 04.64.00.
+stock files on a CX with firmware 04.64.00. libgstmatroska.so also has our patch for
+films with many silent tracks (webos25/restore/patch-cx-mkv-gaps.py).
 
 The profiles share only these immutable package files:
 

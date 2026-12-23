@@ -678,7 +678,9 @@ TrueHD/MLP** there:
 - C1/G1 and CX decoders built here: DTS with receiver passthrough (C1/G1) and TrueHD to stereo.
 - This `README.md` (was `README.txt`): model table, persistence model, troubleshooting, changelog.
 
-The upstream CX binaries in `gst/` are unchanged.
+The upstream CX binaries in `gst/` are unchanged, except for one patch in the MKV reader
+(`libgstmatroska.so`): films with many subtitle tracks no longer keep the TV too busy to play. It is
+tested offline only, no CX or C2 has run it yet.
 
 ### Project layout
 

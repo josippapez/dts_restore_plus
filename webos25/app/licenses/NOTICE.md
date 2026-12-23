@@ -55,7 +55,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 
 | Shipped artifact | License | Upstream / how it is built |
 |---|---|---|
-| `payload/cx/libgstmatroska.so`, `libgstisomp4.so`, `libgstisomp4_1_8.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt files inherited from [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore), LG GStreamer 1.14.4 gst-plugins-good; DTS demux restored, with the inherited Matroska Dolby Vision changes |
+| `payload/cx/libgstmatroska.so`, `libgstisomp4.so`, `libgstisomp4_1_8.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt files inherited from [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore), LG GStreamer 1.14.4 gst-plugins-good; DTS demux restored, with the inherited Matroska Dolby Vision changes. `libgstmatroska.so` also sends fewer GAP events for silent tracks: machine code patched in by `restore/patch-cx-mkv-gaps.py`, the same change as `restore/patch-mkv-gaps.py` makes in the source |
 | `payload/cx/libgstlibav.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt file inherited from `lgstreamer/dts_restore`, LG GStreamer 1.14.4 gst-libav; dca decode with the inherited forced stereo-integer downmix |
 | `payload/cx-truehd/libgsttruehddec.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | the same `gsttruehddec116.c` built against LG's GStreamer 1.14.4 headers, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst114.sh` |
 | `payload/c2-51/libgstdtsdec51.so`, `libgsttruehddec51.so` (CLI: `gst118-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst118/gstpcm51dec.c`, built twice, with FFmpeg's `dca`, `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst118.sh` |
@@ -78,8 +78,8 @@ The tables above name the source and the build script of each file. The scripts 
 and need only that repository and the public sources they fetch or are given: LG's and upstream
 GStreamer, gst-libav, FFmpeg and, for `build-gst116.sh`, glib, zlib and libffi.
 
-The `payload/cx/` files are not rebuilt here: they are copied unchanged from the repository's root
-`gst/`. Their sources are LG's GStreamer 1.14.4 repositories at https://github.com/lgstreamer. See
+The `payload/cx/` files are not rebuilt here: they are copied from the repository's root
+`gst/`, and only `libgstmatroska.so` differs from upstream's, by the patch named above. Their sources are LG's GStreamer 1.14.4 repositories at https://github.com/lgstreamer. See
 also `webos25/app/payload/cx/README`.
 
 FFmpeg is not vendored. The build scripts fetch n4.4.4 from https://git.ffmpeg.org/ffmpeg.git or

@@ -6,6 +6,8 @@ var W25_COMPAT_SH = require("./boot-script").W25_COMPAT_SH;
 var c2Config = require("./c2-shell").c2Config;
 var c2InspectorLines = require("./c2-shell").c2InspectorLines;
 var OLD_HOME = require("./constants").OLD_HOME;
+var PAYLOAD_C1 = require("./constants").PAYLOAD_C1;
+var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
 var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var PAYLOAD_W25_DMX = require("./constants").PAYLOAD_W25_DMX;
 var PAYLOAD_W25_THD = require("./constants").PAYLOAD_W25_THD;
@@ -25,6 +27,7 @@ var W25_THD_LIBS = require("./constants").W25_THD_LIBS;
 var C2_HOOK = require("./cx-constants").C2_HOOK;
 var C2_OLD_STATE = require("./cx-constants").C2_OLD_STATE;
 var CX_DIRS = require("./cx-constants").CX_DIRS;
+var CX_GST = require("./cx-constants").CX_GST;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
 var CX_OPTED_IN = require("./cx-constants").CX_OPTED_IN;
 var OLD_CX = require("./cx-constants").OLD_CX;
@@ -368,6 +371,13 @@ var DETECT_PROBE = [
   "# The ffmpeg libs move as a set with libgstlibav.so, so one representative is",
   "# enough to detect a TrueHD payload swap without hashing a dozen files.",
   "w25_pd_cmp \"" + PAYLOAD_W25_THD + "/libavcodec.so.58\" \"" + W25_THD_LIBS + "/libavcodec.so.58\" libavcodec.so.58",
+  "# webOS 5, 6 and 22-24: the MKV reader, while DTS is on.",
+  "MKV=libgstmatroska.so",
+  "case \"$PROFILE\" in",
+  "  " + PROFILE_CX + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV ;;",
+  "  " + PROFILE_C1 + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV ;;",
+  "  " + PROFILE_C2 + ") [ ! -e " + C2_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"$C2_GST/$MKV\" $MKV ;;",
+  "esac",
   "echo \"PAYLOAD_STAGED_PRESENT=$PD_PRESENT\"",
   "echo \"PAYLOAD_HASHABLE=$PD_HASHABLE\"",
   "echo \"PAYLOAD_DRIFT_FILES=$(echo $PD_DRIFT)\"",
@@ -534,7 +544,7 @@ function addHookFields(res, h) {
 }
 
 /**
- * Is the payload STAGED on this TV the one this app build ships? (webOS 25 only)
+ * Is the payload STAGED on this TV the one this app build ships?
  *
  * The companion to hookStaleness(). An app update replaces the bundled
  * payload/** but never re-runs Enable, so the TV keeps decoding with the .so it
@@ -547,13 +557,16 @@ function addHookFields(res, h) {
  * mechanism the user may have deliberately Disabled, the same trap hookStaleness()
  * documents for the hook-version nag.
  *
- * Returns null for profiles without this mechanism (CX), so the caller omits the
- * fields entirely, exactly as it does for the compatibility verdict.
+ * On the other profiles only the MKV reader is compared, and the missing files are
+ * webOS 25's. While it matches this returns null, and the caller omits the fields.
  */
 function payloadStaleness(profile, kv) {
-  if (profile !== PROFILE_W25) return null;
   var drift = (kv.PAYLOAD_DRIFT_FILES || "").split(/\s+/).filter(Boolean);
   var missing = (kv.PAYLOAD_MISSING_FILES || "").split(/\s+/).filter(Boolean);
+  if (profile !== PROFILE_W25) {
+    if (!drift.length) return null;
+    missing = [];
+  }
   var out = {
     payloadStale: false,
     payloadStaleFiles: drift,

@@ -34,7 +34,7 @@ function loadService(mocks) {
   var loaded = serviceLoader.loadService(FakeService);
   var get = loaded.get;
   var exported = {
-    compatVerdict: get("compatVerdict"), hookStaleness: get("hookStaleness"), isKnownProfile: get("isKnownProfile"),
+    compatVerdict: get("compatVerdict"), hookStaleness: get("hookStaleness"), payloadStaleness: get("payloadStaleness"), isKnownProfile: get("isKnownProfile"),
     c2OwnerRoute: get("c2OwnerRoute"),
     c2Config: get("c2Config"), c2InitScriptBody: get("c2InitScriptBody"),
     c2Enable: get("c2Enable"), c2Disable: get("c2Disable"), c2StatusProbe: get("c2StatusProbe"),

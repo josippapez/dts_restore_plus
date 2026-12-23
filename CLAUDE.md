@@ -16,7 +16,8 @@ and 26, plus the C1/G1 (webOS 6), CX (webOS 5) and C2-family profiles in the sam
   `webos25/restore/kmod-out/` and ship in the app with `earc-route-load.sh`. The 4.4 build and
   `restore/4.4-out/` are the webOS 6 DTS-HD opt-in, run by testers on C1s, not on the C5. The
   4.4-cx build has run on one CX. See its README.
-- `gst/` — upstream CX binaries (unchanged).
+- `gst/` — upstream CX binaries. Only `libgstmatroska.so` is changed, by
+  `webos25/restore/patch-cx-mkv-gaps.py`.
 
 ## Non-negotiable rules
 

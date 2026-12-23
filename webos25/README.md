@@ -342,7 +342,7 @@ and DTS in MKV are unaffected.
   track has nothing yet, for each silent track and nearly every block of sound. With TrueHD and 40
   subtitle tracks a C5 played 3 seconds in 14 (a C1 owner reported the same on a film). Ours
   (`patch-mkv-gaps.py`) does that at most twice a second for a track, and the same film plays at full
-  speed. The C1's reader has the same change, checked in QEMU only.
+  speed. The readers for the C1, the CX and the C2, G2 and CS have the same change, checked in QEMU only.
 - With normalization active, each P7 stream starts with a full-frame active area and
   applies its own RPU offsets. On an LG G3 (firmware 33.31.68), P7 FEL played after
   a cold boot and after P5, P8 and P7 MEL titles. Tests covered single-layer MKV

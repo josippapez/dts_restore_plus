@@ -16,7 +16,8 @@ the committed one, or a missing one, fails the check, and only then are the
 rebuilt files uploaded. It publishes nothing: releases stay as described above,
 and on-device testing is still required. Kernel modules are built compile-only,
 without the private firmware captures, so their export checks against a real
-kernel do not run in CI. The inherited CX/C2 binaries in `gst/` are not rebuilt.
+kernel do not run in CI. The inherited CX/C2 binaries in `gst/` are not rebuilt; the Tests
+workflow checks that `gst/libgstmatroska.so` is upstream's file plus our one patch.
 Proposed by shark300 in [issue #64](https://github.com/josippapez/dts_restore_plus/issues/64).
 
 ## The rule (read this before changing anything binary-affecting)
@@ -24,7 +25,8 @@ Proposed by shark300 in [issue #64](https://github.com/josippapez/dts_restore_pl
 The single source of truth for the shipped binaries is:
 
 ```
-gst/                          four LG GStreamer 1.14.4 legacy plugins (CX/C2 app payload)
+gst/                          four LG GStreamer 1.14.4 legacy plugins (CX/C2 app payload);
+                              libgstmatroska.so has our patch for silent MKV tracks
 webos25/restore/out/         libgstdtsdec.so                     (DTS decoder, ffmpeg dca static)
                               lgroute-control                     (ALSA mixer validation/recovery helper)
 webos25/restore/truehd-out/  libgstlibav.so + libav*/libsw*      (TrueHD/MLP)
@@ -80,7 +82,8 @@ Never edit a generated `payload/**` binary.
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
 - the TrueHD/AC-3 tsdemux patch in `webos25/restore/patch-hdmv-truehd-ac3.py`
 - the MKV patch for silent tracks in `webos25/restore/patch-mkv-gaps.py`, used by `build-demux.sh` and
-  `build-p7-114.sh`: rebuild both and run `src/test/mkv-gaps/run.py`
+  `build-p7-114.sh`: rebuild both and run `src/test/mkv-gaps/run.py`. The CX and C2 family get the
+  same change from `webos25/restore/patch-cx-mkv-gaps.py`, so change both together
 - the M2TS Dolby Vision profile 7 patch in `webos25/restore/patch-m2ts-p7.py` and
   `webos25/restore/src/tsdemux-p7.h`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
@@ -180,6 +183,15 @@ Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a
 rebuild — but still cut a new release so the tarball/`.ipk` carry the change.
 The root `gst/*.so` files are inherited prebuilt artifacts and must remain unchanged
 unless a separately verified CX/C2 binary update is intentionally being shipped.
+
+**`gst/libgstmatroska.so` is upstream's file with one patch, and no CX or C2 has run it yet.**
+`webos25/restore/patch-cx-mkv-gaps.py` changes the code that sends GAP events for silent tracks and
+nothing else: two instructions, 22 new ones after the code, and that segment's size. A build from LG's
+public source would have changed the compiler (upstream used GCC 6.2) under the whole reader. To
+change the patch, take upstream's file (`git show 730f00d:gst/libgstmatroska.so`), run the script,
+and run the [comparison with upstream's file](webos25/restore/src/test/cx-mkv/README.md): every track,
+buffer and event has to stay the same. `patch-cx-mkv-gaps.py --check` undoes the patch in memory and
+expects upstream's exact file.
 
 ## The boot script's three copies must match
 
@@ -401,7 +413,8 @@ goes in `payload/c2-ts/` because `payload/cx/` is shared with the CX profile.
 
 - [ ] Binaries in `webos25/restore/**` current (rebuilt + on-device-verified if affected),
       including `kmod-out/*.ko` against the `webos25/kmod/` sources
-- [ ] Four tracked root `gst/*.so` files copied into generated `payload/cx/`
+- [ ] Four tracked root `gst/*.so` files copied into generated `payload/cx/`, and
+      `python3 webos25/restore/patch-cx-mkv-gaps.py --check` passes (the test workflow runs it)
 - [ ] `webos25/restore/out/BUILD-REPORT.txt` and `webos25/restore/demux-out/BUILD-REPORT.txt`
       reflect the current build
 - [ ] A DTS-HD MA 7.1 file decodes to 8 channels (if `libgstdtsdec.so` changed)

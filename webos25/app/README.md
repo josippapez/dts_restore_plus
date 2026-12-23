@@ -177,7 +177,8 @@ that differ, and the home card asks the user to press **Apply**.
 
 Our decoders, demuxers, HEVC parser and helpers are compared (the `w25_pd_cmp` lines in
 `service/lib/detect.js`). `libavcodec.so.58` stands for the whole ffmpeg set, because those
-libs move together. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
+libs move together. On webOS 5, 6 and 22-24 only the MKV reader (`libgstmatroska.so`) is
+compared, and only while DTS is on. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
 stage, e.g. a TV enabled under a build that shipped no demuxers), and a TV with nothing
 staged at all is reported as neither — it was simply never enabled.
 
@@ -254,6 +255,10 @@ Details:
     and uninstall. They haven't run against `13.30.5x` or `04.40.93` system files.
   - Another project, [webos-lghd](https://github.com/File48/webos-lghd), plays TrueHD and sends
     5.1 PCM on an `OLED55C24LA` with `23.25.55`.
+- **MKV films with many silent tracks** (dozens of subtitles) no longer flood the player: the CX's
+  reader has the change described in [webos25/README.md](../README.md). Tested against LG's
+  `23.25.55` system files under QEMU. No TV has run it yet. A restart after an app update is enough
+  here: the boot script copies the reader again.
 - **Not included:** make-up gain, DRC, A/B compare and sending DTS or TrueHD itself to a receiver.
 - **Self-test:** decodes the MP4 sample, and the TS and M2TS samples when the TS demuxer is
   bound. With **Decode TrueHD** registered it also decodes the TrueHD sample. It uses the

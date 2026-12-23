@@ -9,10 +9,11 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var {service, loadService, sh, write, exe, fixture, run, ok} = require("./helpers");
+var CX_DIRS = require("../lib/cx-constants").CX_DIRS;
 
 var APP = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
 var INST = APP + "/installed", WB = "var/lib/webosbrew", HOOK = WB + "/init.d/restore_dts";
-var CX = "cx-armv7-gst114", C1 = "webos6-armel-gst116";
+var CX = "cx-armv7-gst114", C1 = "webos6-armel-gst116", C2 = "webos22-o22-gst118";
 var LIBS = ["libgstisomp4.so", "libgstlibav.so", "libgstmatroska.so"];
 var PATHS = /\/var\/(?:lib\/webosbrew|tmp\/|systemd)|\/run\/dts|\/media\/developer|\/usr\/lib\/|\/lib\/firmware|\/proc\/|\/sys\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
 
@@ -41,6 +42,7 @@ function tv(t) {
     'grep -v " $t " "' + mounts + '" > "' + mounts + '.n"; mv "' + mounts + '.n" "' + mounts + '"; rm -f "$t"; mv "' + p("binds") + '/${t##*/}" "$t"');
   exe(path.join(bin, "gst-inspect-1.0"), '[ "${GST_REGISTRY_UPDATE:-}" != no ] || { [ -s "$GST_REGISTRY_1_0" ]; exit; }; echo "scan ${GST_PLUGIN_PATH_1_0:-}" > "$GST_REGISTRY_1_0"');
   exe(path.join(bin, "uname"), "echo 4.4.84-229.kcl4tv.6");
+  exe(path.join(bin, "md5sum"), 'cksum < "$1"');
   ["chown", "luna-send", "killall", "systemctl"].forEach(function (c) { exe(path.join(bin, c), "exit 0"); });
   exe(path.join(bin, "pidof"), "exit 1");
   exe(path.join(bin, "timeout"), '[ "$1" = -t ] || exit 127; shift 2; exec "$@"');
@@ -98,6 +100,13 @@ function tv(t) {
       if (from < 0) return {};
       return kv(self.press(service.DETECT_PROBE.slice(from, service.DETECT_PROBE.indexOf("\nC2_STATE=", from))));
     }
+  };
+  // What the status check says about the files a profile runs from.
+  self.payload = function (profile) {
+    var P = service.DETECT_PROBE, at = P.indexOf("# --- PROBE 8"), kvs;
+    kvs = kv(self.press([CX_DIRS, 'C2_GST="$DTS_HOME/c2/gst"', /^w25_md5\(\).*$/m.exec(P)[0], "PROFILE=" + profile,
+      P.slice(at, P.indexOf("# --- PROBE 9", at))].join("\n")));
+    return service.payloadStaleness(profile, kvs);
   };
   self.install();
   return self;
@@ -213,6 +222,35 @@ test("Enable keeps everything in the app's folder, and the boot hook is a link i
   fs.closeSync(held);
   assert.ok(s.on());
   assert.deepEqual(fs.readdirSync(s.p(INST)).sort(), ["cx", "dtsc1", "log"]);
+});
+
+test("an app update with a new MKV reader asks for Apply, which puts it in use", function (t) {
+  var MKV = "libgstmatroska.so";
+  [[CX, "cx"], [C1, "c1"]].forEach(function (c) {
+    var s = tv(t), c1 = c[0] === C1, live = "usr/lib/gstreamer-1.0/" + MKV;
+    if (c1) s.write(APP + "/payload/c1/" + MKV, "DTS P7");
+    assert.equal(s.payload(c[0]), null, "nothing to say before Turn on");
+    assert.match(s.press(service.cxEnable(c1)), /^OK$/m);
+    assert.equal(s.payload(c[0]), null, c[0]);
+    s.write(APP + "/payload/" + c[1] + "/" + MKV, "DTS new");
+    s.restart();
+    assert.notEqual(s.read(live), "DTS new", "an app update alone changes nothing");
+    var p = s.payload(c[0]);
+    assert.deepEqual([p.payloadStale, Array.from(p.payloadStaleFiles)], [true, [MKV]]);
+    assert.match(s.press(service.cxEnable(c1)), /^OK$/m);
+    assert.equal(s.read(live), "DTS new");
+    assert.equal(s.payload(c[0]), null);
+    s.write(APP + "/payload/" + c[1] + "/" + MKV, "DTS newer");
+    assert.match(s.press(service.cxDisable()), /^OK$/m);
+    assert.equal(s.payload(c[0]), null, "Turn off is not undone");
+  });
+  var s = tv(t);
+  s.write(INST + "/c2/gst/" + MKV, "DTS old");
+  assert.equal(s.payload(C2), null, "off");
+  s.write(WB + "/init.d/restore_dts_c2", "");
+  assert.deepEqual(Array.from(s.payload(C2).payloadStaleFiles), [MKV]);
+  s.write(INST + "/c2/gst/" + MKV, "DTS " + MKV);
+  assert.equal(s.payload(C2), null);
 });
 
 test("the app removed without Turn off: stock after a restart, and it installs again", function (t) {
@@ -407,6 +445,18 @@ test("C2: the boot hook is a link into the app's folder, and without the app the
   var r = f.enable(true);
   assert.match(r.stdout, /^OK$/m, r.stdout + r.stderr);
   assert.equal(fs.readlinkSync(f.hook), f.hookSource);
+});
+
+test("C2: a new MKV reader from an app update is in use after Apply or a restart", function (t) {
+  var f = c2(t), mkv = path.join(f.payload, "libgstmatroska.so"), used = path.join(f.o.gst, "libgstmatroska.so");
+  ok(f.enable(true), "enable");
+  write(mkv, "new for Apply");
+  ok(f.enable(false), "Apply");
+  assert.equal(fs.readFileSync(used, "utf8"), "new for Apply");
+  write(mkv, "new for the restart");
+  ok(f.boot(), "boot");
+  assert.equal(fs.readFileSync(used, "utf8"), "new for the restart");
+  assert.match(f.newMounts(), /libgstmatroska\.so/);
 });
 
 test("C2: somebody else's hook, file or link, still stops Enable", function (t) {

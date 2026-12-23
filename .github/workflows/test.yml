@@ -41,6 +41,7 @@ jobs:
       - run: node webos25/restore/check-kv-sync.js
       - run: sh webos25/restore/check-manifest-floor.sh
       - run: sh webos25/restore/check-glibc-floor.sh
+      - run: python3 webos25/restore/patch-cx-mkv-gaps.py --check
       - name: Check app and service versions
         run: |
           version=$(node -p "require('./webos25/app/appinfo.json').version")
