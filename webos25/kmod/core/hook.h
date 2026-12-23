@@ -36,6 +36,10 @@ enum earc_action {
                           * u64), but a PCM word (st 2, ct 1) becomes 2,5,0,0,0 and is kept for the lease's end;
                           * counts word_holds. Only for a target that defines EARC_TARGET_HOLD_WORD */
     EARC_SKIP,           /* resume at function + jump; counts skips. Only for a target that defines EARC_TARGET_QUIET */
+    EARC_MAIN_CONNECT,   /* LG's connect of device x0, whose kind (2: an ES renderer) is the u32 at x0 + a, to the
+                          * output in the third u32 at x1. For eARC and any other kind than an ES renderer: while
+                          * quiet is 1, x0 = 0 and resume at function + jump, its ret (counts main_skips); otherwise
+                          * let through (counts main_connects). Only for a target that defines EARC_TARGET_QUIET */
 };
 
 #define WHEN_EARC_PORT(r, v) .when = EARC_WHEN_EARC_PORT, .when_reg = r, .when_value = v
@@ -50,6 +54,7 @@ enum earc_action {
 #define ES_FORCE(x) .action = EARC_ES_FORCE, .a = x
 #define ES_RATE(r) .action = EARC_ES_RATE, .reg = r
 #define SKIP(to) .action = EARC_SKIP, .jump = to
+#define MAIN_CONNECT(x, to) .action = EARC_MAIN_CONNECT, .a = x, .jump = to
 #define CONNECT_LEASED(r, v, x, to) .action = EARC_CONNECT_LEASED, .reg = r, .value = v, .a = x, .jump = to
 
 /* function is an EF_ index of the target's EARC_FUNCTIONS; the site, its address + offset,

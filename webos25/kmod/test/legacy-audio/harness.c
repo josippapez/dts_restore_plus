@@ -49,8 +49,8 @@ extern volatile u32 _gMainAudioIndex, gEarcOutputType[], __logm_fd_alsa_sndout, 
 #define INFO_ARC_PORT 0x204
 #define INFO_ARC_ON 0x1f8
 #define INFO_ARC_BYPASS 0x292
-#define OUTPUT_TABLE 0x140
-#define CONNECT_HITS 3  /* the site of a quiet lease's skip too */
+#define OUTPUT_TABLE 0x298  /* also the main audio's device */
+#define CONNECT_HITS 4  /* the sites of a quiet lease's skip and of LG's connect itself too */
 #else
 #define CONNECT_SITE 0x94
 #define CTRL_SITE 0x22c
@@ -182,6 +182,32 @@ void *harness_renderer(u32 index)
 }
 
 #ifdef EARC_CX
+extern int AUDIO_ConnectOutputIndex(void *, const u32 *);
+extern long KDRV_AUDIO_IoctlMaster(void *, u32, u64);
+#define DEVICE_KIND (*(volatile u32 *)(device + 0x290))  /* 2: an ES renderer */
+#define ARC_KIND (*(volatile u32 *)(_gMasterInfo + 0x12c))  /* 1: eARC plays an ES renderer */
+
+/* LG's AUDIO_ConnectOutputIndex up to its own parameter check, which ends the call here. */
+int harness_connect_params(void *master, void *found, const u32 *request)
+{
+    stress_expect(master == _gMasterInfo);
+    harness_connect(found, request);
+    return 1;
+}
+
+void *harness_device_info(u32 id)
+{
+    return id == 0x50000 ? MAIN_DEVICE : device;
+}
+
+/* liblxa's disconnect of an ES renderer from eARC (KADP_AUDIO_DisconnectOutput). */
+static long disconnect_ioctl(void)
+{
+    u64 file[32] = {0};
+    u32 request[3] = {0x70000, 0, 3};
+    return KDRV_AUDIO_IoctlMaster(file, 0x400c4d21, (u64)request);
+}
+
 /* The CX connects an ES renderer to eARC only with decoder info: state 0, codec 1, 48 kHz, as LG's
  * DD+ decoder has for the carrier. A player's decoder has input 10, for which LG's
  * sndout_connect_output connects nothing: liblxa connects the ES renderer. */
@@ -438,6 +464,8 @@ static void switch_tests(void)
 {
     long holder;
     u32 skips = param("skips"), starts = param("es_connects"), stock = param("es_stock"), calls, stops;
+    u32 main_skips, main_connects;
+    const u32 connect[7] = {0x70000, 0, 3};
     void *source = output_table;
     _gMainAudioIndex = 0;
     MAIN_DEVICE = source;
@@ -454,6 +482,16 @@ static void switch_tests(void)
           "AC-3 to DTS-HD: the word at arm does not connect the AC-3 track's renderer");
     check(bypass() == 1 && connected.calls == calls && param("quiet") == 1 && param("es_connects") == starts,
           "AC-3 to DTS-HD: eARC still stopped after LG's other calls");
+    /* LG's sink then closes the AC-3 track's renderer, whose disconnect connects the main audio. */
+    main_skips = param("main_skips"); main_connects = param("main_connects");
+    ARC_KIND = 1;
+    check(disconnect_ioctl() == 0 && connected.calls == calls && !EARC_PORT && param("quiet") == 1
+          && param("main_skips") == main_skips + 1, "AC-3 to DTS-HD: closing the AC-3 renderer does not start eARC as MAT");
+    DEVICE_KIND = 2;
+    check(AUDIO_ConnectOutputIndex(device, connect) == 0 && connected.calls == ++calls && EARC_PORT == device
+          && param("main_skips") == main_skips + 1 && param("main_connects") == main_connects,
+          "AC-3 to DTS-HD: the ES renderer's own connect reaches LG's code");
+    DEVICE_KIND = 0;
     check(es_is(1, 8, 192000) && param("quiet") == 2 && param("es_connects") == starts + 1,
           "AC-3 to DTS-HD: the player's own connect is the one start");
 
@@ -467,12 +505,19 @@ static void switch_tests(void)
           && !EARC_PORT && connected.calls == calls, "DTS-HD to AC-3: the lease's end stops eARC and connects nothing");
     check(es_is(0, 2, 48000) && param("es_connects") == starts + 1 && param("es_stock") == stock + 1,
           "DTS-HD to AC-3: the player's own connect has LG's settings and is counted");
+    check(disconnect_ioctl() == 0 && connected.calls == ++calls && EARC_PORT == source && param("main_connects") == main_connects,
+          "no lease: LG's disconnect connects its main audio");
+    EARC_PORT = 0;
 
     /* The lease can also end after LG's decoder closed: a main audio start here would come right
      * before the next track's. */
     holder = sys_open("/dev/earc_route", 2, 0);
     sys_write(holder, "1q", 2);
     es_is(1, 8, 192000);
+    EARC_PORT = device;
+    check(disconnect_ioctl() == 0 && connected.calls == ++calls && EARC_PORT == source
+          && param("main_connects") == main_connects + 1 && param("main_skips") == main_skips + 1,
+          "quiet lease, eARC already started: LG's main audio connects as before and is counted");
     EARC_PORT = device;
     word(2, 0);
     decoder_closed = 1;
@@ -498,6 +543,7 @@ static void switch_tests(void)
           && EARC_PORT == source && param("quiet") == 0, "player closes: eARC stopped once, then LG's main audio connected");
 
     EARC_PORT = MAIN_DEVICE = 0;
+    ARC_KIND = 0;
     set_param("es_ch", "0"); set_param("es_rate", "0"); set_param("es_out", "0");
 }
 #endif

@@ -29,8 +29,9 @@ static void earc_word_release(void);
 #endif
 #ifdef EARC_TARGET_QUIET
 /* 1: eARC is stopped for a lease taken with the option q. 2: the lease's ES renderer started it.
- * es_stock counts the ES renderers connected without a lease, such as an AC-3 track's. */
-static u32 earc_quiet, earc_skips, earc_es_connects, earc_es_stock;
+ * es_stock counts the ES renderers connected without a lease, such as an AC-3 track's. main_skips
+ * and main_connects count LG's connects of its main audio to eARC under a lease: left out, made. */
+static u32 earc_quiet, earc_skips, earc_es_connects, earc_es_stock, earc_main_skips, earc_main_connects;
 static void earc_quiet_set(int wanted);
 #define EARC_LEASE_OPTION(option) earc_quiet_set((option) == 'q')
 #endif
@@ -100,7 +101,9 @@ static void earc_port_stop(void)
  * connects eARC, as MAT, before the player's ES renderer exists or with the last track's, and each
  * connect stops and starts eARC back to back: a receiver changes mode at each, and the DSP lines
  * its lanes up only from a full stop (#86). So eARC is stopped here, EARC_SKIP leaves those
- * connects out, and the player's own connect of its ES renderer starts it. With the lease gone and
+ * connects out, and the player's own connect of its ES renderer starts it. After a track switch
+ * liblxa first disconnects the last track's ES renderer, and LG's disconnect ioctl then connects the
+ * main audio to an output left empty: EARC_MAIN_CONNECT leaves that out. With the lease gone and
  * eARC empty, LG connects its main audio, but nothing for a player's track or, unless it mixes,
  * with no decoder: liblxa connects those. LG's Sndout Disconnect would also tell liblxa not to
  * connect the ES renderer. Process context. */
@@ -221,6 +224,16 @@ static u64 earc_hook_apply(const struct earc_hook *hook, struct target_pt_regs *
     case EARC_SKIP:
         __atomic_add_fetch(&earc_skips, 1, __ATOMIC_RELAXED);
         return earc_fns[hook->function].address + hook->jump;
+    case EARC_MAIN_CONNECT:
+        if (!regs->regs[0] || ((u32 *)regs->regs[1])[2] != 3 || *(u32 *)(regs->regs[0] + hook->a) == 2)
+            break;
+        if (__atomic_load_n(&earc_quiet, __ATOMIC_ACQUIRE) != 1) {
+            __atomic_add_fetch(&earc_main_connects, 1, __ATOMIC_RELAXED);
+            break;
+        }
+        __atomic_add_fetch(&earc_main_skips, 1, __ATOMIC_RELAXED);
+        regs->regs[0] = 0;
+        return earc_fns[hook->function].address + hook->jump;
 #endif
     }
     return 0;
@@ -284,7 +297,7 @@ static const char *earc_verify(const struct earc_part *part)
         if (hook->offset + 4 > 4 * earc_fns[hook->function].count || !EARC_RELOCATABLE(hook->word)
             || (hook->action == EARC_CONNECT_LEASED && hook->jump + 4 > 4 * earc_fns[hook->function].count)
 #ifdef EARC_TARGET_QUIET
-            || (hook->action == EARC_SKIP && hook->jump + 4 > 4 * earc_fns[hook->function].count)
+            || ((hook->action == EARC_SKIP || hook->action == EARC_MAIN_CONNECT) && hook->jump + 4 > 4 * earc_fns[hook->function].count)
 #endif
             || back >= (1L << 27) || back < -(1L << 27))
             return earc_functions[hook->function].name;
@@ -444,6 +457,10 @@ EARC_PARAM_TABLE = {
 #endif
     EARC_PARAM_UINT("hits", 0444, earc_hits),
     EARC_PARAM_UINT("lease", 0444, app_route),
+#ifdef EARC_TARGET_QUIET
+    EARC_PARAM_UINT("main_connects", 0444, earc_main_connects),
+    EARC_PARAM_UINT("main_skips", 0444, earc_main_skips),
+#endif
     EARC_PARAM_UINT("mix_clears", 0444, earc_mix_clears),
     EARC_PARAM_UINT("overrides", 0444, earc_overrides),
 #ifdef EARC_TARGET_QUIET

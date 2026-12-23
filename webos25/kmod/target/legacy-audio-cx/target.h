@@ -23,7 +23,8 @@
     X(_AUDIO_ConnectOutput_FindOutCtrlModule, 282, 0xfd824125, 0) \
     X(_AUDIO_ConnectOutput_FindConnectModule, 396, 0x374c07d2, 0) \
     X(_AUDIO_ConnectOutput_FindOutModule, 270, 0xfa09f07c, 0) \
-    X(AUDIO_DisconnectOutputIndex, 252, 0xbede4c33, 0)
+    X(AUDIO_DisconnectOutputIndex, 252, 0xbede4c33, 0) \
+    X(AUDIO_ConnectOutputIndex, 306, 0xb8ab472d, 0)
 #include "../../core/code.h"
 
 enum { EARC_HBR_FUNCTION = EF__AUDIO_ConnectOutput_FindOutModule, EARC_HBR_HOOK = 3 };
@@ -58,6 +59,11 @@ static const struct earc_hook earc_hooks[] = {
      * Without the hook at +0xa0 LG's function connects nothing for a player's track either: its
      * decoder input is 10 (+0xb8), and liblxa connects the ES renderer itself. */
     {EF_sndout_connect_output, 0x3a4, 0xb940a3e2, WHEN_QUIET(), SKIP(0x3cc)},
+    /* Every connect ends up here, at its first instruction; +0xa0 is its ret. After a track switch
+     * the sink disconnects the last track's ES renderer through liblxa, and once eARC is empty LG's
+     * AUD_MASTER_IOW_DISCONNECT_OUTPUT ioctl connects the main audio ("Connect PCM(auto)"). Under the
+     * lease that is a MAT start right before this track's ES renderer, and the Denon stays on it. */
+    {EF_AUDIO_ConnectOutputIndex, 0, 0xd10283ff, WHEN_HBR(), MAIN_CONNECT(0x290, 0xa0)},
 };
 
 static volatile u8 *earc_on;

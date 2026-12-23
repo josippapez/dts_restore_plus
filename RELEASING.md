@@ -162,10 +162,10 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   of app 2.110.1 to 2.112.0 start eARC once for each play. With them the tester's Denon switched
   modes once and showed DTS-HD for a 48 kHz and a 96 kHz file, and another app's sound worked
   afterwards (#86). After a switch from a DTS-HD track AC-3 could be silent there up to app
-  2.112.1. With the committed module (app 2.112.2) it had sound. After a switch back the Denon could
-  stay on Dolby Surround, also with app 2.112.2. The committed `libgstdtsdec.so` is meant to fix that
-  and no CX has run it yet, so its first run has to include several switches in both directions, and
-  one between two DTS-HD tracks.
+  2.112.1. With the module of app 2.112.2 it had sound. After a switch back the Denon could
+  stay on Dolby Surround, also with app 2.112.3. The committed module is meant to fix that and no CX
+  has run it yet, so its first run has to include several switches in both directions, and one between
+  two DTS-HD tracks.
 
 The C1's and the CX's builds share one ABI, so `init_4.4.sh` deletes the other kernel's build
 before the loader runs.

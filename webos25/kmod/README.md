@@ -140,7 +140,7 @@ restarts. The hook sites are under [Kernel 4.4](#kernel-44-webos-6).
 | the `/dev/earc_route` device | `misc_register` | restart. `misc_deregister` only when the load fails with no site patched |
 | break-hook list: one node | `register_break_hook` | restart. `unregister_break_hook` only when the load fails with no site patched |
 | three hook sites: one instruction each becomes a `brk` | `aarch64_insn_patch_text` under `get_online_cpus` | restart. `enabled` set to 0 leaves LG's behaviour unchanged |
-| three HBR hook sites, while an `es_*` parameter is not 0 | the same | all three `es_*` set to 0 write LG's instructions back |
+| three HBR hook sites, on a CX five, while an `es_*` parameter is not 0 | the same | all three `es_*` set to 0 write LG's instructions back |
 | the resume slots in the module's own text | the same | restart |
 | while an app holds the lease: registers and stack values of the hooked calls, and the mix word of LG's eARC output request | the hooks | none needed: they last for that one call |
 | while an app holds the lease and `es_out` is set: LG's `gArcOutModeFormat` | the `_AUDIO_ConnectOutput_FindOutModule` hook | LG rewrites it at its next output connect |
@@ -654,6 +654,11 @@ renderer is open, the last track's included. A holder that writes `1q` or `2q` t
   does the same, but it also tells liblxa not to connect the ES renderer.
 - The hook at `sndout_connect_output+0x3a4` leaves out every connect that function makes while the
   lease is held (`skips` counts them). LG's encoded type and gain are still set.
+- The hook at the start of `AUDIO_ConnectOutputIndex` leaves out a connect of LG's main audio to eARC
+  while `quiet` is 1 (`main_skips`). Later ones are made and counted (`main_connects`). After a track
+  switch from AC-3 the sink closes the AC-3 track's renderer, and LG's disconnect ioctl
+  (`AUD_MASTER_IOW_DISCONNECT_OUTPUT`) then connects its main audio to an output it finds empty. Under
+  the lease that would be a start as MAT, right before the DTS-HD track's ES renderer.
 - The player's own connect of its ES renderer starts eARC (`es_connects`). `quiet` is 1 until then
   and 2 after.
 - When the lease ends, the module stops what the lease connected, so the next track's ES renderer
@@ -686,18 +691,21 @@ app's sound works afterwards.
 Open problem on that CX: track switches (#86).
 
 - AC-3 to DTS-HD: the Denon can stay on Dolby Surround while the sound is normal, also with app
-  2.112.2. In all 7 such switches in three reports the ES renderer connected twice, the sink's
-  restart and then the new caps. A DTS-HD track that starts from nothing connects once, and the Denon
-  shows DTS-HD. The committed `libgstdtsdec.so` leaves the restart out (above). No TV has run it yet.
+  2.112.3. That app leaves the sink's restart out (above), and the ES renderer connected once, but the
+  module's `hits` and `overrides` had grown by one more connect than that, of LG's main audio. In QEMU
+  LG's disconnect ioctl makes exactly that connect, as MAT, when the AC-3 renderer closes. A DTS-HD
+  track that starts from nothing has none, and the Denon shows DTS-HD. The committed module leaves it
+  out. No TV has run it yet, and that the Denon keeps its display because of it is an inference.
 - DTS-HD to AC-3: up to app 2.112.1 the AC-3 sound could be missing. LG's word for the AC-3 track
   started eARC again with the DTS-HD track's renderer, at 8 channels and 192 kHz, just before the
   AC-3 renderer connected. The module of app 2.112.2 leaves that out, and AC-3 had sound in the one
   report with it. If AC-3 is silent again, compare `es_stock` in the report with the last line of
   `earc-route.log`: the same number means that the player never connected the AC-3 renderer.
 
-If the Denon stays on Dolby Surround again, read `ddp: eARC connects` in the report. The number has to
-go up by one from "at the stop" to the end of the play, after a line that says LG's sink does not
-restart the last track's renderer.
+If the Denon stays on Dolby Surround again, compare the counters in the report's "earc_route during
+plays" before and after the switch back. `main_skips` and `es_connects` have to go up by one, and
+`main_connects` has to stay. With those numbers eARC started once, from a full stop, and the cause is not
+an extra start.
 
 ## Building and testing
 
