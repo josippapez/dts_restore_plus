@@ -288,7 +288,8 @@ sync points are kept.
 
 **Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
 in MKV, MP4 and M2TS. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
-library (`/usr/lib/librpu_m.so`) we have tested. Everywhere else, and on any TV with the app
+library (`/usr/lib/librpu_m.so`) we have tested. The library of the C6 (43.21.79) and G6
+(43.21.63) is tested on a computer only, not on a TV yet. Everywhere else, and on any TV with the app
 turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
 one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
 added, open an issue with the app's full report, which includes that library's hash.
@@ -364,6 +365,10 @@ and DTS in MKV are unaffected.
     test clip and skipped in it without a broken picture (issue #111). webOS 26 has a new video
     decoder, so our stream has a form of its own there. Apps 2.111.0 and 2.112.0 break the picture
     on webOS 26. No other TV has been tested.
+  - The G4 and G5 have that new decoder on webOS 25 too. Up to app 2.112.2 they got the old
+    decoder's form there, which breaks the picture, so update the app before you turn this on. The
+    plugin now looks for the decoder's own name (`vx_codec` in `/lib/firmware/vdec.bin`) instead of
+    the webOS version. "webOS 26" below means the new decoder, and "webOS 25" the old one.
   - The picture differs from the exact Dolby formula by less than one 10-bit code in luma on
     average.
   - The player's own info can say 1920x1080 while it is on: it reads the size of the first layer,
@@ -560,10 +565,13 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
 
   | TV | Firmware | Receiver | What reached it |
   |---|---|---|---|
+  | C5 OLED77C5PUA | not given | Denon AVR-X4800H | DTS, DTS-HD, DTS:X, TrueHD Atmos. A film started on its TrueHD track was noise (issue #57, open) |
+  | C5 OLED55C57LA | 33.31.68 | Sonos Arc | TrueHD 5.1 (issue #67) |
   | C2 | not given | Samsung Q995GF | DTS-HD, TrueHD |
   | C2 OLED65C24LA | 33.31.68 | Denon AVR-X2800H | DTS-HD, TrueHD Atmos (issue #103) |
+  | C2 OLED48C24LA | 43.22.27 | LG S95TR | DTS:X, TrueHD Atmos (issue #97) |
   | CS | 33.31.68 | Samsung HW-Q930F | DTS, DTS-HD and DTS:X demos (discussion #17) |
-  | G2 OLED55G26LA | 33.22.95 | Denon AVR-S770H | DTS-HD, TrueHD 7.1 |
+  | G2 OLED55G26LA | 33.22.95 | Denon AVR-S770H | DTS-HD, TrueHD 7.1, before the kernel module. DTS-HD now loads it after a second press, not tested there |
   | C3 OLED55C32LA | 43.21.71 | Denon DHT-S517 | TrueHD Atmos |
   | C3 OLED65C31LA | 43.21.71 | Denon | DTS:X, TrueHD Atmos |
   | C3 OLED55C35LA | 33.31.68 | Denon AVR-X1700H | DTS-HD, TrueHD (issue #68) |
@@ -571,8 +579,11 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
   | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
+  | G5 OLED77G55LW | 43.21.96 | LG S95TR | DTS:X (issue #99) |
+  | G5 OLED83G54LW | 33.31.68 | Samsung HW-Q70T | DTS-HD, DTS:X and TrueHD play. What its display shows was not reported (issue #39) |
 
-  Other TV and receiver combinations are unverified.
+  On a G5 OLED65G5RLA (43.21.96) an LG S80TR plays them, but never showed DTS or Atmos
+  (issue #66). Other TV and receiver combinations are unverified.
 
   On any other sink build the boot script does not write `/run/dts25/sink-ok`, the app
   reports "This TV's LG audio sink build is not on the tested list", and HD is refused
@@ -603,9 +614,21 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   when the output returns to HDMI ARC (issue #94).
 - **Videos only.** LG applies −3 dB / +3 dB to audio-only files (music), which breaks
   the bitstream, so an audio-only DTS file can come out as loud noise.
-- **Loud noise on webOS 26.** Testers on a C5 and a G5 (43.21.77, Sonos Beam Gen 2) got
-  noise instead of DTS, cause not known yet, and nobody has reported it working there. The
-  app warns about it on webOS 26.
+- **Plain DTS is loud noise on webOS 26.** Testers on a C2 (optical), a G3, a C5 and a G5 got
+  noise with **DTS** picked, and nobody has reported it working there. The cause is in how
+  webOS 26 plays the stereo stream that carries the core, and isn't known in detail. So
+  `dtsdec` decodes DTS there instead of sending the core, also when **DTS-HD and TrueHD** is
+  picked but its route isn't ready. The route log says `dts: plain DTS is noise on webOS 26,
+  decoding`. An update does this for a TV that already had **DTS** picked, once **Apply** has
+  put the new decoder on it.
+  - On eARC, pick **DTS-HD and TrueHD**. It sends plain DTS tracks too, inside the DTS-HD
+    carrier: a C4 on webOS 26 with a Samsung S95TR showed DTS for a DTS 5.1 track (issue #97).
+    The receiver has to list DTS-HD, otherwise the TV decodes DTS.
+  - On optical, or on a TV that can't load the kernel module (C6, G6, B6), nothing gets DTS to
+    the receiver on webOS 26 yet. The TV decodes it.
+  - To hear for yourself whether your TV has the noise, turn the receiver down and press **DTS**
+    twice, or create `/var/lib/webosbrew/dts25/try-plain-dts` next to `passthrough`. Any other
+    choice, or **Remove from TV**, deletes that file.
 - **48 kHz, 16-bit DTS core** (every DTS track in MKV, MP4 and TS). Anything else is
   decoded.
 

@@ -33,8 +33,8 @@ LG's own firmware files are never edited in place, and everything can be undone 
 | TV | What you get | How |
 |---|---|---|
 | **webOS 25 platform**: the tested sets are C5, G5, C6, C4, C3, G3, G2, C2, CS, B6, B5, B3, UR7500, UA73 and UT81 (exact models and firmware in the [tested list](webos25/README.md#compatibility-gate-reversibility-and-self-heal)) | DTS and TrueHD decoded up to 7.1 channels, in MKV, MP4, TS and M2TS. Dolby Vision profile 7 (MKV, MP4 and M2TS) plays as Dolby Vision on firmware we've tested it on, and as HDR10 elsewhere, the same as LG's own player ([details](webos25/README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts)). An experimental switch adds the full enhancement layer (FEL) of profile 7 films, working on a C5 with webOS 25 and a C2 with webOS 26 so far. Optional: send the DTS core, or full DTS-HD and TrueHD, to a receiver. DTS-HD and TrueHD to an eARC receiver are reported working on a C2, G2, G3, C3, C4 and G5 ([reports](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in)). On webOS 26 firmware (43.x) plain DTS came out as noise for testers on a C5 and a G5, so use DTS-HD and TrueHD to a receiver there. A C6, G6 or B6 can't send full DTS-HD or TrueHD, because it only loads kernel modules signed by LG | DTS Enabler app, or the CLI in [`webos25/`](webos25/README.md) |
-| **OLED A1 / C1 / G1** (webOS 6) | DTS decoded to stereo, or the DTS core sent to an optical or ARC receiver. Dolby Vision profile 7 MKVs play as Dolby Vision on a C1 with webOS 6.4.0 or firmware 03.53.45, and as HDR10 elsewhere. Experimental: DTS-HD to an eARC receiver, through LG's Dolby Digital Plus passthrough, and a Full-rate switch for DTS-HD MA and DTS:X, both confirmed on a C1 only. TrueHD decoded to stereo behind an experimental switch, not tested on a TV yet. An A1 decodes DTS to the TV speakers. A G1 is untested | DTS Enabler app, or the root `install.sh` ([steps below](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
-| **OLED CX, BX, some NanoCell** (webOS 3 to 6) | DTS decoded to stereo, plus Matroska Dolby Vision. On a CX with firmware 04.64.00, experimental DTS-HD to an eARC receiver as LG's E-AC-3 route: one CX with a Denon showed DTS-HD. TrueHD decoded to stereo behind an experimental switch, working on two CX TVs. A Full-rate switch for DTS-HD MA and DTS:X, with its own kernel module, experimental: one CX with a Denon plays DTS-HD at 48 and 96 kHz and TrueHD Atmos. An AC-3 track can be silent there after a switch from a DTS-HD track | DTS Enabler app on webOS 5 TVs such as the CX, or the root `install.sh` ([steps below](#older-tvs-webos-3-to-6)) |
+| **OLED A1 / C1 / G1** (webOS 6) | DTS decoded to stereo, or the DTS core sent to an optical or ARC receiver. Dolby Vision profile 7 MKVs play as Dolby Vision on a C1 with webOS 6.4.0 or firmware 03.53.45, and as HDR10 elsewhere. Experimental: DTS-HD to an eARC receiver, through LG's Dolby Digital Plus passthrough, and a Full-rate switch for DTS-HD MA, DTS:X, TrueHD and Atmos, both confirmed on a C1 only. TrueHD decoded to stereo behind an experimental switch, not tested on a TV yet. An A1 decodes DTS to the TV speakers. A G1 is untested | DTS Enabler app, or the root `install.sh` ([steps below](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
+| **OLED CX, BX, some NanoCell** (webOS 3 to 6) | DTS decoded to stereo, plus Matroska Dolby Vision. On a CX with firmware 04.64.00, experimental DTS-HD to an eARC receiver as LG's E-AC-3 route: one CX with a Denon showed DTS-HD. TrueHD decoded to stereo behind an experimental switch, working on two CX TVs. A Full-rate switch for DTS-HD MA and DTS:X, with its own kernel module, experimental: one CX with a Denon plays DTS-HD at 48 and 96 kHz and TrueHD Atmos. After a switch from an AC-3 track to a DTS-HD track the Denon can stay on Dolby Surround | DTS Enabler app on webOS 5 TVs such as the CX, or the root `install.sh` ([steps below](#older-tvs-webos-3-to-6)) |
 | **OLED C2 / G2 / CS** before webOS 25 (webOS 22 to 24) | DTS in MKV, MP4, TS and M2TS, decoded to stereo, or by LG's own decoder on firmware 13.30.5x. Working on three CS TVs. A 75UR91006LA passed the app's tests. No C2 or G2 owner has reported yet. Two experimental switches, not tested on a TV yet: **Decode TrueHD** plays TrueHD in MKV as stereo, and **5.1 when the TV decodes** sends decoded DTS and TrueHD to an eARC receiver as 5.1. Needs a two-step opt-in, exact firmware only | DTS Enabler app ([details](webos25/app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | **C4, G4, M4, T4** and **C3, G3, M3** before webOS 25 (webOS 23 and 24) | LG's own DTS decoder, so there is no DTS to restore. The app says so. On a C3, local MKV playback can still be gated by LG. After an update to webOS 25 or 26 they use the first row | None needed |
 | **B2 and B3** before webOS 25, and other families | Refused, with a reason. No safe method is known | None |
@@ -107,8 +107,8 @@ a DTS-HD track. Everything here needs a TV that the app has enabled.
 
 | Track | TV speakers | Optical | ARC | eARC |
 |---|---|---|---|---|
-| **DTS 5.1** | Decoded | Core as bitstream with *DTS* picked (receiver showed DTS 5.1 on a 55UA73006LA). Without it, decoded stereo PCM | Same as eARC (the TV reports ARC and eARC as one output, so the app cannot tell them apart). Not reported separately | Core as bitstream (receiver showed DTS on a G2 with a Denon AVC-X3800H). Without the option, decoded PCM, usually stereo (see below) |
-| **DTS-HD MA, DTS:X** | Decoded in software, lossless for MA, up to 7.1. No object audio, no DTS:X badge | Core only | Not reported separately | Full bitstream with *DTS-HD and TrueHD*, on tested sink builds. Otherwise the core |
+| **DTS 5.1** | Decoded | Core as bitstream with *DTS* picked (receiver showed DTS 5.1 on a 55UA73006LA). Without it, and on webOS 26, decoded stereo PCM | Same as eARC (the TV reports ARC and eARC as one output, so the app cannot tell them apart). Not reported separately | Core as bitstream (receiver showed DTS on a G2 with a Denon AVC-X3800H). On webOS 26 only with *DTS-HD and TrueHD* picked. Without the option, decoded PCM, usually stereo (see below) |
+| **DTS-HD MA, DTS:X** | Decoded in software, lossless for MA, up to 7.1. No object audio, no DTS:X badge | Core only. On webOS 26 decoded stereo PCM | Not reported separately | Full bitstream with *DTS-HD and TrueHD*, on tested sink builds. Otherwise the core, decoded on webOS 26 |
 | **TrueHD, Atmos** | Decoded in software, up to 7.1 (the full bed, not the objects). No Atmos badge | Decoded PCM only. TrueHD needs eARC | Not reported separately | Bitstream with *DTS-HD and TrueHD*, on tested sink builds. Otherwise decoded |
 | **Dolby Digital, Atmos in DD+** | LG's own decoder, untouched | LG | LG | LG. For a Blu-ray style DD+ Atmos track, `adecswitch` corrects LG's label so the Atmos bitstream passes through |
 
@@ -145,6 +145,9 @@ Common cases:
 - **DTS or TrueHD plays but there is no sound on a receiver.** Check that *Settings > Sound >
   Advanced Settings > Digital Sound Output* is **Pass Through**. It is only listed while the
   receiver is the sound output. Use **Show receiver log** in the app to see why HD was refused.
+- **Loud noise on a receiver with DTS picked, on webOS 26.** Update the app and press **Apply**.
+  The TV then decodes DTS instead. On eARC, **DTS-HD and TrueHD** sends DTS too
+  ([details](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in)).
 - **Loud noise on an audio-only file.** Passthrough works for videos only. Turn it off for music
   files.
 - **webOS 11: "Denied method call".** The TV blocks the app's calls to the Homebrew Channel until
@@ -289,9 +292,9 @@ can still install (the installer just warns first), using the same binaries.
 
 | Model family | webOS | GStreamer | Status |
 |---|---|---|---|
-| **OLED CX** | 5.x | 1.14.4 | **Reference target.** DTS to stereo. Experimental DTS-HD to an eARC receiver on firmware 04.64.00 (E-AC-3 route). Experimental Full-rate DTS-HD with its own kernel module: it plays on one CX, where an AC-3 track can be silent after a switch from a DTS-HD track. Experimental TrueHD to stereo, working on two CX TVs |
+| **OLED CX** | 5.x | 1.14.4 | **Reference target.** DTS to stereo. Experimental DTS-HD to an eARC receiver on firmware 04.64.00 (E-AC-3 route). Experimental Full-rate DTS-HD and TrueHD Atmos to an eARC receiver with its own kernel module: both play on one CX, where the receiver can stay on Dolby Surround after a switch from an AC-3 track to a DTS-HD track. Experimental TrueHD to stereo, working on two CX TVs |
 | OLED BX | 5.x | 1.14-class | Same generation as CX |
-| OLED A1 / C1 / G1 | 6.x | 1.16.2 | Community-confirmed on a C1 and an A1. Dolby Vision profile 7 MKVs play as Dolby Vision on a C1 with webOS 6.4.0 or firmware 03.53.45. Also gets a GStreamer 1.16 `dtsdec` with receiver passthrough ([above](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)). Experimental: DTS-HD to an eARC receiver, with a Full-rate switch for DTS-HD MA and DTS:X, confirmed on a C1 only. TrueHD decode to stereo is an experimental switch no TV has run. A G1 is untested |
+| OLED A1 / C1 / G1 | 6.x | 1.16.2 | Community-confirmed on a C1 and an A1. Dolby Vision profile 7 MKVs play as Dolby Vision on a C1 with webOS 6.4.0 or firmware 03.53.45. Also gets a GStreamer 1.16 `dtsdec` with receiver passthrough ([above](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)). Experimental: DTS-HD to an eARC receiver, with a Full-rate switch for DTS-HD MA, DTS:X, TrueHD and Atmos, confirmed on a C1 only. TrueHD decode to stereo is an experimental switch no TV has run. A G1 is untested |
 | OLED C2 / G2 / CS | "22" to "24" | stock **1.18.2 / 1.18.5**; legacy payload 1.14.4 | The root installer only warns and applies its one legacy recipe. Use the DTS Enabler app instead: it checks the exact firmware first. Working on three CS TVs, no C2 or G2 report yet. Experimental, not tested on a TV yet: TrueHD in MKV, and 5.1 to an eARC receiver ([details](webos25/app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | NanoCell / LCD (UN7xxx, NANO7xx, 2020-2021) | 5.x / 6.x | 1.14-class | Community-confirmed |
 | webOS 22 / 23 / 24 (C3/C4, G3/G4, Realtek B2/B3) | 22 / 23 / 24 | stock **1.18.2 / 1.18.5** | C4/G4 already have DTS from LG (decode and passthrough) and need nothing from this project. C3/G3 have LG's DTS decoder too, but local MKV playback is gated. The app refuses a B2 or B3 and says why ([firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md)) |
@@ -496,7 +499,9 @@ flowchart TD
   q3 -->|no| dec
   q3 -->|yes| q4{{"DTS-HD<br/>ready?"}}
   q4 -->|yes| hd["Whole DTS-HD<br/>over eARC"]
-  q4 -->|no| core["DTS core 5.1 to<br/>the receiver"]
+  q4 -->|no| q5{{"webOS 26?"}}
+  q5 -->|no| core["DTS core 5.1 to<br/>the receiver"]
+  q5 -->|"yes, the core<br/>is noise there"| dec
 ```
 
 The TrueHD decision:
@@ -520,7 +525,8 @@ What the three modes mean:
   for compressed audio over a stereo link) inside a 16-bit stereo stream, and the receiver decodes
   real DTS 5.1. The sound output must be ARC, eARC or optical, with *Digital Sound Output* on Pass
   Through or Auto. If the output changes to the speakers mid-video, that video goes silent instead
-  of playing noise. Videos only: an audio-only DTS file can come out as loud noise.
+  of playing noise. Videos only: an audio-only DTS file can come out as loud noise. On webOS 26 this
+  reaches the receiver as loud noise, so the TV decodes DTS there unless you press **DTS** twice.
 - **DTS-HD and TrueHD** (experimental, eARC only). Needs all of these:
 
   | Needs | Why |
@@ -597,7 +603,7 @@ Each line is one decision or measured limit with the section that holds the reas
 - DTS in TS needs PES substream 0x72, and TrueHD in TS needs the `#if 0` stream type case un-disabled, because the BD AC-3 substream on the same PID otherwise passes as a false TrueHD success: [per-codec status](webos25/README.md#per-codec-status).
 - Software decode gives no object audio and no Atmos or DTS:X badge. Only a bitstream to a receiver renders objects: [what happens to a track](#what-happens-to-a-dts-or-truehd-track).
 - Dolby Vision profile 7 plays as HDR10 unless the firmware's RPU library was tested, which is what LG's player does too: [Dolby Vision](webos25/README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
-- The full enhancement layer (FEL) is added by LG's own decoder, from a stream we repackage as scalable HEVC. On webOS 25 one picture buffer always holds a grey picture of ours: without it, films break into green lines after a skip. webOS 26 has a new video decoder and gets another form of the stream. The pictures must go out in display order, or films with many B-frames freeze: [Dolby Vision](webos25/README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
+- The full enhancement layer (FEL) is added by LG's own decoder, from a stream we repackage as scalable HEVC. On webOS 25 one picture buffer always holds a grey picture of ours: without it, films break into green lines after a skip. webOS 26, and the G4 and G5 on webOS 25, have a new video decoder and get another form of the stream. The pictures must go out in display order, or films with many B-frames freeze: [Dolby Vision](webos25/README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
 
 **Passthrough**
 - Optical carries the DTS core only. DTS-HD and TrueHD need eARC with Digital Sound Output on Pass Through (Auto makes LG re-encode and mix): [what happens to a track](#what-happens-to-a-dts-or-truehd-track).

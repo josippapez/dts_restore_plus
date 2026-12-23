@@ -146,10 +146,11 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   build of the module, loaded only with **Full-rate DTS-HD** on. The module and `libgstdtsdec.so`
   of app 2.110.1 to 2.112.0 start eARC once for each play. With them the tester's Denon switched
   modes once and showed DTS-HD for a 48 kHz and a 96 kHz file, and another app's sound worked
-  afterwards (#86). After a switch from a DTS-HD track AC-3 could be silent there, also with app
-  2.112.1, and after a switch back the Denon could stay on Dolby Surround. The committed
-  `earc_route-4.4-cx.ko` is meant to fix both and no CX has run it yet, so its first run has to
-  include several switches in both directions.
+  afterwards (#86). After a switch from a DTS-HD track AC-3 could be silent there up to app
+  2.112.1. With the committed module (app 2.112.2) it had sound. After a switch back the Denon could
+  stay on Dolby Surround, also with app 2.112.2. The committed `libgstdtsdec.so` is meant to fix that
+  and no CX has run it yet, so its first run has to include several switches in both directions, and
+  one between two DTS-HD tracks.
 
 The C1's and the CX's builds share one ABI, so `init_4.4.sh` deletes the other kernel's build
 before the loader runs.
@@ -288,8 +289,10 @@ MKV as well. Start the FEL film again at least 10 times with 5 skips each: one p
 too many broke only one play in four. Use a film coded like a disc, with several B-frames in a
 row: simpler clips played while real films froze. `dmesg` must not show `ed new timeout` or
 `dpb_base[19]`, and its `display_picture` lines must say `res 3840x2160`: 1920x1080 means that
-the enhancement layer was shown by itself after a skip. webOS 26 gets another form of the stream
-(`felshvc_set_webos26 ()`), which a webOS 25 TV never plays: it needs its own test on a webOS 26 TV.
+the enhancement layer was shown by itself after a skip. The line in `fel.log` ends in
+`(old decoder)` or `(new decoder)`. The new one, on webOS 26 and on a G4 or G5, gets another form of
+the stream (`felshvc_set_webos26 ()`), which a C5 on webOS 25 never plays: it needs its own test on
+a TV with that decoder.
 
 The TrueHD `.ts`/`.m2ts` case is easy to skip and easy to be fooled by: BD TrueHD
 carries an AC-3 compatibility substream on the **same PID**, so if the TrueHD pad is

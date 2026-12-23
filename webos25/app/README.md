@@ -277,7 +277,8 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 - **DTS-HD** (experimental): on kernel `4.4.84-219.jcl4tvmr.6` the Sound screen offers the C1's
   DTS-HD route (`setHd44Passthrough`, `restore/init_4.4.sh`). Its Full-rate switch loads the
   CX's own `earc_route-4.4-cx.ko`: one CX plays DTS-HD 96/24 and TrueHD Atmos with it.
-  Open problem: an AC-3 track can be silent after a switch from a DTS-HD track.
+  Open problem: after a switch from an AC-3 track to a DTS-HD track the receiver can stay on Dolby
+  Surround, with normal sound.
   Details: [Switches](#switches).
 - **Decode TrueHD** (experimental) stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
@@ -548,7 +549,7 @@ service for all root work.
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
 | `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes | Three CS sets play DTS. No C2 or G2 yet. No TV has run the experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs |
-| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. No TV has run Decode TrueHD. A G1 is untested |
+| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. TrueHD and Atmos reach a receiver with Full-rate on. No TV has run Decode TrueHD. A G1 is untested |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | Nothing. LG's own decoder is there, and the app says so | Not needed |
 | `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | Nothing. Refused, can't be forced | No |
 | anything else | | Nothing. Refused | No |
@@ -613,6 +614,10 @@ The boot-script side is `restore/init_dts25.sh`.
   - **DTS** writes the `passthrough` flag and starts the sound-output watcher. While the
     TV's output is ARC/eARC or optical with Digital Sound Out on Pass Through (or Auto on
     webOS 25), `dtsdec` sends the DTS core as IEC 61937 instead of decoding it. Videos only.
+    On webOS 26 the core is loud noise, so it takes a second press, which also writes
+    `try-plain-dts`. Without that file `dtsdec` decodes DTS there, and the app shows
+    **Let the TV decode it** for a TV where only **DTS** was picked before the update. Every
+    other choice and Remove delete the file.
   - **DTS-HD and TrueHD** (webOS 25) also writes the `passthrough-hd` flag. Needs eARC,
     Digital Sound Output on Pass Through, and an LG audio sink build on the tested list, or a
     second press, which also writes `try-untested-sink`. `w25_pt_start` in
@@ -623,11 +628,13 @@ The boot-script side is `restore/init_dts25.sh`.
     are not the analysed builds that press also writes `4.4/try-untested-libs`, and
     `restore/init_4.4.sh` then writes `sink-ok` and `ddp-ok` for them.
     A DTS track without DTS-HD goes out as PCM samples, which LG's PCM renderer scales while its
-    metadata type is above 1 (#48). `init_4.4.sh` sets it to 0 for such a track on a C1 and
-    puts the old value back after the video.
+    metadata type is above 1 (#48). `init_4.4.sh` sets it to 0 for such a track on a C1 or CX
+    and puts the old value back after the video.
   - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`) is the C1's DTS-HD without
     the kernel module, which a CX loads only for Full-rate. Firmware 04.64.00's LG libraries are on the
     analysed list since a tester's Denon showed DTS-HD (#86); others take the second press.
+    A DTS track without DTS-HD goes out as on a C1, but no CX has played one to a receiver yet,
+    so there is no DTS choice. `restore/cx-dts-test.sh` lets a tester try it.
     LG's umediaserver keeps one media player started ahead of use, and the one from boot has
     read the registry before the bind, so the first DTS-HD play after a restart failed on a
     tester's CX. `init_4.4.sh` ends an idle player after it binds the registry, on a C1 too. A
@@ -647,8 +654,9 @@ The boot-script side is `restore/init_dts25.sh`.
     stops eARC when a play is set up, and LG's player starts it, once
     ([how](../kmod/README.md#kernel-44-webos-6)). `init_4.4.sh` restarts eARC (`Sndout Disconnect` and
     `Sndout Connect`) only for a play that LG's player did not start. With one start the tester's
-    Denon switches modes once and shows DTS-HD for both files (#86). Open problem: after a switch from a
-    DTS-HD track to an AC-3 track, the AC-3 sound can be missing. Off removes the marker.
+    Denon switches modes once and shows DTS-HD for both files (#86). Open problem: after a switch from an
+    AC-3 track to a DTS-HD track the Denon can stay on Dolby Surround, with normal sound. Off removes
+    the marker.
   - **Test with my receiver** plays `payload/testfiles/DTS-in-mp4.mp4` (DTS-HD MA 5.1), or on
     webOS 25 `TrueHD-5.1.mkv` as well, asks what the receiver shows, then jumps back three
     times. The report keeps one row per clip. **Report a problem** shows one screen to
