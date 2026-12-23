@@ -138,6 +138,8 @@ function testPlay(codec) {
     $("tDisp-" + d.id).hidden = tv ? !/^(tv|silent|noise)$/.test(d.id)
       : codec === "truehd" ? d.id === "dtshd" || d.id === "dts" : d.id === "truehd";
   });
+  $("tAskLead").textContent = (tv ? "Listen to the TV speakers." : "Look at the receiver or soundbar, not the TV.") +
+    (codec === "truehd" ? " This clip is a steady tone over a black picture." : "");
   var v = $("tVideo");
   v.src = codec === "truehd" ? TEST_FILES.truehd : TEST_FILES.mp4;
   var p = v.play();

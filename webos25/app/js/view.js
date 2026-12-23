@@ -570,6 +570,7 @@
   function appDtsView(s) {
     s = s || {};
     var on = s.appDtsActive === true;
+    if (on && s.appDtsFactory) return { disabled: true, note: "LG already has this on for your TV, so there's nothing to change." };
     var reason = !s.active ? TURN_ON_FIRST
       : s.edidType !== "TrueHD" && s.edidType !== "ac3"
         ? "This TV reports '" + (s.edidType || "nothing") + "', which has no DTS form the app can add."

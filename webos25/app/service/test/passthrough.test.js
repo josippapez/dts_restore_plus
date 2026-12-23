@@ -934,6 +934,18 @@ test("the verified set covers the B6 OLED55B62LA on firmware 43.22.31", function
   assert.strictEqual(r.stdout.trim(), "verified|LG B6 OLED55B62LA (firmware 43.22.31, GStreamer 1.24.10)", r.stderr);
 });
 
+test("the verified set covers the B4 OLED55B46LA on firmware 43.22.79", function () {
+  var script = [
+    initFn("w25_fp_differs"), initFn("w25_verdict"),
+    "w25_fp_get() { :; }", "w25_product_id() { echo OLED55B46LA.DPIQDJP; }",
+    "GST_MM_NOW=1.24 M_LIBAV=4626c50fefd51be7df5ecef78241eab3",
+    "M_ISOMP4=4ecaf3c54aeeb62549eab2b1e24876b9 M_MPEGTS=f1eb4c9aa6989487493ac58eb9543afa",
+    "w25_verdict", 'echo "$VERDICT|$LABEL"'
+  ].join("\n");
+  var r = sh(script);
+  assert.strictEqual(r.stdout.trim(), "verified|LG B4 OLED55B46LA (firmware 43.22.79, GStreamer 1.24.10)", r.stderr);
+});
+
 test("the verified set covers the C4, G3 and C2 on webOS 26, the B3 on 33.31.75, the C4 on 33.31.69 and the C3", function () {
   var webos26 = "M_LIBAV=b6bd548d7ce362613fff6674a4556b85 M_ISOMP4=fc669a9c2b03581fcb2f88654129989d M_MPEGTS=45eade4fe51301b9b736fe6789669018";
   [

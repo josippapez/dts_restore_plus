@@ -219,6 +219,7 @@ test("webOS 25 tests TrueHD too: its own clip, its own answers, its own report r
   assert.strictEqual(page.els.btnTPlayThd.hidden, false);
   await click(page, "btnTPlayThd");
   assert.strictEqual(page.els.tVideo.src, "payload/testfiles/TrueHD-5.1.mkv");
+  assert.match(page.els.tAskLead.textContent, /steady tone over a black picture/);
   assert.deepStrictEqual(["dtshd", "dts", "truehd", "pcm"].map(function (d) { return page.els["tDisp-" + d].hidden; }),
     [true, true, false, false]);
   assert.strictEqual(page.els["tDisp-truehd"].classList.contains("is-focused"), true);

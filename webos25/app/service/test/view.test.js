@@ -557,6 +557,9 @@ test("Show DTS tracks in apps is greyed on an edidType it has no DTS form for", 
   assert.match(V.appDtsView(with_(s, { edidType: "" })).note, /reports 'nothing'/);
   // Already showing DTS: it can be turned off whatever the form.
   assert.strictEqual(V.appDtsView(with_(s, { edidType: "dd+dts", appDtsActive: true })).disabled, false);
+  // LG's own value has DTS (a B4 on webOS 26, #114): Off could not take it away.
+  var own = V.appDtsView(with_(s, { edidType: "TrueHD+dts", appDtsActive: true, appDtsFactory: true }));
+  assert.deepStrictEqual([own.disabled, own.note], [true, "LG already has this on for your TV, so there's nothing to change."]);
 });
 
 test("DTS:X to the receiver is greyed while another arccontroller.env is in place", function () {

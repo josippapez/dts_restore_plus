@@ -178,6 +178,8 @@ service.register("status", function (message) {
         base.edidType = kv.EDIDTYPE || "";
         // The effect, not the intent: apps read this string, so it is what decides
         // whether they will offer DTS tracks.
+        // Then there is nothing to turn on, and Off could not take it away.
+        base.appDtsFactory = /dts/i.test(kv.EDID_STOCK || "");
         base.appDtsActive = (kv.EDIDTYPE || "").toLowerCase().indexOf("dts") !== -1;
         var last = /^(\d+) (\S+) (.*)$/.exec(kv.APPDTS_LAST || "");
         base.appDtsLast = last ? { at: +last[1], result: last[2], message: last[3] } : null;

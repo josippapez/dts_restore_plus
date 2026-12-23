@@ -165,7 +165,8 @@ EXPECT_GST=1.24
 #      earc_route also loads for it, and eim restarts when it has a replaced hook mapped.
 #   88 verified sets for the C3 on 33.31.68 (issue #68) and 43.21.71 (issue #109).
 #   89 Profile 7 parser on the C6 and G6 (librpu_m.so of 43.21.79 and 43.21.63).
-W25_GATE_VERSION=89
+#   90 verified set for the B4 OLED55B46LA on firmware 43.22.79 (issue #114).
+W25_GATE_VERSION=90
 FP=/var/lib/webosbrew/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -807,6 +808,11 @@ w25_verdict() {
 # Player. The bundled TrueHD MKV gave noise and no picture from the app's Play button.
 # Decoding only: the eARC module does not load on this Realtek kernel.
 1.24|4626c50fefd51be7df5ecef78241eab3|61cd58e420b151d168d8a53ac0a71c0e|ab6f349937c03ba95d0ebcfcb0d625e1|OLED*B5*|LG B5 OLED48B5PUA (firmware 43.22.72, GStreamer 1.24.10)
+# B4 (2024, Realtek K24, W24H) on firmware 43.22.79 (GStreamer 1.24.10): the B5's libav, its
+# own demuxers (owner report, #114). An OLED55B46LA passed the app's DTS and TrueHD tests on
+# the TV every time after opting in, and still did after a restart. Decoding only: the eARC
+# module does not know this Realtek kernel (6.12.44-67.18.qilian.6).
+1.24|4626c50fefd51be7df5ecef78241eab3|4ecaf3c54aeeb62549eab2b1e24876b9|f1eb4c9aa6989487493ac58eb9543afa|OLED*B4*|LG B4 OLED55B46LA (firmware 43.22.79, GStreamer 1.24.10)
 # B6 (2026, Realtek K26, W26H) on firmware 43.22.31 (GStreamer 1.24.10): its own builds of
 # all three plugins (owner report, #94). An OLED55B62LA passed the app's DTS and TrueHD
 # tests every time after opting in, decoded on the TV, and still did after a reboot.

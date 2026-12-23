@@ -174,11 +174,11 @@ function renderStatus(s) {
   var appDts = V.appDtsView(s);
   setSwitch("appDts", s.appDtsActive === true, !canW25Test || appDts.disabled);
   setVal("sEdidType", s.edidType || "None");
-  var appDtsText = s.appDtsActive
+  var appDtsText = s.appDtsActive && s.appDtsFactory ? "On" : s.appDtsActive
     ? (s.appDtsRequested ? "On" : "Still on. Press the switch to turn it off again")
     : (s.appDtsRequested ? "Not applied. Press the switch to turn it on again" : "Off");
   setSwitchState("sAppDts", appDtsText,
-    s.appDtsActive && s.appDtsRequested ? "ok"
+    s.appDtsActive && (s.appDtsRequested || s.appDtsFactory) ? "ok"
       : s.appDtsActive !== (s.appDtsRequested === true) ? "warn" : null, appDts.note);
   var last = s.appDtsLast;
   setVal("sAppDtsLast", last
