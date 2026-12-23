@@ -26,7 +26,16 @@ extern u32 earc_slots[EARC_SLOT_MAX][2];
 static u64 earc_held_word;
 static u32 earc_word_holds;
 static void earc_word_release(void);
-#define EARC_LEASE_RELEASED(previous) earc_word_release()
+#endif
+#ifdef EARC_TARGET_QUIET
+/* 1: eARC is stopped for a lease taken with the option q. 2: the lease's ES renderer started it. */
+static u32 earc_quiet, earc_skips, earc_es_connects;
+static void earc_quiet_set(int wanted);
+#define EARC_LEASE_OPTION(option) earc_quiet_set((option) == 'q')
+#endif
+#ifdef EARC_TARGET_HOLD_WORD
+static void earc_released(void);
+#define EARC_LEASE_RELEASED(previous) earc_released()
 #endif
 #include "lease.h"
 
@@ -49,6 +58,10 @@ static int earc_hook_wanted(const struct earc_hook *hook, const struct target_pt
         return leased - 1 == *earc_main_index;
     case EARC_WHEN_HBR:
         return earc_hbr();
+#ifdef EARC_TARGET_QUIET
+    case EARC_WHEN_QUIET:
+        return earc_hbr() && __atomic_load_n(&earc_quiet, __ATOMIC_ACQUIRE);
+#endif
     case EARC_WHEN_LEASE_DEVICE:
         base = regs->regs[hook->when_reg];
         base = base ? *(u64 *)(base + hook->when_a) : 0;
@@ -71,6 +84,39 @@ static void earc_word_release(void)
     request[12] = (u32)held;
     request[13] = (held >> 40) & 1;
     ((int (*)(void *, u64 *))earc_fns[EARC_TARGET_HOLD_WORD].address)(0, request);
+}
+#endif
+
+#ifdef EARC_TARGET_QUIET
+/* One eARC start for a leased HBR stream. LG connects its main audio to eARC, as MAT, more than
+ * once before the player's ES renderer exists, and each connect stops and starts eARC back to
+ * back: a receiver changes mode at each, and the DSP lines its lanes up only from a full stop
+ * (#86). So eARC is stopped here, EARC_SKIP leaves those connects out, and the ES renderer's own
+ * connect starts it. If none came by the lease's end, LG connects what plays now. LG's Sndout
+ * Disconnect would also tell liblxa not to connect the ES renderer. Process context. */
+static void earc_quiet_set(int wanted)
+{
+    u32 previous;
+    wanted = wanted && earc_hbr_armed && earc_hbr() && *earc_on && __atomic_load_n(&earc_enabled, __ATOMIC_RELAXED);
+    previous = __atomic_exchange_n(&earc_quiet, (u32)wanted, __ATOMIC_ACQ_REL);
+    if (wanted) {
+        u64 device = *earc_port_device;
+        if (device)
+            ((int (*)(u64, u32, u32))earc_fns[EF_AUDIO_DisconnectOutputIndex].address)(device, *earc_main_index, 3);
+    } else if (previous && !*earc_port_device) {
+        ((void (*)(u32))earc_fns[EF_sndout_connect_output].address)(*earc_main_index);
+    }
+}
+#endif
+
+#ifdef EARC_TARGET_HOLD_WORD
+/* The word first: LG's handler connects eARC itself when the word changes. */
+static void earc_released(void)
+{
+    earc_word_release();
+#ifdef EARC_TARGET_QUIET
+    earc_quiet_set(0);
+#endif
 }
 #endif
 
@@ -137,6 +183,12 @@ static u64 earc_hook_apply(const struct earc_hook *hook, struct target_pt_regs *
             __atomic_add_fetch(&earc_overrides, 1, __ATOMIC_RELAXED);
         break;
     case EARC_ES_RATE:
+#ifdef EARC_TARGET_QUIET
+        /* Only an ES renderer's connect comes here. */
+        changed = 1;
+        __atomic_compare_exchange_n(&earc_quiet, &changed, 2, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&earc_es_connects, 1, __ATOMIC_RELAXED);
+#endif
         rate = __atomic_load_n(&earc_es_rate, __ATOMIC_RELAXED);
         if (rate && (u32)regs->regs[hook->reg] != rate) {
             regs->regs[hook->reg] = rate;
@@ -152,6 +204,11 @@ static u64 earc_hook_apply(const struct earc_hook *hook, struct target_pt_regs *
         regs->regs[2] = 2;
         __atomic_add_fetch(&earc_overrides, 1, __ATOMIC_RELAXED);
         return earc_fns[hook->function].address + hook->jump;
+#ifdef EARC_TARGET_QUIET
+    case EARC_SKIP:
+        __atomic_add_fetch(&earc_skips, 1, __ATOMIC_RELAXED);
+        return earc_fns[hook->function].address + hook->jump;
+#endif
     }
     return 0;
 }
@@ -209,6 +266,9 @@ static const char *earc_verify(const struct earc_part *part)
         s64 back = (s64)(site + 4 - slot);
         if (hook->offset + 4 > 4 * earc_fns[hook->function].count || !EARC_RELOCATABLE(hook->word)
             || (hook->action == EARC_CONNECT_LEASED && hook->jump + 4 > 4 * earc_fns[hook->function].count)
+#ifdef EARC_TARGET_QUIET
+            || (hook->action == EARC_SKIP && hook->jump + 4 > 4 * earc_fns[hook->function].count)
+#endif
             || back >= (1L << 27) || back < -(1L << 27))
             return earc_functions[hook->function].name;
         earc_sites[index] = site;
@@ -356,6 +416,9 @@ static const struct target_parameter_operations earc_hbr_operations = {0, earc_h
     {param_name, &__this_module, &earc_hbr_operations, 0644, -1, 0, &variable}
 EARC_PARAM_TABLE = {
     EARC_PARAM_UINT("enabled", 0644, earc_enabled),
+#ifdef EARC_TARGET_QUIET
+    EARC_PARAM_UINT("es_connects", 0444, earc_es_connects),
+#endif
     EARC_PARAM_HBR("es_out", earc_es_out),
     EARC_PARAM_HBR("es_ch", earc_es_ch),
     EARC_PARAM_HBR("es_rate", earc_es_rate),
@@ -363,6 +426,10 @@ EARC_PARAM_TABLE = {
     EARC_PARAM_UINT("lease", 0444, app_route),
     EARC_PARAM_UINT("mix_clears", 0444, earc_mix_clears),
     EARC_PARAM_UINT("overrides", 0444, earc_overrides),
+#ifdef EARC_TARGET_QUIET
+    EARC_PARAM_UINT("quiet", 0444, earc_quiet),
+    EARC_PARAM_UINT("skips", 0444, earc_skips),
+#endif
     EARC_PARAM_UINT("src_fixes", 0444, earc_src_fixes),
 #ifdef EARC_TARGET_HOLD_WORD
     EARC_PARAM_UINT("word_holds", 0444, earc_word_holds),

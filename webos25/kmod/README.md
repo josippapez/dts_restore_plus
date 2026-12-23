@@ -627,6 +627,20 @@ ignores as unchanged, and keeps the last one (`word_holds` counts them); any oth
 except `2,5,0,0,0` passes and replaces the kept one. When the lease's file is closed, the
 module calls LG's handler with the kept word, so what plays next gets the word LG asked for.
 
+A receiver changes mode each time eARC stops and starts. Before the player's ES renderer exists,
+LG connects its main audio to eARC as MAT about twice, then the player connects the ES renderer.
+A holder that writes `1q` or `2q` to `/dev/earc_route` with HBR set gets one start instead:
+
+- The module stops eARC with LG's `AUDIO_DisconnectOutputIndex`. LG's "Sndout Disconnect" control
+  does the same, but it also tells liblxa not to connect the ES renderer.
+- The hook at `sndout_connect_output+0x3c0` leaves out LG's connects without an ES renderer while
+  the lease is held (`skips` counts them). LG's encoded type and gain are still set.
+- The ES renderer's own connect starts eARC (`es_connects`). `quiet` is 1 until then and 2 after.
+- If nothing is connected to eARC when the lease ends, the module has LG connect it again.
+
+`dtsddp` asks for this when the `quiet` parameter exists, and waits half a second after the stop.
+`init_4.4.sh` then restarts eARC only for a play that leaves `quiet` at 1.
+
 Status: with the build before this hook, an OLED55CX6LA (04.64.00, Denon over eARC, app
 2.109.0) played DTS-HD MA 96/24 as DTS-HD and TrueHD Atmos as TrueHD, but lost sound once
 mid-file (LG wrote the PCM word a fourth time) and sometimes after a start or a track switch
@@ -635,7 +649,8 @@ several times without losing sound. Later plays on it, with app 2.109.3 to 2.109
 started as Dolby, stereo, noise or silence until a jump or a second start. App 2.109.8 stops
 LG's eARC output and starts it again one to three seconds into each play. With it, the first play
 after a restart ended up on DTS-HD for a 48 kHz and a 96 kHz file. The Denon switches modes several
-times at the start.
+times at the start. The single start above is meant to fix that. It passes `test/legacy-audio` on
+the CX's kernel, but no TV has run it yet.
 
 ## Building and testing
 

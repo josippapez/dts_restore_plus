@@ -21,6 +21,7 @@ enum earc_when {
     EARC_WHEN_LEASE,          /* the lease is the main audio */
     EARC_WHEN_LEASE_DEVICE,   /* *(u32 *)(*(u64 *)(x[reg] + a) + b) is the leased renderer */
     EARC_WHEN_HBR,            /* HBR configured (an es_* parameter set), any lease */
+    EARC_WHEN_QUIET,          /* EARC_WHEN_HBR, and the lease was taken with the option q (core.h) */
 };
 enum earc_action {
     EARC_SET_REG = 1,  /* x[reg] = value; counts overrides */
@@ -33,18 +34,21 @@ enum earc_action {
     EARC_HOLD_WORD,      /* EARC_CLEAR_U64 on the mix flag of the eARC word at x[reg] + a (st, ct, cn, sr, mo as
                           * u64), but a PCM word (st 2, ct 1) becomes 2,5,0,0,0 and is kept for the lease's end;
                           * counts word_holds. Only for a target that defines EARC_TARGET_HOLD_WORD */
+    EARC_SKIP,           /* resume at function + jump; counts skips. Only for a target that defines EARC_TARGET_QUIET */
 };
 
 #define WHEN_EARC_PORT(r, v) .when = EARC_WHEN_EARC_PORT, .when_reg = r, .when_value = v
 #define WHEN_LEASE() .when = EARC_WHEN_LEASE
 #define WHEN_LEASE_DEVICE(r, x, y) .when = EARC_WHEN_LEASE_DEVICE, .when_reg = r, .when_a = x, .when_b = y
 #define WHEN_HBR() .when = EARC_WHEN_HBR
+#define WHEN_QUIET() .when = EARC_WHEN_QUIET
 #define SET_REG(r, v) .action = EARC_SET_REG, .reg = r, .value = v
 #define CLEAR_U64(r, x) .action = EARC_CLEAR_U64, .reg = r, .a = x
 #define HOLD_WORD(r, x) .action = EARC_HOLD_WORD, .reg = r, .a = x
 #define CARRIER(x) .action = EARC_CARRIER, .a = x
 #define ES_FORCE(x) .action = EARC_ES_FORCE, .a = x
 #define ES_RATE(r) .action = EARC_ES_RATE, .reg = r
+#define SKIP(to) .action = EARC_SKIP, .jump = to
 #define CONNECT_LEASED(r, v, x, to) .action = EARC_CONNECT_LEASED, .reg = r, .value = v, .a = x, .jump = to
 
 /* function is an EF_ index of the target's EARC_FUNCTIONS; the site, its address + offset,

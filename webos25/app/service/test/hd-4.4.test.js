@@ -810,6 +810,18 @@ test("init_4.4.sh stops LG's eARC output, waits and starts it again, once per Fu
     assert.deepStrictEqual(tv.sh("params 0 8; tick"), [], "not without the lease");
   } finally { fs.rmSync(tv.r, {recursive: true, force: true}); }
 });
+// A CX tester's Denon changed mode several times at each start (#86).
+test("init_4.4.sh leaves eARC alone when LG's player started it after earc_route's stop, and restarts it otherwise", function () {
+  var tv = routeTv(), quiet = path.join(tv.r, "parameters/quiet");
+  try {
+    write(quiet, "2\n");
+    assert.deepStrictEqual(tv.sh("params 1 8; armed a; playing a; tick; tick"), ["sleep 1"]);
+    assert.deepStrictEqual(tv.log(), ["es_ch=8 lease=1 quiet=2", "eARC started once, by LG's player"]);
+    write(quiet, "1\n");
+    assert.deepStrictEqual(tv.sh("params 1 8; armed b; playing b; tick"),
+      ["sleep 1", "Disconnect 32,1,0", "sleep 0.5", "Connect 32,1,0"], "still stopped");
+  } finally { fs.rmSync(tv.r, {recursive: true, force: true}); }
+});
 test("init_4.4.sh never leaves eARC disconnected when LG refuses a step or DTS-HD is turned off meanwhile", function () {
   var tv = routeTv();
   try {

@@ -3,7 +3,8 @@
  * "2" (renderer index + 1) holds it; the kernel's release of that file (close,
  * crash or kill) drops it, and a stale holder's release leaves a newer lease alone.
  * Before including: EARC_LEASE_COPY_BYTE(to, from) returning nonzero on fault,
- * and optionally EARC_LEASE_RELEASED(previous) for a target's own log. */
+ * and optionally EARC_LEASE_RELEASED(previous) for a target's own log and
+ * EARC_LEASE_OPTION(option) for the byte after the index (0 without one). */
 #ifndef EARC_CORE_LEASE_H
 #define EARC_CORE_LEASE_H
 
@@ -33,11 +34,20 @@ static int lease_release(void *inode, struct target_file *file) {
 }
 static long lease_write(struct target_file *file, const char *user, unsigned long length, long long *position) {
     char value = 0;
+#ifdef EARC_LEASE_OPTION
+    char option = 0;
+#endif
     (void)position;
     if (length < 1 || length > 2 || EARC_LEASE_COPY_BYTE(&value, user)) return -22;
+#ifdef EARC_LEASE_OPTION
+    if (length == 2 && EARC_LEASE_COPY_BYTE(&option, user + 1)) return -22;
+#endif
     if (value < '0' || value > '2') return -22;
     __atomic_store_n(&lease_word, (unsigned long)file | (unsigned long)(value - '0'), __ATOMIC_RELEASE);
     __atomic_store_n(&app_route, (unsigned int)(value - '0'), __ATOMIC_RELEASE);
+#ifdef EARC_LEASE_OPTION
+    EARC_LEASE_OPTION(value == '0' ? 0 : option);
+#endif
     return (long)length;
 }
 

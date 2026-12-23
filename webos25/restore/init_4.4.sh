@@ -127,6 +127,8 @@ hd44_retire_idle_players() {
 # that. So once a play runs, eARC is disconnected, left alone until the fade is over, and
 # connected again, with the controls LG's audio service uses. Disconnected and not connected
 # again would mean no sound until a restart, so nothing ends this halfway.
+# The receiver changes mode at every such start. With a quiet parameter, earc_route stops eARC
+# before the play instead and LG's player starts it, so this is only for a play it did not start.
 hd44_restart_earc() { # $1=the decoder that plays
   # 1,N is decoder N, and 32 the ARC output.
   MAIN=$(amixer -c0 cget name='Sndout MainAudio Output' 2>/dev/null | sed -n 's/.*: values=//p')
@@ -167,6 +169,7 @@ hd44_route_tick() {
   sleep 1
   [ "$(hd44_playing)" = "$ARMED" ] || return 0
   PLAY_SEEN=$ARMED
+  [ "$(cat "$PARAMS/quiet" 2>/dev/null)" != 2 ] || { hd44_route_log "eARC started once, by LG's player"; return 0; }
   INDEX=${ARMED#*armed on ADEC}
   hd44_restart_earc "${INDEX%%,*}"
 }

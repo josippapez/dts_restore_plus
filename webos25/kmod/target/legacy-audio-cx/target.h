@@ -22,12 +22,15 @@
     X(_AUDIO_ConnectRenderer, 190, 0x694ba600, 0) \
     X(_AUDIO_ConnectOutput_FindOutCtrlModule, 282, 0xfd824125, 0) \
     X(_AUDIO_ConnectOutput_FindConnectModule, 396, 0x374c07d2, 0) \
-    X(_AUDIO_ConnectOutput_FindOutModule, 270, 0xfa09f07c, 0)
+    X(_AUDIO_ConnectOutput_FindOutModule, 270, 0xfa09f07c, 0) \
+    X(AUDIO_DisconnectOutputIndex, 252, 0xbede4c33, 0)
 #include "../../core/code.h"
 
 enum { EARC_HBR_FUNCTION = EF__AUDIO_ConnectOutput_FindOutModule, EARC_HBR_HOOK = 3 };
 /* LG's handler of the eARC word, which core.h calls at the lease's end (EARC_HOLD_WORD). */
 #define EARC_TARGET_HOLD_WORD EF_sndout_earc_output_type
+/* The lease option q (core.h): one eARC start per play. Needs EARC_TARGET_HOLD_WORD. */
+#define EARC_TARGET_QUIET
 
 /* Encoded types as on the C1: 3 = ARC port, 6 = MAT (the CX accepts 0 to 6). Pinned offsets:
  * renderer + 0x1a8 = device (the C1's 0x1b0) and device + 0x8c = index (_AUDIO_ConnectRenderer),
@@ -50,11 +53,15 @@ static const struct earc_hook earc_hooks[] = {
     {EF__AUDIO_ConnectOutput_FindOutCtrlModule, 0x27c, 0x2a1903fb, WHEN_HBR(), ES_RATE(25)},
     /* eARC port, at `ldp w6, w7, [sp, #0x54]`: es-out (sp + 0x54), mode, channels (sp + 0x5c). */
     {EF__AUDIO_ConnectOutput_FindOutModule, 0xb8, 0x294a9fe6, WHEN_HBR(), ES_FORCE(0x54)},
+    /* The same branch without an ES renderer (x24 is 0 at +0x3a8): at `mov x0, x24`, before it
+     * connects the main audio, to the instruction after that call. */
+    {EF_sndout_connect_output, 0x3c0, 0xaa1803e0, WHEN_QUIET(), SKIP(0x3c8)},
 };
 
 static volatile u8 *earc_on;
 static volatile u32 *earc_main_index;
 static volatile u32 *earc_arc_format;
+static volatile u64 *earc_port_device;  /* what eARC is connected to, 0 for nothing */
 
 static const char *earc_target_derive(const struct earc_code *fns)
 {
@@ -76,10 +83,24 @@ static const char *earc_target_derive_hbr(const struct earc_code *fns)
     const struct earc_code *fn = &fns[EF__AUDIO_ConnectOutput_FindOutModule];
     struct earc_code clear = {fn->address + 0x6c, fn->words + 0x6c / 4, 3};
     struct earc_scan scan;
+    u32 master[3];
     earc_scan(&clear, 4, 1, &scan);
     if (scan.found != 1 || scan.address != kallsyms_lookup_name("gArcOutModeFormat"))
         return "gArcOutModeFormat";
     earc_arc_format = (volatile u32 *)scan.address;
+    /* _gMasterInfo keeps its outputs' devices at +0x40, 64 bytes apart, and eARC is output 3
+     * (AUDIO_DisconnectOutputIndex +0x104 to +0x13c). x19 is its address (`adrp`, `add` at +0x10)
+     * and +0x74 reads its word at +0x10; an epilogue in between hides that from one scan. */
+    fn = &fns[EF_AUDIO_DisconnectOutputIndex];
+    master[0] = fn->words[0x10 / 4];
+    master[1] = fn->words[0x14 / 4];
+    master[2] = fn->words[0x74 / 4];
+    clear.address = fn->address + 0x10;
+    clear.words = master;
+    earc_scan(&clear, 4, 0, &scan);
+    if (scan.found != 1 || scan.address != kallsyms_lookup_name("_gMasterInfo") + 0x10)
+        return "_gMasterInfo";
+    earc_port_device = (volatile u64 *)(scan.address - 0x10 + 0x40 + 3 * 64);
     return 0;
 }
 

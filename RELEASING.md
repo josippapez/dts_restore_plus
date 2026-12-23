@@ -134,13 +134,15 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
 - **C1.** The `dtsdec` played DTS-HD MA 5.1 and 7.1 to a Denon. The module, with its HBR hooks
   armed by `es_*`, played TrueHD Atmos, DTS-HD MA and DTS:X from another app to an LG S95QR. With
   **Full-rate DTS-HD** on, a Denon showed DTS-HD MSTR on an OLED77C1PUB. No C1 run is
-  recorded yet for the committed `libgstdtsdec.so`, built on 2026-12-18.
+  recorded yet for the committed `libgstdtsdec.so`, built on 2026-12-23.
 - **CX.** The same `dtsdec` runs on kernel `4.4.84-219.jcl4tvmr.6` without the module: on an
   OLED55CX6LA (04.64.00) a tester's Denon showed DTS-HD. `earc_route-4.4-cx.ko` is the CX's own
-  build of the module, loaded only with **Full-rate DTS-HD** on. The committed build played for
-  over 10 minutes and through track switches there without losing sound. Plays with Full-rate on
-  often started as Dolby, noise or silence until 2.109.8, whose `init_4.4.sh` restarts eARC at the
-  start of each play. With it both of the tester's files end up on DTS-HD (#86).
+  build of the module, loaded only with **Full-rate DTS-HD** on. The build before the committed one
+  played for over 10 minutes and through track switches there without losing sound. Plays with
+  Full-rate on often started as Dolby, noise or silence until 2.109.8, whose `init_4.4.sh` restarts
+  eARC at the start of each play. With it both of the tester's files end up on DTS-HD (#86). The
+  committed module and `libgstdtsdec.so`, built on 2026-12-23, start eARC once instead. No CX run is
+  recorded for them yet.
 
 The C1's and the CX's builds share one ABI, so `init_4.4.sh` deletes the other kernel's build
 before the loader runs.
