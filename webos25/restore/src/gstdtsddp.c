@@ -72,6 +72,8 @@ static gboolean ddp_register (GstPlugin *plugin);
 #define DDP_LAG (3 * DDP_GROUP)
 /* What LG's DSP gets to fade out and stop eARC before LG's sink can start it again. */
 #define DDP_QUIET_WAIT (G_TIME_SPAN_SECOND / 2)
+/* What LG's decoder writes into its caps for the silent frames, which are stereo. */
+#define DDP_ACMOD 2
 #define DDP_MAX_BAD 6
 /* 4 s. liblxa takes at most 0.5 s of E-AC-3 ahead (1 s when sped up). */
 #define DDP_MAX_QUEUE 128
@@ -117,6 +119,7 @@ typedef struct
   guint rewrites, lines;
   gint64 wrote_at, logged_at, stats_at, armed_at, polled_at;
   glong connects[3];            /* earc_route's es_connects, skips and quiet, as last logged */
+  gboolean held;                /* "seamless" on LG's sink is ours */
   guint groups, core_only, bad, es, pcm, swapped, zeroed, dropped, overflow, repeated, skipped;
 } GstDtsDdp;
 typedef struct { GstBinClass parent; gboolean is_truehd; } GstDtsDdpClass;
@@ -1102,6 +1105,42 @@ ddp_decoded (GstPad * pad, GstPadProbeInfo * info, gpointer data)
   return ret;
 }
 
+/* After a track switch LG's sink connects eARC twice in a row, and the receiver can then miss the
+ * DTS-HD (#86): a stream start with a new ID restarts the last track's renderer, and the caps open
+ * this track's. "seamless" makes the sink leave the restart out, so it is on while a stream start
+ * passes with eARC stopped. About a second of the last track is still queued in front of the sink,
+ * so this track's stream start gets there after the probe.
+ * The sink ignores caps equal to the last track's, and those can only be equal with the same acmod.
+ * The restart is then the only connect, and stays. */
+static void
+ddp_hold_restart (GstDtsDdp * self, GstPad * pad, GstEvent * event)
+{
+  GObject *sink = G_OBJECT (GST_PAD_PARENT (pad));
+  gboolean start = event && GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START, seamless = TRUE;
+  GstCaps *last;
+  GstStructure *s;
+  guint acmod = 0;
+
+  if (self->held && !start) {
+    g_object_set (sink, "seamless", FALSE, NULL);
+    self->held = FALSE;
+  }
+  if (self->held || !start || ddp_param ("quiet") != 1
+      || !g_object_class_find_property (G_OBJECT_GET_CLASS (sink), "seamless")
+      || !(last = gst_pad_get_current_caps (pad)))
+    return;
+  s = gst_caps_get_structure (last, 0);
+  gst_structure_get_uint (s, "acmod", &acmod);
+  if (acmod != DDP_ACMOD && !gst_structure_has_field (s, "DUMMY"))
+    g_object_get (sink, "seamless", &seamless, NULL);
+  gst_caps_unref (last);
+  if (seamless)
+    return;
+  g_object_set (sink, "seamless", TRUE, NULL);
+  self->held = TRUE;
+  lgroute_log ("ddp: LG's sink does not restart the last track's renderer (acmod %u)", acmod);
+}
+
 /* LG's sink opens its renderer for new caps, so the output word is checked here too. */
 static GstPadProbeReturn
 ddp_sink_event (GstPad * pad, GstPadProbeInfo * info, gpointer data)
@@ -1113,12 +1152,13 @@ ddp_sink_event (GstPad * pad, GstPadProbeInfo * info, gpointer data)
   guint index = 0;
   gboolean mixer = FALSE, pcm = FALSE, armed;
 
-  if (GST_EVENT_TYPE (GST_PAD_PROBE_INFO_EVENT (info)) != GST_EVENT_CAPS)
-    return GST_PAD_PROBE_OK;
   g_mutex_lock (&self->lock);
   armed = self->armed;
   g_mutex_unlock (&self->lock);
+  ddp_hold_restart (self, pad, armed ? GST_PAD_PROBE_INFO_EVENT (info) : NULL);
   if (!armed)
+    return GST_PAD_PROBE_OK;
+  if (GST_EVENT_TYPE (GST_PAD_PROBE_INFO_EVENT (info)) != GST_EVENT_CAPS)
     return GST_PAD_PROBE_OK;
   gst_event_parse_caps (GST_PAD_PROBE_INFO_EVENT (info), &caps);
   text = gst_caps_to_string (caps);
@@ -1172,6 +1212,8 @@ ddp_stop (GstDtsDdp * self)
   if (self->lgpad && self->lgprobe)
     gst_pad_remove_probe (self->lgpad, self->lgprobe);
   self->lgprobe = 0;
+  if (self->lgpad)
+    ddp_hold_restart (self, self->lgpad, NULL);
   g_clear_object (&self->lgpad);
   g_clear_object (&self->lgsink);
   ddp_target (self, self->dtsdec, self->dtsdec);

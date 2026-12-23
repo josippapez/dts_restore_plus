@@ -42,7 +42,7 @@ var HD44_INIT_SCRIPT  = HD44_DIR + "/init_4.4.sh";
 /* DTS-HD's Try anyway on LG libraries that are not the analysed builds (init_4.4.sh, TRY). */
 var HD44_TRY_FLAG     = HD44_DIR + "/try-untested-libs";
 var HD44_FILES        = "libgstdtsdec.so earc_route-4.4.ko earc_route-4.4-cx.ko earc-route-load.sh init_4.4.sh";
-/* The kernels init_4.4.sh runs on. A CX gets the E-AC-3 route only: earc_route-4.4.ko is the C1's. */
+/* The kernels init_4.4.sh runs on. A CX has its own module, earc_route-4.4-cx.ko, loaded only for Full-rate. */
 var HD44_C1_KERNEL    = "4.4.84-229.kcl4tv.6";
 var HD44_CX_KERNEL    = "4.4.84-219.jcl4tvmr.6";
 

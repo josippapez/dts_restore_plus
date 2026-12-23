@@ -661,6 +661,12 @@ renderer is open, the last track's included. A holder that writes `1q` or `2q` t
   track's.
 
 `dtsddp` asks for this when the `quiet` parameter exists, and waits half a second after the stop.
+After a track switch LG's sink (`libgstlxaudiosink.so`) would connect twice all the same: this track's
+stream start restarts the last track's renderer, and the caps then open this track's. So while `quiet`
+is 1, `dtsddp` turns on the sink's `seamless` property as the stream start passes, and the sink leaves
+the restart out. The sink ignores caps equal to the last track's. That can only happen after a track
+with the same `acmod` (another DTS-HD or TrueHD track, or stereo AC-3), and there `dtsddp` keeps the
+restart as the one start.
 `init_4.4.sh` then restarts eARC only for a play that leaves `quiet` at 1.
 
 Status: with the build before this hook, an OLED55CX6LA (04.64.00, Denon over eARC, app
@@ -674,23 +680,21 @@ DTS-HD, but the Denon switched modes several times first. With the single start 
 2.111.0) the Denon switches once and shows DTS-HD, for a 48 kHz and a 96 kHz file, and another
 app's sound works afterwards.
 
-Open problem on that CX: track switches (#86). From AC-3 to DTS-HD the Denon can stay on Dolby
-Surround while the sound is normal. From DTS-HD to AC-3 the AC-3 sound can be missing. Since app
-2.112.1 `dtsddp` gives the lease back as soon as LG writes the next track's output word. With it
-the AC-3 track had sound in one report and none in another.
+Open problem on that CX: track switches (#86).
 
-The reports show an extra eARC start at each switch, because the module left out only the connects
-without an ES renderer:
+- AC-3 to DTS-HD: the Denon can stay on Dolby Surround while the sound is normal, also with app
+  2.112.2. In all 7 such switches in three reports the ES renderer connected twice, the sink's
+  restart and then the new caps. A DTS-HD track that starts from nothing connects once, and the Denon
+  shows DTS-HD. The committed `libgstdtsdec.so` leaves the restart out (above). No TV has run it yet.
+- DTS-HD to AC-3: up to app 2.112.1 the AC-3 sound could be missing. LG's word for the AC-3 track
+  started eARC again with the DTS-HD track's renderer, at 8 channels and 192 kHz, just before the
+  AC-3 renderer connected. The module of app 2.112.2 leaves that out, and AC-3 had sound in the one
+  report with it. If AC-3 is silent again, compare `es_stock` in the report with the last line of
+  `earc-route.log`: the same number means that the player never connected the AC-3 renderer.
 
-- AC-3 to DTS-HD: `dtsddp`'s word at the start connected the AC-3 track's old ES renderer, then the
-  player connected the new one. A DTS-HD track that starts from nothing had one start, and the
-  Denon showed DTS-HD.
-- DTS-HD to AC-3: LG's word for the AC-3 track started eARC again with the DTS-HD track's renderer,
-  at 8 channels and 192 kHz, just before the AC-3 renderer connected.
-
-This build leaves both out. No TV has run it yet. That the second one is what silences AC-3 is a
-guess. If AC-3 is silent again, compare `es_stock` in the report with the last line of
-`earc-route.log`: the same number means that the player never connected the AC-3 renderer.
+If the Denon stays on Dolby Surround again, read `ddp: eARC connects` in the report. The number has to
+go up by one from "at the stop" to the end of the play, after a line that says LG's sink does not
+restart the last track's renderer.
 
 ## Building and testing
 

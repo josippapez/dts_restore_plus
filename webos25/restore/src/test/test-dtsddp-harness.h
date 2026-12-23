@@ -74,7 +74,20 @@ static gboolean output_is (long st, long ct, long channel, long rate, long mix)
 }
 
 /* ---- LG's sink ---- */
-typedef struct { GstBaseSink parent; gboolean pcm, mixer; guint index; } FakeSink;
+typedef struct { GstBaseSink parent; gboolean pcm, mixer, seamless, playing; guint index; gchar *stream; GstCaps *caps; } FakeSink;
+/* TRUE: it connects eARC when LG's sink of a CX does (04.64.00, read in libgstlxaudiosink.so). */
+static gboolean sink_connects;
+/* eARC connects, and sets of "seamless". */
+static gint connects, seamless_sets;
+/* How long the next buffer keeps it busy. */
+static guint render_time;
+static void param (const gchar *name, const gchar *value);
+static void fake_connect (void)
+{
+  g_atomic_int_inc (&connects);
+  if (g_file_test (DDP_PARAMS "/quiet", G_FILE_TEST_EXISTS))
+    param ("quiet", "2\n");
+}
 /* FALSE: a CX's sink, which has no pcm-multi-ch. */
 static gboolean sink_has_pcm = TRUE;
 typedef struct { GstBaseSinkClass parent; } FakeSinkClass;
@@ -86,6 +99,7 @@ static GMutex sink_lock;
 static GstFlowReturn fake_sink_render (GstBaseSink *base, GstBuffer *buffer)
 {
   (void) base;
+  g_usleep (g_atomic_int_and (&render_time, 0));
   g_mutex_lock (&sink_lock);
   g_ptr_array_add (sunk, gst_buffer_ref (buffer));
   if (!g_str_has_suffix (seen->str, "buffer "))
@@ -93,8 +107,47 @@ static GstFlowReturn fake_sink_render (GstBaseSink *base, GstBuffer *buffer)
   g_mutex_unlock (&sink_lock);
   return GST_FLOW_OK;
 }
+/* A stream start with a new ID restarts the open renderer, unless "seamless" is set. Dummy caps are
+ * dropped, equal caps ignored, and new ones open another renderer, which a playing sink connects. */
+static gboolean fake_sink_model (FakeSink *sink, GstEvent *event)
+{
+  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START) {
+    const gchar *id;
+    gst_event_parse_stream_start (event, &id);
+    if (sink->stream && strcmp (sink->stream, id) && !sink->seamless) fake_connect ();
+    g_free (sink->stream);
+    sink->stream = g_strdup (id);
+  } else if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
+    GstCaps *caps;
+    gst_event_parse_caps (event, &caps);
+    if (gst_structure_has_field (gst_caps_get_structure (caps, 0), "DUMMY")) return FALSE;
+    if (!sink->caps || !gst_caps_is_equal (sink->caps, caps)) {
+      gst_caps_replace (&sink->caps, caps);
+      if (sink->playing) fake_connect ();
+    }
+  }
+  return TRUE;
+}
+static GstStateChangeReturn fake_sink_change_state (GstElement *element, GstStateChange change)
+{
+  FakeSink *sink = (FakeSink *) element;
+  if (sink_connects && change == GST_STATE_CHANGE_PAUSED_TO_PLAYING) {
+    sink->playing = TRUE;
+    fake_connect ();
+  } else if (change == GST_STATE_CHANGE_PLAYING_TO_PAUSED) {
+    sink->playing = FALSE;
+  } else if (change == GST_STATE_CHANGE_READY_TO_NULL) {
+    g_clear_pointer (&sink->stream, g_free);
+    gst_caps_replace (&sink->caps, NULL);
+  }
+  return GST_ELEMENT_CLASS (fake_sink_parent_class)->change_state (element, change);
+}
 static gboolean fake_sink_event (GstBaseSink *base, GstEvent *event)
 {
+  if (sink_connects && !fake_sink_model ((FakeSink *) base, event)) {
+    gst_event_unref (event);
+    return TRUE;
+  }
   g_mutex_lock (&sink_lock);
   if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
     GstCaps *caps;
@@ -113,6 +166,7 @@ static void fake_sink_set (GObject *object, guint id, const GValue *value, GPara
   (void) spec;
   if (id == 1) sink->pcm = g_value_get_boolean (value);
   else if (id == 2) sink->index = g_value_get_uint (value);
+  else if (id == 4) { sink->seamless = g_value_get_boolean (value); seamless_sets++; }
   else sink->mixer = g_value_get_boolean (value);
 }
 static void fake_sink_get (GObject *object, guint id, GValue *value, GParamSpec *spec)
@@ -121,6 +175,7 @@ static void fake_sink_get (GObject *object, guint id, GValue *value, GParamSpec 
   (void) spec;
   if (id == 1) g_value_set_boolean (value, sink->pcm);
   else if (id == 2) g_value_set_uint (value, sink->index);
+  else if (id == 4) g_value_set_boolean (value, sink->seamless);
   else g_value_set_boolean (value, sink->mixer);
 }
 static void fake_sink_class_init (FakeSinkClass *klass)
@@ -133,6 +188,8 @@ static void fake_sink_class_init (FakeSinkClass *klass)
     g_object_class_install_property (object, 1, g_param_spec_boolean ("pcm-multi-ch", "pcm", "pcm", FALSE, G_PARAM_READWRITE));
   g_object_class_install_property (object, 2, g_param_spec_uint ("index", "index", "index", 0, 8, 0, G_PARAM_READWRITE));
   g_object_class_install_property (object, 3, g_param_spec_boolean ("mixer", "mixer", "mixer", FALSE, G_PARAM_READWRITE));
+  g_object_class_install_property (object, 4, g_param_spec_boolean ("seamless", "seamless", "seamless", FALSE, G_PARAM_READWRITE));
+  GST_ELEMENT_CLASS (klass)->change_state = fake_sink_change_state;
   gst_element_class_add_static_pad_template (GST_ELEMENT_CLASS (klass), &tmpl);
   gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "fake sink", "Sink/Audio", "stands in for LG's", "test");
   GST_BASE_SINK_CLASS (klass)->render = fake_sink_render;
@@ -214,6 +271,8 @@ static GstFlowReturn fake_dec_chain (GstPad *pad, GstObject *parent, GstBuffer *
   gst_buffer_unref (buffer);
   return GST_FLOW_OK;
 }
+/* What a CX's decoder sends, as in a tester's log. */
+#define CX_CAPS "audio/x-raw,format=S32LE,layout=interleaved,rate=48000,channels=8,channel-mask=(bitmask)0,acmod=(uint)"
 static void lg_caps (int acmod)
 {
   GstCaps *caps = gst_caps_from_string ("audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=2");
@@ -232,6 +291,15 @@ static gboolean fake_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
   g_free (fed_caps);
   fed_caps = gst_caps_to_string (caps);
   gst_event_unref (event);
+  if (sink_connects) {
+    caps = gst_caps_from_string ("audio/x-raw,format=S8,layout=interleaved,rate=8000,channels=1,DUMMY=1");
+    gst_pad_push_event (last_dec->srcpad, gst_event_new_caps (caps));
+    gst_caps_unref (caps);
+    caps = gst_caps_from_string (CX_CAPS "2");
+    gst_pad_push_event (last_dec->srcpad, gst_event_new_caps (caps));
+    gst_caps_unref (caps);
+    return TRUE;
+  }
   lg_caps (1);
   return TRUE;
 }

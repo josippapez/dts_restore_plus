@@ -57,6 +57,7 @@ int main (int argc, char **argv)
     test_truehd (argv[1]);
   } else {
     test_cx_sink ();
+    test_one_start ();
   }
 
   g_ptr_array_unref (sunk);

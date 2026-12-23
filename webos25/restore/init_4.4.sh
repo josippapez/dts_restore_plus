@@ -186,7 +186,8 @@ hd44_record_route() {
 }
 
 # LG's PCM renderer scales the samples while its metadata type is above 1, and LG leaves it at 3
-# or 4 on a C1: a DTS core sent as PCM turns into noise (#48). The CX boot script's watcher sets
+# or 4 on a C1: a DTS core sent as PCM turns into noise (#48). A CX's audio DSP (04.64.00) has the
+# same renderer, though no CX report has shown a type above 1. The CX boot script's watcher sets
 # it to 0, but it follows the GStreamer 1.16 dtsdec's last-decision, which this dtsdec does not
 # write, so with DTS-HD on a plain DTS track reached the receiver as PCM. This one follows
 # lgroute.log, and puts the old value back once the player that maps our dtsdec is gone.
@@ -406,7 +407,7 @@ if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch ) </dev/null >/dev/null
 P=$(cat "$RUN/recorder.pid" 2>/dev/null)
 if [ -n "$CX" ] && { [ -z "$P" ] || [ ! -d "/proc/$P" ]; }; then ( hd44_record_route ) </dev/null >/dev/null 2>&1 & fi
 P=$(cat "$RUN/renderer.pid" 2>/dev/null)
-if [ -z "$CX" ] && { [ -z "$P" ] || [ ! -d "/proc/$P" ]; }; then ( hd44_watch_renderer ) </dev/null >/dev/null 2>&1 & fi
+if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch_renderer ) </dev/null >/dev/null 2>&1 & fi
 
 if [ -n "$HD44_KMOD" ] && [ ! -d /sys/module/earc_route ]; then
   OUT=$(sh "$HD44_DIR/earc-route-load.sh" --dts-hd 2>&1 </dev/null)

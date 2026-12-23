@@ -429,6 +429,118 @@ static void test_truehd (const gchar *dir)
   g_print ("ok   truehdddp: HBR gate, 44.1 kHz gate, MAT 2.0 byte-exact over 98304 B carrier, seek, EOS\n");
 }
 
+/* Another track plays with caps when the user picks the DTS-HD one: the sink stays in PLAYING, and
+ * is busy with that track's sound while dtsddp starts. quiet is earc_route's after the lease. */
+static void start_after (const gchar *text, const gchar *quiet)
+{
+  GstPad *track = gst_pad_new ("track", GST_PAD_SRC), *pad;
+  GstCaps *caps = gst_caps_from_string (text);
+  GstElement *queue = gst_element_factory_make ("queue", NULL);
+  GstSegment segment;
+
+  marker ("2");
+  param ("quiet", NULL);
+  g_unlink (ROUTE_LOG);
+  g_ptr_array_set_size (sunk, 0);
+  g_array_set_size (fed, 0);
+  player = gst_pipeline_new ("player");
+  g_object_set (player, "auto-flush-bus", FALSE, NULL);
+  sink = gst_element_factory_make ("audiosink", NULL);
+  gst_bin_add_many (GST_BIN (player), queue, sink, NULL);
+  g_assert_true (gst_element_link (queue, sink));
+  pad = gst_element_get_static_pad (queue, "sink");
+  gst_pad_set_active (track, TRUE);
+  g_assert_cmpint (gst_pad_link (track, pad), ==, GST_PAD_LINK_OK);
+  gst_element_set_state (player, GST_STATE_PLAYING);
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  gst_pad_push_event (track, gst_event_new_stream_start ("last"));
+  gst_pad_push_event (track, gst_event_new_caps (caps));
+  gst_caps_unref (caps);
+  gst_pad_push_event (track, gst_event_new_segment (&segment));
+  g_assert_cmpint (gst_pad_push (track, gst_buffer_new_allocate (NULL, 4, NULL)), ==, GST_FLOW_OK);
+  g_assert_cmpint (gst_element_get_state (player, NULL, NULL, 5 * GST_SECOND), ==, GST_STATE_CHANGE_SUCCESS);
+  g_atomic_int_set (&render_time, G_TIME_SPAN_SECOND);
+  g_assert_cmpint (gst_pad_push (track, gst_buffer_new_allocate (NULL, 4, NULL)), ==, GST_FLOW_OK);
+  gst_pad_unlink (track, pad);
+  gst_pad_set_active (track, FALSE);
+  gst_object_unref (pad);
+  gst_object_unref (track);
+  g_atomic_int_set (&connects, 0);
+  seamless_sets = 0;
+  param ("quiet", quiet);
+
+  bin = (GstDtsDdp *) gst_element_factory_make ("dtsddp", NULL);
+  gst_bin_add (GST_BIN (player), GST_ELEMENT (bin));
+  g_assert_true (gst_element_link (GST_ELEMENT (bin), queue));
+  input = gst_pad_new ("src", GST_PAD_SRC);
+  gst_pad_set_active (input, TRUE);
+  g_assert_cmpint (gst_pad_link (input, bin->sinkpad), ==, GST_PAD_LINK_OK);
+  g_assert_true (gst_element_sync_state_with_parent (GST_ELEMENT (bin)));
+  begin ("a");
+  push_group (0);
+  g_assert_cmpint (bin->lease_fd, >=, 0);
+  for (int i = 0; i < 300; i++) {
+    g_mutex_lock (&sink_lock);
+    gboolean done = sunk->len >= 4;
+    g_mutex_unlock (&sink_lock);
+    if (done) break;
+    g_usleep (10 * G_TIME_SPAN_MILLISECOND);
+  }
+  g_assert_true (holds (nth (0, TRUE), hbr_ref, 3 * DDP_HBR_BURST));
+}
+
+/* earc_route has stopped eARC, and LG's sink is to start it with one connect (#86). */
+static void test_one_start (void)
+{
+  gboolean seamless;
+
+  g_mkdir_with_parents (DDP_PARAMS, 0700);
+  param ("es_ch", "8\n"); param ("es_rate", "192000\n"); param ("es_out", "1\n");
+  g_assert_true (g_file_set_contents (DDP_HBR_MARKER, "", 0, NULL));
+  g_assert_true (g_file_set_contents (DDP_LEASE, "0", -1, NULL));
+  set_output (2, 5, 0, 0, 0);
+  sink_connects = TRUE;
+
+  /* The first track: the sink connects at PLAYING. */
+  connects = seamless_sets = 0;
+  param ("quiet", "1\n");
+  start ("2");
+  push_group (0);
+  g_assert_cmpint (gst_element_get_state (player, NULL, NULL, 5 * GST_SECOND), ==, GST_STATE_CHANGE_SUCCESS);
+  g_assert_cmpint (connects, ==, 1);
+  g_assert_cmpint (seamless_sets, ==, 0);
+  stop ();
+
+  /* From a track with other caps, AC-3 5.1 and PCM: only the new caps connect. */
+  for (int i = 0; i < 2; i++) {
+    start_after (i ? "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=2" : CX_CAPS "7", "1\n");
+    g_assert_cmpint (connects, ==, 1);
+    g_object_get (sink, "seamless", &seamless, NULL);
+    g_assert_false (seamless);
+    g_assert_cmpint (logged ("ddp: LG's sink does not restart the last track's renderer"), ==, 1);
+    stop ();
+  }
+
+  /* From DTS-HD or AC-3 2.0: the sink ignores the same caps, so its restart is the one connect. */
+  start_after (CX_CAPS "2", "1\n");
+  g_assert_cmpint (connects, ==, 1);
+  g_assert_cmpint (seamless_sets, ==, 0);
+  stop ();
+
+  /* An earc_route without the parameter, the C1's: LG's sink is left alone. */
+  start_after (CX_CAPS "7", NULL);
+  g_assert_cmpint (connects, ==, 2);
+  g_assert_cmpint (seamless_sets, ==, 0);
+  stop ();
+
+  sink_connects = FALSE;
+  g_unlink (DDP_HBR_MARKER);
+  g_unlink (DDP_LEASE);
+  param ("es_ch", NULL); param ("es_rate", NULL); param ("es_out", NULL); param ("quiet", NULL);
+  g_rmdir (DDP_PARAMS);
+  g_print ("ok   dtsddp: LG's sink starts eARC once, for a first track and after a track switch\n");
+}
+
 /* A CX's sink has no PCM bypass setting: the stream still goes over E-AC-3. */
 static void test_cx_sink (void)
 {
