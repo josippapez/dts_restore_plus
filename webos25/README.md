@@ -537,7 +537,9 @@ that is asleep keeps the old list: unplug its HDMI cable and plug it back in.
 
 **Status.** On a C5 (33.31.68) with sound on optical and no receiver connected, a Google TV
 Streamer picked up the new list and sent DTS, also after it had slept, the kernel took it as DTS
-for optical, and the TV's speakers stayed silent. Nobody has heard it on a receiver yet. mihir-io's
+for optical, and the TV's speakers stayed silent. On another C5 (33.31.61) a Vu+ Solo 4K plays DTS
+through a Pioneer receiver on optical, and the receiver shows DTS (issue #110). It had no sound until
+Digital Sound Output was on Pass Through instead of Auto. Nobody has reported it on ARC yet. mihir-io's
 [LG-C5-DTS-Passthrough](https://github.com/mihir-io/LG-C5-DTS-Passthrough), whose optical rule
 this follows, reports DTS over optical and ARC on another C5.
 
