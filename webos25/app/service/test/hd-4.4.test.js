@@ -875,3 +875,126 @@ test("init_4.4.sh starts the route recorder on a CX only, and HD44=stop ends it"
     assert.ok(!fs.existsSync(pid));
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
+
+// A C1 idles with its PCM renderer at metadata type 4, and with DTS-HD on a plain DTS track
+// reached a Pioneer as PCM: init_dts.sh's fix (#48) follows a file this dtsdec does not write.
+/* LG's renderer as in c1.test.js: PCMREN_P0 has module id 39, and the first instance's prop
+ * never answers (a FIFO without a writer). */
+function rendererTv(type, kernel) {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r, p = path.join(r, "proc"), a = path.join(p, "aaudio");
+  var script = path.join(r, "init_4.4.sh"), log = path.join(r, "run/dts25/lgroute.log");
+  var body = fs.readFileSync(script, "utf8").replace(/\/proc\/(aaudio|\[0-9\]\*\/maps)/g, function (s) { return r + s; });
+  // Without Linux's /proc/self/stat (macOS) the watcher gets a pid no process has.
+  if (!fs.existsSync("/proc/self/stat")) {
+    write(path.join(p, "self-stat"), "999999 (sh) S\n");
+    body = body.replace(/\/proc\/self\/stat/g, path.join(p, "self-stat"));
+  }
+  write(script, body, 0o755);
+  exe(path.join(tv.bin, "timeout"), '[ "$1" = -t ] || exit 1; shift; exec perl -e \'alarm shift; exec @ARGV\' "$@"');
+  exe(path.join(tv.bin, "usleep"), "exec sleep 0.1");
+  if (kernel) exe(path.join(tv.bin, "uname"), "echo " + kernel);
+  var t = {
+    r: r,
+    renderer: function (v) {
+      write(path.join(a, "module/PCMREN_P0/status"), "=== PCMREN_P0[PCMREN_P0](39) Info ===\n" +
+        "= Param   : metadata type    : " + v + "\n= Working : metadata type    : 1\n");
+    },
+    cmd: function () { return fs.readFileSync(path.join(a, "instances/03180001/cmd"), "utf8"); },
+    route: function (line) { fs.appendFileSync(log, "14:46:31.442 " + line + "\n"); },
+    // The video's pipeline process has our dtsdec mapped until it exits.
+    pipeline: function (runs) {
+      if (runs) write(path.join(p, "4242/maps"), "b6f00000-b6f10000 r-xp 00000000 b3:37 99 " + r + "/var/lib/webosbrew/dts25/4.4/libgstdtsdec.so\n");
+      else fs.rmSync(path.join(p, "4242"), {recursive: true});
+    },
+    wait: function (what, expected) {
+      for (var i = 0; i < 200 && t.cmd() !== expected; i++) sh("sleep 0.05");
+      assert.strictEqual(t.cmd(), expected, what);
+    },
+    settle: function () { sh("sleep 1"); },
+    boot: function (env) {
+      var res = sh((env || "") + ' sh "' + script + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
+      assert.strictEqual(res.status, 0, res.stderr);
+    },
+    done: function () {
+      fs.rmSync(path.join(r, "var/lib/webosbrew/dts25/4.4/enabled"), {force: true});
+      sh("sleep 1");
+      fs.rmSync(r, {recursive: true, force: true});
+    }
+  };
+  t.renderer(type);
+  write(path.join(a, "instances/03180001/prop"), "name=(string)pcmren_03180001\nid=(int)39\n");
+  write(path.join(a, "instances/03180001/cmd"), "");
+  write(path.join(a, "instances/041b0001/prop"), "id=(int)390\n");
+  write(path.join(a, "instances/041b0001/cmd"), "");
+  fs.mkdirSync(path.join(a, "instances/02100001"));
+  assert.strictEqual(sh("mkfifo '" + path.join(a, "instances/02100001/prop") + "'").status, 0);
+  fs.mkdirSync(path.dirname(log), {recursive: true});
+  t.route("dts: HD route not armed, core only");
+  t.boot();
+  // Started, and past the instance that never answers.
+  sh("sleep 3");
+  return t;
+}
+var CORE = "dts: HD route not armed, core only";
+
+test("init_4.4.sh keeps the C1's PCM renderer at metadata type 0 while a DTS core passes through", function () {
+  var t = rendererTv(4);
+  try {
+    assert.strictEqual(t.cmd(), "", "acted on a play from before the watcher started");
+    t.pipeline(true);
+    t.route(CORE);
+    t.wait("not set to 0 at the start of a DTS core", "0x64040004 0\n");
+    t.renderer(0);
+    t.settle();
+    assert.strictEqual(t.cmd(), "0x64040004 0\n", "put back while the video still plays");
+    t.pipeline(false);
+    t.wait("old value not put back after the video", "0x64040004 4\n");
+    assert.strictEqual(fs.readFileSync(path.join(t.r, "proc/aaudio/instances/041b0001/cmd"), "utf8"), "");
+    // LG's own change meanwhile stays.
+    t.renderer(3);
+    t.pipeline(true);
+    t.route("dts: 4096-byte core period too long for HD, core only");
+    t.wait("not set to 0 at the second play", "0x64040004 0\n");
+    t.renderer(1);
+    t.pipeline(false);
+    t.settle();
+    assert.strictEqual(t.cmd(), "0x64040004 0\n", "LG's value overwritten");
+  } finally { t.done(); }
+});
+
+test("init_4.4.sh leaves the PCM renderer alone for DTS-HD, decoding and a safe type", function () {
+  var t = rendererTv(4);
+  try {
+    t.pipeline(true);
+    ["ddp: armed on ADEC1, mode 2", "dts: HD, whole 8192-byte frames", "dts: not a 48 kHz DTS core, decoding"].forEach(t.route);
+    t.settle();
+    assert.strictEqual(t.cmd(), "", "acted without a DTS core on PCM");
+    [0, 1].forEach(function (v) {
+      t.renderer(v);
+      t.route(CORE);
+      t.settle();
+      assert.strictEqual(t.cmd(), "", "touched metadata type " + v);
+    });
+  } finally { t.done(); }
+});
+
+test("init_4.4.sh HD44=stop puts the PCM renderer's metadata type back, and a CX has no such watcher",
+    {skip: !fs.existsSync("/proc/self/stat") && "needs Linux /proc"}, function () {
+  var t = rendererTv(4);
+  try {
+    t.pipeline(true);
+    t.route(CORE);
+    t.wait("not set to 0 at the start of a DTS core", "0x64040004 0\n");
+    t.renderer(0);
+    t.boot("HD44=stop");
+    t.wait("old value not put back after Turn off", "0x64040004 4\n");
+  } finally { t.done(); }
+  t = rendererTv(4, "4.4.84-219.jcl4tvmr.6");
+  try {
+    t.pipeline(true);
+    t.route(CORE);
+    t.settle();
+    assert.strictEqual(t.cmd(), "", "ran on a CX");
+    assert.strictEqual(fs.existsSync(path.join(t.r, "run/dts25/renderer.pid")), false);
+  } finally { t.done(); }
+});
