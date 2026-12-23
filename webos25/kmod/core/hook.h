@@ -30,7 +30,8 @@ enum earc_action {
     EARC_CONNECT_LEASED, /* x22 = 0, x[reg] = value, u32 at sp + a and x0 = leased renderer, x1 = 7, x2 = 2,
                           * resume at function + jump instead of the replaced instruction; counts overrides */
     EARC_ES_FORCE,       /* u32s at sp + a and sp + a + 8 = es_out and es_ch, each only when set; counts overrides */
-    EARC_ES_RATE,        /* x[reg] = es_rate, only when set; counts overrides */
+    EARC_ES_RATE,        /* x[reg] = es_rate, only when set; counts overrides, and with EARC_TARGET_QUIET the
+                          * ES renderer's connects: es_connects under a lease, es_stock without one */
     EARC_HOLD_WORD,      /* EARC_CLEAR_U64 on the mix flag of the eARC word at x[reg] + a (st, ct, cn, sr, mo as
                           * u64), but a PCM word (st 2, ct 1) becomes 2,5,0,0,0 and is kept for the lease's end;
                           * counts word_holds. Only for a target that defines EARC_TARGET_HOLD_WORD */

@@ -50,6 +50,7 @@ extern volatile u32 _gMainAudioIndex, gEarcOutputType[], __logm_fd_alsa_sndout, 
 #define INFO_ARC_ON 0x1f8
 #define INFO_ARC_BYPASS 0x292
 #define OUTPUT_TABLE 0x140
+#define CONNECT_HITS 3  /* the site of a quiet lease's skip too */
 #else
 #define CONNECT_SITE 0x94
 #define CTRL_SITE 0x22c
@@ -62,6 +63,7 @@ extern volatile u32 _gMainAudioIndex, gEarcOutputType[], __logm_fd_alsa_sndout, 
 #define INFO_ARC_ON 0x260
 #define INFO_ARC_BYPASS 0x2fa
 #define OUTPUT_TABLE 0x120
+#define CONNECT_HITS 2
 #endif
 
 static u32 captured_src[9];
@@ -129,8 +131,18 @@ void *harness_lookup(u32 index, u32 type, u32 sub)
     return es_device;
 }
 
+#ifdef EARC_CX
+/* LG's record of what eARC is connected to, and what it connects without an ES renderer. */
+extern u8 _gMasterInfo[];
+#define EARC_PORT (*(void *volatile *)(_gMasterInfo + 0x40 + 3 * 64))
+#define MAIN_DEVICE (*(void *volatile *)(_gMasterInfo + 0x1f8))
+#endif
+
 int harness_connect(void *found, const u32 *request)
 {
+#ifdef EARC_CX
+    EARC_PORT = found;
+#endif
     connected.device = found;
     connected.index = request[1];
     connected.output = request[2];
@@ -171,22 +183,22 @@ void *harness_renderer(u32 index)
 
 #ifdef EARC_CX
 /* The CX connects an ES renderer to eARC only with decoder info: state 0, codec 1, 48 kHz, as LG's
- * DD+ decoder has for the carrier. */
+ * DD+ decoder has for the carrier. A player's decoder has input 10, for which LG's
+ * sndout_connect_output connects nothing: liblxa connects the ES renderer. */
+#define DECODER_INPUT decoder_info[0x18 / 4]
 static u32 decoder_info[0x40] = {[0x20 / 4] = 1, [0xd8 / 4] = 48000};
+static int decoder_closed;
 
 void *harness_decoder_info(u32 index)
 {
     (void)index;
-    return decoder_info;
+    return decoder_closed ? 0 : decoder_info;
 }
 #endif
 
 #ifdef EARC_CX
-/* LG's record of what eARC is connected to, and its AUDIO_DisconnectOutputIndex up to its own
- * parameter check, which ends the call here with nothing sent to the DSP. */
-extern u8 _gMasterInfo[];
-#define EARC_PORT (*(void *volatile *)(_gMasterInfo + 0x40 + 3 * 64))
-#define MAIN_DEVICE (*(void *volatile *)(_gMasterInfo + 0x1f8))  /* connected without an ES renderer */
+/* LG's AUDIO_DisconnectOutputIndex up to its own parameter check, which ends the call here with
+ * nothing sent to the DSP. */
 static struct { void *device; u32 index, output, calls; } disconnected;
 
 int harness_disconnect(void *master, void *found, u32 index, u32 output)
@@ -387,13 +399,15 @@ static void quiet_tests(void)
     check(es_is(1, 8, 192000) && param("quiet") == 2 && param("es_connects") == starts + 1,
           "quiet lease: the ES renderer's connect goes through");
     es_device = device;
-    check(bypass() == 1 && connected.calls == calls + 1 && connected.device == device,
-          "quiet lease: LG's connect with the ES renderer goes through");
     EARC_PORT = device;
-    calls = connected.calls;
+    check(bypass() == 1 && connected.calls == calls && param("skips") == skips + 3 && EARC_PORT == device,
+          "quiet lease: LG's connect with the ES renderer is left out too");
+    stops = disconnected.calls;
     sys_close(holder);
     flush_delayed_fput();
-    check(param("quiet") == 0 && param("lease") == 0 && connected.calls == calls, "quiet lease end: eARC connected, left alone");
+    check(param("quiet") == 0 && param("lease") == 0 && disconnected.calls == stops + 1 && disconnected.device == device
+          && connected.calls == calls + 1 && EARC_PORT == source,
+          "quiet lease end, no player, no word held: the lease's connect is stopped, then LG connects its main audio");
 
     holder = sys_open("/dev/earc_route", 2, 0);
     sys_write(holder, "1q", 2);
@@ -414,6 +428,75 @@ static void quiet_tests(void)
     _gSndOutEarcOnOff = 1;
     sys_close(holder);
     flush_delayed_fput();
+    EARC_PORT = MAIN_DEVICE = 0;
+    set_param("es_ch", "0"); set_param("es_rate", "0"); set_param("es_out", "0");
+}
+
+/* The user switches tracks (#86): LG's word for the next track reaches its handler while the last
+ * track's ES renderer is still open and its player's decoder still there. */
+static void switch_tests(void)
+{
+    long holder;
+    u32 skips = param("skips"), starts = param("es_connects"), stock = param("es_stock"), calls, stops;
+    void *source = output_table;
+    _gMainAudioIndex = 0;
+    MAIN_DEVICE = source;
+    EARC_PORT = es_device = device;
+    DECODER_INPUT = 10;
+    set_param("es_ch", "8"); set_param("es_rate", "192000"); set_param("es_out", "1");
+    calls = connected.calls;
+    check(bypass() == 0 && word(1, 0) == 2 && connected.calls == calls, "a player's track: LG's own connect does nothing");
+
+    holder = sys_open("/dev/earc_route", 2, 0);
+    sys_write(holder, "1q", 2);
+    check(param("quiet") == 1 && !EARC_PORT, "AC-3 to DTS-HD: eARC stopped at the lease");
+    check(word(5, 0) == 10 && connected.calls == calls && !EARC_PORT && param("skips") == skips + 1,
+          "AC-3 to DTS-HD: the word at arm does not connect the AC-3 track's renderer");
+    check(bypass() == 1 && connected.calls == calls && param("quiet") == 1 && param("es_connects") == starts,
+          "AC-3 to DTS-HD: eARC still stopped after LG's other calls");
+    check(es_is(1, 8, 192000) && param("quiet") == 2 && param("es_connects") == starts + 1,
+          "AC-3 to DTS-HD: the player's own connect is the one start");
+
+    EARC_PORT = device;
+    stops = disconnected.calls;
+    check(word(2, 0) == 4 && connected.calls == calls && EARC_PORT == device && disconnected.calls == stops,
+          "DTS-HD to AC-3: LG's word does not start eARC again in the lease's shape");
+    sys_close(holder);
+    flush_delayed_fput();
+    check(param("lease") == 0 && param("quiet") == 0 && disconnected.calls == stops + 1 && disconnected.device == device
+          && !EARC_PORT && connected.calls == calls, "DTS-HD to AC-3: the lease's end stops eARC and connects nothing");
+    check(es_is(0, 2, 48000) && param("es_connects") == starts + 1 && param("es_stock") == stock + 1,
+          "DTS-HD to AC-3: the player's own connect has LG's settings and is counted");
+
+    /* The lease can also end after LG's decoder closed: a main audio start here would come right
+     * before the next track's. */
+    holder = sys_open("/dev/earc_route", 2, 0);
+    sys_write(holder, "1q", 2);
+    es_is(1, 8, 192000);
+    EARC_PORT = device;
+    word(2, 0);
+    decoder_closed = 1;
+    stops = disconnected.calls;
+    sys_close(holder);
+    flush_delayed_fput();
+    check(disconnected.calls == stops + 1 && !EARC_PORT && connected.calls == calls && param("quiet") == 0,
+          "DTS-HD to AC-3, decoder closed first: eARC stopped, nothing connected");
+    decoder_closed = 0;
+
+    /* The player closes with LG's PCM word held: LG's handler connects its main audio, which stays. */
+    holder = sys_open("/dev/earc_route", 2, 0);
+    sys_write(holder, "1q", 2);
+    es_is(1, 8, 192000);
+    EARC_PORT = device;
+    check(param("quiet") == 2 && word(5, 0) == 10 && word(1, 0) == 10 && EARC_PORT == device, "player closes: PCM word held");
+    DECODER_INPUT = 0;
+    es_device = 0;
+    stops = disconnected.calls;
+    sys_close(holder);
+    flush_delayed_fput();
+    check(disconnected.calls == stops + 1 && disconnected.device == device && connected.calls == calls + 1
+          && EARC_PORT == source && param("quiet") == 0, "player closes: eARC stopped once, then LG's main audio connected");
+
     EARC_PORT = MAIN_DEVICE = 0;
     set_param("es_ch", "0"); set_param("es_rate", "0"); set_param("es_out", "0");
 }
@@ -551,7 +634,7 @@ static void hbr_on_tests(long holder)
               "HBR: the leased renderer is connected to eARC as MAT");
         printk("\0016LEGACY_AUDIO: HBR connect: lease=%u lookup=%u connected=%u hits+%u overrides+%u\n", lease,
                lookup.index, connected.index, param("hits") - hits, param("overrides") - overrides);
-        check(param("hits") - hits == 2 && param("overrides") - overrides == 2, "HBR: connect counted");
+        check(param("hits") - hits == CONNECT_HITS && param("overrides") - overrides == 2, "HBR: connect counted");
         hits = param("hits"); overrides = param("overrides");
         check(es_is(1, 8, 192000), "HBR: ES, 8 channels, 192 kHz");
         check(param("hits") - hits == 2 && param("overrides") - overrides == 2, "HBR: ES settings counted");
@@ -628,6 +711,7 @@ static void policy_tests(void)
 #ifdef EARC_CX
     hold_tests();
     quiet_tests();
+    switch_tests();
 #endif
     check(sys_delete_module("earc_route", 0) == -16, "rmmod refused: module is permanent (no exit)");
     check(sys_init_module(real_module, real_module_end - real_module, "") == -17, "second load refused");

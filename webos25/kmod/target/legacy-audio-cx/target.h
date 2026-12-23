@@ -53,9 +53,11 @@ static const struct earc_hook earc_hooks[] = {
     {EF__AUDIO_ConnectOutput_FindOutCtrlModule, 0x27c, 0x2a1903fb, WHEN_HBR(), ES_RATE(25)},
     /* eARC port, at `ldp w6, w7, [sp, #0x54]`: es-out (sp + 0x54), mode, channels (sp + 0x5c). */
     {EF__AUDIO_ConnectOutput_FindOutModule, 0xb8, 0x294a9fe6, WHEN_HBR(), ES_FORCE(0x54)},
-    /* The same branch without an ES renderer (x24 is 0 at +0x3a8): at `mov x0, x24`, before it
-     * connects the main audio, to the instruction after that call. */
-    {EF_sndout_connect_output, 0x3c0, 0xaa1803e0, WHEN_QUIET(), SKIP(0x3c8)},
+    /* The same branch at `ldr w2, [sp, #0xa0]`, with the encoded type and the gain set and nothing
+     * connected yet, to the instruction after its connects (an ES renderer's or the main audio's).
+     * Without the hook at +0xa0 LG's function connects nothing for a player's track either: its
+     * decoder input is 10 (+0xb8), and liblxa connects the ES renderer itself. */
+    {EF_sndout_connect_output, 0x3a4, 0xb940a3e2, WHEN_QUIET(), SKIP(0x3cc)},
 };
 
 static volatile u8 *earc_on;

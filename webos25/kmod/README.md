@@ -640,16 +640,25 @@ ignores as unchanged, and keeps the last one (`word_holds` counts them); any oth
 except `2,5,0,0,0` passes and replaces the kept one. When the lease's file is closed, the
 module calls LG's handler with the kept word, so what plays next gets the word LG asked for.
 
-A receiver changes mode each time eARC stops and starts. Before the player's ES renderer exists,
-LG connects its main audio to eARC as MAT about twice, then the player connects the ES renderer.
-A holder that writes `1q` or `2q` to `/dev/earc_route` with HBR set gets one start instead:
+A receiver changes mode each time eARC stops and starts. For a player's track (decoder input 10)
+LG's `sndout_connect_output` connects nothing, and liblxa connects the ES renderer itself. The hook
+at `sndout_connect_output+0xa0` skips that check. So under a plain lease each LG call of it (a new
+output word, main audio, sound output) starts eARC again, with the main audio or with whichever ES
+renderer is open, the last track's included. A holder that writes `1q` or `2q` to
+`/dev/earc_route` with HBR set gets one start instead:
 
 - The module stops eARC with LG's `AUDIO_DisconnectOutputIndex`. LG's "Sndout Disconnect" control
   does the same, but it also tells liblxa not to connect the ES renderer.
-- The hook at `sndout_connect_output+0x3c0` leaves out LG's connects without an ES renderer while
-  the lease is held (`skips` counts them). LG's encoded type and gain are still set.
-- The ES renderer's own connect starts eARC (`es_connects`). `quiet` is 1 until then and 2 after.
-- If nothing is connected to eARC when the lease ends, the module has LG connect it again.
+- The hook at `sndout_connect_output+0x3a4` leaves out every connect that function makes while the
+  lease is held (`skips` counts them). LG's encoded type and gain are still set.
+- The player's own connect of its ES renderer starts eARC (`es_connects`). `quiet` is 1 until then
+  and 2 after.
+- When the lease ends, the module stops what the lease connected, so the next track's ES renderer
+  starts eARC from a full stop. If eARC is still empty after LG got its kept word, the module calls
+  `sndout_connect_output`. That connects LG's main audio again, but nothing for a player's track or
+  after its decoder closed, so there is no extra start before the next track's.
+- `es_stock` counts the ES renderers connected while nobody holds the lease, such as an AC-3
+  track's.
 
 `dtsddp` asks for this when the `quiet` parameter exists, and waits half a second after the stop.
 `init_4.4.sh` then restarts eARC only for a play that leaves `quiet` at 1.
@@ -665,11 +674,23 @@ DTS-HD, but the Denon switched modes several times first. With the single start 
 2.111.0) the Denon switches once and shows DTS-HD, for a 48 kHz and a 96 kHz file, and another
 app's sound works afterwards.
 
-Open problem on that CX: after a switch from a DTS-HD track to an AC-3 track, the AC-3 sound can be
-missing. LG connects the AC-3 track while `dtsddp` still holds the lease, so it is forced to 8
-channels at 192 kHz. `dtsddp` therefore gives the lease back as soon as LG writes the next track's
-output word. No TV has run that change yet. The Denon can also stay on Dolby Surround after a track
-switch while the sound is normal.
+Open problem on that CX: track switches (#86). From AC-3 to DTS-HD the Denon can stay on Dolby
+Surround while the sound is normal. From DTS-HD to AC-3 the AC-3 sound can be missing. Since app
+2.112.1 `dtsddp` gives the lease back as soon as LG writes the next track's output word. With it
+the AC-3 track had sound in one report and none in another.
+
+The reports show an extra eARC start at each switch, because the module left out only the connects
+without an ES renderer:
+
+- AC-3 to DTS-HD: `dtsddp`'s word at the start connected the AC-3 track's old ES renderer, then the
+  player connected the new one. A DTS-HD track that starts from nothing had one start, and the
+  Denon showed DTS-HD.
+- DTS-HD to AC-3: LG's word for the AC-3 track started eARC again with the DTS-HD track's renderer,
+  at 8 channels and 192 kHz, just before the AC-3 renderer connected.
+
+This build leaves both out. No TV has run it yet. That the second one is what silences AC-3 is a
+guess. If AC-3 is silent again, compare `es_stock` in the report with the last line of
+`earc-route.log`: the same number means that the player never connected the AC-3 renderer.
 
 ## Building and testing
 
