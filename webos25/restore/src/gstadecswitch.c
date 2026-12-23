@@ -787,14 +787,17 @@ gst_adecswitch_teardown_decoder (GstElement * element, gpointer user_data)
   gst_element_set_state (decoder, GST_STATE_NULL);
   gst_bin_remove (GST_BIN_CAST (self), decoder);
 
+  g_mutex_lock (&self->lock);
   if (was_hw) {
-    g_mutex_lock (&self->lock);
     self->hw_teardown_done_at = g_get_monotonic_time ();
     self->hw_teardown_pending--;
-    g_cond_broadcast (&self->cond);
-    g_mutex_unlock (&self->lock);
-    gst_adecswitch_rank_release (self);
+  } else {
+    self->sw_teardown_pending--;
   }
+  g_cond_broadcast (&self->cond);
+  g_mutex_unlock (&self->lock);
+  if (was_hw)
+    gst_adecswitch_rank_release (self);
 
   GST_DEBUG_OBJECT (self, "teardown of %s done", GST_OBJECT_NAME (decoder));
 }
@@ -882,6 +885,23 @@ gst_adecswitch_wait_hw_teardown (GstAdecSwitch * self, gint64 grace_us,
 
   GST_DEBUG_OBJECT (self, "held for %" G_GINT64_FORMAT " us",
       g_get_monotonic_time () - started);
+}
+
+/* Block until our own old decoders are at NULL, 2 s at most. */
+static void
+gst_adecswitch_wait_sw_teardown (GstAdecSwitch * self)
+{
+  gint64 cap = g_get_monotonic_time () + 2 * G_TIME_SPAN_SECOND;
+
+  g_mutex_lock (&self->lock);
+  while (self->sw_teardown_pending > 0) {
+    if (!g_cond_wait_until (&self->cond, &self->lock, cap)) {
+      GST_WARNING_OBJECT (self, "%u old decoders still not at NULL, closing anyway",
+          self->sw_teardown_pending);
+      break;
+    }
+  }
+  g_mutex_unlock (&self->lock);
 }
 
 /* Upstream events on the src ghost pad. A SEEK is what produces the FLUSH-START
@@ -1055,6 +1075,9 @@ have_decoder:
 
   if (old_decoder != NULL) {
     if (!gst_adecswitch_is_decproxy (old_decoder)) {
+      g_mutex_lock (&self->lock);
+      self->sw_teardown_pending++;
+      g_mutex_unlock (&self->lock);
       gst_element_call_async (GST_ELEMENT_CAST (self),
           gst_adecswitch_teardown_decoder, gst_object_ref (old_decoder),
           (GDestroyNotify) gst_object_unref);
@@ -1136,13 +1159,10 @@ static GstStateChangeReturn
 gst_adecswitch_change_state (GstElement * element, GstStateChange transition)
 {
   GstAdecSwitch *self = GST_ADECSWITCH (element);
+  GstStateChangeReturn ret;
 
   /* Leaving PAUSED is the one moment a decproxy can safely be taken to NULL:
-   * playback is over, so nothing is going to flush. Let any software teardown
-   * finish first — gst_element_call_async() holds a ref on us
-   * (gstelement.c:3871-3875), GstBin only drops children in gst_bin_dispose,
-   * and the old decoder is locked-state so gst_bin_element_set_state() skips
-   * it (gstbin.c:2489-2501). */
+   * playback is over, so nothing is going to flush. */
   if (transition == GST_STATE_CHANGE_PAUSED_TO_READY) {
     g_atomic_int_inc (&self->label_serial);
     gst_adecswitch_multich_set (self, NULL, 0, 0);
@@ -1159,8 +1179,17 @@ gst_adecswitch_change_state (GstElement * element, GstStateChange transition)
     }
   }
 
-  return GST_ELEMENT_CLASS (gst_adecswitch_parent_class)->change_state (element,
+  ret = GST_ELEMENT_CLASS (gst_adecswitch_parent_class)->change_state (element,
       transition);
+
+  /* A software decoder we switched away from goes to NULL on another thread and
+   * posts that to the bins above us, and a bus holds no ref on its bin while it
+   * calls it (bin_bus_handler, gstbin.c). So the player must not be freed before
+   * that is done. After the chain-up: with the pads down, no track switch can start
+   * another one. */
+  if (transition == GST_STATE_CHANGE_PAUSED_TO_READY)
+    gst_adecswitch_wait_sw_teardown (self);
+  return ret;
 }
 
 static void

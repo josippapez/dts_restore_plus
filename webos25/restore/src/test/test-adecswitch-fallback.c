@@ -49,7 +49,26 @@ fake_dlsym (void *library, const char *name)
   return (void *) fake_set_tunnel_mode;
 }
 static int fake_dlclose (void *library) { return library != &realtek; }
+/* A pool thread that starts late, as on a busy TV. */
+static guint pool_delay_ms;
+typedef struct { GstElementCallAsyncFunc func; gpointer data; GDestroyNotify destroy; } LateCall;
+static void
+late_call (GstElement *element, gpointer data)
+{
+  LateCall *call = data;
+  g_usleep (pool_delay_ms * G_TIME_SPAN_MILLISECOND);
+  call->func (element, call->data);
+  call->destroy (call->data);
+}
+static void
+fake_call_async (GstElement *element, GstElementCallAsyncFunc func, gpointer data, GDestroyNotify destroy)
+{
+  LateCall *call = g_new (LateCall, 1);
+  *call = (LateCall) { func, data, destroy };
+  gst_element_call_async (element, late_call, call, g_free);
+}
 #define LUNA_SEND luna_path
+#define gst_element_call_async fake_call_async
 #define dlopen fake_dlopen
 #define dlsym fake_dlsym
 #define dlclose fake_dlclose
@@ -532,6 +551,42 @@ dolby_start (gboolean on_realtek)
   realtek = FALSE;
 }
 
+/* A film closed right after a switch from TrueHD to AC-3. The old decoder goes to
+ * NULL on another thread and posts that to the player's bins, which its bus does not
+ * hold a reference on: this crashed about 1 test run in 240. A seek must not wait. */
+static void
+close_after_switch (void)
+{
+  GstElement *pipeline = gst_pipeline_new (NULL), *old;
+  GstAdecSwitch *self = GST_ADECSWITCH (gst_element_factory_make ("adecswitch", NULL));
+  GstCaps *ac3 = gst_caps_from_string ("audio/x-ac3"), *hd = gst_caps_from_string ("audio/x-true-hd");
+
+  gst_bin_add (GST_BIN (pipeline), GST_ELEMENT (self));
+  g_assert_cmpint (gst_element_set_state (pipeline, GST_STATE_PLAYING), !=, GST_STATE_CHANGE_FAILURE);
+  g_assert_cmpint (gst_adecswitch_plug (self, "avdec_truehd", hd), ==, GST_PAD_PROBE_OK);
+  old = gst_object_ref (self->decoder);
+  pool_delay_ms = 300;
+  g_assert_cmpint (gst_adecswitch_plug (self, "decproxy", ac3), ==, GST_PAD_PROBE_OK);
+
+  GstPadProbeInfo probe = { 0 };
+  probe.type = GST_PAD_PROBE_TYPE_EVENT_UPSTREAM;
+  probe.data = gst_event_new_seek (1, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH,
+      GST_SEEK_TYPE_SET, 0, GST_SEEK_TYPE_NONE, 0);
+  g_assert_cmpint (gst_adecswitch_src_event_probe (self->srcpad, &probe, self), ==, GST_PAD_PROBE_OK);
+  gst_event_unref (GST_PAD_PROBE_INFO_EVENT (&probe));
+  g_assert_cmpint (GST_STATE (old), !=, GST_STATE_NULL);
+
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  g_assert_cmpint (GST_STATE (old), ==, GST_STATE_NULL);
+  g_assert_null (GST_OBJECT_PARENT (old));
+  pool_delay_ms = 0;
+  gst_object_unref (old);
+  gst_object_unref (pipeline);
+  gst_caps_unref (ac3);
+  gst_caps_unref (hd);
+  g_print ("Closing right after a switch waits for the old decoder, a seek does not\n");
+}
+
 int
 main (int argc, char **argv)
 {
@@ -630,5 +685,6 @@ main (int argc, char **argv)
   dolby_start (FALSE);
   dolby_start (TRUE);
   g_print ("Film starting on AC-3: parked on LG's chips, taken down and unmuted on Realtek\n");
+  close_after_switch ();
   return 0;
 }

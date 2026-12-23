@@ -47,6 +47,7 @@ struct _GstAdecSwitch
   GCond cond;
   guint hw_teardown_pending;    /* decproxy teardowns not yet at NULL */
   gint64 hw_teardown_done_at;   /* g_get_monotonic_time() of the last one */
+  guint sw_teardown_pending;    /* our own decoders not yet at NULL; seeks ignore these */
 
   /* The most recent `acquired-resource` event seen travelling upstream through
    * the src ghost pad, kept so it can be replayed into an inner decproxy
