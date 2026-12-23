@@ -24,7 +24,7 @@ it does **not** rebuild from source. Three obligations follow:
      makes on webOS 26 is confirmed on one tester's C2: re-verify it there, not on the C5; its C1/G1 build in
      `fel-114-out/` adds `compat-fel-114.h` and no TV has run it, see RELEASING.md)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`, and the
-     files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mp4-truehd.py`,
+     files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mkv-gaps.py` (also in `p7-114-out/`), `patch-mp4-truehd.py`,
      `patch-p7-rpu-state.py`, `src/tsdemux-p7.h` and `src/qtdemux-truehd-index.h`
    - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
    - the kernel module: `webos25/kmod/core/`, `platform/`, `target/`, `earc_route_brk.c`,

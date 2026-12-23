@@ -514,3 +514,18 @@ On a C5 (33.31.68), bound over LG's file, in the TV's web player:
   - Two ordinary M2TS files (H.264 with DTS, H.264 with TrueHD and AC-3) through
     gst-launch: video and sound byte-identical to the previous file's output, and
     the sound to ffmpeg's.
+
+Silent MKV tracks (libgstmatroska.so, 2026-12-24)
+-------------------------------------------------
+patch-mkv-gaps.py: a track that stays silent gets at most two GAP events a second.
+LG's code sends one for nearly every block of the other tracks.
+Only libgstmatroska.so changed: the other four rebuilt byte-identical.
+
+  sha256   : 43744282b9fadf128688dcbcb6785e88d58261dcb4ce864f5bbdb00d01b15cd3
+  size     : 404677 bytes
+
+On a C5 (33.31.68), with 60 s of H.264, silent TrueHD and 40 subtitle tracks:
+  - filesrc ! matroskademux ! fakesink: 2299960 GAP events and 40.6 s of CPU before,
+    4600 and 0.8 s with this file. The same 73520 buffers came out.
+  - LG's web player, bound over LG's file: 3 s played after 14 s and 308 % CPU before,
+    13 s played and 21 % with this file. A skip to 0:40 works in both.

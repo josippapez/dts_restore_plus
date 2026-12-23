@@ -107,6 +107,9 @@ grep -n 'map_type != 1685480259 && map_type != 1685485123' "$MKVDEMUX" \
   || { echo "PATCH FAILED: extradata not gated on dvcC/dvvC in $MKVDEMUX"; exit 1; }
 echo "=== DV7 matroska patch OK ==="
 
+# Fewer GAP events for silent tracks, the same change as in build-demux.sh.
+python3 "$HERE/patch-mkv-gaps.py" "$MKVDEMUX"
+
 # ---------------------------------------------------------------------------
 # LG meson bug (build-system only -- NOT a source patch): gst/isomp4_1_8
 # requires LG's out-of-tree gstreamer-subtitle-1.0 library which is not built
