@@ -40,6 +40,8 @@ P7_MKV_SO=$SCRIPT_DIR/webos25/restore/p7-114-out/libgstmatroska.so
 P7_DOVI_SO=$SCRIPT_DIR/webos25/restore/p7-114-out/libgstdovip7.so
 # Full Dolby Vision (FEL) for Profile 7, with --fel. Experimental. init_dts.sh checks the TV.
 FEL_SO=$SCRIPT_DIR/webos25/restore/fel-114-out/libgstdovifel.so
+# Faster decryption of https:// films, with --https. Experimental. init_dts.sh checks the TV.
+HTTPS_OUT=$SCRIPT_DIR/webos25/restore/https-out
 PT_FLAG=/var/lib/webosbrew/dtsc1/passthrough
 
 # --- Options ---
@@ -47,13 +49,15 @@ ASSUME_YES=0
 PASSTHROUGH=0
 TRUEHD=0
 FEL=0
+HTTPS=0
 for arg in "$@"; do
   case "$arg" in
     -y|--yes) ASSUME_YES=1 ;;
     --passthrough) PASSTHROUGH=1 ;;
     --truehd) TRUEHD=1 ;;
     --fel) FEL=1 ;;
-    -h|--help) echo "Usage: install.sh [-y|--yes] [--passthrough] [--truehd] [--fel]"; exit 0 ;;
+    --https) HTTPS=1 ;;
+    -h|--help) echo "Usage: install.sh [-y|--yes] [--passthrough] [--truehd] [--fel] [--https]"; exit 0 ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -149,7 +153,7 @@ cp -f "$GST_SRC"/*.so "$PAYLOAD_DIR/gst/" || { echo "Could not copy libraries - 
 cp -f "$SCRIPT_DIR/init_dts.sh" "$PAYLOAD_DIR/init_dts.sh" || { echo "Could not copy init_dts.sh - Aborting"; exit 1; }
 chmod 755 "$PAYLOAD_DIR/init_dts.sh"
 
-rm -rf "$PAYLOAD_DIR/gst116" "$PAYLOAD_DIR/truehd116" "$PAYLOAD_DIR/dovip7" "$PAYLOAD_DIR/fel"
+rm -rf "$PAYLOAD_DIR/gst116" "$PAYLOAD_DIR/truehd116" "$PAYLOAD_DIR/dovip7" "$PAYLOAD_DIR/fel" "$PAYLOAD_DIR/https"
 GST116=0
 case "$GST_VERSION" in
   1.16.*)
@@ -171,6 +175,10 @@ case "$GST_VERSION" in
     if [ "$FEL" -eq 1 ]; then
       { [ -f "$FEL_SO" ] && mkdir -p "$PAYLOAD_DIR/fel" && cp -f "$FEL_SO" "$PAYLOAD_DIR/fel/"; } || {
         rm -rf "$PAYLOAD_DIR/fel"; echo "WARNING: $FEL_SO is missing - no Full Dolby Vision"; }
+    fi
+    if [ "$HTTPS" -eq 1 ]; then
+      { mkdir -p "$PAYLOAD_DIR/https" && cp -f "$HTTPS_OUT/libnettle-fast.so" "$HTTPS_OUT/libgstsoup.so" "$PAYLOAD_DIR/https/"; } || {
+        rm -rf "$PAYLOAD_DIR/https"; echo "WARNING: $HTTPS_OUT is not complete - HTTPS films play as before"; }
     fi
     ;;
   1.14.*)
@@ -195,6 +203,7 @@ case "$GST_VERSION" in
   *) [ "$TRUEHD" -eq 1 ] && echo "WARNING: --truehd needs webOS 5 or 6 (GStreamer 1.14 or 1.16) - ignored" ;;
 esac
 case "$FEL:$GST_VERSION" in 0:*|1:1.16.*) ;; *) echo "WARNING: --fel needs webOS 6 (GStreamer 1.16) - ignored" ;; esac
+case "$HTTPS:$GST_VERSION" in 0:*|1:1.16.*) ;; *) echo "WARNING: --https needs webOS 6 (GStreamer 1.16) - ignored" ;; esac
 if [ "$PASSTHROUGH" -eq 1 ] && [ "$GST116" -eq 1 ]; then
   mkdir -p "$(dirname "$PT_FLAG")" && : > "$PT_FLAG"
 else
@@ -240,6 +249,10 @@ fi
 if [ -d "$PAYLOAD_DIR/fel" ]; then
   if [ -f /run/dts25/fel ]; then echo "  Full Dolby Vision: on (experimental)"
   else echo "  Full Dolby Vision: not used. $(grep 'FEL off' /tmp/dts_restore.log | tail -n 1)"; fi
+fi
+if [ -d "$PAYLOAD_DIR/https" ]; then
+  if [ -f /run/dts25/https-on ]; then echo "  Faster HTTPS films: on (experimental)"
+  else echo "  Faster HTTPS films: not used. $(grep 'HTTPS off' /tmp/dts_restore.log | tail -n 1)"; fi
 fi
 if [ "$NEED_REBOOT" -eq 1 ]; then
   echo

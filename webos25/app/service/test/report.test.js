@@ -289,7 +289,7 @@ test("the full report says for a C1 whether Full Dolby Vision is on, and why not
     assert.ok(from !== -1 && md5s !== -1);
     var script = [src.slice(src.indexOf("hash_of() {"), src.indexOf('echo "=== dts_restore_plus TV report')),
       src.slice(md5s, src.indexOf("\ndone\n", md5s) + 6), src.slice(from, src.indexOf("\nfi\n", from) + 4)].join("\n")
-      .replace(/(^|[\s"(])\/(proc\/lx|run|sys|lib|var|tmp\/dts)/g, function (m, before, dir) { return before + r + "/" + dir; });
+      .replace(/(^|[\s"(])\/(proc\/lx|proc\/\$p|run|sys|lib|var|tmp\/dts)/g, function (m, before, dir) { return before + r + "/" + dir; });
     h.exe(path.join(r, "bin/sha256sum"), 'echo "25564df1  $1"');
     h.exe(path.join(r, "bin/md5sum"), 'echo "0a1b  $1"');
     var run = function (mm) {
@@ -298,17 +298,26 @@ test("the full report says for a C1 whether Full Dolby Vision is on, and why not
       return res.stdout;
     };
     assert.strictEqual(run("1.14"), "", "a CX");
-    assert.match(run("1.16"), /^optin_c1_dv-fel=off\np7_live=no\nfel_buffers=absent\nvdec_lite_model=unreadable\nvdec_bin_sha256=25564df1$/m);
+    assert.match(run("1.16"), /^optin_c1_dv-fel=off\np7_live=no\nfel_buffers=absent\nvdec_lite_model=unreadable\nvdec_bin_sha256=25564df1\nnettle_sha256=25564df1\noptin_c1_https=off\nhttps_live=no\nHTTPS log:\n/m);
     h.write(path.join(r, "installed/dtsc1/dv-fel"), "");
     h.write(path.join(r, "installed/cx/fel/libgstdovifel.so"), "fel");
     h.write(path.join(r, "run/dts25/p7-dv"), "");
     h.write(path.join(r, "run/dts25/fel"), "4\n");
     h.write(path.join(r, "sys/module/fwload_vdec/parameters/vdec_lite_model"), "N\n");
-    h.write(path.join(r, "tmp/dtsenabler.log"), "[dts_restore] other\n[dts_restore] FEL off: unrecognized vdec.bin (00)\n");
+    h.write(path.join(r, "tmp/dtsenabler.log"), "[dts_restore] other\n[dts_restore] FEL off: unrecognized vdec.bin (00)\n[dts_restore] HTTPS on: x\n");
+    // Two players: the first has our libnettle loaded, the second no libnettle at all.
+    h.write(path.join(r, "installed/dtsc1/https"), "");
+    h.write(path.join(r, "installed/cx/https/libgstsoup.so"), "soup");
+    h.write(path.join(r, "run/dts25/https-on"), "");
+    h.write(path.join(r, "run/dts25/https.log"), "7 fast libnettle loaded\n");
+    h.exe(path.join(r, "bin/pidof"), "echo 7 8");
+    h.write(path.join(r, "proc/7/maps"), "a0-b0 r-xp 0 00:0f 1 /usr/lib/libgnutls.so.28\nb0-c0 r-xp 0 00:0f 2 /run/dts25/https/libnettle.so.4\nc0-d0 rw-p 0 00:0f 2 /run/dts25/https/libnettle.so.4\n");
+    h.write(path.join(r, "proc/8/maps"), "a0-b0 r-xp 0 00:0f 1 /usr/lib/libc.so.6\n");
     h.write(path.join(r, "proc/lxvdec/last_created/status"), "3840x2160p23.97\n");
     var out = run("1.16");
-    assert.match(out, /^fel\/libgstdovifel\.so\.md5=0a1b\noptin_c1_dv-fel=on\np7_live=yes\nfel_buffers=4\nvdec_lite_model=N$/m);
-    assert.match(out, /^FEL and Profile 7 at boot:\n\[dts_restore\] FEL off: unrecognized vdec\.bin \(00\)\n/m);
+    assert.match(out, /^fel\/libgstdovifel\.so\.md5=0a1b\nhttps\/libgstsoup\.so\.md5=0a1b\noptin_c1_dv-fel=on\np7_live=yes\nfel_buffers=4\nvdec_lite_model=N$/m);
+    assert.match(out, /^optin_c1_https=on\nhttps_live=yes\nHTTPS log:\n7 fast libnettle loaded\nplayer 7: \/run\/dts25\/https\/libnettle\.so\.4 \nplayer 8: $/m);
+    assert.match(out, /^FEL, Profile 7 and HTTPS at boot:\n\[dts_restore\] FEL off: unrecognized vdec\.bin \(00\)\n\[dts_restore\] HTTPS on: x\n/m);
     assert.match(out, /^3840x2160p23\.97$/m);
     assert.doesNotMatch(out, /other/);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }

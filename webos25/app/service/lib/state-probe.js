@@ -34,6 +34,8 @@ var CX_HOOK = require("./cx-constants").CX_HOOK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
 var c1DvFelProbe = require("./cx-shell").c1DvFelProbe;
 var c1FelPrereq = require("./cx-shell").c1FelPrereq;
+var c1HttpsProbe = require("./cx-shell").c1HttpsProbe;
+var c1HttpsPrereq = require("./cx-shell").c1HttpsPrereq;
 var c1TrueHdProbe = require("./cx-shell").c1TrueHdProbe;
 var cxTrueHdPrereq = require("./cx-shell").cxTrueHdPrereq;
 var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
@@ -151,6 +153,9 @@ function cxStatusProbe() {
     c1DvFelProbe(),
     c1FelPrereq(),
     'echo "FEL_NO=$FEL_NO"',
+    c1HttpsProbe(),
+    c1HttpsPrereq(),
+    'echo "HTTPS_NO=$HTTPS_NO"',
     'echo "HD44_KERNEL=$(uname -r)"',
     'echo "HD44_ENABLED=$([ -f "' + HD44_DIR + '/enabled" ] && echo 1 || echo 0)"',
     'echo "HD44_KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',

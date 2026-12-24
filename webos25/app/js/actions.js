@@ -220,6 +220,14 @@ function doDvFel(on) {
   }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
 }
 
+function doHttpsFast(on) {
+  toast(on ? "Turning on…" : "Turning off…", "busy");
+  callService("setHttpsFast", { enabled: on }).then(function (res) {
+    toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
+    return refreshStatus();
+  }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+}
+
 function doDtsx(on) {
   toast(on ? "Turning on…" : "Turning off…", "busy");
   callService("setDtsx", { enabled: on }).then(function (res) {

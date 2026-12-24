@@ -5,7 +5,8 @@ var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var {ROOT, service, loadService, sh, write, ok, initFn, APP_DIR, INSTALLED} = require("./helpers");
+var {ROOT, service, sh, write, ok, initFn, INSTALLED} = require("./helpers");
+var {C1, FEL_SO, call, c1Tv, c1App} = require("./c1-tv");
 
 var boot = service.w25InitScriptBody();
 var publish = /^w25_bind_registry\(\) \{\n[\s\S]+$/m.exec(boot)[0];
@@ -220,14 +221,6 @@ test("the switch's refresh retires an idle player, never a playing one", functio
 });
 
 var w25 = "webos25-armel-gst124";
-function call(profile, stdout, method, payload) {
-  var m = loadService({
-    detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
-    rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
-    logActionResult: function () {}
-  });
-  return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
-}
 
 test("setDvFel reports what the TV did, and only on webOS 25 and the C1", async function () {
   async function set(stdout, enabled) { return call(w25, stdout, "setDvFel", {enabled: enabled !== false}); }
@@ -260,73 +253,7 @@ test("status offers FEL only with every prerequisite", async function () {
   assert.ok(service.DETECT_PROBE.includes("/payload/webos25-demux/libgstdovifel.so"));
 });
 
-/* webOS 6 (C1/G1): the same switch with a build of its own. Both C1 boot scripts, init_4.4.sh,
- * the app's steps and install.sh run against a temporary root with a small GStreamer: a scan
- * lists the plugins of its path, and a factory is there when its plugin is listed. */
-var VDEC = "25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b"; // 03.53.45
-var RPU = "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2";
-var C1 = "webos6-armel-gst116";
-var FEL_SO = "fel/libgstdovifel.so";
-var C1_PATHS = /\/var\/lib\/webosbrew|\/run\/dts(c1|25)\b|\/usr\/lib\/|\/lib\/firmware|\/proc\/|\/sys\/|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\/|\/media\/developer|\/mnt\/lg/g;
-
-function c1Tv(t) {
-  var r = fs.realpathSync(fixture(t)), bin = path.join(r, "bin"), reg = path.join(r, "lg/registry.bin");
-  var cx = INSTALLED + "/cx";
-  function move(s) {
-    return s.split(r).join("\0").replace(C1_PATHS, function (p, x, at, all) {
-      return p === "/usr/bin/gst-inspect-1.0" ? "gst-inspect-1.0" : all[at - 1] === "\0" ? p : "\0" + p;
-    }).split("\0").join(r);
-  }
-  function moveB64(s) {
-    return move(s.replace(/(<<'B64EOF'\n)(.*)(\nB64EOF)/g, function (m, a, b64, z) {
-      return a + Buffer.from(move(Buffer.from(b64, "base64").toString()), "utf8").toString("base64") + z;
-    }));
-  }
-  ["tmp", "var/tmp", "usr/lib/gstreamer-1.0", "var/lib/webosbrew/init.d"].forEach(function (d) { fs.mkdirSync(path.join(r, d), {recursive: true}); });
-  write(path.join(r, "etc/gst/gstcool.conf"), "[sw_decoder]\navdec_dca=0\n");
-  write(path.join(r, "proc/mounts"), "");
-  write(reg, "stock");
-  write(path.join(r, "vdec.sha"), VDEC);
-  function stub(name, body) { write(path.join(bin, name), "#!/bin/sh\n" + body + "\n", 0o755); }
-  stub("mount", 's=; t=; for a in "$@"; do s=$t; t=$a; done; case "$t" in *registry.bin) cat "$s" > "$t" ;; */gstreamer-1.0/*) ln -f "$s" "$t" ;; esac; echo "$s $t bind 0 0" >> "' + r + '/proc/mounts"');
-  stub("umount", 'case "$1" in */gstreamer-1.0/*) ;; *) exit 1 ;; esac; rm "$1" && grep -v " $1 " "' + r + '/proc/mounts" > "' + r + '/m"; mv "' + r + '/m" "' + r + '/proc/mounts"');
-  stub("chown", "exit 0");
-  stub("luna-send", "exit 0");
-  stub("pidof", "exit 1");
-  stub("uname", "echo 4.4.84-229.kcl4tv.6");
-  stub("timeout", '[ "$1" = -t ] || exit 127; shift 2; exec "$@"');
-  stub("sha256sum", 'case "$1" in *vdec.bin) echo "$(cat "' + r + '/vdec.sha")  $1" ;; *librpu_m.so) echo "' + RPU + '  $1" ;; esac');
-  // BAD=crash: a scan with the FEL plugin dies. BAD=missing: it goes through without its factory.
-  stub("gst-inspect-1.0", [
-    'if [ "${GST_REGISTRY_UPDATE:-}" = no ] && [ -s "$GST_REGISTRY_1_0" ]; then',
-    '  case "${1:-}" in',
-    '    dovifelparse) [ "${BAD:-}" != missing ] && grep -q "/' + FEL_SO + '" "$GST_REGISTRY_1_0"; exit $? ;;',
-    '    dovip7parse) grep -q "/libgstdovip7.so" "$GST_REGISTRY_1_0"; exit $? ;;',
-    '    dtsdec) grep -q "/libgstdtsdec.so" "$GST_REGISTRY_1_0"; exit $? ;;',
-    '  esac',
-    '  exit 0',
-    'fi',
-    'echo "$GST_PLUGIN_PATH_1_0" >> "' + r + '/scans"',
-    'case "${BAD:-}:$GST_PLUGIN_PATH_1_0" in crash:*/fel*) exit 139 ;; esac',
-    'IFS=:; for d in $GST_PLUGIN_PATH_1_0; do ls "$d"/*.so 2>/dev/null; done > "$GST_REGISTRY_1_0"',
-    'exit 0'].join("\n"));
-  var env = {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: reg, GST_PLUGIN_PATH: ""};
-  var app = APP_DIR + "/payload";
-  return {
-    r: r, env: env, cx: cx, app: app, reg: reg, move: move,
-    path: function (p) { return path.join(r, p); },
-    has: function (p) { return fs.existsSync(path.join(r, p)); },
-    read: function (p) { return fs.existsSync(path.join(r, p)) ? fs.readFileSync(path.join(r, p), "utf8") : ""; },
-    write: function (p, body, mode) { write(path.join(r, p), body, mode); },
-    steps: function (s, over) { return sh(moveB64(s), Object.assign({}, env, over || {})).stdout; },
-    scans: function () {
-      var f = path.join(r, "scans"), s = fs.existsSync(f) ? fs.readFileSync(f, "utf8").trim().split("\n") : [];
-      fs.rmSync(f, {force: true});
-      return s.map(function (l) { return /\/fel(:|$)/.test(l) ? "with" : "without"; });
-    }
-  };
-}
-
+/* webOS 6 (C1/G1): the same switch with a build of its own. */
 [["app", INSTALLED + "/cx", "tmp/dtsenabler.log", function () { return service.cxInitScriptBody(); }],
   ["root", "var/lib/webosbrew/dts_restore", "tmp/dts_restore.log", function () { return fs.readFileSync(path.join(ROOT, "init_dts.sh"), "utf8"); }]
 ].forEach(function (kind) {
@@ -426,15 +353,6 @@ test("init_4.4.sh keeps a live FEL plugin in its own scan, and drops it when tha
   });
 });
 
-/* The app on a C1: Enable, the switch, Turn off and Remove, with the app's payload. */
-function c1App(t) {
-  var tv = c1Tv(t), flag = INSTALLED + "/dtsc1/dv-fel", plugin = tv.cx + "/" + FEL_SO;
-  ["libgstdtsdec.so", "libgstdovip7.so", "libgstmatroska.so", "libgstdovifel.so"].forEach(function (f) { tv.write(tv.app + "/c1/" + f, f); });
-  tv.write(tv.app + "/cx/libgstlibav.so", "libav");
-  tv.fel = function () { return {flag: tv.has(flag), plugin: tv.has(plugin), live: tv.has("run/dts25/fel")}; };
-  tv.status = function () { return call(C1, tv.steps(service.cxStatusProbe()), "status"); };
-  return tv;
-}
 var OFF = {flag: false, plugin: false, live: false}, ON = {flag: true, plugin: true, live: true};
 
 test("the C1 switch: off by default, on from the next video, kept by Enable, and off, Turn off and Remove take it away", async function (t) {

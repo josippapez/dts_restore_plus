@@ -19,6 +19,12 @@ var C1_DOVIP7_RANK = require("./cx-constants").C1_DOVIP7_RANK;
 var C1_DTSDEC_RANK = require("./cx-constants").C1_DTSDEC_RANK;
 var C1_FEL = require("./cx-constants").C1_FEL;
 var C1_FEL_FLAG = require("./cx-constants").C1_FEL_FLAG;
+var C1_HTTPS = require("./cx-constants").C1_HTTPS;
+var C1_HTTPS_FLAG = require("./cx-constants").C1_HTTPS_FLAG;
+var C1_HTTPS_RUN = require("./cx-constants").C1_HTTPS_RUN;
+var C1_HTTPS_LIVE = require("./cx-constants").C1_HTTPS_LIVE;
+var C1_NETTLE = require("./cx-constants").C1_NETTLE;
+var C1_NETTLE_SHA256 = require("./cx-constants").C1_NETTLE_SHA256;
 var C1_GST = require("./cx-constants").C1_GST;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
@@ -144,13 +150,27 @@ function cxInitScriptBody() {
     '  elif [ "${vdec_sha%% *}" != ' + C1_VDEC_SHA256 + ' ]; then FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})"',
     '  else FEL="' + C1_FEL + '"; fi',
     'fi',
+    "# C1/G1 faster HTTPS films, experimental: the app stages both files while its switch is on.",
+    "# They run from /run: a registry that names a deleted plugin leaves every app without http.",
+    "# An older copy is replaced, never written over, as a player may have it loaded.",
+    'HTTPS_RUN=' + C1_HTTPS_RUN,
+    'HTTPS="" HTTPS_WHY=""',
+    'if [ -f "' + C1_HTTPS + '/libgstsoup.so" ]; then',
+    '  nettle_sha=$(sha256sum "' + C1_NETTLE + '" 2>/dev/null)',
+    '  if [ "${nettle_sha%% *}" != ' + C1_NETTLE_SHA256 + ' ]; then HTTPS_WHY="unrecognized libnettle.so.4 (${nettle_sha%% *})"',
+    '  elif mkdir -p "$HTTPS_RUN" && cp -f "' + C1_HTTPS + '/libnettle-fast.so" "$HTTPS_RUN/nettle.new" && chmod 644 "$HTTPS_RUN/nettle.new" &&',
+    '       mv -f "$HTTPS_RUN/nettle.new" "$HTTPS_RUN/libnettle.so.4" && cp -f "' + C1_HTTPS + '/libgstsoup.so" "$HTTPS_RUN/soup.new" &&',
+    '       chmod 644 "$HTTPS_RUN/soup.new" && mv -f "$HTTPS_RUN/soup.new" "$HTTPS_RUN/libgstsoup.so"; then HTTPS=$HTTPS_RUN',
+    '  else HTTPS_WHY="the files could not be copied to $HTTPS_RUN"; fi',
+    'fi',
     "# listed FILE FACTORY: that registry has it. Without the file GStreamer would scan.",
     'listed() { [ -s "$1" ] && GST_REGISTRY_1_0="$1" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 "$2" >/dev/null 2>&1; }',
     "# 1) Override the GStreamer plugins LG nerfed (guarded against double-mount).",
     libLoop,
     "# 2) Refresh the GStreamer registry (regenerated in /tmp, bound over the real path).",
     "#    A registry bound by an install without dtsdec is rebuilt, and so is one that",
-    "#    lists truehddec, dovip7 or dovifel when it is not staged now, or the other way round.",
+    "#    lists truehddec, dovip7, dovifel or our libgstsoup when it is not staged now, or the",
+    "#    other way round.",
     'REG="${GST_REGISTRY_1_0:-$BAKED_GST_REGISTRY}"',
     'REBOUND=""',
     'if [ -n "$REG" ] && [ -f "$REG" ]; then',
@@ -160,8 +180,10 @@ function cxInitScriptBody() {
     '  grep -q "/dovip7/libgstdovip7.so" "$REG" && P7_REG=1',
     '  FEL_REG=""',
     '  grep -q "/fel/libgstdovifel.so" "$REG" && FEL_REG=1',
+    '  HTTPS_REG=""',
+    '  grep -q "$HTTPS_RUN/libgstsoup.so" "$REG" && HTTPS_REG=1',
     '  if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; } &&',
-    '     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ] && [ "$FEL_REG" = "${FEL:+1}" ]; then log "registry already overridden";',
+    '     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ] && [ "$FEL_REG" = "${FEL:+1}" ] && [ "$HTTPS_REG" = "${HTTPS:+1}" ]; then log "registry already overridden";',
     '  else',
     '    log "refreshing GStreamer registry"',
     '    export GST_REGISTRY_1_0=/tmp/gst_1_0_registry.arm.bin',
@@ -176,14 +198,21 @@ function cxInitScriptBody() {
     "    # its own again.",
     '    while our_registry_bind "$REG" && umount "$REG" 2>/dev/null; do :; done',
     '    while :; do',
+    "      # GStreamer keeps the first plugin of a name, so our libgstsoup.so goes before LG's.",
     '      D=""',
-    '      for d in "$GST116" "$THD116" "$DOVIP7" "$FEL"; do [ -n "$d" ] && D="${D:+$D:}$d"; done',
-    '      [ -z "$D" ] || export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"',
+    '      for d in "$HTTPS" "$GST116" "$THD116" "$DOVIP7" "$FEL"; do [ -n "$d" ] && D="${D:+$D:}$d"; done',
+    '      [ -z "$D$HTTPS_WHY" ] || export GST_PLUGIN_PATH_1_0="$D${D:+${P:+:}}$P"',
     "      # LG runs its services with GST_REGISTRY_UPDATE=no, and GStreamer then keeps a registry",
     "      # file it finds: a decoder a switch staged after boot was only picked up at the next",
     "      # restart. Without the file it scans, as at boot.",
     '      rm -f "$GST_REGISTRY_1_0"',
     '      GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /dev/null 2>&1',
+    "      # Every app's http playback needs souphttpsrc.",
+    '      if [ -n "$HTTPS" ] && ! listed "$GST_REGISTRY_1_0" souphttpsrc; then',
+    '        HTTPS="" HTTPS_WHY="the registry failed with it"',
+    '        log "HTTPS removed: $HTTPS_WHY; rescanning without it"',
+    '        continue',
+    '      fi',
     "      # FEL is the most optional part: DTS and Profile 7 never depend on it.",
     '      [ -n "$FEL" ] || break',
     '      listed "$GST_REGISTRY_1_0" dovifelparse && listed "$GST_REGISTRY_1_0" dovip7parse && break',
@@ -263,6 +292,15 @@ function cxInitScriptBody() {
     '  rm -f "$FEL_LIVE"',
     '  [ -z "$FEL" ] || FEL_WHY="it is not in LG\'s registry, or Profile 7 is off"',
     '  [ -z "$FEL_WHY" ] || log "FEL off: $FEL_WHY"',
+    'fi',
+    "#    Our libgstsoup.so notes there, from LG's player, which libnettle it got.",
+    'if [ -n "$HTTPS" ] && listed "$REG" souphttpsrc && grep -q "$HTTPS_RUN/libgstsoup.so" "$REG"; then',
+    '  : >> "$HTTPS_RUN.log"; chmod 666 "$HTTPS_RUN.log" 2>/dev/null; : > "' + C1_HTTPS_LIVE + '"',
+    '  log "HTTPS on: LG\'s player loads the faster libnettle"',
+    'else',
+    '  rm -f "' + C1_HTTPS_LIVE + '"',
+    '  [ -z "$HTTPS" ] || HTTPS_WHY="it is not in LG\'s registry"',
+    '  [ -z "$HTTPS_WHY" ] || log "HTTPS off: $HTTPS_WHY"',
     'fi',
     "#    After the ranks: the next player reads them as it starts.",
     '[ -z "$REBOUND" ] || retire_idle_players',
@@ -447,6 +485,8 @@ function cxEnable(c1, forced) {
     'else rm -rf "' + C1_DOVIP7 + '"; fi',
     // Only with the experimental Full Dolby Vision switch on. The boot script checks the TV.
     'if [ -f "' + C1_FEL_FLAG + '" ]; then ' + c1FelStage() + ' || log "WARN: Full Dolby Vision plugin not staged"; fi',
+    // The same for faster HTTPS films.
+    'if [ -f "' + C1_HTTPS_FLAG + '" ]; then ' + c1HttpsStage() + ' || log "WARN: faster HTTPS not staged"; fi',
   ] : []).concat([
     // Only with the experimental TrueHD switch on. Without it TrueHD is silent, as on a stock TV.
     'if [ -f "' + C1_THD_FLAG + '" ]; then',
@@ -553,7 +593,7 @@ function cxOffLines() {
     lines.push('cx_umount "' + dst + '"');
   });
   lines.push('cx_umount "' + GSTCOOL + '"');
-  lines.push('rm -f "' + GSTCOOL_TMP + '" "' + W25_P7_DV + '" "' + W25_FEL_LIVE + '" 2>/dev/null');
+  lines.push('rm -f "' + GSTCOOL_TMP + '" "' + W25_P7_DV + '" "' + W25_FEL_LIVE + '" "' + C1_HTTPS_LIVE + '" 2>/dev/null');
   // Every registry bind of ours on the baked path: init_4.4.sh's is bound over the boot
   // script's. The top bind is looked at, not /proc/mounts as cx_umount does: on a CX the
   // baked path goes through a symlink, the mounts list the real one, and both binds stayed.
@@ -665,6 +705,58 @@ function c1DvFelSteps(on) {
   ]).join("\n");
 }
 
+/** Stage the faster HTTPS files as new ones, like the Full Dolby Vision plugin. */
+function c1HttpsStage() {
+  return '{ rm -rf "' + C1_HTTPS + '"; mkdir -p "' + C1_HTTPS + '" && cp -f "' + PAYLOAD_C1 + '/libnettle-fast.so" "' + PAYLOAD_C1 + '/libgstsoup.so" "' + C1_HTTPS + '/" && log "staged faster HTTPS" || { rm -rf "' + C1_HTTPS + '"; false; }; }';
+}
+
+/** Sets HTTPS_NO to why faster HTTPS can't work on this C1, or to nothing. Only LG's file it was
+ *  compared with is replaced for the player, so a firmware update with another one turns it off. */
+function c1HttpsPrereq() {
+  return [
+    'NETTLE_SHA=$(sha256sum "' + C1_NETTLE + '" 2>/dev/null)',
+    'HTTPS_NO=""',
+    'if [ ! -s "' + PAYLOAD_C1 + '/libnettle-fast.so" ] || [ ! -s "' + PAYLOAD_C1 + '/libgstsoup.so" ]; then HTTPS_NO="The app is incomplete. Install it again."',
+    'elif [ "${NETTLE_SHA%% *}" != ' + C1_NETTLE_SHA256 + ' ]; then HTTPS_NO="Only works with TV firmware 03.53.45 so far."',
+    // A tester's own faster build, mounted over LG's file at boot. The mounts list the real name, libnettle.so.4.7.
+    '  ! grep -q " ' + C1_NETTLE + '" /proc/mounts || HTTPS_NO="Something else already replaces LG\'s libnettle. Remove it, then restart the TV."; fi'
+  ].join("\n");
+}
+
+/** C1 faster HTTPS films on/off, experimental. The boot script does the rest, as for Full Dolby
+ *  Vision. */
+function c1HttpsSteps(on) {
+  return [
+    cxMoveFirst(true),
+    'LOG=' + LOG,
+    'log() { echo "[dts_restore-cx-https $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
+    'HOOKED=; [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] && HOOKED=1'
+  ].concat(on ? [
+    '[ -n "$HOOKED" ] || { echo "ERROR=Turn on DTS first."; exit 1; }',
+    c1HttpsPrereq(),
+    '[ -z "$HTTPS_NO" ] || { echo "ERROR=$HTTPS_NO"; exit 1; }',
+    c1HttpsStage() + ' || { echo "ERROR=The files could not be copied."; exit 1; }',
+    'mkdir -p "$(dirname "' + C1_HTTPS_FLAG + '")" && : > "' + C1_HTTPS_FLAG + '"'
+  ] : [
+    'rm -f "' + C1_HTTPS_FLAG + '"',
+    'rm -rf "' + C1_HTTPS + '"'
+  ]).concat([
+    'if [ -n "$HOOKED" ]; then'
+  ], cxInitScriptWrite(), [
+    '  sh "' + CX_INIT_SCRIPT + '" </dev/null',
+    'fi',
+    c1HttpsProbe(),
+    'exit 0'
+  ]).join("\n");
+}
+
+function c1HttpsProbe() {
+  return [
+    'echo "HTTPS_FAST=$([ -f "' + C1_HTTPS_FLAG + '" ] && echo 1 || echo 0)"',
+    'echo "HTTPS_LIVE=$([ -e ' + C1_HTTPS_LIVE + ' ] && echo 1 || echo 0)"'
+  ].join("\n");
+}
+
 /** The same keys as on webOS 25. */
 function c1DvFelProbe() {
   return [
@@ -739,6 +831,9 @@ module.exports = {
   c1DvFelSteps: c1DvFelSteps,
   c1DvFelProbe: c1DvFelProbe,
   c1FelPrereq: c1FelPrereq,
+  c1HttpsSteps: c1HttpsSteps,
+  c1HttpsProbe: c1HttpsProbe,
+  c1HttpsPrereq: c1HttpsPrereq,
   cxTrueHdPrereq: cxTrueHdPrereq,
   c1PtReceiver: c1PtReceiver,
   c1PassthroughSteps: c1PassthroughSteps

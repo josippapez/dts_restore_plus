@@ -77,6 +77,7 @@ function init() {
   wireSwitch("dvFull", doDvFull);
   wireSwitch("dvHdr10", doDvHdr10);
   wireSwitch("dvFel", doDvFel);
+  wireSwitch("httpsFast", doHttpsFast);
   wireSwitch("mkvFix", doMkvFix);
   $("btnMkvReport").addEventListener("click", function () { openReport(this); });
   $("btnRouteLog").addEventListener("click", function () {

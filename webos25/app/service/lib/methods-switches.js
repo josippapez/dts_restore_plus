@@ -12,6 +12,7 @@ var c2Enable = require("./c2-shell").c2Enable;
 var c1PassthroughSteps = require("./cx-shell").c1PassthroughSteps;
 var c1PtReceiver = require("./cx-shell").c1PtReceiver;
 var c1DvFelSteps = require("./cx-shell").c1DvFelSteps;
+var c1HttpsSteps = require("./cx-shell").c1HttpsSteps;
 var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
 var compatVerdict = require("./detect").compatVerdict;
 var detectProfile = require("./detect").detectProfile;
@@ -360,6 +361,33 @@ service.register("setDvFel", function (message) {
           : kv.DV_FEL_LIVE === "1" ? "Full Dolby Vision on, from the next video."
           : kv.FEL_RAN !== "1" || kv.FEL_STAGED !== "1" ? "Full Dolby Vision on. It starts after Apply."
           : "Full Dolby Vision on, not registered yet. Use Restart TV in More settings." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setHttpsFast: {enabled:boolean}. C1 only: LG's player decrypts https:// films with the faster
+ * libnettle. */
+service.register("setHttpsFast", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_C1) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "Faster HTTPS films are only available on the C1/G1 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(c1HttpsSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.HTTPS_FAST !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("https-fast", d.profile, want ? "on" : "off", "live=" + (kv.HTTPS_LIVE || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "Faster HTTPS films off, from the next video."
+          : kv.HTTPS_LIVE === "1" ? "Faster HTTPS films on, from the next video."
+          : "Faster HTTPS films on, not in use yet. Use Restart TV in More settings." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

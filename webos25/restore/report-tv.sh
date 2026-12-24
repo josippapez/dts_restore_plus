@@ -253,8 +253,8 @@ echo "hook_gate_version=$(sed -n 's/^W25_GATE_VERSION=//p' "$D/init_dts25.sh" 2>
 for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
-# The file readers and the FEL plugin: a tester's own build looks like a release otherwise.
-for f in "$H"/demux25/*.so "$CX"/fel/*.so /var/lib/webosbrew/dts_restore/fel/*.so; do
+# The file readers, the FEL plugin and faster HTTPS: a tester's own build looks like a release otherwise.
+for f in "$H"/demux25/*.so "$CX"/fel/*.so "$CX"/https/*.so /var/lib/webosbrew/dts_restore/fel/*.so /var/lib/webosbrew/dts_restore/https/*.so; do
   [ -f "$f" ] && { d=${f%/*}; echo "${d##*/}/${f##*/}.md5=$(hash_of md5 "$f")"; }
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
@@ -274,8 +274,18 @@ if [ "$GST_MM" = 1.16 ]; then
   echo "fel_buffers=$(cat /run/dts25/fel 2>/dev/null || echo absent)"
   echo "vdec_lite_model=$(cat /sys/module/fwload_vdec/parameters/vdec_lite_model 2>/dev/null || echo unreadable)"
   echo "vdec_bin_sha256=$(hash_of sha256 /lib/firmware/vdec.bin)"
-  echo "FEL and Profile 7 at boot:"
-  grep -hE "FEL |P7 " /tmp/dts_restore.log /tmp/dtsenabler.log 2>/dev/null | tail -n 20
+  # Faster HTTPS films. The last lines say which libnettle LG's player has loaded right now, so a
+  # film from an https:// address has to be playing.
+  echo "nettle_sha256=$(hash_of sha256 /usr/lib/libnettle.so.4)"
+  [ -e "$C1/https" ] && echo "optin_c1_https=on" || echo "optin_c1_https=off"
+  echo "https_live=$([ -e /run/dts25/https-on ] && echo yes || echo no)"
+  echo "HTTPS log:"
+  tail -n 10 /run/dts25/https.log 2>/dev/null
+  for p in $(pidof starfish-media-pipeline 2>/dev/null); do
+    echo "player $p: $(sed -n 's|.* \(/.*libnettle[^ ]*\)$|\1|p' "/proc/$p/maps" 2>/dev/null | sort -u | tr '\n' ' ')"
+  done
+  echo "FEL, Profile 7 and HTTPS at boot:"
+  grep -hE "FEL |P7 |HTTPS " /tmp/dts_restore.log /tmp/dtsenabler.log 2>/dev/null | tail -n 20
   echo "Video decoder and output (a film has to be playing):"
   bounded cat /proc/lxvdec/last_created/status | head -n 60
   bounded cat /proc/lxvo/last_created/status | head -n 60

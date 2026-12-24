@@ -51,7 +51,7 @@ if [ -n "$W" ]; then
   pkill -P "$W" 2>/dev/null
 fi
 rm -rf /run/dtsc1 /var/lib/webosbrew/dtsc1
-rm -f /run/dts25/p7-dv /run/dts25/fel /run/dts25/home
+rm -f /run/dts25/p7-dv /run/dts25/fel /run/dts25/https-on /run/dts25/home
 
 # Remove the installed payload.
 if [ -d "$PAYLOAD_DIR" ]; then

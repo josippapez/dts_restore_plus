@@ -69,6 +69,7 @@ jobs:
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
                    fel-114-out/libgstdovifel.so \
+                   https-out/libnettle-fast.so https-out/libgstsoup.so \
                    kmod-out/earc_route-5.4.ko kmod-out/earc_route-4.4.ko kmod-out/earc_route-4.4-cx.ko \
                    4.4-out/libgstdtsdec.so; do
             [ -f "$f" ] || { echo "MISSING committed binary: $f"; exit 1; }
@@ -160,8 +161,9 @@ jobs:
           mkdir -p payload/c1
           cp -f ../restore/gst116-out/libgstdtsdec.so ../restore/gst116-out/libgsttruehddec.so \
                 ../restore/p7-114-out/libgstdovip7.so ../restore/p7-114-out/libgstmatroska.so \
-                ../restore/fel-114-out/libgstdovifel.so payload/c1/
-          for f in libgstdtsdec.so libgsttruehddec.so libgstdovip7.so libgstmatroska.so libgstdovifel.so; do
+                ../restore/fel-114-out/libgstdovifel.so \
+                ../restore/https-out/libnettle-fast.so ../restore/https-out/libgstsoup.so payload/c1/
+          for f in libgstdtsdec.so libgsttruehddec.so libgstdovip7.so libgstmatroska.so libgstdovifel.so libnettle-fast.so libgstsoup.so; do
             [ -s "payload/c1/$f" ] || { echo "MISSING C1 payload: $f"; exit 1; }
           done
           # GStreamer 1.14.4 truehddec, for the CX and the C2 profile. Kept OUT of payload/cx because that

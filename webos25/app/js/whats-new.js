@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.115.1", items: [
+      { type: "new", text: "Experimental switch in More settings: Smoother films over HTTPS, for large films that stutter from a secure (https) address. Needs firmware 03.53.45.", tvs: ["c1"] }
+    ] },
     { version: "2.115.0", items: [
       { type: "new", text: "This What's new screen. You can open it again from More settings." },
       { type: "better", text: "The app now keeps all its files in its own folder, so removing the app removes them too. Press Apply to move them.", tvs: ["w25", "c1", "c2", "cx"] },

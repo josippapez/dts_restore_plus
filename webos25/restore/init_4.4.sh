@@ -59,6 +59,9 @@ esac
 # plugin and the TV good.
 FEL=$CX_DIR/fel
 [ -n "$DOVIP7" ] && [ -f "$RUN/fel" ] && [ -f "$FEL/libgstdovifel.so" ] || FEL=
+# The C1's faster HTTPS films, the same way.
+HTTPS=$RUN/https
+[ -f "$RUN/https-on" ] && [ -f "$HTTPS/libgstsoup.so" ] || HTTPS=
 
 # hd44_known SHA LIST: SHA is one of the space-separated LIST.
 hd44_known() { [ -n "$1" ] && case " $2 " in *" $1 "*) true ;; *) false ;; esac; }
@@ -350,8 +353,15 @@ if [ -n "$REG_LIVE" ] && [ -f "$REG_LIVE" ]; then
   while :; do
     # shellcheck disable=SC2086 # T60 is the command and its options
     GST_REGISTRY_1_0=$REG_TMP.c1 GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes \
-      GST_PLUGIN_PATH_1_0=/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:$HD44_DIR${THD116:+:$THD116}${DOVIP7:+:$DOVIP7}${FEL:+:$FEL} \
+      GST_PLUGIN_PATH_1_0=${HTTPS:+$HTTPS:}/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0:$HD44_DIR${THD116:+:$THD116}${DOVIP7:+:$DOVIP7}${FEL:+:$FEL} \
       $T60 /usr/bin/gst-inspect-1.0 dtsdec >/dev/null 2>>"$LOG"
+    # Every app's http playback needs souphttpsrc.
+    if [ -n "$HTTPS" ] && { [ ! -s "$REG_TMP.c1" ] || ! hd44_listed souphttpsrc; }; then
+      HTTPS=
+      hd44_log "HTTPS off: the registry failed with it; rescanning without it"
+      rm -f "$REG_TMP.c1" "$RUN/https-on"
+      continue
+    fi
     # FEL is the most optional part: DTS and Profile 7 never depend on it.
     [ -n "$FEL" ] || break
     [ -s "$REG_TMP.c1" ] && hd44_listed dtsdec && hd44_listed dovip7parse && hd44_listed dovifelparse && break

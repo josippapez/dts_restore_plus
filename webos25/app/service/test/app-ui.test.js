@@ -589,6 +589,19 @@ test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, s
   assert.strictEqual((await render(fx("cx"))).els.cardDvFel.hidden, true);
 });
 
+test("Smoother films over HTTPS: a C1 with DTS on sees it, off by default, greyed out with the reason", async function () {
+  var s = Object.assign(fx("c1-03.21.05"), { hookInstalled: true, httpsFastRefusal: "" });
+  var page = await render(s);
+  assert.deepStrictEqual([page.els.cardHttpsFast.hidden, page.els.httpsFast.attrs["aria-checked"], page.els.sHttpsFast.textContent], [false, "false", "Off"]);
+  await click(page, "httpsFast");
+  assert.deepStrictEqual(serviceCalls(page), ['setHttpsFast {"enabled":true}']);
+  assert.strictEqual((await render(Object.assign({}, s, { httpsFastRequested: true, httpsFastReady: true }))).els.sHttpsFast.textContent, "On");
+  var why = "Only works with TV firmware 03.53.45 so far.";
+  var no = (await render(Object.assign({}, s, { httpsFastRefusal: why }))).els;
+  assert.deepStrictEqual([no.cardHttpsFast.hidden, no.httpsFast.disabled, no.sHttpsFast.textContent], [false, true, why]);
+  for (var other of ["cx", "w25-c5"]) assert.strictEqual((await render(fx(other))).els.cardHttpsFast.hidden, true, other);
+});
+
 test("Play Dolby Vision MKVs as HDR10: shown where our MKV reader is bound, off by default, calls the service", async function () {
   var s = Object.assign(fx("w25-c5"), { matroskaBound: true });
   var page = await render(s);

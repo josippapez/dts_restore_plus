@@ -397,7 +397,9 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/gst116-out/libgsttruehddec.so \
        ../restore/p7-114-out/libgstdovip7.so \
        ../restore/p7-114-out/libgstmatroska.so \
-       ../restore/fel-114-out/libgstdovifel.so                        payload/c1/
+       ../restore/fel-114-out/libgstdovifel.so \
+       ../restore/https-out/libnettle-fast.so \
+       ../restore/https-out/libgstsoup.so                             payload/c1/
 mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
 mkdir -p payload/4.4

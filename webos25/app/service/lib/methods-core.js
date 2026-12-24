@@ -224,6 +224,9 @@ service.register("status", function (message) {
           base.dvFelReady = kv.DV_FEL_LIVE === "1";
           base.dvFelRefusal = !hook ? "Turn on DTS first." : kv.FEL_NO || "";
           base.dvFelAvailable = !base.dvFelRefusal;
+          base.httpsFastRequested = kv.HTTPS_FAST === "1";
+          base.httpsFastReady = kv.HTTPS_LIVE === "1";
+          base.httpsFastRefusal = !hook ? "Turn on DTS first." : kv.HTTPS_NO || "";
         }
         base.hd44HbrReady = kv.HD44_HBR_SET === "1";
         base.hd44Ddp = kv.HD44_DDP === "1";

@@ -425,6 +425,21 @@
     }, conflict ? "Turn off " + conflict + " first." : (c1 && s.dvFelRefusal) || "");
   }
 
+  /** More settings: smoother films over HTTPS. A C1 with DTS on sees it, also with the reason it
+   * can't be used there. */
+  function httpsFastView(s) {
+    var on = s.httpsFastRequested === true;
+    var ready = s.httpsFastReady === true;
+    return lock({
+      show: kind(s) === "c1" && (!!s.hookInstalled || on),
+      checked: on,
+      text: !on ? "Off"
+        : s.httpsFastRefusal ? "On, not used. " + s.httpsFastRefusal
+        : !ready ? "On, not in use yet. Use Restart TV in More settings." : "On",
+      cls: on ? (ready ? "ok" : "warn") : null
+    }, s.httpsFastRefusal || "");
+  }
+
   /** Full-rate DTS-HD, shown while DTS-HD is picked. A CX loads its kernel module only once this is on. */
   function hbrView(s, ch, k) {
     if (ch !== "dtshd") return { show: false };
@@ -904,6 +919,7 @@
     dvL5FullView: dvL5FullView,
     dvHdr10View: dvHdr10View,
     dvFelView: dvFelView,
+    httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
     isWebos26: isWebos26,
     DISPLAY: DISPLAY,

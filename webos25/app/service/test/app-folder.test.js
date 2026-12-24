@@ -395,7 +395,7 @@ test("Apply and Turn off move the DTS:X hook into the app's folder, and Remove t
 
 test("no step is too long for a Luna message", function () {
   [service.cxEnable(true, true), service.cxDisable(), service.cxUninstall(), service.c1TrueHdSteps(true, false), service.c1TrueHdSteps(true, true),
-    service.c1DvFelSteps(true), service.c1PassthroughSteps(true), service.hd44Steps(true, true, false), service.hd44HbrSteps(true, false),
+    service.c1DvFelSteps(true), service.c1HttpsSteps(true), service.c1PassthroughSteps(true), service.hd44Steps(true, true, false), service.hd44HbrSteps(true, false),
     service.c2Enable(true), service.c2Disable(true)].forEach(function (s, i) {
     assert.ok(JSON.stringify({command: s}).length < 120 * 1024, i + ": " + JSON.stringify({command: s}).length);
   });

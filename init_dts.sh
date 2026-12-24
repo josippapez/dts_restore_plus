@@ -93,6 +93,19 @@ if [ -f "$PAYLOAD_DIR/fel/libgstdovifel.so" ]; then
   elif [ "${vdec_sha%% *}" != 25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b ]; then FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})"
   else FEL="$PAYLOAD_DIR/fel"; fi
 fi
+# webOS 6 faster HTTPS films: install.sh --https stages both files (experimental). They run
+# from /run: a registry that names a deleted plugin leaves every app without http. An older
+# copy is replaced, never written over, as a player may have it loaded.
+HTTPS_RUN=/run/dts25/https
+HTTPS="" HTTPS_WHY=""
+if [ -f "$PAYLOAD_DIR/https/libgstsoup.so" ]; then
+  nettle_sha=$(sha256sum /usr/lib/libnettle.so.4 2>/dev/null)
+  if [ "${nettle_sha%% *}" != 66ca0f290efb265c22765543506703722fe08115fcb02f882b592969793f2943 ]; then HTTPS_WHY="unrecognized libnettle.so.4 (${nettle_sha%% *})"
+  elif mkdir -p "$HTTPS_RUN" && cp -f "$PAYLOAD_DIR/https/libnettle-fast.so" "$HTTPS_RUN/nettle.new" && chmod 644 "$HTTPS_RUN/nettle.new" &&
+       mv -f "$HTTPS_RUN/nettle.new" "$HTTPS_RUN/libnettle.so.4" && cp -f "$PAYLOAD_DIR/https/libgstsoup.so" "$HTTPS_RUN/soup.new" &&
+       chmod 644 "$HTTPS_RUN/soup.new" && mv -f "$HTTPS_RUN/soup.new" "$HTTPS_RUN/libgstsoup.so"; then HTTPS=$HTTPS_RUN
+  else HTTPS_WHY="the files could not be copied to $HTTPS_RUN"; fi
+fi
 # listed FILE FACTORY: that registry has it. Without the file GStreamer would scan.
 listed() { [ -s "$1" ] && GST_REGISTRY_1_0="$1" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 "$2" >/dev/null 2>&1; }
 
@@ -116,15 +129,18 @@ REG="${GST_REGISTRY_1_0:-$BAKED_GST_REGISTRY}"
 REBOUND=""
 if [ -n "$REG" ] && [ -f "$REG" ]; then
   # A registry bound by an install without dtsdec is rebuilt, and so is one that
-  # lists truehddec, dovip7 or dovifel when it is not staged now, or the other way round.
+  # lists truehddec, dovip7, dovifel or our libgstsoup when it is not staged now, or the
+  # other way round.
   THD_REG=""
   grep -q "/truehd116/libgsttruehddec.so" "$REG" && THD_REG=1
   P7_REG=""
   grep -q "/dovip7/libgstdovip7.so" "$REG" && P7_REG=1
   FEL_REG=""
   grep -q "/fel/libgstdovifel.so" "$REG" && FEL_REG=1
+  HTTPS_REG=""
+  grep -q "$HTTPS_RUN/libgstsoup.so" "$REG" && HTTPS_REG=1
   if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; } &&
-     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ] && [ "$FEL_REG" = "${FEL:+1}" ]; then
+     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ] && [ "$FEL_REG" = "${FEL:+1}" ] && [ "$HTTPS_REG" = "${HTTPS:+1}" ]; then
     log "registry already overridden"
   else
     log "refreshing GStreamer registry"
@@ -140,14 +156,21 @@ if [ -n "$REG" ] && [ -f "$REG" ]; then
     # its own again.
     while our_registry_bind "$REG" && umount "$REG" 2>/dev/null; do :; done
     while :; do
+      # GStreamer keeps the first plugin of a name, so our libgstsoup.so goes before LG's.
       D=""
-      for d in "$GST116" "$THD116" "$DOVIP7" "$FEL"; do [ -n "$d" ] && D="${D:+$D:}$d"; done
-      [ -z "$D" ] || export GST_PLUGIN_PATH_1_0="$D${P:+:$P}"
+      for d in "$HTTPS" "$GST116" "$THD116" "$DOVIP7" "$FEL"; do [ -n "$d" ] && D="${D:+$D:}$d"; done
+      [ -z "$D$HTTPS_WHY" ] || export GST_PLUGIN_PATH_1_0="$D${D:+${P:+:}}$P"
       # LG runs its services with GST_REGISTRY_UPDATE=no, and GStreamer then keeps a registry
       # file it finds: a decoder a switch staged after boot was only picked up at the next
       # restart. Without the file it scans, as at boot.
       rm -f "$GST_REGISTRY_1_0"
       GST_REGISTRY_FORK=no /usr/bin/gst-inspect-1.0 > /dev/null 2>&1
+      # Every app's http playback needs souphttpsrc.
+      if [ -n "$HTTPS" ] && ! listed "$GST_REGISTRY_1_0" souphttpsrc; then
+        HTTPS="" HTTPS_WHY="the registry failed with it"
+        log "HTTPS removed: $HTTPS_WHY; rescanning without it"
+        continue
+      fi
       # FEL is the most optional part: DTS and Profile 7 never depend on it.
       [ -n "$FEL" ] || break
       listed "$GST_REGISTRY_1_0" dovifelparse && listed "$GST_REGISTRY_1_0" dovip7parse && break
@@ -232,6 +255,15 @@ else
   [ -z "$FEL_WHY" ] || log "FEL off: $FEL_WHY"
 fi
 
+#    Our libgstsoup.so notes there, from LG's player, which libnettle it got.
+if [ -n "$HTTPS" ] && listed "$REG" souphttpsrc && grep -q "$HTTPS_RUN/libgstsoup.so" "$REG"; then
+  : >> "$HTTPS_RUN.log"; chmod 666 "$HTTPS_RUN.log" 2>/dev/null; : > /run/dts25/https-on
+  log "HTTPS on: LG's player loads the faster libnettle"
+else
+  rm -f /run/dts25/https-on
+  [ -z "$HTTPS" ] || HTTPS_WHY="it is not in LG's registry"
+  [ -z "$HTTPS_WHY" ] || log "HTTPS off: $HTTPS_WHY"
+fi
 #    After the ranks: the next player reads them as it starts.
 [ -z "$REBOUND" ] || retire_idle_players
 
