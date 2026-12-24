@@ -43,6 +43,9 @@ it does **not** rebuild from source. Three obligations follow:
    The app's `webos25/app/payload/**` `.so` are git-ignored and copied from
    `webos25/restore/**` at package time — never edit them there.
 
+   A fix for a bug in LG's own code goes to every TV whose copy of that file we ship, in the same
+   change, and gets a row in the shared fixes table of the `add-tv-generation` skill.
+
 2. **Keep the user-facing docs in sync, in the same change.** A change to what a TV gets (a
    feature, switch, opt-in, profile, or what has been tested and where) updates every place
    that states it:

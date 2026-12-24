@@ -1,6 +1,6 @@
 ---
 name: add-tv-generation
-description: Add support for a new LG TV generation or model to dts_restore_plus — inspect its firmware without owning the TV, decide which restore mechanism applies, build any binary it needs, gate it exactly, and ship it without regressing a working profile. Use when someone reports an unsupported TV, when widening an existing profile to another firmware, or when deciding whether a generation is viable at all.
+description: Add support for a new LG TV generation or model to dts_restore_plus — inspect its firmware without owning the TV, decide which restore mechanism applies, build any binary it needs, gate it exactly, and carry over the fixes the other TVs already have (such as the MKV reader fix for films with many tracks), and ship it without regressing a working profile. Use when someone reports an unsupported TV, when widening an existing profile to another firmware, when deciding whether a generation is viable at all, or when a new fix has to reach every TV.
 ---
 
 # Add a TV generation to `dts_restore_plus`
@@ -128,6 +128,29 @@ a binary already known to run on that TV.
 **Era-appropriate tooling matters.** meson 1.4.2 cannot configure a 1.14.4 tree; use
 bullseye's meson 0.56.2 or autotools. Expect a few upstream defects in old trees and
 fix them at build level, never by patching the vendored source.
+
+## 4b. Carry the shared fixes over
+
+LG's bugs are usually in every generation, and a new reader or decoder built from LG's source brings
+them back. Before you ship, go through this table for the new TV. For each row, the TV gets the fix,
+or the docs say that it doesn't and why.
+
+| Fix | What it does | Where it is | How to check it |
+|---|---|---|---|
+| Silent MKV tracks | LG's `matroskademux` sends a GAP event for each silent track on nearly every sound block. A TrueHD film with 40 subtitle tracks then plays at a fraction of its speed | built from source: `patch-mkv-gaps.py`, called by `build-demux.sh` and `build-p7-114.sh`. Prebuilt `gst/libgstmatroska.so`: `patch-cx-mkv-gaps.py` | `src/test/mkv-gaps/run.py` fails on LG's file and passes on ours |
+| Dolby Vision profile 7 | MKV, MP4 and M2TS play as Dolby Vision, only while our RPU parser is bound | the same build scripts, `patch-m2ts-p7.py`, `gstdovip7.c` | a profile 7 MKV shows the Dolby Vision badge, an 8.1 one still does |
+| TrueHD and DTS in the readers | tracks that LG hides | `build-demux.sh`, `patch-hdmv-truehd-ac3.py`, `patch-mp4-truehd.py` | the app's self-tests |
+
+- **A TV that keeps LG's own reader has none of these.** Check LG's file with
+  `src/test/mkv-gaps/run.py` before you say it's fine.
+- **A new fix goes the other way:** apply it to every committed copy of that file (`git ls-files
+  '*libgstmatroska.so'` for the MKV reader). Then add a row here.
+- **A TV that has the app already must be told.** The app asks for **Apply** when a staged file
+  differs from the one it ships. A new file needs its `w25_pd_cmp` line in
+  `app/service/lib/detect.js`, and a test like "an app update with a new MKV reader asks for Apply" in
+  `app/service/test/app-folder.test.js`.
+- **Describe it for that TV too:** the file's row in `app/licenses/NOTICE.md`, the TV's section in
+  `app/README.md`, and `webos25/README.md`, with what has run on a real TV and what hasn't.
 
 ## 5. Gate it exactly
 
