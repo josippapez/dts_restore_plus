@@ -1,0 +1,167 @@
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -75,7 +75,7 @@
+ 		 camellia-table.c camellia-meta.c \
+ 		 cast128.c cast128-meta.c \
+ 		 blowfish.c \
+-		 cbc.c ctr.c gcm.c gcm-aes.c \
++		 cbc.c ctr.c gcm.c gcm-armv8.c gcm-aes.c \
+ 		 des.c \
+ 		 des3.c des-compat.c \
+ 		 hmac.c hmac-md5.c hmac-ripemd160.c hmac-sha1.c \
+@@ -593,3 +593,6 @@
+ 
+ DEP_FILES = $(SOURCES:.c=.$(OBJEXT).d) $(SOURCES:.c=.p$(OBJEXT).d) asm.d
+ @DEP_INCLUDE@ $(DEP_FILES)
++
++# Only this file may use ARMv8 instructions; gcm.c checks the CPU before calling it.
++gcm-armv8.o gcm-armv8.po: CFLAGS = -O2 -fPIC -march=armv8-a+crypto -mfpu=crypto-neon-fp-armv8 -mfloat-abi=softfp
+--- a/gcm-armv8.c
++++ b/gcm-armv8.c
+@@ -0,0 +1,100 @@
++/* AES-CTR and GHASH with the ARMv8 crypto instructions, for 32-bit programs.
++ * Used by gcm.c when the kernel reports the instructions; gcm.c's own code is the fallback.
++ * Same license as nettle: LGPL-2.1-or-later. */
++#include <arm_neon.h>
++#include <stdint.h>
++#include <string.h>
++#include <sys/auxv.h>
++#include "gcm-armv8.h"
++
++#ifndef AT_HWCAP2
++#define AT_HWCAP2 26
++#endif
++
++int _nettle_armv8_crypto (void)
++{
++  static int have = -1;                 /* same result in every thread */
++  if (have < 0)
++    have = (getauxval (AT_HWCAP2) & 3) == 3;    /* AES and PMULL */
++  return have;
++}
++
++static inline uint8x16_t enc (uint8x16_t b, const uint8x16_t *k, unsigned n)
++{
++  unsigned i;
++  for (i = 0; i < n - 1; i++)
++    b = vaesmcq_u8 (vaeseq_u8 (b, k[i]));
++  return veorq_u8 (vaeseq_u8 (b, k[n - 1]), k[n]);
++}
++
++/* keys: nettle's schedule, little-endian words, so its bytes are the standard round keys.
++   ctr: 16 bytes, only the last 4 count, big-endian. dst may equal src. length can be odd. */
++void _nettle_armv8_ctr32 (const uint32_t *keys, unsigned nrounds, uint8_t *ctr,
++                          unsigned length, uint8_t *dst, const uint8_t *src)
++{
++  uint8x16_t k[15], base = vld1q_u8 (ctr);
++  uint32_t c = ((uint32_t) ctr[12] << 24) | (ctr[13] << 16) | (ctr[14] << 8) | ctr[15];
++  unsigned i;
++  for (i = 0; i <= nrounds; i++)
++    k[i] = vld1q_u8 ((const uint8_t *) (keys + 4 * i));
++#define CTR(n) vreinterpretq_u8_u32 (vsetq_lane_u32 (__builtin_bswap32 (c + (n)), vreinterpretq_u32_u8 (base), 3))
++  for (; length >= 64; length -= 64, src += 64, dst += 64, c += 4)
++    {
++      uint8x16_t a0 = CTR (0), a1 = CTR (1), a2 = CTR (2), a3 = CTR (3);
++      for (i = 0; i < nrounds - 1; i++)
++        {
++          a0 = vaesmcq_u8 (vaeseq_u8 (a0, k[i])); a1 = vaesmcq_u8 (vaeseq_u8 (a1, k[i]));
++          a2 = vaesmcq_u8 (vaeseq_u8 (a2, k[i])); a3 = vaesmcq_u8 (vaeseq_u8 (a3, k[i]));
++        }
++#define LAST(a,o) vst1q_u8 (dst + o, veorq_u8 (vld1q_u8 (src + o), veorq_u8 (vaeseq_u8 (a, k[nrounds - 1]), k[nrounds])))
++      LAST (a0, 0); LAST (a1, 16); LAST (a2, 32); LAST (a3, 48);
++    }
++  for (; length >= 16; length -= 16, src += 16, dst += 16, c++)
++    vst1q_u8 (dst, veorq_u8 (vld1q_u8 (src), enc (CTR (0), k, nrounds)));
++  if (length)
++    {
++      uint8_t t[16];
++      vst1q_u8 (t, enc (CTR (0), k, nrounds)); c++;
++      for (i = 0; i < length; i++)
++        dst[i] = src[i] ^ t[i];
++    }
++  ctr[12] = c >> 24; ctr[13] = c >> 16; ctr[14] = c >> 8; ctr[15] = c;
++}
++
++/* Byte-reversed 128-bit value: lane 0 is the low half. */
++static inline uint64x2_t load_be (const uint8_t *p)
++{
++  uint8x16_t v = vrev64q_u8 (vld1q_u8 (p));
++  return vreinterpretq_u64_u8 (vextq_u8 (v, v, 8));
++}
++static inline uint64x2_t mul (uint64_t a, uint64_t b)
++{
++  return vreinterpretq_u64_p128 (vmull_p64 ((poly64_t) a, (poly64_t) b));
++}
++
++/* x = (x ^ block) * H for each whole block. h: H in GCM's byte order. */
++void _nettle_armv8_ghash (const uint8_t *h, uint8_t *x, unsigned blocks, const uint8_t *data)
++{
++  const uint64_t P = 0xc200000000000000ULL;
++  uint64x2_t H = load_be (h), X = load_be (x);
++  uint64_t h0 = vgetq_lane_u64 (H, 0), h1 = vgetq_lane_u64 (H, 1), top = h1 >> 63;
++  uint8x16_t o;
++  /* H times x, so that the product needs no extra shift */
++  h1 = (h1 << 1) | (h0 >> 63); h0 <<= 1;
++  if (top) { h1 ^= P; h0 ^= 1; }
++  for (; blocks; blocks--, data += 16)
++    {
++      uint64_t x0, x1; uint64x2_t lo, hi, mid, t;
++      X = veorq_u64 (X, load_be (data));
++      x0 = vgetq_lane_u64 (X, 0); x1 = vgetq_lane_u64 (X, 1);
++      lo = mul (x0, h0); hi = mul (x1, h1);
++      mid = veorq_u64 (mul (x0 ^ x1, h0 ^ h1), veorq_u64 (lo, hi));
++      lo = veorq_u64 (lo, vextq_u64 (vdupq_n_u64 (0), mid, 1));
++      hi = veorq_u64 (hi, vextq_u64 (mid, vdupq_n_u64 (0), 1));
++      t = mul (vgetq_lane_u64 (lo, 0), P); lo = veorq_u64 (vextq_u64 (lo, lo, 1), t);
++      t = mul (vgetq_lane_u64 (lo, 0), P); lo = veorq_u64 (vextq_u64 (lo, lo, 1), t);
++      X = veorq_u64 (hi, lo);
++    }
++  o = vrev64q_u8 (vreinterpretq_u8_u64 (X));
++  vst1q_u8 (x, vextq_u8 (o, o, 8));
++}
+--- a/gcm-armv8.h
++++ b/gcm-armv8.h
+@@ -0,0 +1,5 @@
++#include <stdint.h>
++#define HIDDEN __attribute__ ((visibility ("hidden")))
++HIDDEN int _nettle_armv8_crypto (void);
++HIDDEN void _nettle_armv8_ctr32 (const uint32_t *keys, unsigned nrounds, uint8_t *ctr, unsigned length, uint8_t *dst, const uint8_t *src);
++HIDDEN void _nettle_armv8_ghash (const uint8_t *h, uint8_t *x, unsigned blocks, const uint8_t *data);
+--- a/gcm.c
++++ b/gcm.c
+@@ -42,6 +42,8 @@
+ #include <string.h>
+ 
+ #include "gcm.h"
++#include "aes.h"
++#include "gcm-armv8.h"
+ 
+ #include "memxor.h"
+ #include "nettle-internal.h"
+@@ -351,6 +353,12 @@
+ gcm_hash(const struct gcm_key *key, union gcm_block *x,
+ 	 unsigned length, const uint8_t *data)
+ {
++  if (length >= GCM_BLOCK_SIZE && _nettle_armv8_crypto ())
++    {
++      unsigned n = length / GCM_BLOCK_SIZE;
++      _nettle_armv8_ghash (key->h[(1<<GCM_TABLE_BITS)/2].b, x->b, n, data);
++      data += n * GCM_BLOCK_SIZE; length -= n * GCM_BLOCK_SIZE;
++    }
+   for (; length >= GCM_BLOCK_SIZE;
+        length -= GCM_BLOCK_SIZE, data += GCM_BLOCK_SIZE)
+     {
+@@ -427,6 +435,13 @@
+ 	  unsigned length, uint8_t *dst, const uint8_t *src)
+ {
+   uint8_t buffer[GCM_BLOCK_SIZE];
++
++  if (f == (nettle_crypt_func *) aes_encrypt && _nettle_armv8_crypto ())
++    {
++      const struct aes_ctx *aes = cipher;
++      _nettle_armv8_ctr32 (aes->keys, aes->nrounds, ctx->ctr.b, length, dst, src);
++      return;
++    }
+ 
+   if (src != dst)
+     {

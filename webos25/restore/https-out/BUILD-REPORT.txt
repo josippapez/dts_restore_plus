@@ -1,0 +1,31 @@
+=== faster HTTPS decryption for webOS 6 (GNU Nettle 2.7.1) ===
+toolchain: arm-linux-gnueabi-gcc (Debian 10.2.1-6) 10.2.1 20210110
+
+=== libnettle-fast.so ===
+  Class:                             ELF32
+  Machine:                           ARM
+  Flags:                             0x5000200, Version5 EABI, soft-float ABI
+ 0x00000001 (NEEDED)                     Shared library: [libc.so.6]
+ 0x0000000e (SONAME)                     Library soname: [libnettle.so.4]
+max GLIBC: 2.16
+57cb33c93631973afee548ac16a5ab152b340f81e316884dd8b930bd5fca1b71  /out/libnettle-fast.so
+173908 bytes
+
+=== libgstsoup.so ===
+  Class:                             ELF32
+  Machine:                           ARM
+  Flags:                             0x5000200, Version5 EABI, soft-float ABI
+ 0x00000001 (NEEDED)                     Shared library: [libdl.so.2]
+ 0x00000001 (NEEDED)                     Shared library: [libc.so.6]
+ 0x0000000e (SONAME)                     Library soname: [libgstsoup.so]
+max GLIBC: 2.4
+493c4bae5939644892e10d32b9d1948cb03cff2eef7425ac3039aeb1c7127c84  /out/libgstsoup.so
+5492 bytes
+
+=== exports of libgstsoup.so ===
+gst_plugin_soup_get_desc
+
+=== random AES-GCM jobs against the unpatched build ===
+unpatched Nettle 2.7.1: same exported names
+unpatched Nettle 2.7.1, cpu max: 6000 random jobs identical
+unpatched Nettle 2.7.1, cpu cortex-a15: 6000 random jobs identical

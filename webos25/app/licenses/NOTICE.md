@@ -43,6 +43,8 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | `payload/c1/libgsttruehddec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst116/gsttruehddec116.c`, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst116.sh` |
 | `payload/c1/libgstdovip7.so`, `libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | Dolby Vision profile 7 HEVC wrapper (`restore/src/gstdovip7.c`) and LG GStreamer 1.14.4 gst-plugins-good matroskademux with Dolby Vision profile 7 patches and fewer GAP events for silent tracks; built by `restore/build-p7-114.sh` |
 | `payload/c1/libgstdovifel.so` (CLI: `fel-114-out/`) | LGPL-2.1-or-later | this project, the same sources as `payload/webos25-demux/libgstdovifel.so` with `restore/src/compat-fel-114.h`; uses the TV's installed RPU library; built by `restore/build-fel-114.sh` |
+| `payload/c1/libnettle-fast.so` (CLI: `https-out/`) | LGPL-2.1-or-later | GNU Nettle 2.7.1 with the ARMv8 AES-GCM patch by GitHub user altheus (`restore/src/https/nettle-2.7.1-armv8.patch`); built by `restore/build-https.sh` |
+| `payload/c1/libgstsoup.so` (CLI: `https-out/`) | LGPL-2.1-or-later | this project, `restore/src/https/gstsoupfast.c`: loads the library above and hands out LG's own plugin; built by `restore/build-https.sh` |
 
 ### DTS-HD on kernel 4.4 (webOS 5 and 6)
 
