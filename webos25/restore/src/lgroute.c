@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later */
 #define _GNU_SOURCE
 #include "lgroute.h"
+#include "lgroute-delay.h"
 #include "lgroute-graph.h"
 #include <dirent.h>
 #include <fcntl.h>
@@ -70,6 +71,13 @@ GST_DEBUG_CATEGORY_STATIC (lgroute_debug);
  * played runs without the lease. LG's brief re-mixes (about 15 ms every 3 s on
  * a G5) and a relabel LG takes late never reach it. */
 #define LEASE_AFTER G_TIME_SPAN_SECOND
+
+/* How often the restore below looks whether the carrier is gone, and for how
+ * long it must have been. */
+#ifndef DELAY_POLL
+#define DELAY_POLL (250 * G_TIME_SPAN_MILLISECOND)
+#endif
+#define DELAY_CLEAR_POLLS 4
 
 /* earc_route forces LG's eARC bypass for the leased renderer, so LG never mixes
  * the carrier as a codec the receiver lacks. The lease lasts as long as this
@@ -524,6 +532,93 @@ static gboolean pad_has_carrier (GstPad *pad)
   return same;
 }
 
+/* LG's sound delay for our renderer, held at 0 while the PCM carrier passes. On a
+ * tester's C5 LG set 95 ms, and in all three starts the audio DSP crashed within
+ * 6 ms of applying it to the carrier, once until a TV restart. With LG's AV sync
+ * on Bypass, which sets none, it did not. All guarded by route_lock. */
+static LgRoute *delay_route;      /* the armed route the delay is held for */
+static gint delay_ms, delay_port; /* what LG had set, 0 when nothing is held */
+static GWeakRef delay_sink;       /* the last route's sink */
+static guint delay_clear;         /* how many polls in a row found the carrier gone from it */
+static gboolean delay_restoring, delay_refused;
+
+static gboolean carrier_gone (GstElement *sink)
+{
+  if (GST_STATE (sink) < GST_STATE_PAUSED)
+    return TRUE;
+  GstPad *pad = gst_element_get_static_pad (sink, "sink");
+  gboolean gone = !pad_has_carrier (pad);
+  if (pad) gst_object_unref (pad);
+  return gone;
+}
+
+/* LG writes the delay only when its own value changes, so it has to be put back
+ * for the sound that follows. On a sink still playing the carrier that would be
+ * the very change that crashes, so it waits until the carrier has been gone for
+ * a second. A route that plays meanwhile takes the held delay over. */
+static gpointer restore_delay (gpointer unused)
+{
+  (void) unused;
+  for (;;) {
+    g_usleep (DELAY_POLL);
+    GstElement *sink = g_weak_ref_get (&delay_sink);
+    gboolean gone = !sink || carrier_gone (sink);
+    g_mutex_lock (&route_lock);
+    delay_clear = gone ? delay_clear + 1 : 0;
+    gboolean done = delay_route || delay_clear >= DELAY_CLEAR_POLLS;
+    gint port = delay_port, ms = delay_route ? 0 : delay_ms;
+    if (done) {
+      delay_restoring = FALSE;
+      if (ms) delay_ms = 0;
+    }
+    g_mutex_unlock (&route_lock);
+    if (sink) gst_object_unref (sink);
+    if (!done)
+      continue;
+    /* Anything but 0 is LG's own for what plays now. */
+    if (ms && lgroute_delay_get (port) == 0)
+      lgroute_log ("LG's sound delay of %d ms %s", ms, lgroute_delay_set (port, ms) ? "could not be put back" : "is back");
+    return NULL;
+  }
+}
+
+/* On every carrier buffer: LG sets the delay about 0.1 s after the carrier's
+ * caps, and the DSP applies it about 0.35 s after the first buffer in PLAYING. */
+static void hold_delay (LgRoute *route)
+{
+  gint port = route->lease - 1, ms = lgroute_delay_get (port);
+  g_mutex_lock (&route_lock);
+  /* A disarmed route's last buffers change nothing. */
+  gboolean ours = route->sink != NULL;
+  if (ours && ms > 0) {
+    delay_ms = ms;
+    delay_port = port;
+  }
+  if (ours && delay_ms)
+    delay_route = route;
+  g_mutex_unlock (&route_lock);
+  if (!ours || ms <= 0)
+    return;
+  gboolean held = lgroute_delay_set (port, 0) == 0;
+  if (held || !delay_refused)
+    lgroute_log ("LG delays the sound by %d ms, %s", ms, held ? "held at 0 while the carrier passes" : "and it could not be cleared");
+  delay_refused = !held;
+}
+
+/* The caller holds route_lock. */
+static void release_delay (LgRoute *route, GstElement *sink)
+{
+  if (delay_route != route)
+    return;
+  delay_route = NULL;
+  g_weak_ref_set (&delay_sink, sink);
+  delay_clear = 0;
+  if (!delay_restoring) {
+    delay_restoring = TRUE;
+    g_thread_unref (g_thread_new ("lgroute-delay", restore_delay, NULL));
+  }
+}
+
 /* LG's own kernel takes DTS-HD: earc_route placed no status probes for it. */
 static gboolean lg_takes_hd (void)
 {
@@ -803,6 +898,9 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
   (void) pad;
   if (route->failed)
     return GST_PAD_PROBE_DROP;
+  /* Not for an earlier track's buffers, nor native ES, where no crash was seen. */
+  if (!route->waiting && !route->native_es)
+    hold_delay (route);
   if (route->configured && !route->restart_pending && !converter_present (route)
       && !restart_wanted (route, "LG rebuilt its audio path")) {
     route_fail (route, "LG rebuilt its audio path without our setup");
@@ -1305,6 +1403,8 @@ void lgroute_disarm (LgRoute *route)
   LgSession *session = route->session;
   gchar resource[sizeof route->resource];
   g_strlcpy (resource, route->resource, sizeof resource);
+  if (sink)
+    release_delay (route, sink);
   route->sink = NULL;
   route->sinkpad = NULL;
   route->events = route->buffers = 0;

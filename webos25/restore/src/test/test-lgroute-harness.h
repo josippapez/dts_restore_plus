@@ -23,7 +23,9 @@
 #define LGROUTE_HD_PROBES "/tmp/lgroute-test-run/hd_probes_registered"
 #define LGROUTE_PT "/tmp/lgroute-test-run/passthrough"
 #define LGROUTE_HD "/tmp/lgroute-test-run/passthrough-hd"
+#define DELAY_POLL (10 * G_TIME_SPAN_MILLISECOND)
 #include "../lgroute.h"
+#include "../lgroute-delay.h"
 #include "../lgroute-graph.h"
 
 static const char *graph;
@@ -95,6 +97,18 @@ int lgroute_control_unmixed_why (char why[LGROUTE_WHY])
   int result = unavailable_reads > 0 ? (unavailable_reads--, -1) : unmixed_result;
   if (result < 0) g_strlcpy (why, "Sndout EARC OnOff is 0, not on", LGROUTE_WHY);
   return result;
+}
+/* LG's "Delay InputOutput" for the renderer under test; -1 without the control. */
+static gint lg_delay, delay_writes, delay_write_port = -1;
+static gboolean delay_write_fails;
+int lgroute_delay_get (int port) { (void) port; return g_atomic_int_get (&lg_delay); }
+int lgroute_delay_set (int port, int ms)
+{
+  delay_write_port = port;
+  g_atomic_int_inc (&delay_writes);
+  if (delay_write_fails) return -1;
+  g_atomic_int_set (&lg_delay, ms);
+  return 0;
 }
 static gchar luna_dir[] = "/tmp/lgroute-luna-XXXXXX", luna_send[64];
 #define LUNA_SEND luna_send

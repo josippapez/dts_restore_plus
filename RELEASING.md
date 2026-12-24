@@ -69,7 +69,8 @@ Never edit a generated `payload/**` binary.
 
 - the sources of the committed binaries, all in `webos25/restore/src/`:
   `gstdtsdec.c`, `gstdtsdec.h`, `dtsdec-track.h` (the DTS patch);
-  `lgroute.c`, `lgroute.h`, `lgroute-graph.h` (linked into `libgstdtsdec.so`);
+  `lgroute.c`, `lgroute.h`, `lgroute-graph.h`, `lgroute-delay.c`, `lgroute-delay.h` (linked into
+  `libgstdtsdec.so`);
   `lgroute-control.c`, `lgroute-control.h` (linked into `libgstdtsdec.so` and
   `libgstadecswitch.so`, and built alone as `out/lgroute-control`; both `gst118-out/` files link
   `lgroute-control.c` too).

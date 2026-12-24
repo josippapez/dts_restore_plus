@@ -13,8 +13,8 @@ Built reproducibly by build.sh:
                 counterparts), armel foreign architecture
   toolchain   : arm-linux-gnueabi-gcc (Debian bookworm, soft-float EABI5)
   plugin      : src/gstdtsdec.c, vendored from gst-plugins-bad 1.22.0 ext/dts,
-                VERSION "1.22.0-webosdts", plus src/lgroute.c and
-                src/lgroute-control.c (opt-in DTS-HD/TrueHD carrier to eARC)
+                VERSION "1.22.0-webosdts", plus src/lgroute.c,
+                src/lgroute-delay.c and src/lgroute-control.c (opt-in DTS-HD/TrueHD carrier to eARC)
   ffmpeg      : n4.4.4 from https://git.ffmpeg.org/ffmpeg.git, static
                 libavformat.a + libavcodec.a + libavutil.a only:
                   --disable-everything --enable-decoder=dca --enable-muxer=spdif
@@ -486,3 +486,15 @@ names differ.
   4.4-out/libgstdtsdec.so
     size        : 4089056 bytes
     sha256      : c4c10fe529c4fca57e2bf746e581840d0507ad1085702604377d99f4ed462ccc
+
+The next out build holds LG's own sound delay (AV Sync) at 0 while the PCM carrier plays, in the new
+src/lgroute-delay.c, and puts it back a second after the carrier is gone. On an OLED55C5XLA (33.31.68,
+Samsung HW-Q950A) LG set 95 ms, and all three TrueHD starts crashed the audio DSP within 6 ms of applying it;
+with AV Sync on Bypass, which sets no delay, it did not crash. The control's layout is the same in the nine
+webOS 22 to 26 kernels read. Host tests only. Pending verification on that C5. lgroute-control rebuilt
+byte-identically.
+  out/libgstdtsdec.so
+    size        : 3478112 bytes
+    sha256      : 4469706514b09d9384f17e2959cd7b0f3acec8066f9094ad99d5f042cb6b19ae
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols

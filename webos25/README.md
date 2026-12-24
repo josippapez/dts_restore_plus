@@ -616,6 +616,9 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   writes `sink-ok` for any sink build it can hash. That is untested. It lifts only the sink
   list: the kernel module keeps its own refusals. Picking **DTS** or **Let the TV decode it**, or
   **Remove from TV**, deletes it.
+- **AV Sync does nothing during full DTS-HD and TrueHD passthrough.** LG's sound delay crashed the audio
+  chip on a tester's C5 at the start of TrueHD films, so it is held at 0 until the film ends
+  ([details](docs/PASSTHROUGH.md#full-dts-hd-over-earc)). Set a delay on the receiver instead.
 - **Receivers without DTS-HD.** The boot script follows arccontroller's `getARCState` and
   writes the marker `/run/dts25/home/dts25/decode-dts` when the receiver's audio
   descriptors have no DTS-HD (format code 11), and removes it when they do. An empty list

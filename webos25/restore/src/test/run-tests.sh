@@ -354,8 +354,10 @@ if [ "$(uname -s)" = Linux ]; then
       -DLGROUTE_RUN="\"$WORK/lgroute\"" \
       -o "$WORK/test-lgroute-control" "$HERE/test-lgroute-control.c"
   "$WORK/test-lgroute-control"
+  $CC -std=c11 -O2 -Wall -Wextra -Werror -o "$WORK/test-lgroute-delay" "$HERE/test-lgroute-delay.c"
+  "$WORK/test-lgroute-delay"
 else
-  echo "skip  Linux ALSA UAPI required (run test-lgroute-control.c on Linux)"
+  echo "skip  Linux ALSA UAPI required (run test-lgroute-control.c and test-lgroute-delay.c on Linux)"
 fi
 
 echo
@@ -389,13 +391,13 @@ if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-audio-1.0 gstreame
   # shellcheck disable=SC2086
   $CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare -Wno-deprecated-declarations \
       $THD_CF -o "$WORK/test-truehdmat-caps" "$HERE/test-truehdmat-caps.c" "$WORK/lgroute.o" \
-      "$HERE/../lgroute-control.c" $PKG -lm -ldl
+      "$HERE/../lgroute-control.c" "$HERE/../lgroute-delay.c" $PKG -lm -ldl
   G_DEBUG=fatal-warnings "$WORK/test-truehdmat-caps"
   echo "=== 13c. dtsdec decodes plain DTS on webOS 26 instead of sending it ==="
   # shellcheck disable=SC2086
   $CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare -Wno-deprecated-declarations \
       $THD_CF -o "$WORK/test-dtsdec-plain" "$HERE/test-dtsdec-plain.c" "$WORK/lgroute.o" \
-      "$HERE/../lgroute-control.c" $PKG -lm -ldl
+      "$HERE/../lgroute-control.c" "$HERE/../lgroute-delay.c" $PKG -lm -ldl
   "$WORK/test-dtsdec-plain"
 else
   echo "skip  Linux, GStreamer and FFmpeg development files required"

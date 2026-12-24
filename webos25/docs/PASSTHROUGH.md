@@ -59,6 +59,13 @@ switch when the old track's buffers still arrive after it arms, or when LG's sin
 caps at that moment. The second is a player that changes track before playback starts: Nuvio on a C5
 opens on AC-3 and goes to TrueHD half a second later, with no AC-3 buffer left to arrive.
 
+While the PCM carrier plays, the route holds LG's own sound delay (**AV Sync**, the ALSA control
+`Delay InputOutput`) at 0 for its renderer. A C5 tester's LG set 95 ms, and all three TrueHD starts
+crashed the TV's audio DSP within 6 ms of applying it, one until a TV restart. With AV Sync on
+**Bypass** there was no delay and no crash. LG writes the delay only when its own value changes, so the
+route puts it back a second after the carrier is gone. An AV Sync adjustment therefore does nothing
+during passthrough. The route log says `LG delays the sound by 95 ms, held at 0`.
+
 HD needs a known LG sink build (`w25_pt_sink_verified` in
 [`init_dts25.sh`](../restore/init_dts25.sh)). An unknown build is refused until the user
 presses **DTS-HD and TrueHD** a second time.

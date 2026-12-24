@@ -109,7 +109,7 @@ docker run --rm -i \
     #   VERSION / PACKAGE / GST_PACKAGE_* : plugin identity metadata.
     #   libavcodec.a libavutil.a + --exclude-libs,ALL : the static decoder,
     #        with none of its symbols exported (see the header comment).
-    arm-linux-gnueabi-gcc -shared -fPIC -O2 -Wall -o /out/libgstdtsdec.so gstdtsdec.c lgroute.c lgroute-control.c \
+    arm-linux-gnueabi-gcc -shared -fPIC -O2 -Wall -o /out/libgstdtsdec.so gstdtsdec.c lgroute.c lgroute-delay.c lgroute-control.c \
       -I/tmp/ffdca/include \
       -DVERSION='"1.22.0-webosdts"' \
       -DPACKAGE='"gst-plugins-bad"' \
