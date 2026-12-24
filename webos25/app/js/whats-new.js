@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.117.0", items: [
+      { type: "new", text: "Experimental switch in More settings: Smoother films over HTTPS, for large films that stutter from a secure (https) address. Needs firmware 04.64.00. Works on a C1, not tested on a CX yet.", tvs: ["cx"] }
+    ] },
     { version: "2.116.0", items: [
       { type: "new", text: "Experimental switch in More settings: Smoother films over HTTPS, for large films that stutter from a secure (https) address. Needs firmware 03.53.45.", tvs: ["c1"] }
     ] },

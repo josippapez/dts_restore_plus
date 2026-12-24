@@ -24,7 +24,7 @@ it does **not** rebuild from source. Three obligations follow:
      makes on webOS 26 is confirmed on one tester's C2: re-verify it there, not on the C5; its C1/G1 build in
      `fel-114-out/` adds `compat-fel-114.h` and no TV has run it, see RELEASING.md), `https/gstsoupfast.c` and
      `https/nettle-2.7.1-armv8.patch` (the off-by-default https speed-up in `https-out/`, verified on one
-     C1: re-verify it there, not on the C5)
+     C1 and run by no CX yet: re-verify it on a C1, not on the C5)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`, and the
      files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mkv-gaps.py` (also in `p7-114-out/`; the CX and C2 have the same change
      in `gst/libgstmatroska.so`, made by `patch-cx-mkv-gaps.py`, which no TV has run yet), `patch-mp4-truehd.py`,
@@ -39,7 +39,7 @@ it does **not** rebuild from source. Three obligations follow:
    and the 1.14.4 `libgstmatroska.so` for C1 Dolby Vision Profile 7; `kmod-out/` holds
    `earc_route-{5.4,6.12,4.4,4.4-cx}.ko`, copied from `webos25/kmod/out/`; `4.4-out/` holds the
    webOS 6 `libgstdtsdec.so`; `gst114-out/` holds the CX `libgsttruehddec.so`; `gst118-out/` holds the C2/G2/CS
-   `libgstdtsdec51.so` and `libgsttruehddec51.so`; `fel-out/` holds `libgstdovifel.so`, `fel-114-out/` its C1/G1 build; `https-out/` holds the C1/G1 `libnettle-fast.so` and `libgstsoup.so`. The 4.4 pair is for
+   `libgstdtsdec51.so` and `libgsttruehddec51.so`; `fel-out/` holds `libgstdovifel.so`, `fel-114-out/` its C1/G1 build; `https-out/` holds the C1/G1 and CX `libnettle-fast.so` and `libgstsoup.so`. The 4.4 pair is for
    the C1, and `earc_route-4.4-cx.ko` has run on one CX. Neither can be checked on the C5: see
    RELEASING.md.)
    The app's `webos25/app/payload/**` `.so` are git-ignored and copied from

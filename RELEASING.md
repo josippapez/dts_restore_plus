@@ -46,7 +46,7 @@ webos25/restore/p7-114-out/  libgstdovip7.so, libgstmatroska.so  (1.14.4 build, 
 webos25/restore/fel-114-out/ libgstdovifel.so                    (the same for C1/G1, GStreamer 1.16:
                               experimental opt-in, off by default)
 webos25/restore/https-out/   libnettle-fast.so, libgstsoup.so    (faster AES-GCM for LG's player over https, C1/G1
-                              on 03.53.45: experimental opt-in, off by default)
+                              on 03.53.45 and CX on 04.64.00: experimental opt-in, off by default)
 webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16 dtsdec, C1/G1: root
                               installer and C1 app profile)
                              libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
@@ -152,12 +152,14 @@ number from the boot script. With a wrong number the film stands still or the de
 of buffers, so check both when you change it. The boot script and the app only use the plugin with the `vdec.bin` of
 03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
 
-**The C1/G1 https files are an opt-in, confirmed by one tester.** `https-out/libnettle-fast.so` is
+**The C1/G1 and CX https files are an opt-in, confirmed by one tester on a C1.** `https-out/libnettle-fast.so` is
 nettle 2.7.1 with ARMv8 AES-GCM, and `https-out/libgstsoup.so` loads it into LG's player only. An
 OLED65C14LB (03.53.45) ran these exact files: one heavy scene never stopped in 3 plays, and stopped
 in 1 of 2 with the switch off. A whole film is not tested. `build-https.sh` checks the
 result against the unpatched nettle with `src/test/https/gcm-compare.c`. The boot script and the app only use them with the
-`libnettle.so.4` of 03.53.45. After a rebuild, have a C1 play a large film over https.
+`libnettle.so.4` of 03.53.45, or of 04.64.00 on a CX. LG's CX file has the same code as the C1's,
+so both get these files. The CX part ran only in QEMU with the CX's own system files: no CX has run
+it. After a rebuild, have a C1 play a large film over https.
 
 **The C2/G2/CS 5.1 decoders are an opt-in no TV has run.** `gst118-out/libgstdtsdec51.so` and
 `libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. Its QEMU
