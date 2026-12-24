@@ -307,7 +307,8 @@ pre code { background: none; padding: 0; }
 .ab__title { font-size: 28px; font-weight: 600; margin-bottom: 8px; }
 .tvline { font-size: 28px; line-height: 1.4; }
 .subhead { font-size: 26px; font-weight: 600; margin: 4px 0 8px; }
-.news { margin: 16px 0 0; padding: 0 0 0 32px; font-size: 27px; line-height: 1.45; color: var(--text2); }
+.news__type { margin: 20px 0 0; font-size: 24px; font-weight: 600; color: var(--muted); }
+.news { margin: 8px 0 0; padding: 0 0 0 32px; font-size: 27px; line-height: 1.45; color: var(--text2); }
 .news li + li { margin-top: 12px; }
 .tested { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; }
 .tested li { display: flex; align-items: flex-start; min-width: 0; }

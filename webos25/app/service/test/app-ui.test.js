@@ -228,7 +228,8 @@ test("What's new shows after an update until it is opened, then only from More s
   assert.strictEqual(page.els.btnNewsBack.classList.contains("is-focused"), true);
   var cards = page.els.newsList.children;
   assert.strictEqual(cards[0].children[0].textContent, "Version 2.114.1");
-  assert.match(cards[0].children[1].children[0].textContent, /static when a film resumed/);
+  assert.strictEqual(cards[0].children[1].textContent, "Fixed");
+  assert.match(cards[0].children[2].children[0].textContent, /static when a film resumed/);
   assert.strictEqual(store["dtsenabler.newsSeen"], "2.114.1");
   // Back can't land on the button that is gone now.
   await click(page, "btnNewsBack");

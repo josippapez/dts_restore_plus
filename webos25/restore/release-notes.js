@@ -5,7 +5,7 @@
  * Usage: node webos25/restore/release-notes.js 2.115.0
  */
 "use strict";
-var NEWS = require("../app/js/whats-new.js").NEWS;
+var News = require("../app/js/whats-new.js");
 
 var TVS = {
   w25: "webOS 25 and 26",
@@ -16,11 +16,13 @@ var TVS = {
 };
 
 var version = String(process.argv[2] || "").replace(/^webos25-/, "");
-var entry = NEWS.filter(function (n) { return n.version === version; })[0];
+var entry = News.NEWS.filter(function (n) { return n.version === version; })[0];
 if (!entry) {
   console.error("release-notes: no entry for '" + version + "' in webos25/app/js/whats-new.js");
   process.exit(1);
 }
-entry.items.forEach(function (i) {
-  console.log("- " + (i.tvs ? "**" + i.tvs.map(function (t) { return TVS[t]; }).join(", ") + ":** " : "") + i.text);
-});
+console.log(News.groups(entry.items).map(function (g) {
+  return "### " + g.title + "\n" + g.items.map(function (i) {
+    return "- " + (i.tvs ? "**" + i.tvs.map(function (t) { return TVS[t]; }).join(", ") + ":** " : "") + i.text;
+  }).join("\n");
+}).join("\n\n"));

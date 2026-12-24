@@ -228,15 +228,21 @@ function openNews(opener) {
     var h = document.createElement("h2");
     h.className = "h-card";
     h.textContent = "Version " + n.version;
-    var ul = document.createElement("ul");
-    ul.className = "news";
-    n.items.forEach(function (text) {
-      var li = document.createElement("li");
-      li.textContent = text;
-      ul.appendChild(li);
-    });
     card.appendChild(h);
-    card.appendChild(ul);
+    window.DtsNews.groups(n.items).forEach(function (g) {
+      var title = document.createElement("h3");
+      title.className = "news__type";
+      title.textContent = g.title;
+      var ul = document.createElement("ul");
+      ul.className = "news";
+      g.items.forEach(function (i) {
+        var li = document.createElement("li");
+        li.textContent = i.text;
+        ul.appendChild(li);
+      });
+      card.appendChild(title);
+      card.appendChild(ul);
+    });
     list.appendChild(card);
   });
   setFocus($("btnNewsBack"));
