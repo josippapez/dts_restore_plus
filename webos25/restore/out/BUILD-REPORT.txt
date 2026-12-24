@@ -491,8 +491,9 @@ The next out build holds LG's own sound delay (AV Sync) at 0 while the PCM carri
 src/lgroute-delay.c, and puts it back a second after the carrier is gone. On an OLED55C5XLA (33.31.68,
 Samsung HW-Q950A) LG set 95 ms, and all three TrueHD starts crashed the audio DSP within 6 ms of applying it;
 with AV Sync on Bypass, which sets no delay, it did not crash. The control's layout is the same in the nine
-webOS 22 to 26 kernels read. Host tests only. Pending verification on that C5. lgroute-control rebuilt
-byte-identically.
+webOS 22 to 26 kernels read. On the owner's C5 (OLED77C51LA, 33.31.68, no receiver) the control took 95 and 0,
+and the decoder's silent runs match the previous build. Not yet run with a receiver: pending the tester's C5.
+lgroute-control rebuilt byte-identically.
   out/libgstdtsdec.so
     size        : 3478112 bytes
     sha256      : 4469706514b09d9384f17e2959cd7b0f3acec8066f9094ad99d5f042cb6b19ae
