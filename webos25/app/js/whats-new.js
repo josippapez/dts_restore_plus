@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.117.2", items: [
+      { type: "fix", text: "TV sound could stop when a TrueHD film started on a soundbar or receiver. AV Sync now does nothing during DTS-HD and TrueHD films sent there.", tvs: ["w25"] }
+    ] },
     { version: "2.117.1", items: [
       { type: "fix", text: "TrueHD films could start with about a second of noise on a soundbar or receiver.", tvs: ["w25"] }
     ] },
