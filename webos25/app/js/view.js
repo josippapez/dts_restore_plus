@@ -433,7 +433,7 @@
     return lock({
       show: (kind(s) === "c1" || kind(s) === "cx") && (!!s.hookInstalled || on),
       desc: "For large films that stutter from a secure (https) address in apps that use LG's player, like Moonfin or Jellyfin. Kodi doesn't use it. " +
-        (kind(s) === "cx" ? "Works on one C1, not tested on a CX yet." : "Works on one C1 so far."),
+        (kind(s) === "cx" ? "Works on one C1. One CX has played a film with it, but we don't know yet if it helps there." : "Works on one C1 so far."),
       checked: on,
       text: !on ? "Off"
         : s.httpsFastRefusal ? "On, not used. " + s.httpsFastRefusal

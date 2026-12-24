@@ -601,7 +601,7 @@ test("Smoother films over HTTPS: a C1 or CX with DTS on sees it, off by default,
   assert.deepStrictEqual([no.cardHttpsFast.hidden, no.httpsFast.disabled, no.sHttpsFast.textContent], [false, true, why]);
   var cx = (await render(Object.assign(fx("cx"), { hookInstalled: true, httpsFastRefusal: "" }))).els;
   assert.deepStrictEqual([cx.cardHttpsFast.hidden, cx.httpsFast.disabled], [false, false]);
-  assert.match(cx.sHttpsFastDesc.textContent, /not tested on a CX yet\.$/);
+  assert.match(cx.sHttpsFastDesc.textContent, /One CX has played a film with it/);
   assert.strictEqual((await render(fx("w25-c5"))).els.cardHttpsFast.hidden, true);
 });
 

@@ -24,7 +24,7 @@ it does **not** rebuild from source. Three obligations follow:
      makes on webOS 26 is confirmed on one tester's C2: re-verify it there, not on the C5; its C1/G1 build in
      `fel-114-out/` adds `compat-fel-114.h` and no TV has run it, see RELEASING.md), `https/gstsoupfast.c` and
      `https/nettle-2.7.1-armv8.patch` (the off-by-default https speed-up in `https-out/`, verified on one
-     C1 and run by no CX yet: re-verify it on a C1, not on the C5)
+     C1 and loaded on one CX: re-verify it there, not on the C5)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`, and the
      files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mkv-gaps.py` (also in `p7-114-out/`; the CX and C2 have the same change
      in `gst/libgstmatroska.so`, made by `patch-cx-mkv-gaps.py`, which no TV has run yet), `patch-mp4-truehd.py`,

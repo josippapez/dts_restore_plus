@@ -158,8 +158,8 @@ OLED65C14LB (03.53.45) ran these exact files: one heavy scene never stopped in 3
 in 1 of 2 with the switch off. A whole film is not tested. `build-https.sh` checks the
 result against the unpatched nettle with `src/test/https/gcm-compare.c`. The boot script and the app only use them with the
 `libnettle.so.4` of 03.53.45, or of 04.64.00 on a CX. LG's CX file has the same code as the C1's,
-so both get these files. The CX part ran only in QEMU with the CX's own system files: no CX has run
-it. After a rebuild, have a C1 play a large film over https.
+so both get these files. An OLED55CX6LA loaded them while it played a 58 Mbps film (#86). Whether it is faster there is
+not measured. After a rebuild, have a C1 play a large film over https.
 
 **The C2/G2/CS 5.1 decoders are an opt-in no TV has run.** `gst118-out/libgstdtsdec51.so` and
 `libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. Its QEMU
@@ -174,8 +174,9 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
 
 - **C1.** The `dtsdec` played DTS-HD MA 5.1 and 7.1 to a Denon. The module, with its HBR hooks
   armed by `es_*`, played TrueHD Atmos, DTS-HD MA and DTS:X from another app to an LG S95QR. With
-  **Full-rate DTS-HD** on, a Denon showed DTS-HD MSTR on an OLED77C1PUB. No C1 run is
-  recorded yet for the committed `libgstdtsdec.so`, built on 2026-12-23.
+  **Full-rate DTS-HD** on, a Denon showed DTS-HD MSTR on an OLED77C1PUB. The file of app
+  2.115.0 played DTS-HD MA to a receiver on an OLED65C14LB. The committed one differs from it only in
+  the names of local symbols.
 - **CX.** The same `dtsdec` runs on kernel `4.4.84-219.jcl4tvmr.6` without the module: on an
   OLED55CX6LA (04.64.00) a tester's Denon showed DTS-HD. `earc_route-4.4-cx.ko` is the CX's own
   build of the module, loaded only with **Full-rate DTS-HD** on. The module and `libgstdtsdec.so`
@@ -186,7 +187,7 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   stay on Dolby Surround, up to app 2.112.3. With the committed module, in app 2.113.1, it shows DTS-HD
   again after each switch. Repeat switches in both directions when the module changes.
 
-**Rebuilt on 2026-12-23 for a new settings path, not run on a TV yet:** `4.4-out/libgstdtsdec.so`,
+**Rebuilt on 2026-12-23 for a new settings path, not run on a TV yet:**
 `gst116-out/libgstdtsdec.so`, `fel-114-out/libgstdovifel.so` and both files in `gst118-out/`. They
 read their settings under `/run/dts25/home` instead of `/var/lib/webosbrew`. The disassembly has the
 same instructions as before, with only addresses changed, and the QEMU tests pass.

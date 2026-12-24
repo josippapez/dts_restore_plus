@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.117.1", items: [
+      { type: "fix", text: "TrueHD films could start with about a second of noise on a soundbar or receiver.", tvs: ["w25"] }
+    ] },
     { version: "2.117.0", items: [
       { type: "new", text: "Experimental switch in More settings: Smoother films over HTTPS, for large films that stutter from a secure (https) address. Needs firmware 04.64.00. Works on a C1, not tested on a CX yet.", tvs: ["cx"] }
     ] },
