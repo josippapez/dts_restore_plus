@@ -30,6 +30,7 @@ int main (int argc, char **argv)
   carrier_tests ();
   resume_tests ();
   restart_tests ();
+  slow_start_tests ();
   stale_buffer_tests ();
   ownership_tests ();
   mix_state_tests ();

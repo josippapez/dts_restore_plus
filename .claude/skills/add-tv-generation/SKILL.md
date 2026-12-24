@@ -137,12 +137,20 @@ or the docs say that it doesn't and why.
 
 | Fix | What it does | Where it is | How to check it |
 |---|---|---|---|
-| Silent MKV tracks | LG's `matroskademux` sends a GAP event for each silent track on nearly every sound block. A TrueHD film with 40 subtitle tracks then plays at a fraction of its speed | built from source: `patch-mkv-gaps.py`, called by `build-demux.sh` and `build-p7-114.sh`. Prebuilt `gst/libgstmatroska.so`: `patch-cx-mkv-gaps.py` | `src/test/mkv-gaps/run.py` fails on LG's file and passes on ours |
+| Silent MKV tracks | LG's `matroskademux` sends a GAP event for each silent track on nearly every sound block. A TrueHD film with 40 subtitle tracks then plays at a fraction of its speed | built from source: `patch-mkv-gaps.py`, called by `build-demux.sh` and `build-p7-114.sh`. Prebuilt `gst/libgstmatroska.so` (CX, C2, G2, CS): `patch-cx-mkv-gaps.py`. LG's own reader, patched on the TV by an app switch: `app/service/lib/mkv-readers.json` (below) | `src/test/mkv-gaps/run.py` fails on LG's file and passes on ours |
 | Dolby Vision profile 7 | MKV, MP4 and M2TS play as Dolby Vision, only while our RPU parser is bound | the same build scripts, `patch-m2ts-p7.py`, `gstdovip7.c` | a profile 7 MKV shows the Dolby Vision badge, an 8.1 one still does |
 | TrueHD and DTS in the readers | tracks that LG hides | `build-demux.sh`, `patch-hdmv-truehd-ac3.py`, `patch-mp4-truehd.py` | the app's self-tests |
 
-- **A TV that keeps LG's own reader has none of these.** Check LG's file with
+- **A TV that keeps LG's own reader has none of these**, except that the app's **Smoother MKV
+  films** switch gives it the silent-track fix, if its file is in the table. Check LG's file with
   `src/test/mkv-gaps/run.py` before you say it's fine.
+- **Adding a TV to the switch** is one entry in `app/service/lib/mkv-readers.json`; the app needs
+  no other change. Take `libgstmatroska.so` from that firmware (never commit it), find the
+  registers and addresses `regs` names in its `gst_matroska_demux_sync_streams` (inlined code;
+  `patch-lg-mkv-gaps.py` says what each is), then
+  `python3 webos25/restore/patch-lg-mkv-gaps.py --build <file> ctx=r4 ... 'moved=<instruction>'`
+  (needs llvm; `LLVM` sets its folder) prints the entry. Add it with a `tvs` text, run
+  `src/test/mkv-gaps/run.py` on the file it makes, and update the docs that list the TVs.
 - **A new fix goes the other way:** apply it to every committed copy of that file (`git ls-files
   '*libgstmatroska.so'` for the MKV reader). Then add a row here.
 - **A TV that has the app already must be told.** The app asks for **Apply** when a staged file

@@ -23,6 +23,9 @@ var earcMatSummary = require("./dtsx").earcMatSummary;
 var hd44HbrSteps = require("./hd44").hd44HbrSteps;
 var hd44Steps = require("./hd44").hd44Steps;
 var logActionResult = require("./logging").logActionResult;
+var MKV_ERRORS = require("./mkv-fix").MKV_ERRORS;
+var mkvEligible = require("./mkv-fix").mkvEligible;
+var mkvSteps = require("./mkv-fix").mkvSteps;
 var parseKv = require("./parse-kv").parseKv;
 var rootExec = require("./root-exec").rootExec;
 var service = require("./runtime").service;
@@ -252,6 +255,32 @@ service.register("setMultich", function (message) {
         summary: !want ? "5.1 PCM off: decoded sound reaches the receiver as before, from the next video."
           : w25MultichOutput(kv.PT_OUT) ? "5.1 PCM on, from the next video."
           : "5.1 PCM on. It starts once the TV sends sound to an eARC receiver with Digital Sound Output on Auto or Pass Through." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setMkvFix: {enabled:boolean}. Only a TV that keeps LG's own MKV reader is offered it; off
+ * works on any TV. */
+service.register("setMkvFix", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (want && !mkvEligible(d.profile, d.probes || {})) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "This TV doesn't need it: the app's own MKV reader has the fix." });
+      return;
+    }
+    return rootExec(mkvSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: MKV_ERRORS[kv.ERROR] || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("mkv-fix", d.profile, want ? "on" : "off", r.stdout);
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: kv.WARN_UNMOUNT ? "Off after the TV restarts."
+          : want ? "Smoother MKV films on, from the next video." : "Smoother MKV films off, from the next video." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

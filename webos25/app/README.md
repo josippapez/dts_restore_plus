@@ -16,7 +16,7 @@ service methods behind them. After an app update the Enable button is called **A
 ## Contents
 
 - **Overview**: [The detect and branch model](#the-detect--branch-model), [Architecture](#architecture)
-- **Mechanism per profile**: [webOS 25](#webos25-armel-gst124--decoder-inject--demux-enable-verified), [C2/G2/CS](#webos22-o22-gst118-c2-g2-and-cs-opt-in), [CX and C1](#cx-armv7-gst114--demuxer-override)
+- **Mechanism per profile**: [webOS 25](#webos25-armel-gst124--decoder-inject--demux-enable-verified), [C2/G2/CS](#webos22-o22-gst118-c2-g2-and-cs-opt-in), [CX and C1](#cx-armv7-gst114--demuxer-override), [TVs that keep LG's MKV reader](#smoother-mkv-films-tvs-that-keep-lgs-own-reader)
 - **Features and opt-ins (webOS 25)**: [Make-up gain and DRC](#make-up-gain--drc-control), [A/B compare](#ab-compare-hear-the-drc-on-the-same-clip), [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in-webos-25-only), [DTS:X](#dtsx-to-an-earc-receiver-separate-opt-in-any-profile), [Kernel module](#dts-hd-passthroughs-kernel-module)
 - **Reference**: [Diagnostic log](#diagnostic-log), [Security model](#security-model), [Repository layout](#repository-layout)
 - **Build and install**: [Build and package](#build--package), [Install](#install)
@@ -320,6 +320,39 @@ A TV where 2.113 or older turned DTS on counts as opted in.
 - **Uninstall:** disable, then delete our folders in `installed/` and the old ones under
   `/var/lib/webosbrew`.
 
+### Smoother MKV films (TVs that keep LG's own reader)
+
+LG's `matroskademux` sends a GAP event for each silent track on nearly every sound block, so
+films with many subtitle or sound tracks stutter. TVs that get the app's own reader have the
+fix. **Smoother MKV films with many tracks** under **More settings**, off by default, is for the
+others: the `native-dts`, `native-dts-gated`, B2, B3, W23O and unknown profiles.
+**Tested in an emulator (QEMU) only, on no TV.**
+
+- **What it does.** It copies the TV's own `libgstmatroska.so`, writes the few changed bytes from
+  `service/lib/mkv-readers.json`, and binds the copy over LG's. The repository never holds LG's
+  file. Only a file whose SHA-256 is in the table is patched. Any other greys the switch and asks
+  for a report. `restore/patch-lg-mkv-gaps.py` has the code those bytes are. The table has the
+  readers of:
+
+  | TV | Firmware |
+  |---|---|
+  | B2 | 03.33.86 (webOS 22), 23.25.55 (webOS 24) |
+  | C3, G3 | 13.40.76 (webOS 23), 23.25.55 (webOS 24) |
+  | B3 | 03.31.82 (webOS 23) |
+  | C4, G4 | 23.23.30 (webOS 24) |
+
+  In QEMU, LG's file and the patched copy gave the same tracks, buffers, events and seeks over
+  seven films, apart from far fewer GAP events (626,397 against 1,261 on a film with five tracks,
+  1,552 against 429 with eleven).
+- **Files.** `installed/mkv/` in the app's folder. The hook
+  `/var/lib/webosbrew/init.d/restore_dts_mkv` links into it, so it does nothing once the app is
+  removed. The copy keeps LG's size, mode and time, so GStreamer's registry stays valid.
+- **At boot** it binds only if LG's file still has the known hash and the copy the expected one:
+  after a firmware update or a half-written copy the TV is stock.
+- **Off** and **Remove from TV** unmount it and delete both. If an update moves the TV to a
+  profile with the app's own reader, its Enable, Disable and Uninstall remove them first.
+- The C2 family's diagnostic profile isn't offered it.
+
 ## Features and opt-ins (webOS 25)
 
 ### Make-up gain & DRC control
@@ -584,9 +617,9 @@ service for all root work.
 | `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes | Three CS sets play DTS. No C2 or G2 yet. No TV has run the experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs |
 | `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, Full Dolby Vision (FEL) on 03.53.45 | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play. A G1 is untested |
-| `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | Nothing. LG's own decoder is there, and the app says so | Not needed |
-| `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | Nothing. Refused, can't be forced | No |
-| anything else | | Nothing. Refused | No |
+| `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
+| `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | DTS refused, can't be forced. The MKV reader switch, if it knows the TV's reader | No |
+| anything else | | DTS refused. The MKV reader switch, if it knows the TV's reader | No |
 
 DTS decodes to **S32LE, up to 7.1** (DTS-HD MA lossless included), and TrueHD to **S32LE** —
 LG's sink accepts only integer PCM. After the sink, the TV folds it into
@@ -725,6 +758,8 @@ The boot-script side is `restore/init_dts25.sh`.
   Auto, `adecswitch` sends decoded 5.1 and 7.1 as multichannel PCM instead of LG's stereo
   copy. 7.1 is mixed down to 5.1. A C2, G2 or CS before webOS 25 has
   [its own version](#webos22-o22-gst118-c2-g2-and-cs-opt-in).
+- **Smoother MKV films with many tracks** (More settings): see
+  [above](#smoother-mkv-films-tvs-that-keep-lgs-own-reader).
 - **Show receiver log**: prints the last 80 lines of `/run/dts25/lgroute.log`, for
   testers without SSH.
 - **Try anyway (risky)**: on the home card, only for an untested TV the service says can be

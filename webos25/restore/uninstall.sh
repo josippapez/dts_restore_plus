@@ -103,6 +103,9 @@ if [ -L "$HOOK" ] || [ -e "$HOOK" ]; then
 else
   log "boot hook not present"
 fi
+# The app's "Smoother MKV films" switch. Its bind is over the MKV reader, which step 2 unmounts.
+rm -f /var/lib/webosbrew/init.d/restore_dts_mkv
+rm -rf /media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/installed/mkv
 
 # --- 2. Unmount all binds --------------------------------------------------
 # Rootfs paths only. The same binds propagate into every app jail (27 jail-side

@@ -1065,3 +1065,24 @@ test("the home card offers Send a report, not Turn on, on a TV that isn't on the
   var ok = (await render(Object.assign(fx("w25-c5"), { active: false }))).els;
   assert.deepStrictEqual([ok.btnEnable.hidden, ok.btnVerdict.hidden], [false, true]);
 });
+
+test("a TV that keeps LG's MKV reader gets the switch, and a reason where it can't help", async function () {
+  var on = { mkvFixShow: true, mkvFixSupported: true, mkvFixRequested: false };
+  var page = await render(Object.assign(fx("native"), on));
+  assert.strictEqual(page.els.cardMkvFix.hidden, false);
+  assert.strictEqual(page.els.mkvFix.disabled, false);
+  assert.strictEqual(page.els.btnMkvReport.hidden, true);
+  assert.match(page.els.heroText.textContent, /nothing to turn on for DTS\. Do MKV films stutter\?/);
+  await click(page, "mkvFix");
+  assert.deepStrictEqual(serviceCalls(page), ['setMkvFix {"enabled":true}']);
+  page = await render(Object.assign(fx("native"), on, { mkvFixSupported: false }));
+  assert.strictEqual(page.els.mkvFix.disabled, true);
+  assert.match(page.els.sMkvFix.textContent, /Send a report/);
+  assert.strictEqual(page.els.btnMkvReport.hidden, false);
+  // On but unusable after an update: it can still be turned off, and Remove is offered.
+  page = await render(Object.assign(fx("native"), on, { mkvFixSupported: false, mkvFixRequested: true }));
+  assert.strictEqual(page.els.mkvFix.disabled, false);
+  assert.strictEqual(page.els.btnUninstall.disabled, false);
+  page = await render(fx("native"));
+  assert.strictEqual(page.els.cardMkvFix.hidden, true);
+});

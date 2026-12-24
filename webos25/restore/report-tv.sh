@@ -180,13 +180,17 @@ echo
 echo "--- existing state (is something already installed?) ---"
 for h in /var/lib/webosbrew/init.d/restore_dts25 \
          /var/lib/webosbrew/init.d/restore_dts \
-         /var/lib/webosbrew/init.d/restore_dts_c2; do
+         /var/lib/webosbrew/init.d/restore_dts_c2 \
+         /var/lib/webosbrew/init.d/restore_dts_mkv; do
   [ -e "$h" ] && echo "hook_present=$h" || echo "hook_absent=$h"
   [ -L "$h" ] && echo "hook_target=$(readlink "$h")"
 done
 echo "install_folder=$H"
 echo "folders=$(cd /var/lib/webosbrew && ls -d "$APPBASE"/installed/* dts25 truehd demux25 fel25 dts* 2>/dev/null | sort -u | tr '\n' ' ')"
 echo "running_folder=$(readlink /run/dts25/home 2>/dev/null || echo none)"
+# The "Smoother MKV films" switch: LG's reader above reads as patched while it is on.
+[ -L /var/lib/webosbrew/init.d/restore_dts_mkv ] && echo "optin_mkv-fix=on" || echo "optin_mkv-fix=off"
+[ -f "$APPBASE/installed/mkv/stock" ] && echo "mkv-fix.lg_sha256=$(cat "$APPBASE/installed/mkv/stock")"
 echo "our_mounts=$(grep -c 'gstreamer-1.0\|gst_1_0_registry\|gstcool.conf\|device_codec_capability' /proc/self/mountinfo 2>/dev/null || echo 0)"
 # Mount point, source root and propagation: a CS on the C2 profile needed all three.
 # Each one repeats in every app sandbox (/var/palm/jail), so those are only counted.

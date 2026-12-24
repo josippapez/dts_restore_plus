@@ -43,7 +43,16 @@ whenever the kernel is not on the bypass, and the TV decodes after a second of i
 With the lease held, a codec name there has the route ask LG once per stream to
 set its eARC output up again, also before the first `Pass-Through`: after a TV
 restart a C4 kept the first play on `PCM` until asked.
-The carrier is also silent while LG plays it too slowly.
+The carrier is also silent while LG plays it too slowly. Testers' TVs played it at a quarter of its
+rate, as if it were 48 kHz sound, and one soundbar then showed multichannel PCM and played static.
+The first time that happens in a play while sound is waiting in front of LG's sink, the route
+restarts LG's renderer once, as after a resume. That brought a C2 back from static to clean DTS-HD.
+If the pace doesn't recover, the TV decodes after three slow quarter seconds in a row. A stream that
+arrives too slowly has nothing waiting, and restarts nothing.
+
+A seek in the first two seconds of a play is a resume, and restarts LG's renderer without waiting
+for static: that C2's resumes came 0.76 to 1.17 seconds after the start. Once a play has had a
+restart the limit is one second, so skipping around doesn't use up the two restarts a play gets.
 
 HD needs a known LG sink build (`w25_pt_sink_verified` in
 [`init_dts25.sh`](../restore/init_dts25.sh)). An unknown build is refused until the user

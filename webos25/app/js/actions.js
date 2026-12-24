@@ -201,6 +201,14 @@ function doDvHdr10(on) {
   }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
 }
 
+function doMkvFix(on) {
+  toast(on ? "Turning on\u2026" : "Turning off\u2026", "busy");
+  callService("setMkvFix", { enabled: on }).then(function (res) {
+    toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
+    return refreshStatus(true);
+  }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+}
+
 function doDvFel(on) {
   toast(on ? "Turning on…" : "Turning off…", "busy");
   callService("setDvFel", { enabled: on }).then(function (res) {

@@ -295,6 +295,19 @@ static void resume_tests (void)
   gst_element_set_state (route.sink, GST_STATE_NULL);
   lgroute_disarm (&route);
 
+  /* 10b. A C2's resume flushed 1.17 s after the setup: still a resume. Once we
+   * have restarted, a flush that late is a viewer's skip: no restart, no decoding. */
+  for (guint restarts = 0; restarts <= 2; restarts++) {
+    reset (&route);
+    caps_event (&route); graph = after;
+    g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
+    route.restarts = restarts;
+    route.configured_at -= 1170 * G_TIME_SPAN_MILLISECOND;
+    send_event (&route, gst_event_new_flush_stop (TRUE));
+    g_assert_false (route.failed);
+    g_assert_cmpint (route.restart_pending, ==, restarts == 0);
+    lgroute_disarm (&route);
+  }
 }
 
 /* A resume or a rebuild restarts LG's renderer instead of decoding. */
@@ -485,6 +498,111 @@ static void restart_tests (void)
   gst_pad_push_event (source, gst_event_new_stream_start ("next"));
   g_assert_false (((TestSink *) route.sink)->pcm);
   unwire (&route, pad, source);
+}
+
+/* LG's renderer at a quarter of the carrier's rate: each 10.7 ms buffer takes 43. */
+static gboolean lg_slow, restart_cures;
+static int slow_restarts;
+static GstFlowReturn slow_buffer (GstPad *pad, GstObject *parent, GstBuffer *buffer)
+{
+  (void) pad; (void) parent;
+  gst_buffer_unref (buffer);
+  g_usleep (g_atomic_int_get (&lg_slow) ? 43000 : 1000);
+  return GST_FLOW_OK;
+}
+static gboolean slow_event (GstPad *pad, GstObject *parent, GstEvent *event)
+{
+  const gchar *id = NULL;
+  (void) pad; (void) parent;
+  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START) {
+    gst_event_parse_stream_start (event, &id);
+    if (strstr (id, "/lgroute-restart")) {
+      slow_restarts++;
+      if (restart_cures) g_atomic_int_set (&lg_slow, FALSE);
+    }
+  }
+  gst_event_unref (event);
+  return TRUE;
+}
+
+/* 15. A carrier that LG plays four times too slowly from its start (a C2 with a
+ * soundbar: "255 ms of audio took 1024 ms", static and Multichannel PCM) gets one
+ * renderer restart. If that does not cure it, the decoder takes over as before.
+ * A stream that arrives as slowly, with nothing waiting for LG, restarts nothing.
+ * As in playsink: a queue inside one bin feeds LG's sink inside another. */
+static void slow_start_tests (void)
+{
+  enum { CURED, NOT_CURED, LATE_STREAM };
+  for (int kind = CURED; kind <= LATE_STREAM; kind++) {
+    LgRoute route;
+    reset (&route);
+    graph = after;
+    g_unlink (ROUTE_LOG);
+    lg_slow = kind != LATE_STREAM; restart_cures = kind == CURED;
+    slow_restarts = 0;
+    GstElement *front = gst_bin_new (NULL), *back = gst_bin_new (NULL);
+    gst_object_ref_sink (front); gst_object_ref_sink (back);
+    GstElement *queue = gst_element_factory_make ("queue", NULL), *next = gst_element_factory_make ("identity", NULL);
+    gst_bin_add_many (GST_BIN (front), queue, next, NULL);
+    g_assert_true (gst_element_link (queue, next));
+    GstPad *inner = gst_element_get_static_pad (next, "src");
+    GstPad *out = gst_ghost_pad_new ("src", inner);
+    gst_object_unref (inner);
+    gst_element_add_pad (front, out);
+    GstPad *pad = gst_pad_new ("sink", GST_PAD_SINK), *source = gst_pad_new ("src", GST_PAD_SRC);
+    gst_pad_set_event_function (pad, slow_event);
+    gst_pad_set_chain_function (pad, slow_buffer);
+    gst_element_add_pad (route.sink, pad);
+    gst_bin_add (GST_BIN (back), gst_object_ref (route.sink));
+    GstPad *in = gst_ghost_pad_new ("sink", pad);
+    gst_element_add_pad (back, in);
+    g_assert_cmpint (gst_pad_link (out, in), ==, GST_PAD_LINK_OK);
+    GstPad *entry = gst_element_get_static_pad (queue, "sink");
+    g_assert_cmpint (gst_pad_link_full (source, entry, GST_PAD_LINK_CHECK_NOTHING), ==, GST_PAD_LINK_OK);
+    route.sinkpad = gst_object_ref (pad);
+    route.events = gst_pad_add_probe (pad, EVENT_PROBE_MASK, event_probe, &route, NULL);
+    route.buffers = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, buffer_probe, &route, NULL);
+    gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, after_route, NULL, NULL);
+    gst_element_set_state (back, GST_STATE_PLAYING);
+    gst_element_set_state (front, GST_STATE_PLAYING);
+    g_assert_true (gst_pad_set_active (source, TRUE));
+    GstCaps *caps = lgroute_carrier_caps ();
+    GstSegment segment;
+    gst_segment_init (&segment, GST_FORMAT_TIME);
+    gst_pad_push_event (source, gst_event_new_stream_start ("movie"));
+    gst_pad_push_event (source, gst_event_new_caps (caps));
+    gst_pad_push_event (source, gst_event_new_segment (&segment));
+    gst_caps_unref (caps);
+    for (int i = 0; i < (kind == NOT_CURED ? 130 : 60); i++) {
+      push_carrier (source);
+      if (kind == LATE_STREAM) g_usleep (43000);
+    }
+    for (guint left = 1; left; g_usleep (20000))
+      g_object_get (queue, "current-level-buffers", &left, NULL);
+    gst_element_set_state (front, GST_STATE_NULL);    /* waits for the last buffer */
+
+    gchar *log = NULL;
+    g_assert_true (g_file_get_contents (ROUTE_LOG, &log, NULL, NULL));
+    g_assert_cmpint (slow_restarts, ==, kind != LATE_STREAM);
+    g_assert_cmpint (route.failed, ==, kind == NOT_CURED);
+    if (kind == LATE_STREAM) {
+      g_assert_nonnull (strstr (log, "sending silence (the stream came late)"));
+    } else {
+      g_assert_nonnull (strstr (log, "sending silence (LG is slow)"));
+      g_assert_nonnull (strstr (log, "LG plays the carrier too slowly: restarting LG's renderer once the sink plays"));
+    }
+    if (kind == CURED)
+      g_assert_cmpuint (pushed_byte, ==, 0x5a);       /* the carrier is back */
+    if (kind == NOT_CURED)
+      g_assert_cmpstr (route.reason, ==, "LG plays the carrier too slowly");
+    g_free (log);
+    lgroute_disarm (&route);
+    g_assert_false (route.pace_restarted);
+    gst_element_set_state (back, GST_STATE_NULL);
+    gst_pad_unlink (source, entry);
+    gst_object_unref (entry); gst_object_unref (source);
+    gst_object_unref (front); gst_object_unref (back);
+  }
 }
 
 /* A track switch: the route arms on the new track's first frame while the
