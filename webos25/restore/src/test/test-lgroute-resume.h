@@ -605,6 +605,61 @@ static void slow_start_tests (void)
   }
 }
 
+/* A switch before playback: Nuvio on a C5 opened each film on its Dolby track and
+ * changed to TrueHD half a second later. LG's sink had the Dolby track's caps but
+ * none of its buffers came after the route armed, so nothing drained, and LG
+ * played 8 of 8 such carriers four times too slowly. A first start, whose sink
+ * has no caps yet, needs no restart. */
+static void early_switch_tests (void)
+{
+  static GstStaticPadTemplate any_sink =
+      GST_STATIC_PAD_TEMPLATE ("sink", GST_PAD_SINK, GST_PAD_ALWAYS, GST_STATIC_CAPS_ANY);
+  for (int switched = 0; switched <= 1; switched++) {
+    LgRoute route;
+    reset (&route); graph = after;
+    GstPad *pad = gst_pad_new_from_static_template (&any_sink, "early"), *source = gst_pad_new ("src", GST_PAD_SRC);
+    gst_pad_set_event_function (pad, accept_event);
+    gst_pad_set_chain_function (pad, accept_buffer);
+    g_assert_true (gst_pad_set_active (pad, TRUE));
+    g_assert_true (gst_pad_set_active (source, TRUE));
+    g_assert_cmpint (gst_pad_link (source, pad), ==, GST_PAD_LINK_OK);
+    if (switched) {
+      GstCaps *dolby = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=10,layout=interleaved");
+      gst_pad_push_event (source, gst_event_new_stream_start ("dolby"));
+      gst_pad_push_event (source, gst_event_new_caps (dolby));
+      gst_caps_unref (dolby);
+    }
+    wait_for_carrier (&route, pad);
+    route.sinkpad = gst_object_ref (pad);
+    route.events = gst_pad_add_probe (pad, EVENT_PROBE_MASK, event_probe, &route, NULL);
+    route.buffers = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, buffer_probe, &route, NULL);
+    gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, after_route, NULL, NULL);
+    GstCaps *carrier_caps = lgroute_carrier_caps ();
+    GstSegment segment;
+    gst_segment_init (&segment, GST_FORMAT_TIME);
+    gst_pad_push_event (source, gst_event_new_stream_start ("truehd"));
+    gst_pad_push_event (source, gst_event_new_caps (carrier_caps));
+    gst_pad_push_event (source, gst_event_new_segment (&segment));
+    gst_caps_unref (carrier_caps);
+    gst_element_set_state (route.sink, GST_STATE_PLAYING);
+    push_carrier (source);
+    g_assert_false (route.failed); g_assert_true (route.configured);
+    g_assert_cmpint (route.restart_pending, ==, switched);
+    /* As after any track switch, not before LG has settled, and once. */
+    push_carrier (source);
+    g_assert_cmpuint (route.restarts, ==, 0);
+    g_assert_cmpuint (pushed_byte, ==, switched ? 0 : 0x5a);
+    route.restart_after = 0;
+    push_carrier (source);
+    push_carrier (source);
+    g_assert_cmpuint (route.restarts, ==, switched);
+    g_assert_false (route.failed); g_assert_true (route.configured);
+    g_assert_false (route.restart_pending);
+    g_assert_cmpuint (pushed_byte, ==, 0x5a);
+    unwire (&route, pad, source);
+  }
+}
+
 /* A track switch: the route arms on the new track's first frame while the
  * previous track's buffers are still queued in LG's playsink ahead of our caps
  * (a tester's G5: "armed on ADEC0", then "carrier arrived before renderer

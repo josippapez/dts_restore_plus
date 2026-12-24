@@ -54,6 +54,11 @@ A seek in the first two seconds of a play is a resume, and restarts LG's rendere
 for static: that C2's resumes came 0.76 to 1.17 seconds after the start. Once a play has had a
 restart the limit is one second, so skipping around doesn't use up the two restarts a play gets.
 
+A track switch restarts LG's renderer too, because it keeps the old track's pace. The route sees a
+switch when the old track's buffers still arrive after it arms, or when LG's sink has another track's
+caps at that moment. The second is a player that changes track before playback starts: Nuvio on a C5
+opens on AC-3 and goes to TrueHD half a second later, with no AC-3 buffer left to arrive.
+
 HD needs a known LG sink build (`w25_pt_sink_verified` in
 [`init_dts25.sh`](../restore/init_dts25.sh)). An unknown build is refused until the user
 presses **DTS-HD and TrueHD** a second time.
