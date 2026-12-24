@@ -56,6 +56,7 @@ function loadService(FakeService, globals) {
     return function (name) {
       if (name === "webos-service") return FakeService;
       if (name.charAt(0) !== ".") return require(name);
+      if (name.slice(-5) === ".json") return require(path.resolve(dir, name));
       return load(path.resolve(dir, name.slice(-3) === ".js" ? name : name + ".js"));
     };
   }

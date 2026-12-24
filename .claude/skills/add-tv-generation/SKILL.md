@@ -129,6 +129,37 @@ a binary already known to run on that TV.
 bullseye's meson 0.56.2 or autotools. Expect a few upstream defects in old trees and
 fix them at build level, never by patching the vendored source.
 
+## 4b. Carry the shared fixes over
+
+LG's bugs are usually in every generation, and a new reader or decoder built from LG's source brings
+them back. Before you ship, go through this table for the new TV. For each row, the TV gets the fix,
+or the docs say that it doesn't and why.
+
+| Fix | What it does | Where it is | How to check it |
+|---|---|---|---|
+| Silent MKV tracks | LG's `matroskademux` sends a GAP event for each silent track on nearly every sound block. A TrueHD film with 40 subtitle tracks then plays at a fraction of its speed | built from source: `patch-mkv-gaps.py`, called by `build-demux.sh` and `build-p7-114.sh`. The CX, C2, G2 and CS don't have it yet (prebuilt `gst/libgstmatroska.so`). LG's own reader, patched on the TV by an app switch: `app/service/lib/mkv-readers.json` (below) | `src/test/mkv-gaps/run.py` fails on LG's file and passes on ours |
+| Dolby Vision profile 7 | MKV, MP4 and M2TS play as Dolby Vision, only while our RPU parser is bound | the same build scripts, `patch-m2ts-p7.py`, `gstdovip7.c` | a profile 7 MKV shows the Dolby Vision badge, an 8.1 one still does |
+| TrueHD and DTS in the readers | tracks that LG hides | `build-demux.sh`, `patch-hdmv-truehd-ac3.py`, `patch-mp4-truehd.py` | the app's self-tests |
+
+- **A TV that keeps LG's own reader has none of these**, except that the app's **Smoother MKV
+  films** switch gives it the silent-track fix, if its file is in the table. Check LG's file with
+  `src/test/mkv-gaps/run.py` before you say it's fine.
+- **Adding a TV to the switch** is one entry in `app/service/lib/mkv-readers.json`; the app needs
+  no other change. Take `libgstmatroska.so` from that firmware (never commit it), find the
+  registers and addresses `regs` names in its `gst_matroska_demux_sync_streams` (inlined code;
+  `patch-lg-mkv-gaps.py` says what each is), then
+  `python3 webos25/restore/patch-lg-mkv-gaps.py --build <file> ctx=r4 ... 'moved=<instruction>'`
+  (needs llvm; `LLVM` sets its folder) prints the entry. Add it with a `tvs` text, run
+  `src/test/mkv-gaps/run.py` on the file it makes, and update the docs that list the TVs.
+- **A new fix goes the other way:** apply it to every committed copy of that file (`git ls-files
+  '*libgstmatroska.so'` for the MKV reader). Then add a row here.
+- **A TV that has the app already must be told.** The app asks for **Apply** when a staged file
+  differs from the one it ships. A new file needs its `w25_pd_cmp` line in
+  `app/service/lib/detect.js`, and a test like "an app update with a new MKV reader asks for Apply" in
+  `app/service/test/app-folder.test.js`.
+- **Describe it for that TV too:** the file's row in `app/licenses/NOTICE.md`, the TV's section in
+  `app/README.md`, and `webos25/README.md`, with what has run on a real TV and what hasn't.
+
 ## 5. Gate it exactly
 
 Copy the C2 posture (`C2_EXPECTED_SETS` in `app/service/lib/cx-constants.js`). A gate is a **list of known

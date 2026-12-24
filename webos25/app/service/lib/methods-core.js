@@ -33,6 +33,11 @@ var payloadStaleness = require("./detect").payloadStaleness;
 var addDtsxFields = require("./dtsx").addDtsxFields;
 var logActionResult = require("./logging").logActionResult;
 var logDiagnostic = require("./logging").logDiagnostic;
+var addMkvFields = require("./mkv-fix").addMkvFields;
+var mkvCleanup = require("./mkv-fix").mkvCleanup;
+var mkvEligible = require("./mkv-fix").mkvEligible;
+var mkvStatusProbe = require("./mkv-fix").mkvStatusProbe;
+var mkvSteps = require("./mkv-fix").mkvSteps;
 var parseKv = require("./parse-kv").parseKv;
 var rootExec = require("./root-exec").rootExec;
 var service = require("./runtime").service;
@@ -271,6 +276,11 @@ service.register("status", function (message) {
     base.mechanism = "none";
     base.active = false;
     base.verified = false;
+    if (mkvEligible(profile, p)) {
+      return rootExec(mkvStatusProbe()).then(function (r) {
+        message.respond(addMkvFields(base, parseKv(r.stdout)));
+      });
+    }
     message.respond(base);
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
@@ -431,6 +441,10 @@ function runMechanism(message, action) {
       }
     }
 
+    // Remove is all these TVs have to undo: the MKV reader switch.
+    var mkvRemove = !builder && action === "uninstall" && mkvEligible(profile, d.probes || {});
+    if (mkvRemove) builder = function () { return mkvSteps(false); };
+
     if (!builder) {
       message.respond({
         returnValue: false,
@@ -443,7 +457,9 @@ function runMechanism(message, action) {
       return;
     }
 
-    return rootExec(builder()).then(function (r) {
+    // A TV that gets the app's own reader drops what the MKV switch left before an update.
+    var cleanup = mkvEligible(profile, d.probes || {}) ? "" : mkvCleanup() + "\n";
+    return rootExec(cleanup + builder()).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR) {
         message.respond({ returnValue: false, profile: profile, action: action, errorText: kv.ERROR });

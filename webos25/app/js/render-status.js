@@ -125,7 +125,7 @@ function renderStatus(s) {
   // Gate the action buttons.
   $("btnEnable").disabled = !supported;
   $("btnDisable").disabled = !supported;
-  $("btnUninstall").disabled = !supported;
+  $("btnUninstall").disabled = !supported && !s.mkvFixRequested;
   renderVerdict(s, verdict);
   renderHookStale(s);
   renderPayloadStale(s);
@@ -200,6 +200,12 @@ function renderStatus(s) {
   setSwitch("dvFel", dvFel.checked, !dvFel.show || dvFel.disabled);
   if (dvFel.show) $("sDvFelDesc").textContent = dvFel.desc;
   setSwitchState("sDvFel", dvFel.text, dvFel.cls, dvFel.note);
+  // LG's own MKV reader, patched: TVs that don't get the app's reader.
+  var mkv = V.mkvFixView(s);
+  $("cardMkvFix").hidden = !mkv.show;
+  setSwitch("mkvFix", mkv.checked, !mkv.show || mkv.disabled);
+  setSwitchState("sMkvFix", mkv.text, mkv.cls, mkv.note);
+  $("btnMkvReport").hidden = !mkv.report;
   // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
   $("cardDtsx").hidden = !s.dtsxAvailable;
   setSwitch("dtsx", s.dtsxRequested === true, V.dtsxView(s).disabled);

@@ -53,7 +53,7 @@ function loadService() {
   var out = {};
   ["DETECT_PROBE", "c2StatusProbe", "c2SelfTest", "w25SelfTest", "w25StatusProbe",
    "c2Enable", "c2Disable", "c2InitScriptBody", "w25Enable", "w25Disable", "w25Uninstall",
-   "cxEnable", "cxDisable", "cxUninstall"].forEach(function (n) { out[n] = loaded.get(n); });
+   "cxEnable", "cxDisable", "cxUninstall", "mkvSteps", "mkvStatusProbe"].forEach(function (n) { out[n] = loaded.get(n); });
   return out;
 }
 
@@ -75,7 +75,10 @@ var scripts = {
   w25Uninstall:      svc.w25Uninstall(),
   cxEnable:          svc.cxEnable(),
   cxDisable:         svc.cxDisable(),
-  cxUninstall:       svc.cxUninstall()
+  cxUninstall:       svc.cxUninstall(),
+  mkvOn:             svc.mkvSteps(true),
+  mkvOff:            svc.mkvSteps(false),
+  mkvStatusProbe:    svc.mkvStatusProbe()
 };
 
 var serviceSrc = serviceLoader.serviceSource();

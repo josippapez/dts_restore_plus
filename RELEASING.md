@@ -80,7 +80,9 @@ Never edit a generated `payload/**` binary.
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
 - the TrueHD/AC-3 tsdemux patch in `webos25/restore/patch-hdmv-truehd-ac3.py`
 - the MKV patch for silent tracks in `webos25/restore/patch-mkv-gaps.py`, used by `build-demux.sh` and
-  `build-p7-114.sh`: rebuild both and run `src/test/mkv-gaps/run.py`
+  `build-p7-114.sh`: rebuild both and run `src/test/mkv-gaps/run.py`. LG's own readers
+  get it on the TV from `webos25/app/service/lib/mkv-readers.json` (`patch-lg-mkv-gaps.py`): no
+  binary of theirs is committed
 - the M2TS Dolby Vision profile 7 patch in `webos25/restore/patch-m2ts-p7.py` and
   `webos25/restore/src/tsdemux-p7.h`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and

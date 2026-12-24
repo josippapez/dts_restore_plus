@@ -506,7 +506,9 @@
     var supported = !!s.supported;
     var verdict = s.verdict || (supported ? "verified" : "unverified");
     if (verdict === "native") {
-      return { state: "native", title: "This TV plays DTS by itself", text: "There is nothing to turn on." };
+      return { state: "native", title: "This TV plays DTS by itself", text: s.mkvFixShow
+        ? "There is nothing to turn on for DTS. Do MKV films stutter? See More settings."
+        : "There is nothing to turn on." };
     }
     // Turn on is refused unless the TV is on the tested list or the user already opted in.
     var k = kind(s);
@@ -576,6 +578,25 @@
         ? "This TV reports '" + (s.edidType || "nothing") + "', which has no DTS form the app can add."
       : "";
     return { disabled: !on && !!reason, note: !on ? reason : "" };
+  }
+
+  /** Smoother MKV films: only a TV that keeps LG's own reader has it (service/lib/mkv-fix.js).
+   * report: offer a report, so this TV's reader can be added. */
+  function mkvFixView(s) {
+    s = s || {};
+    var on = s.mkvFixRequested === true;
+    var reason = s.mkvFixForeign ? "Something else on this TV has already replaced the MKV reader."
+      : !s.mkvFixSupported ? "This TV's MKV reader isn't one the app knows yet. Send a report and it can be added."
+      : "";
+    return {
+      show: s.mkvFixShow === true,
+      checked: on,
+      disabled: !on && !!reason,
+      text: !on ? "Off" : s.mkvFixActive ? "On" : "Not applied. Press the switch to turn it off",
+      cls: !on ? null : s.mkvFixActive ? "ok" : "warn",
+      note: !on ? reason : "",
+      report: !s.mkvFixActive && !s.mkvFixSupported && !s.mkvFixForeign
+    };
   }
 
   /** Everything the Sound screen shows. show:false hides the card. */
@@ -877,6 +898,7 @@
     dvL5FullView: dvL5FullView,
     dvHdr10View: dvHdr10View,
     dvFelView: dvFelView,
+    mkvFixView: mkvFixView,
     isWebos26: isWebos26,
     DISPLAY: DISPLAY,
     SKIP: SKIP
