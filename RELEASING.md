@@ -45,6 +45,8 @@ webos25/restore/ts114-out/   libgstmpegtsdemux.so                (1.14.4 build, 
 webos25/restore/p7-114-out/  libgstdovip7.so, libgstmatroska.so  (1.14.4 build, C1/G1 Dolby Vision profile 7)
 webos25/restore/fel-114-out/ libgstdovifel.so                    (the same for C1/G1, GStreamer 1.16:
                               experimental opt-in, off by default)
+webos25/restore/https-out/   libnettle-fast.so, libgstsoup.so    (faster AES-GCM for LG's player over https, C1/G1
+                              on 03.53.45: experimental opt-in, off by default)
 webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16 dtsdec, C1/G1: root
                               installer and C1 app profile)
                              libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
@@ -96,8 +98,10 @@ Never edit a generated `payload/**` binary.
 - the FEL plugin in `fel-out/`: `gstdovifel.c`, `felshvc.c`, `felshvc.h`, and `dovi-rpu-normalize.h`
   above, all in `webos25/restore/src/`. `fel-114-out/` is built from the same files and
   `compat-fel-114.h`, so rebuild it with `build-fel-114.sh` when they change
+- the https files in `https-out/`: `gstsoupfast.c` and `nettle-2.7.1-armv8.patch` in
+  `webos25/restore/src/https/`, built by `build-https.sh`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -147,6 +151,13 @@ code 2 when it is Y, which no TV has confirmed. The test build always counted on
 number from the boot script. With a wrong number the film stands still or the decoder runs out
 of buffers, so check both when you change it. The boot script and the app only use the plugin with the `vdec.bin` of
 03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
+
+**The C1/G1 https files are an opt-in, confirmed by one tester.** `https-out/libnettle-fast.so` is
+nettle 2.7.1 with ARMv8 AES-GCM, and `https-out/libgstsoup.so` loads it into LG's player only. An
+OLED65C14LB (03.53.45) ran these exact files: one heavy scene never stopped in 3 plays, and stopped
+in 1 of 2 with the switch off. A whole film is not tested. `build-https.sh` checks the
+result against the unpatched nettle with `src/test/https/gcm-compare.c`. The boot script and the app only use them with the
+`libnettle.so.4` of 03.53.45. After a rebuild, have a C1 play a large film over https.
 
 **The C2/G2/CS 5.1 decoders are an opt-in no TV has run.** `gst118-out/libgstdtsdec51.so` and
 `libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. Its QEMU
