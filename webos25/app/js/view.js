@@ -101,8 +101,8 @@
         row("DTS-HD and TrueHD to a receiver", hd,
           hd === "no" ? "Not possible on this TV"
             : s.kmodCanTry ? "Not tested on this TV yet. You can try it on the Sound screen"
-            : w26 ? "Works on a C3, C4 and G3. TrueHD also on a G5"
-            : "Works on a C2, C3, CS, G2 and G3"),
+            : w26 ? "Works on a C2, C3, C4, G3 and G5"
+            : "Works on a C2, C3, CS, G2, G3 and G5"),
         row("5.1 PCM to a receiver", "ok", "Works on a G5 with a Sonos")
       ];
     }

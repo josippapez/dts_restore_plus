@@ -600,10 +600,11 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
   | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
   | G5 OLED77G55LW | 43.21.96 | LG S95TR | DTS:X (issue #99) |
-  | G5 OLED83G54LW | 33.31.68 | Samsung HW-Q70T | DTS-HD, DTS:X and TrueHD play. What its display shows was not reported (issue #39) |
+  | G5 OLED83G54LW | 33.31.68 | Samsung HW-Q70T | DTS-HD, DTS:X (named on its display) and TrueHD (issues #39 and #71) |
 
-  On a G5 OLED65G5RLA (43.21.96) an LG S80TR plays them, but never showed DTS or Atmos
-  (issue #66). Other TV and receiver combinations are unverified.
+  On a G5 OLED65G5RLA (43.21.96) an LG S80TR shows DTS:X for DTS-HD MA files and Dolby Atmos
+  for TrueHD, the only labels it has for them (issue #66). An LG S95TR shows plain DTS for
+  DTS-HD MA and names only DTS:X (issue #99). Other TV and receiver combinations are unverified.
 
   On any other sink build the boot script does not write `/run/dts25/sink-ok`, the app
   reports "This TV's LG audio sink build is not on the tested list", and HD is refused
@@ -642,7 +643,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   decoding`. An update does this for a TV that already had **DTS** picked, once **Apply** has
   put the new decoder on it.
   - On eARC, pick **DTS-HD and TrueHD**. It sends plain DTS tracks too, inside the DTS-HD
-    carrier: a C4 on webOS 26 with a Samsung S95TR showed DTS for a DTS 5.1 track (issue #97).
+    carrier: a C2 on webOS 26 with an LG S95TR showed DTS for a DTS 5.1 track (issue #97).
     The receiver has to list DTS-HD, otherwise the TV decodes DTS.
   - On optical, or on a TV that can't load the kernel module (C6, G6, B6), nothing gets DTS to
     the receiver on webOS 26 yet. The TV decodes it.
