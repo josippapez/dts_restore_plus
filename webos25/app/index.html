@@ -21,6 +21,7 @@
         </div>
         <div class="head__right">
           <span id="hdrVersion" class="head__meta"></span>
+          <button id="btnNews" class="pill pill--new focusable" data-nav hidden>What's new</button>
           <button id="btnUpdate" class="pill focusable" data-nav hidden>Update to <span id="updateLatest">&hellip;</span></button>
         </div>
       </header>
@@ -532,6 +533,7 @@
             </div>
             <div class="row">
               <button id="btnDetails" class="btn btn--sm focusable" data-nav aria-expanded="false" aria-controls="techDetails">Technical details</button>
+              <button id="btnNewsAgain" class="btn btn--sm focusable" data-nav>What's new</button>
               <button id="btnRestart" class="btn btn--sm focusable" data-nav>Restart TV</button>
               <button id="btnUninstall" class="btn btn--sm btn--ghost-danger focusable" data-nav disabled>Remove from TV</button>
             </div>
@@ -565,6 +567,15 @@
             </div>
           </section>
       </div>
+    </section>
+
+    <!-- ===== What's new: filled from js/whats-new.js ===== -->
+    <section id="screenNews" class="screen" aria-labelledby="h-news" hidden>
+      <header class="head head--sub">
+        <button id="btnNewsBack" class="back focusable" data-nav aria-label="Back"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Back</button>
+        <h1 id="h-news">What's new</h1>
+      </header>
+      <div id="newsList" class="screen__body"></div>
     </section>
 
     <!-- ===== Report: one screen to photograph. Nothing leaves the TV. ===== -->
@@ -615,6 +626,7 @@
        PalmServiceBridge fallback, so no external <script src> is required. -->
   <script src="js/vendor/qrcode.js"></script>
   <script src="js/view.js"></script>
+  <script src="js/whats-new.js"></script>
   <script src="js/core.js"></script>
   <script src="js/render-status.js"></script>
   <script src="js/actions.js"></script>

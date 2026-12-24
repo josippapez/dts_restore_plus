@@ -348,6 +348,9 @@ straight disc copy.
    the same number (`webos25-2.82.1` ships app `2.82.1`). The workflow refuses a tag
    that is not `webos25-MAJOR.MINOR.PATCH` or does not match the app
    (`check-app-version.sh`).
+   Add the version to `webos25/app/js/whats-new.js` too: what changed for the people who use the
+   app, in plain words. The app's **What's new** screen and the release page show that text, and
+   the check refuses a version without it.
 3. Tag and push — the workflow does the rest:
 
    ```sh

@@ -7,13 +7,13 @@
 /* Test and report screens                                                */
 /* ---------------------------------------------------------------------- */
 
-var currentScreen = "";     // "" (home), "sound", "test", "volume", "settings" or "report"
+var currentScreen = "";     // "" (home), "sound", "test", "volume", "settings", "report" or "news"
 var trail = [];             // where Back goes: [{screen, opener}], opener gets the focus back
 var currentFocus = null;
 var testRun = null;         // {step, codec, display, skip, where}
 var lastAnswers = {};       // the last finished test of each codec, for the report
 var jumpTimer = null;
-var SCREENS = { sound: "screenSound", test: "screenTest", volume: "screenVolume", settings: "screenSettings", report: "screenReport" };
+var SCREENS = { sound: "screenSound", test: "screenTest", volume: "screenVolume", settings: "screenSettings", report: "screenReport", news: "screenNews" };
 
 function showScreen(name) {
   currentScreen = name;
@@ -190,6 +190,56 @@ function testAnswerDisplay(id) {
 function testAnswerSkip(id) {
   testRun.skip = id;
   finishTest();
+}
+
+/* What's new. The home screen offers it after an update until it is opened; More settings
+ * always has it. This TV's storage keeps the version it was last opened on. */
+var NEWS_KEY = "dtsenabler.newsSeen";
+var appVersion = "";        // from appinfo.json, "" until it is read
+
+function newsSeen(set) {
+  try {
+    if (set) window.localStorage.setItem(NEWS_KEY, set);
+    return window.localStorage.getItem(NEWS_KEY) || "";
+  } catch (e) { return set || ""; }
+}
+
+// Without a saved version, a status saved earlier or DTS being on tells an update from a first
+// install, where nothing is new.
+var usedBefore = false;
+function renderNewsButton() {
+  if (!appVersion || !statusLive) return;
+  var seen = newsSeen();
+  if (!seen && !usedBefore && !/^(on|refresh)$/.test(V.hero(lastStatus).state)) seen = newsSeen(appVersion);
+  $("btnNews").hidden = !window.DtsNews.hasNew(V.kind(lastStatus), appVersion, seen);
+}
+
+function openNews(opener) {
+  openScreen("news", opener);
+  // The home button goes away once this was opened, so Back can't return to it.
+  if (opener === $("btnNews")) trail[trail.length - 1].opener = null;
+  newsSeen(appVersion);
+  $("btnNews").hidden = true;
+  var list = $("newsList");
+  list.textContent = "";
+  window.DtsNews.forTv(V.kind(lastStatus), appVersion).forEach(function (n) {
+    var card = document.createElement("section");
+    card.className = "card";
+    var h = document.createElement("h2");
+    h.className = "h-card";
+    h.textContent = "Version " + n.version;
+    var ul = document.createElement("ul");
+    ul.className = "news";
+    n.items.forEach(function (text) {
+      var li = document.createElement("li");
+      li.textContent = text;
+      ul.appendChild(li);
+    });
+    card.appendChild(h);
+    card.appendChild(ul);
+    list.appendChild(card);
+  });
+  setFocus($("btnNewsBack"));
 }
 
 var lastReport = null;      // the rows on the Report screen, for the top of the full report

@@ -4,8 +4,10 @@
 # 2.82.0. A bug fix bumps PATCH, a feature MINOR, a breaking change MAJOR.
 # webOS wants exactly three numbers without leading zeroes.
 #
+# The app's What's new screen needs an entry for the version too (app/js/whats-new.js).
+#
 # Usage: sh webos25/restore/check-app-version.sh webos25-2.82.0
-# Exit 0 = both version files carry the tag's number, 1 = they do not.
+# Exit 0 = both version files carry the tag's number and it has an entry, 1 = not.
 set -u
 tag=${1:?usage: check-app-version.sh webos25-MAJOR.MINOR.PATCH}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -22,5 +24,6 @@ for f in webos25/app/appinfo.json webos25/app/service/package.json; do
     status=1
   fi
 done
+node "$root/webos25/restore/release-notes.js" "$want" > /dev/null || status=1
 [ "$status" -eq 0 ] && echo "app version $want matches $tag"
 exit "$status"

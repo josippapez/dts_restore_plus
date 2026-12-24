@@ -18,7 +18,10 @@ function loadVersion() {
   x.onload = function () {
     var v = "";
     try { v = JSON.parse(x.responseText).version; } catch (e) { /* no version line */ }
-    if (v) $("hdrVersion").textContent = "Version " + v;
+    if (!v) return;
+    $("hdrVersion").textContent = "Version " + v;
+    appVersion = v;
+    renderNewsButton();
   };
   x.send();
 }
@@ -31,6 +34,8 @@ function init() {
   $("btnRestart").addEventListener("blur", restartButtonReset);
   $("btnRefresh").addEventListener("click", function () { refreshStatus(); });
   $("btnUpdate").addEventListener("click", doUpdate);
+  $("btnNews").addEventListener("click", function () { openNews(this); });
+  $("btnNewsAgain").addEventListener("click", function () { openNews(this); });
   $("btnDetails").addEventListener("click", function () {
     var open = this.getAttribute("aria-expanded") !== "true";
     $("techDetails").hidden = !open;
@@ -49,7 +54,7 @@ function init() {
   $("tileSound").addEventListener("click", function () { openScreen("sound", this); setFocus(homeSoundStart()); });
   $("tileVolume").addEventListener("click", function () { openScreen("volume", this); setFocus($("gDtsUp")); });
   $("tileMore").addEventListener("click", function () { openScreen("settings", this); setFocus($("btnDetails")); });
-  ["btnSoundBack", "btnVolumeBack", "btnSettingsBack", "btnTestBack", "btnReportBack"].forEach(function (id) {
+  ["btnSoundBack", "btnVolumeBack", "btnSettingsBack", "btnTestBack", "btnReportBack", "btnNewsBack"].forEach(function (id) {
     $(id).addEventListener("click", goBack);
   });
   $("listenTv").addEventListener("click", function () { listenPick = "tv"; renderReceiver(lastStatus); });
@@ -174,6 +179,7 @@ function init() {
 
   // Start on the card's main button: the live status may change which one that is.
   var cached = cachedStatus();
+  usedBefore = !!cached;
   if (cached) renderStatus(cached);
   var start = homeStart();
   setFocus(start);

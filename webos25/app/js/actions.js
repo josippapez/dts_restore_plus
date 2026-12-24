@@ -35,6 +35,7 @@ function refreshStatus(quiet) {
     statusLive = true;
     try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(res)); } catch (e) {}
     renderStatus(res);
+    renderNewsButton();
     if (!quiet) toast("Detected: " + (res.profile || "unknown"), res.supported ? "ok" : "err");
     return res;   // callers poll on this (see doAppDts)
   }).catch(function (err) {

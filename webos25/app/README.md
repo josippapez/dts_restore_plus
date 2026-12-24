@@ -569,6 +569,7 @@ webos25/app/
 ├── css/style.css             # TV-remote styling + focus ring
 ├── js/                       # plain scripts sharing globals, loaded in index.html order.
 │                             #   view.js decides what each TV shows, app.js starts it all
+│                             #   whats-new.js is the text of What's new, one entry per release
 ├── service/
 │   ├── service.js            # entry point: requires lib/ (Luna methods register on load)
 │   ├── report-server.js      # serves the full report to a phone for 10 minutes

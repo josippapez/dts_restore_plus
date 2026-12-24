@@ -39,7 +39,7 @@ function element(id) {
 
 // homeNav: D-pad buttons on the home screen, which have no box while home is hidden.
 // opts.store: the app's local storage. opts.hold: the status and volume reads wait for it.
-// opts.gain: what the volume read answers. opts.answers: what other methods answer.
+// opts.version: the app version in appinfo.json. opts.gain: what the volume read answers. opts.answers: what other methods answer.
 async function render(status, homeNav, opts) {
   opts = opts || {};
   var els = {};
@@ -80,6 +80,12 @@ async function render(status, homeNav, opts) {
   var sandbox = { document: document, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
     setInterval: function () { return 0; }, clearInterval: function () {}, addEventListener: function () {} };
   sandbox.window = sandbox;
+  if (opts.version) {
+    sandbox.XMLHttpRequest = function () {
+      this.open = function () {};
+      this.send = function () { this.responseText = JSON.stringify({ version: opts.version }); this.onload(); };
+    };
+  }
   if (opts.store) {
     sandbox.localStorage = {
       getItem: function (k) { return k in opts.store ? opts.store[k] : null; },
@@ -211,6 +217,50 @@ test("the report screen shows the full report's link as a QR code, with the scre
   assert.match(page.els.repQr.src, /^data:image\/gif;base64,/);
   assert.strictEqual(page.els.repUrl.textContent, url);
   assert.match(page.els.repShareText.textContent, /works for 10 minutes/);
+});
+
+test("What's new shows after an update until it is opened, then only from More settings", async function () {
+  var store = { "dtsenabler.newsSeen": "2.114.0" };
+  var page = await render(fx("w25-c5"), ["btnNews", "btnCheck"], { version: "2.114.1", store: store });
+  assert.strictEqual(page.els.btnNews.hidden, false);
+  await click(page, "btnNews");
+  assert.strictEqual(page.els.screenNews.hidden, false);
+  assert.strictEqual(page.els.btnNewsBack.classList.contains("is-focused"), true);
+  var cards = page.els.newsList.children;
+  assert.strictEqual(cards[0].children[0].textContent, "Version 2.114.1");
+  assert.match(cards[0].children[1].children[0].textContent, /static when a film resumed/);
+  assert.strictEqual(store["dtsenabler.newsSeen"], "2.114.1");
+  // Back can't land on the button that is gone now.
+  await click(page, "btnNewsBack");
+  assert.strictEqual(page.els.home.hidden, false);
+  assert.strictEqual(page.els.btnNews.hidden, true);
+  assert.strictEqual(page.els.btnNews.classList.contains("is-focused"), false);
+  var again = await render(fx("w25-c5"), [], { version: "2.114.1", store: store });
+  assert.strictEqual(again.els.btnNews.hidden, true);
+  await click(again, "tileMore");
+  await click(again, "btnNewsAgain");
+  assert.strictEqual(again.els.newsList.children.length, cards.length);
+  await click(again, "btnNewsBack");
+  assert.strictEqual(again.els.screenSettings.hidden, false);
+});
+
+test("What's new stays away on a first install, and shows after the update that brings it", async function () {
+  var off = Object.assign({}, fx("w25-c5"), { active: false, hookInstalled: false });
+  var store = {};
+  var first = await render(off, [], { version: "2.114.1", store: store });
+  assert.strictEqual(first.els.heroTitle.textContent, "DTS and TrueHD sound is off");
+  assert.strictEqual(first.els.btnNews.hidden, true);
+  assert.strictEqual(store["dtsenabler.newsSeen"], "2.114.1");
+  // Older versions saved no version: their saved status, or DTS being on, says it's an update.
+  var known = await render(off, [], { version: "2.114.1", store: { "dtsenabler.lastStatus": JSON.stringify(off) } });
+  assert.strictEqual(known.els.btnNews.hidden, false);
+  var on = await render(fx("w25-c5"), [], { version: "2.114.1", store: {} });
+  assert.strictEqual(on.els.btnNews.hidden, false);
+});
+
+test("What's new stays away when an update has nothing for this TV", async function () {
+  var page = await render(fx("c1-03.53.45-hd44"), [], { version: "2.114.1", store: { "dtsenabler.newsSeen": "2.114.0" } });
+  assert.strictEqual(page.els.btnNews.hidden, true);
 });
 
 test("webOS 25 tests TrueHD too: its own clip, its own answers, its own report row", async function () {
