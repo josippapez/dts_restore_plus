@@ -442,6 +442,23 @@
     }, s.httpsFastRefusal || "");
   }
 
+  /** More settings: TrueHD on LG's own route (native ES). Shown while DTS-HD and TrueHD is on,
+   * and while it is on so it can be turned off again. Right after an app update, until Apply,
+   * the staged decoder is still the old one, which ignores the flag. */
+  function truehdNativeView(s) {
+    var on = s.truehdNativeRequested === true;
+    var hd = !!s.passthroughRequested && !!s.passthroughHdRequested;
+    var staged = (s.payloadStaleFiles || []).indexOf("libgstdtsdec.so") < 0;
+    return lock({
+      show: kind(s) === "w25" && (hd || on),
+      checked: on,
+      text: !on ? "Off"
+        : !hd ? "On, but DTS-HD and TrueHD is off"
+        : staged ? "On" : "On. It starts after Apply",
+      cls: on ? (hd && staged ? "ok" : "warn") : null
+    }, s.active ? "" : TURN_ON_FIRST);
+  }
+
   /** Full-rate DTS-HD, shown while DTS-HD is picked. A CX loads its kernel module only once this is on. */
   function hbrView(s, ch, k) {
     if (ch !== "dtshd") return { show: false };
@@ -923,6 +940,7 @@
     dvFelView: dvFelView,
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
+    truehdNativeView: truehdNativeView,
     isWebos26: isWebos26,
     DISPLAY: DISPLAY,
     SKIP: SKIP

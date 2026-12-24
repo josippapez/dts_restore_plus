@@ -724,6 +724,35 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
   }
 });
 
+/* Issue #101: truehdmat reads this marker when TrueHD starts, so the switch only writes it. */
+test("TrueHD on LG's own route writes and removes its marker and reports it", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-thdnative-"));
+  try {
+    var run = function (script) {
+      return spawnSync("/bin/sh", ["-c", script.split("$W25_HOME/dts25").join(dir + "/dts25")],
+        {encoding: "utf8"});
+    };
+    var r = run(service.w25TruehdNativeSteps(true));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^TRUEHD_NATIVE=1$/m);
+    assert.match(r.stdout, /^PT_HD=0$/m);
+    assert.ok(fs.existsSync(path.join(dir, "dts25", "truehd-native-es")));
+    write(path.join(dir, "dts25", "passthrough"));
+    assert.match(run(service.w25TruehdNativeSteps(true)).stdout, /^PT_HD=0$/m, "DTS alone is not DTS-HD and TrueHD");
+    write(path.join(dir, "dts25", "passthrough-hd"));
+    assert.match(run(service.w25TruehdNativeSteps(true)).stdout, /^PT_HD=1$/m);
+    r = run(service.w25TruehdNativeSteps(false));
+    assert.match(r.stdout, /^TRUEHD_NATIVE=0$/m);
+    assert.ok(!fs.existsSync(path.join(dir, "dts25", "truehd-native-es")));
+    // The path truehdmat reads (gstdtsdec.c) and the one the app writes agree.
+    var src = fs.readFileSync(path.join(ROOT, "webos25", "restore", "src", "gstdtsdec.c"), "utf8");
+    assert.ok(src.includes('#define TRUEHD_NATIVE_ES_MARKER "/run/dts25/home/dts25/truehd-native-es"'));
+    assert.ok(service.w25TruehdNativeSteps(true).includes(": > $W25_HOME/dts25/truehd-native-es"));
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
 /* The shipped MKV reader is the build of that source: it checks the marker, and only for
  * profile 8 with compatibility id 1 and profile 7 with id 6, never profile 5. */
 test("the MKV reader gates Dolby Vision as HDR10 on the marker and an HDR10 base layer", function () {
@@ -769,6 +798,45 @@ test("setDvHdr10 reports what the TV did, and only on webOS 25", function () {
     }),
     mocked(w25, "DV_HDR10=0\n")("status").then(function (s) {
       assert.strictEqual(s.dvHdr10Requested, false);
+    })
+  ]);
+});
+
+test("setTruehdNative reports what the TV did, and only on webOS 25", function () {
+  function mocked(profile, stdout) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return function (method, payload) {
+      return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
+    };
+  }
+  var w25 = "webos25-armel-gst124";
+  return Promise.all([
+    mocked(w25, "TRUEHD_NATIVE=1\nPT_HD=1\n")("setTruehdNative", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.match(res.summary, /^TrueHD on LG's own route, from the next video\.$/);
+    }),
+    mocked(w25, "TRUEHD_NATIVE=1\nPT_HD=0\n")("setTruehdNative", {enabled: true}).then(function (res) {
+      assert.match(res.summary, /once DTS-HD and TrueHD is on/);
+    }),
+    mocked(w25, "TRUEHD_NATIVE=0\nPT_HD=1\n")("setTruehdNative", {enabled: false}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.match(res.summary, /usual route/);
+    }),
+    mocked(w25, "TRUEHD_NATIVE=0\n")("setTruehdNative", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
+    }),
+    mocked("webos6-armel-gst116", "TRUEHD_NATIVE=1\n")("setTruehdNative", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false);
+    }),
+    mocked(w25, "TRUEHD_NATIVE=1\n")("status").then(function (s) {
+      assert.strictEqual(s.truehdNativeRequested, true);
+    }),
+    mocked(w25, "TRUEHD_NATIVE=0\n")("status").then(function (s) {
+      assert.strictEqual(s.truehdNativeRequested, false);
     })
   ]);
 });
