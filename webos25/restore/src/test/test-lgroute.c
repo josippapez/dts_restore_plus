@@ -31,6 +31,7 @@ int main (int argc, char **argv)
   resume_tests ();
   restart_tests ();
   slow_start_tests ();
+  early_switch_tests ();
   stale_buffer_tests ();
   ownership_tests ();
   mix_state_tests ();

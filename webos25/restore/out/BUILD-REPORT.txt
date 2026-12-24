@@ -467,3 +467,22 @@ lgroute-control rebuilt byte-identically.
   4.4-out/libgstdtsdec.so
     size        : 4089056 bytes
     sha256      : 25713cdf707b428edab178a94fb7dc2130d2fac09198228b101871be70f74607
+
+The next out build (issue #118) also restarts LG's renderer for a track switch that comes before playback.
+Nuvio opened each film on its AC-3 track and changed to TrueHD about half a second later. LG's sink had
+the AC-3 track's caps, but none of its buffers came after the route armed, so the route saw no switch and
+LG played the carrier at a quarter of its speed. Other caps on the sink when the route arms now count as a
+switch. The restart is the one switches already had, half a second after the setup at the earliest.
+On an OLED55C5XLA (webOS 10.3.1, 33.31.68, Samsung HW-Q950A) 8 of 8 such starts were slow with 2.113.1 and
+2.114.1, and 0 of 4 with this change on the 2.114.1 source (sha256 b9bd7828...). This file, the same change
+on the 2.115.0 source, has not run on a TV. lgroute-control rebuilt byte-identically.
+  out/libgstdtsdec.so
+    size        : 3477448 bytes
+    sha256      : 543d16c9e885cfcb6a641d4ef61db603c2cc58498e790a10039f6a9957dc71f2
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+4.4-out/libgstdtsdec.so was rebuilt because it shares src/lgroute.h. Only the numbers in 19 local symbol
+names differ.
+  4.4-out/libgstdtsdec.so
+    size        : 4089056 bytes
+    sha256      : c4c10fe529c4fca57e2bf746e581840d0507ad1085702604377d99f4ed462ccc

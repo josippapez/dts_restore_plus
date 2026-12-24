@@ -886,8 +886,8 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
     /* After a track switch LG's renderer keeps the old track's pace: a G3 and
      * another tester's TV played every such carrier four times too slowly. Restart it, as
      * after a resume. Native ES needs no restart. */
-    if (route->draining) {
-      route->draining = FALSE;
+    if (route->draining || route->switched) {
+      route->draining = route->switched = FALSE;
       /* LG has restarted the renderer itself for the new track a moment ago
        * and is still rewiring its output. A tester's TV, with ours following
        * 10-20 ms later, twice hung in the restart with LG's audio driver
@@ -1180,6 +1180,15 @@ static void arm_on_carrier (LgRoute *route, GstPad *pad)
   restart_wanted (route, "replay after the end");
 }
 
+/* Until our caps reach the sink, what arrives there is the earlier stream's.
+ * Other caps on it mean a track switch even if none of that stream's buffers
+ * follow: a player that changes track before playback starts leaves none. */
+static void wait_for_carrier (LgRoute *route, GstPad *pad)
+{
+  route->waiting = TRUE;
+  route->switched = gst_pad_has_current_caps (pad) && !pad_has_carrier (pad);
+}
+
 gboolean lgroute_arm (LgRoute *route)
 {
   char why[LGROUTE_WHY];
@@ -1259,9 +1268,8 @@ gboolean lgroute_arm (LgRoute *route)
     return FALSE;
   }
   route->native_es |= switch_native_es (pad);
-  /* The probes run at once on sticky events, so the route is published first.
-   * Until our caps reach the sink, what arrives there is the earlier stream's. */
-  route->waiting = TRUE;
+  /* The probes run at once on sticky events, so the route is published first. */
+  wait_for_carrier (route, pad);
   g_mutex_lock (&route_lock);
   route->sink = sink;
   route->sinkpad = pad;
@@ -1305,7 +1313,7 @@ void lgroute_disarm (LgRoute *route)
   route->first = route->feeding = route->configured = route->unmixed = FALSE;
   route->restart_pending = route->waiting = route->draining = route->in_mixer = route->rerouted = FALSE;
   route->restarts = 0;
-  route->pace_restarted = FALSE;
+  route->pace_restarted = route->switched = FALSE;
   int lease_fd = route->lease_fd;
   route->lease_fd = -1;
   route->lease = 0;
