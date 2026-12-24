@@ -732,6 +732,24 @@ test("install.sh stages truehddec only with --truehd, on GStreamer 1.16, and a p
   } finally { t.done(); cx.done(); }
 });
 
+test("install.sh stages faster HTTPS films only with --https, on a C1 and on a CX, and a plain reinstall takes them off", function () {
+  var dir = "var/lib/webosbrew/dts_restore/https";
+  ["1.16.2", "1.14.4", "1.18.4"].forEach(function (gst) {
+    var t = installer(gst), has = gst !== "1.18.4";
+    try {
+      ["libnettle-fast.so", "libgstsoup.so"].forEach(function (f) { write(path.join(t.root, "src/webos25/restore/https-out", f), f); });
+      t.sh("bash install.sh -y");
+      assert.equal(fs.existsSync(path.join(t.root, dir)), false, "off by default");
+      var out = t.sh("bash install.sh -y --https");
+      assert.equal(/--https needs webOS 5 or 6/.test(out), !has, gst);
+      assert.equal(t.read(dir + "/libgstsoup.so"), has ? "libgstsoup.so" : null, gst);
+      assert.equal(t.read(dir + "/libnettle-fast.so"), has ? "libnettle-fast.so" : null, gst);
+      t.sh("bash install.sh -y");
+      assert.equal(fs.existsSync(path.join(t.root, dir)), false, gst);
+    } finally { t.done(); }
+  });
+});
+
 test("install.sh --truehd on a CX stages the 1.14.4 build only where it loads, and a plain reinstall takes it off", function () {
   var so = "var/lib/webosbrew/dts_restore/truehd116/libgsttruehddec.so";
   function cxTv(matroska, loads) {
@@ -765,7 +783,7 @@ test("install.sh --truehd on a CX stages the 1.14.4 build only where it loads, a
 test("Enable stages the GStreamer 1.16 dtsdec on the C1 profile only", function () {
   var c1 = service.cxEnable(true), cx = service.cxEnable(false);
   assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdtsdec\.so" "\$CX_DIR\/gst116\/"/);
-  assert.equal(cx.indexOf("payload/c1"), -1);
+  assert.equal(cx.indexOf("payload/c1/libgstdtsdec.so"), -1);
 });
 
 test("C1 passthrough counts only an optical or ARC receiver on Pass Through", function () {

@@ -93,14 +93,15 @@ if [ -f "$PAYLOAD_DIR/fel/libgstdovifel.so" ]; then
   elif [ "${vdec_sha%% *}" != 25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b ]; then FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})"
   else FEL="$PAYLOAD_DIR/fel"; fi
 fi
-# webOS 6 faster HTTPS films: install.sh --https stages both files (experimental). They run
+# Faster HTTPS films: install.sh --https stages both files (experimental), and they are used only
+# over the libnettle of webOS 6 03.53.45 or of the CX's 04.64.00. They run
 # from /run: a registry that names a deleted plugin leaves every app without http. An older
 # copy is replaced, never written over, as a player may have it loaded.
 HTTPS_RUN=/run/dts25/https
 HTTPS="" HTTPS_WHY=""
 if [ -f "$PAYLOAD_DIR/https/libgstsoup.so" ]; then
   nettle_sha=$(sha256sum /usr/lib/libnettle.so.4 2>/dev/null)
-  if [ "${nettle_sha%% *}" != 66ca0f290efb265c22765543506703722fe08115fcb02f882b592969793f2943 ]; then HTTPS_WHY="unrecognized libnettle.so.4 (${nettle_sha%% *})"
+  if [ "${nettle_sha%% *}" != 66ca0f290efb265c22765543506703722fe08115fcb02f882b592969793f2943 ] && [ "${nettle_sha%% *}" != 5dcf098dae2d26adfe8c5d351863904039e70f1e5ddf9b993104607369639e60 ]; then HTTPS_WHY="unrecognized libnettle.so.4 (${nettle_sha%% *})"
   elif mkdir -p "$HTTPS_RUN" && cp -f "$PAYLOAD_DIR/https/libnettle-fast.so" "$HTTPS_RUN/nettle.new" && chmod 644 "$HTTPS_RUN/nettle.new" &&
        mv -f "$HTTPS_RUN/nettle.new" "$HTTPS_RUN/libnettle.so.4" && cp -f "$PAYLOAD_DIR/https/libgstsoup.so" "$HTTPS_RUN/soup.new" &&
        chmod 644 "$HTTPS_RUN/soup.new" && mv -f "$HTTPS_RUN/soup.new" "$HTTPS_RUN/libgstsoup.so"; then HTTPS=$HTTPS_RUN

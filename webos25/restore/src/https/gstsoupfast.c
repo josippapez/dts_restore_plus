@@ -1,5 +1,5 @@
-/* gstsoupfast.c -- libgstsoup.so for webOS 6 (LG C1): LG's own HTTP plugin, with a faster
- * libnettle loaded first.
+/* gstsoupfast.c -- libgstsoup.so for webOS 6 (LG C1) and webOS 5 (LG CX): LG's own HTTP plugin,
+ * with a faster libnettle loaded first.
  *
  * LG's player reads https:// films through souphttpsrc -> libsoup -> GnuTLS -> libnettle.so.4,
  * whose AES-GCM runs in software: 134 Mbit/s on a C1. The boot script puts this file in front of

@@ -111,7 +111,7 @@ var C1_FEL          = CX_STATE + "/fel";
 var C1_FEL_FLAG     = "$DTS_HOME/dtsc1/dv-fel";
 var C1_VDEC         = "/lib/firmware/vdec.bin";
 var C1_VDEC_SHA256  = "25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b";   // 03.53.45
-/* C1/G1 faster HTTPS films, an experimental opt-in: LG's player decrypts https:// with a libnettle
+/* C1/G1 and CX faster HTTPS films, an experimental opt-in: LG's player decrypts https:// with a libnettle
  * that does AES in software. Staged only while the marker is there. The boot script copies both
  * files to C1_HTTPS_RUN and scans that before LG's plugins, so the player loads our libgstsoup.so,
  * which loads the faster libnettle and then LG's own plugin. In /run, because a registry that
@@ -121,7 +121,9 @@ var C1_HTTPS_FLAG   = "$DTS_HOME/dtsc1/https";
 var C1_HTTPS_RUN    = "/run/dts25/https";
 var C1_HTTPS_LIVE   = "/run/dts25/https-on";
 var C1_NETTLE       = "/usr/lib/libnettle.so.4";
-var C1_NETTLE_SHA256 = "66ca0f290efb265c22765543506703722fe08115fcb02f882b592969793f2943";   // 03.53.45
+var C1_NETTLE_SHA256 = "66ca0f290efb265c22765543506703722fe08115fcb02f882b592969793f2943";   // C1 03.53.45
+// CX 04.64.00. The same code as the C1's, only the build id differs, so both get the same files.
+var CX_NETTLE_SHA256 = "5dcf098dae2d26adfe8c5d351863904039e70f1e5ddf9b993104607369639e60";
 var C2_STATE       = "$APPBASE/installed/c2";
 // Where 2.113 and older kept it. c2-shell.js uses it until the next Enable moves it.
 var C2_OLD_STATE   = OLD_HOME + "/dtsenabler/c2";
@@ -238,6 +240,7 @@ module.exports = {
   C1_HTTPS_LIVE: C1_HTTPS_LIVE,
   C1_NETTLE: C1_NETTLE,
   C1_NETTLE_SHA256: C1_NETTLE_SHA256,
+  CX_NETTLE_SHA256: CX_NETTLE_SHA256,
   C2_STATE: C2_STATE,
   C2_GST: C2_GST,
   C2_OWNER: C2_OWNER,

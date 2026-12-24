@@ -200,9 +200,10 @@ function renderStatus(s) {
   setSwitch("dvFel", dvFel.checked, !dvFel.show || dvFel.disabled);
   if (dvFel.show) $("sDvFelDesc").textContent = dvFel.desc;
   setSwitchState("sDvFel", dvFel.text, dvFel.cls, dvFel.note);
-  // A faster decryption library for LG's player on a C1 (discussion 117).
+  // A faster decryption library for LG's player on a C1 or CX (discussion 117).
   var https = V.httpsFastView(s);
   $("cardHttpsFast").hidden = !https.show;
+  $("sHttpsFastDesc").textContent = https.desc;
   setSwitch("httpsFast", https.checked, !https.show || https.disabled);
   setSwitchState("sHttpsFast", https.text, https.cls, https.note);
   // LG's own MKV reader, patched: TVs that don't get the app's reader.

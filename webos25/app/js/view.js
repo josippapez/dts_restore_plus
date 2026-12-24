@@ -425,13 +425,15 @@
     }, conflict ? "Turn off " + conflict + " first." : (c1 && s.dvFelRefusal) || "");
   }
 
-  /** More settings: smoother films over HTTPS. A C1 with DTS on sees it, also with the reason it
-   * can't be used there. */
+  /** More settings: smoother films over HTTPS. A C1 or CX with DTS on sees it, also with the reason
+   * it can't be used there. */
   function httpsFastView(s) {
     var on = s.httpsFastRequested === true;
     var ready = s.httpsFastReady === true;
     return lock({
-      show: kind(s) === "c1" && (!!s.hookInstalled || on),
+      show: (kind(s) === "c1" || kind(s) === "cx") && (!!s.hookInstalled || on),
+      desc: "For large films that stutter when an app plays them from a secure (https) address. " +
+        (kind(s) === "cx" ? "Works on one C1, not tested on a CX yet." : "Works on one C1 so far."),
       checked: on,
       text: !on ? "Off"
         : s.httpsFastRefusal ? "On, not used. " + s.httpsFastRefusal

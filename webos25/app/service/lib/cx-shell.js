@@ -25,6 +25,7 @@ var C1_HTTPS_RUN = require("./cx-constants").C1_HTTPS_RUN;
 var C1_HTTPS_LIVE = require("./cx-constants").C1_HTTPS_LIVE;
 var C1_NETTLE = require("./cx-constants").C1_NETTLE;
 var C1_NETTLE_SHA256 = require("./cx-constants").C1_NETTLE_SHA256;
+var CX_NETTLE_SHA256 = require("./cx-constants").CX_NETTLE_SHA256;
 var C1_GST = require("./cx-constants").C1_GST;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
@@ -150,14 +151,15 @@ function cxInitScriptBody() {
     '  elif [ "${vdec_sha%% *}" != ' + C1_VDEC_SHA256 + ' ]; then FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})"',
     '  else FEL="' + C1_FEL + '"; fi',
     'fi',
-    "# C1/G1 faster HTTPS films, experimental: the app stages both files while its switch is on.",
+    "# C1/G1 and CX faster HTTPS films, experimental: the app stages both files while its switch",
+    "# is on, and they are used only over the libnettle of 03.53.45 (C1) or 04.64.00 (CX).",
     "# They run from /run: a registry that names a deleted plugin leaves every app without http.",
     "# An older copy is replaced, never written over, as a player may have it loaded.",
     'HTTPS_RUN=' + C1_HTTPS_RUN,
     'HTTPS="" HTTPS_WHY=""',
     'if [ -f "' + C1_HTTPS + '/libgstsoup.so" ]; then',
     '  nettle_sha=$(sha256sum "' + C1_NETTLE + '" 2>/dev/null)',
-    '  if [ "${nettle_sha%% *}" != ' + C1_NETTLE_SHA256 + ' ]; then HTTPS_WHY="unrecognized libnettle.so.4 (${nettle_sha%% *})"',
+    '  if [ "${nettle_sha%% *}" != ' + C1_NETTLE_SHA256 + ' ] && [ "${nettle_sha%% *}" != ' + CX_NETTLE_SHA256 + ' ]; then HTTPS_WHY="unrecognized libnettle.so.4 (${nettle_sha%% *})"',
     '  elif mkdir -p "$HTTPS_RUN" && cp -f "' + C1_HTTPS + '/libnettle-fast.so" "$HTTPS_RUN/nettle.new" && chmod 644 "$HTTPS_RUN/nettle.new" &&',
     '       mv -f "$HTTPS_RUN/nettle.new" "$HTTPS_RUN/libnettle.so.4" && cp -f "' + C1_HTTPS + '/libgstsoup.so" "$HTTPS_RUN/soup.new" &&',
     '       chmod 644 "$HTTPS_RUN/soup.new" && mv -f "$HTTPS_RUN/soup.new" "$HTTPS_RUN/libgstsoup.so"; then HTTPS=$HTTPS_RUN',
@@ -485,9 +487,9 @@ function cxEnable(c1, forced) {
     'else rm -rf "' + C1_DOVIP7 + '"; fi',
     // Only with the experimental Full Dolby Vision switch on. The boot script checks the TV.
     'if [ -f "' + C1_FEL_FLAG + '" ]; then ' + c1FelStage() + ' || log "WARN: Full Dolby Vision plugin not staged"; fi',
-    // The same for faster HTTPS films.
-    'if [ -f "' + C1_HTTPS_FLAG + '" ]; then ' + c1HttpsStage() + ' || log "WARN: faster HTTPS not staged"; fi',
   ] : []).concat([
+    // Only with the experimental faster HTTPS switch on. The boot script checks the TV.
+    'if [ -f "' + C1_HTTPS_FLAG + '" ]; then ' + c1HttpsStage() + ' || log "WARN: faster HTTPS not staged"; fi',
     // Only with the experimental TrueHD switch on. Without it TrueHD is silent, as on a stock TV.
     'if [ -f "' + C1_THD_FLAG + '" ]; then',
     '  ' + c1TrueHdStage(!c1) + ' || log "WARN: TrueHD decoder not staged; TrueHD stays silent"',
@@ -710,30 +712,30 @@ function c1HttpsStage() {
   return '{ rm -rf "' + C1_HTTPS + '"; mkdir -p "' + C1_HTTPS + '" && cp -f "' + PAYLOAD_C1 + '/libnettle-fast.so" "' + PAYLOAD_C1 + '/libgstsoup.so" "' + C1_HTTPS + '/" && log "staged faster HTTPS" || { rm -rf "' + C1_HTTPS + '"; false; }; }';
 }
 
-/** Sets HTTPS_NO to why faster HTTPS can't work on this C1, or to nothing. Only LG's file it was
- *  compared with is replaced for the player, so a firmware update with another one turns it off. */
-function c1HttpsPrereq() {
+/** Sets HTTPS_NO to why faster HTTPS can't work on this C1 or CX, or to nothing. Only LG's file it
+ *  was compared with is replaced for the player, so a firmware update with another one turns it off. */
+function c1HttpsPrereq(cx) {
   return [
     'NETTLE_SHA=$(sha256sum "' + C1_NETTLE + '" 2>/dev/null)',
     'HTTPS_NO=""',
     'if [ ! -s "' + PAYLOAD_C1 + '/libnettle-fast.so" ] || [ ! -s "' + PAYLOAD_C1 + '/libgstsoup.so" ]; then HTTPS_NO="The app is incomplete. Install it again."',
-    'elif [ "${NETTLE_SHA%% *}" != ' + C1_NETTLE_SHA256 + ' ]; then HTTPS_NO="Only works with TV firmware 03.53.45 so far."',
+    'elif [ "${NETTLE_SHA%% *}" != ' + (cx ? CX_NETTLE_SHA256 : C1_NETTLE_SHA256) + ' ]; then HTTPS_NO="Only works with TV firmware ' + (cx ? "04.64.00" : "03.53.45") + ' so far."',
     // A tester's own faster build, mounted over LG's file at boot. The mounts list the real name, libnettle.so.4.7.
     '  ! grep -q " ' + C1_NETTLE + '" /proc/mounts || HTTPS_NO="Something else already replaces LG\'s libnettle. Remove it, then restart the TV."; fi'
   ].join("\n");
 }
 
-/** C1 faster HTTPS films on/off, experimental. The boot script does the rest, as for Full Dolby
- *  Vision. */
-function c1HttpsSteps(on) {
+/** C1 and CX faster HTTPS films on/off, experimental. The boot script does the rest, as for Full
+ *  Dolby Vision. */
+function c1HttpsSteps(on, cx) {
   return [
-    cxMoveFirst(true),
+    cxMoveFirst(!cx),
     'LOG=' + LOG,
     'log() { echo "[dts_restore-cx-https $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
     'HOOKED=; [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] && HOOKED=1'
   ].concat(on ? [
     '[ -n "$HOOKED" ] || { echo "ERROR=Turn on DTS first."; exit 1; }',
-    c1HttpsPrereq(),
+    c1HttpsPrereq(cx),
     '[ -z "$HTTPS_NO" ] || { echo "ERROR=$HTTPS_NO"; exit 1; }',
     c1HttpsStage() + ' || { echo "ERROR=The files could not be copied."; exit 1; }',
     'mkdir -p "$(dirname "' + C1_HTTPS_FLAG + '")" && : > "' + C1_HTTPS_FLAG + '"'

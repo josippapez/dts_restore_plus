@@ -176,10 +176,6 @@ case "$GST_VERSION" in
       { [ -f "$FEL_SO" ] && mkdir -p "$PAYLOAD_DIR/fel" && cp -f "$FEL_SO" "$PAYLOAD_DIR/fel/"; } || {
         rm -rf "$PAYLOAD_DIR/fel"; echo "WARNING: $FEL_SO is missing - no Full Dolby Vision"; }
     fi
-    if [ "$HTTPS" -eq 1 ]; then
-      { mkdir -p "$PAYLOAD_DIR/https" && cp -f "$HTTPS_OUT/libnettle-fast.so" "$HTTPS_OUT/libgstsoup.so" "$PAYLOAD_DIR/https/"; } || {
-        rm -rf "$PAYLOAD_DIR/https"; echo "WARNING: $HTTPS_OUT is not complete - HTTPS films play as before"; }
-    fi
     ;;
   1.14.*)
     if [ "$TRUEHD" -eq 1 ]; then
@@ -203,7 +199,13 @@ case "$GST_VERSION" in
   *) [ "$TRUEHD" -eq 1 ] && echo "WARNING: --truehd needs webOS 5 or 6 (GStreamer 1.14 or 1.16) - ignored" ;;
 esac
 case "$FEL:$GST_VERSION" in 0:*|1:1.16.*) ;; *) echo "WARNING: --fel needs webOS 6 (GStreamer 1.16) - ignored" ;; esac
-case "$HTTPS:$GST_VERSION" in 0:*|1:1.16.*) ;; *) echo "WARNING: --https needs webOS 6 (GStreamer 1.16) - ignored" ;; esac
+case "$HTTPS:$GST_VERSION" in
+  0:*) ;;
+  1:1.14.*|1:1.16.*)
+    { mkdir -p "$PAYLOAD_DIR/https" && cp -f "$HTTPS_OUT/libnettle-fast.so" "$HTTPS_OUT/libgstsoup.so" "$PAYLOAD_DIR/https/"; } || {
+      rm -rf "$PAYLOAD_DIR/https"; echo "WARNING: $HTTPS_OUT is not complete - HTTPS films play as before"; } ;;
+  *) echo "WARNING: --https needs webOS 5 or 6 (GStreamer 1.14 or 1.16) - ignored" ;;
+esac
 if [ "$PASSTHROUGH" -eq 1 ] && [ "$GST116" -eq 1 ]; then
   mkdir -p "$(dirname "$PT_FLAG")" && : > "$PT_FLAG"
 else

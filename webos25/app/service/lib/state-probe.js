@@ -134,7 +134,8 @@ function c1Hd44MatchSh() {
     'echo "HD44_MATCH=$HD44_MATCH"'
   ].join("\n");
 }
-function cxStatusProbe() {
+/** cx: the TV is a CX, not a C1. Only the reason for faster HTTPS differs. */
+function cxStatusProbe(cx) {
   return [
     CX_DIRS_NOW,
     'echo "HOOK=$([ -e ' + CX_HOOK + ' ] && echo 1 || echo 0)"',
@@ -154,7 +155,7 @@ function cxStatusProbe() {
     c1FelPrereq(),
     'echo "FEL_NO=$FEL_NO"',
     c1HttpsProbe(),
-    c1HttpsPrereq(),
+    c1HttpsPrereq(cx),
     'echo "HTTPS_NO=$HTTPS_NO"',
     'echo "HD44_KERNEL=$(uname -r)"',
     'echo "HD44_ENABLED=$([ -f "' + HD44_DIR + '/enabled" ] && echo 1 || echo 0)"',

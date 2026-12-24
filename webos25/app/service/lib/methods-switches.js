@@ -16,6 +16,7 @@ var c1HttpsSteps = require("./cx-shell").c1HttpsSteps;
 var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
 var compatVerdict = require("./detect").compatVerdict;
 var detectProfile = require("./detect").detectProfile;
+var isCxPayloadProfile = require("./detect").isCxPayloadProfile;
 var addDtsxFields = require("./dtsx").addDtsxFields;
 var dtsxSteps = require("./dtsx").dtsxSteps;
 var dtsxSummary = require("./dtsx").dtsxSummary;
@@ -367,17 +368,17 @@ service.register("setDvFel", function (message) {
   });
 });
 
-/* setHttpsFast: {enabled:boolean}. C1 only: LG's player decrypts https:// films with the faster
- * libnettle. */
+/* setHttpsFast: {enabled:boolean}. C1 and CX only: LG's player decrypts https:// films with the
+ * faster libnettle. */
 service.register("setHttpsFast", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {
-    if (d.profile !== PROFILE_C1) {
+    if (!isCxPayloadProfile(d.profile)) {
       message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "Faster HTTPS films are only available on the C1/G1 profile (found '" + d.profile + "')." });
+        errorText: "Faster HTTPS films are only available on the C1/G1 and CX profiles (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(c1HttpsSteps(want)).then(function (r) {
+    return rootExec(c1HttpsSteps(want, d.profile === PROFILE_CX)).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR || kv.HTTPS_FAST !== (want ? "1" : "0")) {
         message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });

@@ -59,7 +59,7 @@ esac
 # plugin and the TV good.
 FEL=$CX_DIR/fel
 [ -n "$DOVIP7" ] && [ -f "$RUN/fel" ] && [ -f "$FEL/libgstdovifel.so" ] || FEL=
-# The C1's faster HTTPS films, the same way.
+# Faster HTTPS films on a C1 or CX, the same way.
 HTTPS=$RUN/https
 [ -f "$RUN/https-on" ] && [ -f "$HTTPS/libgstsoup.so" ] || HTTPS=
 

@@ -274,8 +274,11 @@ if [ "$GST_MM" = 1.16 ]; then
   echo "fel_buffers=$(cat /run/dts25/fel 2>/dev/null || echo absent)"
   echo "vdec_lite_model=$(cat /sys/module/fwload_vdec/parameters/vdec_lite_model 2>/dev/null || echo unreadable)"
   echo "vdec_bin_sha256=$(hash_of sha256 /lib/firmware/vdec.bin)"
-  # Faster HTTPS films. The last lines say which libnettle LG's player has loaded right now, so a
-  # film from an https:// address has to be playing.
+fi
+# Faster HTTPS films, on a C1 or CX. Without aes and pmull in cpu_crypto the faster libnettle is as
+# slow as LG's. The player lines say which libnettle LG's player has loaded right now, so a film from
+# an https:// address has to be playing.
+if [ "$GST_MM" = 1.16 ] || [ "$GST_MM" = 1.14 ]; then
   echo "nettle_sha256=$(hash_of sha256 /usr/lib/libnettle.so.4)"
   [ -e "$C1/https" ] && echo "optin_c1_https=on" || echo "optin_c1_https=off"
   echo "https_live=$([ -e /run/dts25/https-on ] && echo yes || echo no)"
@@ -284,8 +287,11 @@ if [ "$GST_MM" = 1.16 ]; then
   for p in $(pidof starfish-media-pipeline 2>/dev/null); do
     echo "player $p: $(sed -n 's|.* \(/.*libnettle[^ ]*\)$|\1|p' "/proc/$p/maps" 2>/dev/null | sort -u | tr '\n' ' ')"
   done
+  echo "cpu_crypto=$(grep -m1 -i '^features' /proc/cpuinfo 2>/dev/null | tr ' ' '\n' | grep -E '^(aes|pmull)$' | tr '\n' ' ')"
   echo "FEL, Profile 7 and HTTPS at boot:"
   grep -hE "FEL |P7 |HTTPS " /tmp/dts_restore.log /tmp/dtsenabler.log 2>/dev/null | tail -n 20
+fi
+if [ "$GST_MM" = 1.16 ]; then
   echo "Video decoder and output (a film has to be playing):"
   bounded cat /proc/lxvdec/last_created/status | head -n 60
   bounded cat /proc/lxvo/last_created/status | head -n 60

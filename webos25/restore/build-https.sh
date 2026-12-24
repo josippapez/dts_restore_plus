@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 #
-# build-https.sh -- Reproducible cross-build of the faster HTTPS decryption for webOS 6 (LG C1).
+# build-https.sh -- Reproducible cross-build of the faster HTTPS decryption for webOS 6 (LG C1)
+# and webOS 5 (LG CX).
 #
 # LG's player decrypts https:// films with GnuTLS and GNU Nettle 2.7.1, whose AES-GCM runs in
 # software there. This builds the same Nettle with src/https/nettle-2.7.1-armv8.patch (by altheus,
 # discussion 117), which uses the CPU's AES and PMULL instructions when the kernel reports them,
 # and the plugin that loads it in LG's player only (src/https/gstsoupfast.c).
 #
-# Target ABI (OLED C1, firmware 03.53.45): ELF32 ARM, EABI5 soft-float calls, glibc 2.28.
+# Target ABI (OLED C1 03.53.45 and OLED CX 04.64.00, whose libnettle has the same code): ELF32 ARM,
+# EABI5 soft-float calls, glibc 2.28.
 #
 # Output in webos25/restore/https-out/:
 #   libnettle-fast.so   soname libnettle.so.4; the boot script copies it under that name

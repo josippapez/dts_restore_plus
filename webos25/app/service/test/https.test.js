@@ -1,12 +1,12 @@
 "use strict";
-/* Smoother films over HTTPS (C1): our libgstsoup.so is scanned before LG's, runs from /run and
+/* Smoother films over HTTPS (C1 and CX): our libgstsoup.so is scanned before LG's, runs from /run and
  * loads the faster libnettle in LG's player. http playback must never depend on it. */
 var test = require("node:test").test;
 var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var path = require("node:path");
 var {ROOT, service, sh, write, ok, INSTALLED} = require("./helpers");
-var {C1, call, c1Tv, c1App} = require("./c1-tv");
+var {C1, CX, call, c1Tv, c1App} = require("./c1-tv");
 
 var RUN = "run/dts25/https", LIVE = "run/dts25/https-on";
 
@@ -17,9 +17,9 @@ function soup(tv) { return fs.readFileSync(tv.reg, "utf8").split("\n").filter(fu
   ["root", "var/lib/webosbrew/dts_restore", "tmp/dts_restore.log", function () { return fs.readFileSync(path.join(ROOT, "init_dts.sh"), "utf8"); }]
 ].forEach(function (kind) {
   function boot(t, over) {
-    var tv = c1Tv(t), dir = kind[1];
+    var tv = c1Tv(t, over.tv), dir = kind[1];
     if (over.nettle) tv.write("nettle.sha", over.nettle);
-    tv.write(dir + "/gst116/libgstdtsdec.so", "dtsdec");
+    if (over.tv !== CX) tv.write(dir + "/gst116/libgstdtsdec.so", "dtsdec");
     if (over.fel) { tv.write(dir + "/dovip7/libgstdovip7.so", "p7"); tv.write(dir + "/fel/libgstdovifel.so", "fel"); }
     if (over.staged !== false) {
       tv.write(dir + "/https/libgstsoup.so", "our soup");
@@ -86,6 +86,27 @@ function soup(tv) { return fs.readFileSync(tv.reg, "utf8").split("\n").filter(fu
       assert.match(fs.readFileSync(tv.reg, "utf8"), /gst116\/libgstdtsdec\.so/, bad);
     });
   });
+
+  test("CX " + kind[0] + " boot script: off scans as LG does, on puts ours first, and a scan that loses http is done again", function (t) {
+    function scanned(tv) { return tv.read("scans").replace(/\n$/, "").split("\n"); }
+    var tv = boot(t, {tv: CX, staged: false});
+    assert.deepEqual(scanned(tv), ["unset"], "no plugin path at all, as before the switch existed");
+    assert.deepEqual([tv.has(LIVE), tv.has(RUN), tv.log()], [false, false, []]);
+
+    tv = boot(t, {tv: CX});
+    assert.deepEqual(scanned(tv), [tv.path(RUN)]);
+    assert.equal(soup(tv), tv.path(RUN + "/libgstsoup.so"));
+    assert.deepEqual([tv.read(RUN + "/libnettle.so.4"), tv.has(LIVE)], ["nettle", true]);
+
+    ["crash", "missing"].forEach(function (bad) {
+      tv = boot(t, {tv: CX, env: {BAD_SOUP: bad}});
+      assert.deepEqual(tv.scans("https"), ["with", "without"], bad);
+      assert.equal(soup(tv), tv.path("usr/lib/gstreamer-1.0/libgstsoup.so"), bad);
+      assert.ok(!tv.has(LIVE), bad);
+    });
+    tv = boot(t, {tv: CX, nettle: "0".repeat(64)});
+    assert.deepEqual([soup(tv), tv.has(LIVE)], [tv.path("usr/lib/gstreamer-1.0/libgstsoup.so"), false]);
+  });
 });
 
 test("init_4.4.sh keeps ours first in its own scan, and drops it when that scan loses http", function (t) {
@@ -120,96 +141,95 @@ test("init_4.4.sh keeps ours first in its own scan, and drops it when that scan 
 
 var OFF = {flag: false, staged: false, live: false}, ON = {flag: true, staged: true, live: true};
 
-test("the switch: off by default, on from the next video, kept by Enable, and off, Turn off and Remove take it away", async function (t) {
-  var tv = c1App(t);
-  tv.steps(service.cxEnable(true));
-  assert.deepEqual(tv.https(), OFF);
-  var s = await tv.status();
-  assert.deepEqual([s.httpsFastRequested, s.httpsFastReady, s.httpsFastRefusal], [false, false, ""]);
+[["C1", C1, /^Only works with TV firmware 03\.53\.45 so far\.$/], ["CX", CX, /^Only works with TV firmware 04\.64\.00 so far\.$/]].forEach(function (c) {
+  var what = c[0], profile = c[1], firmware = c[2], cx = profile === CX;
 
-  var out = tv.steps(service.c1HttpsSteps(true));
-  assert.deepEqual(tv.https(), ON);
-  assert.equal(soup(tv), tv.path(RUN + "/libgstsoup.so"));
-  assert.equal((await call(C1, out, "setHttpsFast", {enabled: true})).summary, "Faster HTTPS films on, from the next video.");
-  s = await tv.status();
-  assert.deepEqual([s.httpsFastRequested, s.httpsFastReady], [true, true]);
-
-  tv.steps(service.cxEnable(true));
-  assert.deepEqual(tv.https(), ON);
-  // A CX never gets it, whatever the marker says.
-  tv.steps(service.cxEnable(false));
-  assert.deepEqual(tv.https(), {flag: true, staged: false, live: false});
-  tv.steps(service.cxEnable(true));
-
-  tv.scans();
-  out = tv.steps(service.c1HttpsSteps(false));
-  assert.deepEqual(tv.https(), OFF);
-  assert.deepEqual(tv.scans("https"), ["without"]);
-  assert.equal((await call(C1, out, "setHttpsFast", {enabled: false})).summary, "Faster HTTPS films off, from the next video.");
-
-  tv.steps(service.c1HttpsSteps(true));
-  tv.steps(service.cxDisable());
-  assert.equal(tv.https().live, false);
-  assert.equal(tv.https().flag, true, "Turn off keeps the choice");
-  // It can be taken back while DTS is off, and nothing is applied then.
-  tv.scans();
-  out = tv.steps(service.c1HttpsSteps(false));
-  assert.deepEqual(tv.https(), OFF);
-  assert.deepEqual(tv.scans(), []);
-  assert.equal((await call(C1, out, "setHttpsFast", {enabled: false})).returnValue, true);
-
-  tv.steps(service.cxEnable(true));
-  tv.steps(service.c1HttpsSteps(true));
-  tv.steps(service.cxUninstall());
-  assert.deepEqual(tv.https(), OFF);
-});
-
-test("the switch says why it can't be turned on, and a press then changes nothing", async function (t) {
-  async function refused(change, why) {
-    var tv = c1App(t);
-    tv.steps(service.cxEnable(true));
-    change(tv);
+  test(what + ": the switch is off by default, on from the next video, kept by Enable, and off, Turn off and Remove take it away", async function (t) {
+    var tv = c1App(t, profile);
+    tv.steps(service.cxEnable(!cx));
+    assert.deepEqual(tv.https(), OFF);
     var s = await tv.status();
-    assert.match(s.httpsFastRefusal, why);
-    var r = await call(C1, tv.steps(service.c1HttpsSteps(true)), "setHttpsFast", {enabled: true});
-    assert.deepEqual([r.returnValue, r.errorText], [false, s.httpsFastRefusal], "the same words on the switch and on a press");
-    assert.deepEqual(tv.https(), OFF, String(why));
-  }
-  await refused(function (tv) { tv.write("nettle.sha", "0".repeat(64)); }, /firmware 03\.53\.45/);
-  await refused(function (tv) {
-    tv.write("nettle.sha", "0".repeat(64));
-    tv.write("proc/mounts", tv.read("proc/mounts") + "/dev/x " + tv.path("usr/lib/libnettle.so.4.7") + " ext4 rw 0 0\n");
-  }, /^Something else already replaces LG's libnettle\./);
-  await refused(function (tv) { fs.rmSync(tv.path(tv.app + "/c1/libnettle-fast.so")); }, /incomplete/);
-  await refused(function (tv) { fs.rmSync(tv.path("var/lib/webosbrew/init.d/restore_dts")); }, /^Turn on DTS first\.$/);
+    assert.deepEqual([s.httpsFastRequested, s.httpsFastReady, s.httpsFastRefusal], [false, false, ""]);
+
+    var out = tv.steps(service.c1HttpsSteps(true, cx));
+    assert.deepEqual(tv.https(), ON);
+    assert.equal(soup(tv), tv.path(RUN + "/libgstsoup.so"));
+    assert.equal((await call(profile, out, "setHttpsFast", {enabled: true})).summary, "Faster HTTPS films on, from the next video.");
+    s = await tv.status();
+    assert.deepEqual([s.httpsFastRequested, s.httpsFastReady], [true, true]);
+
+    tv.steps(service.cxEnable(!cx));
+    assert.deepEqual(tv.https(), ON);
+
+    tv.scans();
+    out = tv.steps(service.c1HttpsSteps(false, cx));
+    assert.deepEqual(tv.https(), OFF);
+    assert.deepEqual(tv.scans("https"), ["without"]);
+    assert.equal((await call(profile, out, "setHttpsFast", {enabled: false})).summary, "Faster HTTPS films off, from the next video.");
+
+    tv.steps(service.c1HttpsSteps(true, cx));
+    tv.steps(service.cxDisable());
+    assert.equal(tv.https().live, false);
+    assert.equal(tv.https().flag, true, "Turn off keeps the choice");
+    // It can be taken back while DTS is off, and nothing is applied then.
+    tv.scans();
+    out = tv.steps(service.c1HttpsSteps(false, cx));
+    assert.deepEqual(tv.https(), OFF);
+    assert.deepEqual(tv.scans(), []);
+    assert.equal((await call(profile, out, "setHttpsFast", {enabled: false})).returnValue, true);
+
+    tv.steps(service.cxEnable(!cx));
+    tv.steps(service.c1HttpsSteps(true, cx));
+    tv.steps(service.cxUninstall());
+    assert.deepEqual(tv.https(), OFF);
+  });
+
+  test(what + ": the switch says why it can't be turned on, and a press then changes nothing", async function (t) {
+    async function refused(change, why) {
+      var tv = c1App(t, profile);
+      tv.steps(service.cxEnable(!cx));
+      change(tv);
+      var s = await tv.status();
+      assert.match(s.httpsFastRefusal, why);
+      var r = await call(profile, tv.steps(service.c1HttpsSteps(true, cx)), "setHttpsFast", {enabled: true});
+      assert.deepEqual([r.returnValue, r.errorText], [false, s.httpsFastRefusal], "the same words on the switch and on a press");
+      assert.deepEqual(tv.https(), OFF, String(why));
+    }
+    await refused(function (tv) { tv.write("nettle.sha", "0".repeat(64)); }, firmware);
+    await refused(function (tv) {
+      tv.write("nettle.sha", "0".repeat(64));
+      tv.write("proc/mounts", tv.read("proc/mounts") + "/dev/x " + tv.path("usr/lib/libnettle.so.4.7") + " ext4 rw 0 0\n");
+    }, /^Something else already replaces LG's libnettle\./);
+    await refused(function (tv) { fs.rmSync(tv.path(tv.app + "/c1/libnettle-fast.so")); }, /incomplete/);
+    await refused(function (tv) { fs.rmSync(tv.path("var/lib/webosbrew/init.d/restore_dts")); }, /^Turn on DTS first\.$/);
+  });
+
+  test(what + ": after a firmware change it is out at the next start, and the status says so", async function (t) {
+    var tv = c1App(t, profile);
+    tv.steps(service.cxEnable(!cx));
+    tv.steps(service.c1HttpsSteps(true, cx));
+    tv.write("nettle.sha", "f".repeat(64));
+    // A restart: LG's own registry and /run are fresh.
+    write(tv.reg, "stock");
+    tv.write("proc/mounts", "");
+    fs.rmSync(tv.path("run"), {recursive: true});
+    tv.scans();
+    ok(sh('sh "' + tv.path(tv.cx + "/init_dts.sh") + '"', tv.env));
+    assert.deepEqual(tv.scans("https"), ["without"]);
+    var s = await tv.status();
+    assert.deepEqual([s.httpsFastRequested, s.httpsFastReady], [true, false]);
+    assert.match(s.httpsFastRefusal, firmware);
+  });
 });
 
-test("after a firmware change it is out at the next start, and the status says so", async function (t) {
-  var tv = c1App(t);
-  tv.steps(service.cxEnable(true));
-  tv.steps(service.c1HttpsSteps(true));
-  tv.write("nettle.sha", "f".repeat(64));
-  // A restart: LG's own registry and /run are fresh.
-  write(tv.reg, "stock");
-  tv.write("proc/mounts", "");
-  fs.rmSync(tv.path("run"), {recursive: true});
-  tv.scans();
-  ok(sh('sh "' + tv.path(tv.cx + "/init_dts.sh") + '"', tv.env));
-  assert.deepEqual(tv.scans("https"), ["without"]);
-  var s = await tv.status();
-  assert.deepEqual([s.httpsFastRequested, s.httpsFastReady], [true, false]);
-  assert.match(s.httpsFastRefusal, /firmware 03\.53\.45/);
-});
-
-test("only a C1 has it: other TVs refuse the call and a CX status has no field for it", async function (t) {
-  for (var p of ["webos25-armel-gst124", "cx-armv7-gst114"]) {
+test("only a C1 and a CX have it: other TVs refuse the call", async function () {
+  for (var p of ["webos25-armel-gst124", "webos22-o22-gst118", "native-dts"]) {
     var r = await call(p, "HTTPS_FAST=1\n", "setHttpsFast", {enabled: true});
     assert.deepEqual([r.returnValue, r.supported], [false, false], p);
   }
-  assert.equal("httpsFastRequested" in await call("cx-armv7-gst114", c1App(t).steps(service.cxStatusProbe()), "status"), false);
 });
 
-test("the switch on the screen: shown on a C1 with DTS on, locked with the reason, and never locked while on", function () {
+test("the switch on the screen: shown on a C1 or CX with DTS on, locked with the reason, and never locked while on", function () {
   var V = require("../../js/view.js");
   function view(over) { return V.httpsFastView(Object.assign({profile: C1, hookInstalled: true, httpsFastRefusal: ""}, over || {})); }
   var v = view(), why = "Only works with TV firmware 03.53.45 so far.";
@@ -222,5 +242,7 @@ test("the switch on the screen: shown on a C1 with DTS on, locked with the reaso
   v = view({httpsFastRequested: true, httpsFastRefusal: why});
   assert.deepEqual([v.disabled, v.cls, v.text], [false, "warn", "On, not used. " + why]);
   assert.match(view({httpsFastRequested: true}).text, /Restart TV/);
-  assert.equal(view({profile: "cx-armv7-gst114"}).show, false);
+  assert.match(view().desc, /Works on one C1 so far\.$/);
+  assert.deepEqual([view({profile: CX}).show, view({profile: CX, hookInstalled: false}).show, view({profile: "webos25-armel-gst124"}).show], [true, false, false]);
+  assert.match(view({profile: CX}).desc, /not tested on a CX yet\.$/);
 });
