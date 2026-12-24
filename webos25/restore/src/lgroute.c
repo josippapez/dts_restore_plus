@@ -42,6 +42,11 @@ GST_DEBUG_CATEGORY_STATIC (lgroute_debug);
 #define RESTART_SETTLE (500 * G_TIME_SPAN_MILLISECOND)
 /* How long a pending renderer restart may wait for LG's sink to play. */
 #define RESTART_WAIT (3 * G_TIME_SPAN_SECOND)
+/* How long after the start a flush still counts as a player's resume. A C2's
+ * flushed 0.76 to 1.17 s after the setup, and LG played the late ones at a
+ * quarter of the rate. After a restart of ours it is 1 s: a viewer skipping
+ * around then must not use up the restarts, or the TV decodes. */
+#define RESUME_WINDOW(route) (((route)->restarts ? 1 : 2) * G_TIME_SPAN_SECOND)
 /* earc_route places no DTS-HD status probes where LG's own kernel already takes
  * DTS-HD (C3/G3, G4). There native ES switched cleanly (a G3); where the module
  * adds them, a G5 played a native ES DTS:X switch as silence, and the PCM
@@ -545,6 +550,7 @@ static void restart_pace (LgRoute *route)
   route->window_start = route->last_push = 0;
   route->window_media = 0;
   route->slow_windows = 0;
+  route->queue_low = G_MAXINT16;
 }
 
 static gboolean sink_playing (LgRoute *route)
@@ -617,10 +623,55 @@ static gboolean restart_renderer (LgRoute *route)
   return sent && route->first;
 }
 
+/* How many buffers wait in the queue playsink puts in front of LG's sink, -1 if
+ * there is none. It tells LG playing too slowly (buffers wait) from a stream
+ * that arrives too slowly (none do). */
+static gint16 queue_level (LgRoute *route)
+{
+  g_mutex_lock (&route_lock);
+  GstPad *pad = route->sinkpad ? gst_object_ref (route->sinkpad) : NULL;
+  g_mutex_unlock (&route_lock);
+  gint16 level = -1;
+  for (guint hop = 0; pad && level < 0 && hop < 16; hop++) {
+    GstPad *from = gst_pad_get_peer (pad);
+    gst_clear_object (&pad);
+    while (from && GST_IS_GHOST_PAD (from)) {         /* into a bin */
+      GstPad *target = gst_ghost_pad_get_target (GST_GHOST_PAD (from));
+      gst_object_unref (from);
+      from = target;
+    }
+    GstObject *parent = from ? gst_object_get_parent (GST_OBJECT (from)) : NULL;
+    if (parent && GST_IS_GHOST_PAD (parent)) {        /* out of a bin */
+      pad = GST_PAD (gst_object_ref (parent));
+    } else if (parent && GST_IS_ELEMENT (parent)) {
+      GstElement *element = GST_ELEMENT (parent);
+      GstElementFactory *factory = gst_element_get_factory (element);
+      if (factory && !strcmp (GST_OBJECT_NAME (factory), "queue")) {
+        guint buffers = 0;
+        g_object_get (element, "current-level-buffers", &buffers, NULL);
+        level = MIN (buffers, G_MAXINT16);
+      } else {
+        GST_OBJECT_LOCK (element);
+        if (element->numsinkpads == 1)
+          pad = gst_object_ref (element->sinkpads->data);
+        GST_OBJECT_UNLOCK (element);
+      }
+    }
+    if (parent) gst_object_unref (parent);
+    if (from) gst_object_unref (from);
+  }
+  if (pad) gst_object_unref (pad);
+  return level;
+}
+
 /* LG plays the carrier at its own rate, so the pushes keep that pace. After a
  * resume one TV took four times as long, fell 10 s behind and the receiver
  * played noise: three slow windows in a row mean that, not a stall or a pause,
- * which show up as a single long gap. */
+ * which show up as a single long gap.
+ * A renderer restart cured every such start we know the cause of (resume, track
+ * switch, replay), so the first slow window with buffers waiting for LG all
+ * along asks for one: a C2 played a DTS-HD film four times too slowly from its
+ * start, and the same film played after a resume had restarted the renderer. */
 static gboolean carrier_slow (LgRoute *route, gsize size, gint64 now)
 {
   gboolean playing = sink_playing (route);
@@ -630,8 +681,11 @@ static gboolean carrier_slow (LgRoute *route, gsize size, gint64 now)
     route->window_start = playing ? now : 0;
     route->window_media = 0;
     route->slow_windows = 0;
+    route->queue_low = G_MAXINT16;
     return FALSE;
   }
+  gint16 level = queue_level (route);
+  route->queue_low = MIN (route->queue_low, level);
   route->window_media += gst_util_uint64_scale (size, GST_SECOND, CARRIER_BYTES_PER_SECOND);
   if (route->window_media < PACE_WINDOW)
     return FALSE;
@@ -639,14 +693,18 @@ static gboolean carrier_slow (LgRoute *route, gsize size, gint64 now)
   if (took > 3 * route->window_media) {
     route->slow_windows++;
     gchar *lg = lg_output ();
-    lgroute_log ("carrier slow: %" G_GUINT64_FORMAT " ms of audio took %" G_GUINT64_FORMAT " ms, sending silence%s",
-        route->window_media / GST_MSECOND, took / GST_MSECOND, lg);
+    lgroute_log ("carrier slow: %" G_GUINT64_FORMAT " ms of audio took %" G_GUINT64_FORMAT " ms, sending silence (%s)%s",
+        route->window_media / GST_MSECOND, took / GST_MSECOND, route->queue_low > 0 ? "LG is slow"
+        : route->queue_low < 0 ? "no queue to tell why" : "the stream came late", lg);
     g_free (lg);
+    if (route->queue_low > 0 && !route->pace_restarted)
+      route->pace_restarted = restart_wanted (route, "LG plays the carrier too slowly");
   } else {
     route->slow_windows = 0;
   }
   route->window_start = now;
   route->window_media = 0;
+  route->queue_low = G_MAXINT16;
   return route->slow_windows >= 3;
 }
 
@@ -700,11 +758,10 @@ static GstPadProbeReturn event_probe (GstPad *pad, GstPadProbeInfo *info, gpoint
     route->next_check = 0;
     route->unmixed = FALSE;
     restart_pace (route);
-    /* A resume seeks right after the route starts. Every resume a tester logged
-     * flushed within 30 ms of the setup and then stayed silent or played noise,
-     * while seeks later in playback kept working: decode instead. */
+    /* A resume seeks right after the route starts, and then stayed silent or
+     * played noise, while seeks later in playback kept working. */
     if (!route->native_es && route->configured
-      && g_get_monotonic_time () - route->configured_at < G_TIME_SPAN_SECOND) {
+      && g_get_monotonic_time () - route->configured_at < RESUME_WINDOW (route)) {
       if (!restart_wanted (route, "seek right after the start (resume)"))
         route_fail (route, "seek right after the start (resume)");
     } else
@@ -1248,6 +1305,7 @@ void lgroute_disarm (LgRoute *route)
   route->first = route->feeding = route->configured = route->unmixed = FALSE;
   route->restart_pending = route->waiting = route->draining = route->in_mixer = route->rerouted = FALSE;
   route->restarts = 0;
+  route->pace_restarted = FALSE;
   int lease_fd = route->lease_fd;
   route->lease_fd = -1;
   route->lease = 0;

@@ -444,3 +444,26 @@ on-device verification on the reporter's LG OLED55CX6LA (04.64.00) and on a C1.
   4.4-out/libgstdtsdec.so
     size        : 4089056 bytes
     sha256      : 9ba34adc7cb747eb18ff1630f8ad32070ad23a569e2f5a7ecaa8e50757d7c67f
+
+The 2026-12-24 out build restarts LG's renderer when LG plays the DTS-HD or TrueHD carrier too slowly,
+and treats a seek in the first two seconds of a play as a resume (one second before), until the route
+has restarted the renderer once in that play. A tester's C2 (OLED55C2PSA, webOS 25, 33.31.68, Samsung
+Q930D) logged "carrier slow: 255 ms of audio took 1024 ms", exactly four times too slowly, and the
+soundbar played static. Its bad resumes came 1.04 to 1.28 s after the start, its clean ones under 1 s.
+carrier_slow() in src/lgroute.c asks for the restart at the first slow window, only if buffers waited
+in playsink's queue in front of LG's sink all through it, and once per play. If the pace stays slow,
+the TV decodes as before. That restart brought the same C2 back to clean DTS-HD in test build 2.113.4.
+With the two-second limit (test build 2.113.5) it caught five resumes 1.01 to 1.23 s after the start,
+and the C2 played no static. Those builds had the same src/lgroute.c, but this file hasn't run on a TV.
+lgroute-control rebuilt byte-identically.
+  out/libgstdtsdec.so
+    size        : 3477448 bytes
+    sha256      : fc33c97f5657972fe76f3011d333b6ab01fe0faba9f7447e421e8e3ba2e73a7b
+    max GLIBC   : GLIBC_2.35
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+4.4-out/libgstdtsdec.so was rebuilt because it shares src/lgroute.h. The change isn't used there.
+  4.4-out/libgstdtsdec.so
+    size        : 4089056 bytes
+    sha256      : 8844abecaafda8bf539978aae36e311cea10393012e920921b44d0671bc69995
