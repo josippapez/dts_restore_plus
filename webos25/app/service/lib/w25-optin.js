@@ -109,19 +109,29 @@ function w25RouteLogSteps() {
   return 'tail -n 80 ' + W25_PT_RUN + '/lgroute.log 2>/dev/null; exit 0';
 }
 
+/* The check runs in the background: once LG's sound driver hangs, nothing can stop a program that
+ * asks it something, not even timeout, and the whole status would wait with it. */
 function w25HdReadinessSteps() {
   return [
     'HD_REASON=ready',
     'if [ ! -e ' + W25_PT_RUN + '/sink-ok ]; then HD_REASON=untested-sink',
     'elif [ ! -x ' + W25_DEST + '/lgroute-control ]; then HD_REASON=missing-helper',
-    'elif ! timeout 5 ' + W25_DEST + '/lgroute-control --check >/dev/null 2>&1; then HD_REASON=earc-unavailable',
-    'elif [ ! -d /sys/module/earc_route ]; then HD_REASON=no-module; fi',
+    'else',
+    '  CK=' + W25_PT_RUN + '/hd-check.$$; rm -f "$CK"',
+    '  ( timeout 5 ' + W25_DEST + '/lgroute-control --check; echo $? > "$CK" ) </dev/null >/dev/null 2>&1 &',
+    '  n=0; while [ ! -s "$CK" ] && [ $n -lt 60 ]; do sleep 0.1 2>/dev/null || sleep 1; n=$((n + 1)); done',
+    '  CKRC=$(cat "$CK" 2>/dev/null); rm -f "$CK"',
+    '  if [ -z "$CKRC" ] && grep -qs "(lgroute-control) D" /proc/[0-9]*/stat; then HD_REASON=sound-stuck',
+    '  elif [ "$CKRC" != 0 ]; then HD_REASON=earc-unavailable',
+    '  elif [ ! -d /sys/module/earc_route ]; then HD_REASON=no-module; fi',
+    'fi',
     'echo "HD_REASON=$HD_REASON"',
     'echo "HD_READY=$([ "$HD_REASON" = ready ] && echo 1 || echo 0)"'
   ].join("\n");
 }
 
 function w25HdReason(reason, output) {
+  if (reason === "sound-stuck") return "The TV's sound has stopped responding. Unplug the TV for a minute.";
   // Optical can never carry HD, so say that before any eARC readiness detail.
   if (/^external_optical /.test(output || "")) return "DTS-HD needs eARC. Optical carries only the DTS core.";
   if (reason === "untested-sink") return "This TV's LG audio sink build is not on the tested list.";

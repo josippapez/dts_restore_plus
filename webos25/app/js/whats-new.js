@@ -13,6 +13,8 @@
     { version: "2.115.0", items: [
       { text: "The app now keeps all its files in its own folder, so removing the app removes them too. Press Apply to move them.", tvs: ["w25", "c1", "c2", "cx"] },
       { text: "MKV films with many subtitle or sound tracks should play without stutter. Not tested on one of these TVs yet.", tvs: ["cx", "c2"] },
+      { text: "You can open every section while the app is still checking the TV." },
+      { text: "Fixed: the app never finished loading when the TV's sound had stopped responding. It now tells you to unplug the TV.", tvs: ["w25"] },
       { text: "This What's new screen. You can open it again from More settings." }
     ] },
     { version: "2.114.1", items: [

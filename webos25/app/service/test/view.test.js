@@ -322,6 +322,8 @@ test("the home card's state comes from the status", function () {
   assert.strictEqual(V.hero(with_(s, { active: false })).state, "off");
   assert.strictEqual(V.hero(with_(s, { hookStale: true })).state, "refresh");
   assert.strictEqual(V.hero(with_(s, { active: false, payloadStale: true })).state, "refresh");
+  assert.strictEqual(V.hero(with_(s, { soundStuck: true })).state, "on");
+  assert.match(V.hero(with_(s, { soundStuck: true, hookStale: true })).title, /sound has stopped/);
   assert.strictEqual(V.hero(with_(s, { supported: false, verdict: "unverified" })).state, "unsupported");
   assert.match(V.hero(with_(s, { supported: false, verdict: "drift" })).title, /paused/);
   assert.strictEqual(V.hero(fx("native")).state, "native");

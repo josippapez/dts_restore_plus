@@ -790,6 +790,17 @@ test("HD readiness distinguishes sink builds, helper and eARC failures", functio
     assert.match(service.w25HdReason("no-module", "external_arc passThrough"), /kernel module is not loaded/);
     var loaded = bounded.split("/sys/module/earc_route").join(dir);
     assert.match(sh(loaded).stdout, /HD_REASON=ready\nHD_READY=1/);
+    // LG's sound driver hung: the check ignores timeout's signal, and the kernel shows it as D.
+    exe(path.join(dir, "lgroute-control"), "trap '' TERM; sleep 20");
+    fs.mkdirSync(path.join(dir, "4711"));
+    write(path.join(dir, "4711/stat"), "4711 (lgroute-control) D 1 1");
+    var stuck = 'timeout() { shift; "$@"; }\nsleep() { command sleep 0.01; }\n' + script.split("/proc/").join(dir + "/");
+    var began = Date.now();
+    assert.match(sh(stuck).stdout, /HD_REASON=sound-stuck\nHD_READY=0/);
+    assert.ok(Date.now() - began < 10000, "the status doesn't wait for it");
+    write(path.join(dir, "4711/stat"), "4711 (lgroute-control) S 1 1");
+    assert.match(sh(stuck).stdout, /HD_REASON=earc-unavailable\nHD_READY=0/);
+    assert.match(service.w25HdReason("sound-stuck", "external_optical auto"), /Unplug the TV/);
     assert.match(service.w25HdReason("untested-sink", "external_arc passThrough"), /tested list/);
     assert.equal(service.w25HdReason("ready", "external_arc passThrough"), "");
     assert.match(service.w25HdReason("ready", "tv_speaker pcm"), /Pass Through/);

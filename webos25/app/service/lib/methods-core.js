@@ -170,6 +170,7 @@ service.register("status", function (message) {
         base.dvFelAvailable = base.dtsActive && base.p7DolbyVision && kv.FEL_PAYLOAD === "1" && kv.FEL_DECODER === "1";
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
+        base.soundStuck = kv.HD_REASON === "sound-stuck";
         base.kmodKernel = p.KMOD_KERNEL || "";
         base.kmodRefusal = w25KmodReason(p.KMOD_REFUSAL, p.KMOD_KERNEL);
         base.kmodCanTry = p.KMOD_REFUSAL === "unverified";

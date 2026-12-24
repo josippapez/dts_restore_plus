@@ -211,7 +211,8 @@ test("passthrough starts and stops the module; boot, stand-down, self-heal, Disa
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
-  assert.doesNotMatch(service.w25PassthroughSteps(true, true), /hdmi-watch\.exit|\/dev\/null 2>&1 &/, "the toggle waits for the start job");
+  // The readiness check after it has a background job of its own, with a time limit.
+  assert.doesNotMatch(service.w25PassthroughSteps(true, true).replace(service.w25HdReadinessSteps(), ""), /hdmi-watch\.exit|\/dev\/null 2>&1 &/, "the toggle waits for the start job");
   assert.ok(initFn("w25_stand_down").includes("w25_kmod_stop_soft"));
   assert.ok(initFn("w25_self_heal").includes("w25_kmod_stop_soft"));
   var disable = service.w25Disable();

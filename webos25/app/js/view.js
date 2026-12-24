@@ -521,6 +521,11 @@
       return { state: "unsupported", title: title,
         text: "To keep the TV safe, DTS stays off. Send a report and your model can be added." };
     }
+    if (s.soundStuck) {
+      return { state: s.hookStale || s.payloadStale ? "refresh" : s.active ? "on" : "off",
+        title: "The TV's sound has stopped responding",
+        text: "Unplug the TV for a minute, then turn it on again. The remote's power button may not be enough." };
+    }
     if (s.hookStale || s.payloadStale) {
       return { state: "refresh", title: "One more step to finish the update",
         text: "The app was updated. Press Apply so the TV uses the new version too." };

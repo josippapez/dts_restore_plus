@@ -8,9 +8,11 @@
 /* ---------------------------------------------------------------------- */
 
 // The live status takes seconds, so launch shows the last one this TV reported.
-// Presses wait for the live one: steps picked from an old status could be wrong.
+// Presses that change the TV wait for the live one: steps picked from an old status could be wrong.
+// Those that only open or close something don't, so a slow check never locks the app.
 var STATUS_KEY = "dtsenabler.lastStatus";
 var statusLive = false;
+var ONLY_OPENS = /^(tile(Sound|Volume|More)|btn(\w+Back|News|NewsAgain|Details|Advanced|Verdict|\w+Report))$/;
 
 function cachedStatus() {
   try {
@@ -22,7 +24,7 @@ function cachedStatus() {
 function holdUntilLive(e) {
   if (statusLive) return;
   var el = e.target && e.target.closest ? e.target.closest("[data-nav]") : null;
-  if (!el) return;
+  if (!el || (usedBefore && ONLY_OPENS.test(el.id))) return;
   e.preventDefault();
   e.stopPropagation();
   toast("Checking this TV, one moment…", "busy");

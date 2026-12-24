@@ -372,6 +372,23 @@ test("launch shows the last status at once, and presses wait for the live one", 
   assert.deepStrictEqual(serviceCalls(page), ['setPassthrough {"enabled":true,"hd":false}']);
 });
 
+test("sections open while the TV is still being checked, except on the first launch", async function () {
+  var store = {}, never = new Promise(function () {});
+  var first = await render(fx("w25-c5"), ["tileMore"], { store: store, hold: never });
+  await press(first, "tileMore");
+  assert.match(first.els.toast.textContent, /Checking this TV/);
+
+  await render(fx("w25-c5"), [], { store: store });
+  var page = await render(fx("w25-c5"), ["tileMore", "tileSound", "btnUninstall"], { store: store, hold: never });
+  await press(page, "tileMore");
+  assert.strictEqual(page.els.screenSettings.hidden, false);
+  await press(page, "btnUninstall");
+  assert.deepStrictEqual(serviceCalls(page), [], "what changes the TV still waits");
+  assert.match(page.els.toast.textContent, /Checking this TV/);
+  await press(page, "tileSound");
+  assert.strictEqual(page.els.screenSound.hidden, false);
+});
+
 // Lays out D-pad buttons: id -> [card, left, top, right, bottom], then presses keyCode from `from`.
 function navFrom(page, place, from, keyCode) {
   Object.keys(place).forEach(function (id) {
