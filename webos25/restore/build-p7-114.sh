@@ -108,21 +108,8 @@ grep -n 'map_type != 1685480259 && map_type != 1685485123' "$MKVDEMUX" \
   || { echo "PATCH FAILED: extradata not gated on dvcC/dvvC in $MKVDEMUX"; exit 1; }
 echo "=== DV7 matroska patch OK ==="
 
-# ---------------------------------------------------------------------------
-# SUBTITLE GAP PATCH: once a subtitle track is 0.5 s behind, the demuxer sends it
-# a gap event that leaves it exactly 0.5 s behind, so it needs another on almost
-# every packet. With 30+ subtitle tracks that takes most of the C1's CPU. Wait
-# until the track is 1 s behind instead; the gap still ends at the same place.
-# Audio and video tracks keep their 3 s limit.
-# ---------------------------------------------------------------------------
-perl - "$MKVDEMUX" <<'SUBGAP_PL'
-use strict; use warnings;
-local $/; my $f = shift; open my $fh, '<', $f or die "$f: $!"; my $s = <$fh>; close $fh;
-my $n = ($s =~ s~(        )context->pos \+ gap_threshold < demux->common\.segment\.position\) \{~$1/* dts_restore_plus: subtitle tracks wait for twice the limit, or they get a gap per packet */\n$1context->pos + (context->type == GST_MATROSKA_TRACK_TYPE_SUBTITLE ?\n$1    2 * gap_threshold : gap_threshold) < demux->common.segment.position) {~g);
-die "SUBTITLE GAP PATCH FAILED: gap condition matched ${\($n||0)} times in $f\n" unless $n && $n == 1;
-open my $out, '>', $f or die "$f: $!"; print $out $s; close $out;
-SUBGAP_PL
-echo "=== subtitle gap patch OK ==="
+# Fewer GAP events for silent tracks, the same change as in build-demux.sh.
+python3 "$HERE/patch-mkv-gaps.py" "$MKVDEMUX"
 
 # ---------------------------------------------------------------------------
 # LG meson bug (build-system only -- NOT a source patch): gst/isomp4_1_8

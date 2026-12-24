@@ -231,6 +231,9 @@ echo "=== DV7 patch OK (P7 -> Dolby Vision, extradata gated on dvcC/dvvC) ==="
 grep -n 'dts_restore_dv_hdr10 (demux->dv_profile, demux->dv_bl_signal_comp_id)' "$MKVDEMUX" \
   || { echo "PATCH FAILED: dv-hdr10 opt-in gate missing in $MKVDEMUX"; exit 1; }
 
+# Fewer GAP events for silent tracks, the same change as in build-p7-114.sh.
+python3 "$(dirname "$0")/patch-mkv-gaps.py" "$MKVDEMUX"
+
 # ---------------------------------------------------------------------------
 # DOLBY VISION PROFILE 7 (MP4) PATCH -- qtdemux.c has the same early return for
 # dv_profile == 7 as matroska-demux.c (change 1 above); fold P7 into the "< 7

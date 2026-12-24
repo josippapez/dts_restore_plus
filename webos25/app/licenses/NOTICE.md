@@ -28,7 +28,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | `payload/webos25-demux/libgstisomp4.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-good, `dts_support` default flipped to TRUE, with MP4 TrueHD and Dolby Vision profile 7 patches; built by `restore/build-demux.sh` |
 | `payload/webos25-demux/libgstmpegtsdemux.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-bad, `dts_support` default flipped to TRUE, with DTS and TrueHD/AC-3 patches; built by `restore/build-demux.sh` |
 | `payload/webos25-demux/libgstmpegpsdemux.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-bad, `dts_support` default flipped to TRUE; upstream offers this source under MPL 1.1 or the LGPL, and it is used here under the LGPL; built by `restore/build-demux.sh` |
-| `payload/webos25-demux/libgstmatroska.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-good, `dts_support` default flipped to TRUE, with a Dolby Vision profile 7 patch; links the system libbz2; built by `restore/build-demux.sh` |
+| `payload/webos25-demux/libgstmatroska.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-good, `dts_support` default flipped to TRUE, with a Dolby Vision profile 7 patch and fewer GAP events for silent tracks; links the system libbz2; built by `restore/build-demux.sh` |
 | `payload/webos25-demux/libgstvideoparsersbad.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-bad with Dolby Vision profile 7 RPU normalization (`restore/patch-p7-rpu-state.py`); uses the TV's installed RPU library; built by `restore/build-demux.sh` |
 | `payload/webos25-demux/libgstdovifel.so` (CLI: `fel-out/`) | LGPL-2.1-or-later | this project, `restore/src/gstdovifel.c` and `restore/src/felshvc.c`; uses the TV's installed RPU library; built by `restore/build-fel.sh` |
 | `payload/webos25-truehd/libgstlibav.so` (CLI: `truehd-out/`) | LGPL-2.1-or-later | gst-libav; built by `restore/build-truehd.sh` |
@@ -41,7 +41,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 |---|---|---|
 | `payload/c1/libgstdtsdec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` ported to GStreamer 1.16 (`restore/src/gst116/gstdtsdec116.c`), with FFmpeg's `dca` decoder linked in statically; built by `restore/build-gst116.sh` |
 | `payload/c1/libgsttruehddec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst116/gsttruehddec116.c`, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst116.sh` |
-| `payload/c1/libgstdovip7.so`, `libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | Dolby Vision profile 7 HEVC wrapper (`restore/src/gstdovip7.c`) and LG GStreamer 1.14.4 gst-plugins-good matroskademux with Dolby Vision profile 7 patches and fewer gap events for subtitle tracks; built by `restore/build-p7-114.sh` |
+| `payload/c1/libgstdovip7.so`, `libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | Dolby Vision profile 7 HEVC wrapper (`restore/src/gstdovip7.c`) and LG GStreamer 1.14.4 gst-plugins-good matroskademux with Dolby Vision profile 7 patches and fewer GAP events for silent tracks; built by `restore/build-p7-114.sh` |
 | `payload/c1/libgstdovifel.so` (CLI: `fel-114-out/`) | LGPL-2.1-or-later | this project, the same sources as `payload/webos25-demux/libgstdovifel.so` with `restore/src/compat-fel-114.h`; uses the TV's installed RPU library; built by `restore/build-fel-114.sh` |
 
 ### DTS-HD on kernel 4.4 (webOS 5 and 6)
