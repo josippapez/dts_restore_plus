@@ -173,7 +173,8 @@ function init() {
     });
   }
 
-  wirePointerFocus();
+  Array.prototype.slice.call(document.querySelectorAll("[data-nav]")).forEach(wirePointerFocus);
+  wireScrollHints();
   document.addEventListener("keydown", onKey);
   document.addEventListener("click", holdUntilLive, true);
 

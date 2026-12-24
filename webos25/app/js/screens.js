@@ -224,7 +224,12 @@ function openNews(opener) {
   list.textContent = "";
   window.DtsNews.forTv(V.kind(lastStatus), appVersion).forEach(function (n) {
     var card = document.createElement("section");
-    card.className = "card";
+    // The remote goes from version to version, and the screen follows it.
+    card.className = "card focusable";
+    card.tabIndex = -1;
+    card.setAttribute("data-nav", "");
+    card.setAttribute("aria-label", "Version " + n.version);
+    wirePointerFocus(card);
     var h = document.createElement("h2");
     h.className = "h-card";
     h.textContent = "Version " + n.version;
@@ -245,7 +250,7 @@ function openNews(opener) {
     });
     list.appendChild(card);
   });
-  setFocus($("btnNewsBack"));
+  setFocus(list.children[0] || $("btnNewsBack"));
 }
 
 var lastReport = null;      // the rows on the Report screen, for the top of the full report

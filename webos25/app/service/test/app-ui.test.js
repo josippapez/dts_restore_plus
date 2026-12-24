@@ -80,6 +80,13 @@ async function render(status, homeNav, opts) {
   var sandbox = { document: document, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
     setInterval: function () { return 0; }, clearInterval: function () {}, addEventListener: function () {} };
   sandbox.window = sandbox;
+  if (opts.screen) {
+    // The screen that shows, with its scroll place and size. resized() is the browser saying it changed.
+    document.querySelector = function (sel) { return sel === ".screen:not([hidden])" ? opts.screen : null; };
+    var other = document.querySelectorAll;
+    document.querySelectorAll = function (sel) { return sel === ".screen" ? [opts.screen] : other(sel); };
+    sandbox.ResizeObserver = function (fn) { opts.screen.resized = fn; this.observe = function () {}; };
+  }
   if (opts.version) {
     sandbox.XMLHttpRequest = function () {
       this.open = function () {};
@@ -225,8 +232,9 @@ test("What's new shows after an update until it is opened, then only from More s
   assert.strictEqual(page.els.btnNews.hidden, false);
   await click(page, "btnNews");
   assert.strictEqual(page.els.screenNews.hidden, false);
-  assert.strictEqual(page.els.btnNewsBack.classList.contains("is-focused"), true);
   var cards = page.els.newsList.children;
+  assert.strictEqual(cards[0].classList.contains("is-focused"), true);
+  assert.ok(cards.every(function (c) { return c.getAttribute("data-nav") === ""; }), "the remote stops at every version");
   assert.strictEqual(cards[0].children[0].textContent, "Version 2.114.1");
   assert.strictEqual(cards[0].children[1].textContent, "Fixed");
   assert.match(cards[0].children[2].children[0].textContent, /static when a film resumed/);
@@ -407,6 +415,36 @@ function navFrom(page, place, from, keyCode) {
 function card(page, ids) {
   return { scrollIntoView: function () {}, contains: function (el) { return ids.some(function (id) { return page.els[id] === el; }); } };
 }
+
+test("a fade shows at an edge of the screen that has more behind it", async function () {
+  var screen = element("screen");
+  screen.scrollTop = 0; screen.clientHeight = 1080; screen.scrollHeight = 1080;
+  var page = await render(fx("w25-c5"), [], { screen: screen });
+  function fades() { return ["moreUp", "moreDown"].map(function (id) { return page.els[id].classList.contains("is-on"); }); }
+  screen.resized();
+  assert.deepStrictEqual(fades(), [false, false], "everything fits");
+  screen.scrollHeight = 2000;
+  screen.resized();
+  assert.deepStrictEqual(fades(), [false, true]);
+  screen.scrollTop = 400;
+  screen.listeners.scroll[0]();
+  assert.deepStrictEqual(fades(), [true, true]);
+  screen.scrollTop = 920;
+  screen.listeners.scroll[0]();
+  assert.deepStrictEqual(fades(), [true, false]);
+});
+
+test("the pointer moves the focus without scrolling, the remote scrolls to it", async function () {
+  var page = await render(fx("w25-c5"), ["btnCheck", "tileSound"]);
+  var scrolled = 0, el = page.els.tileSound;
+  el.scrollIntoView = function () { scrolled++; };
+  el.closest = function () { return null; };
+  el.listeners.mouseenter[0]();
+  assert.strictEqual(el.classList.contains("is-focused"), true);
+  assert.strictEqual(scrolled, 0);
+  assert.strictEqual(navFrom(page, { btnCheck: [null, 100, 100, 200, 150], tileSound: [null, 100, 900, 200, 950] }, "btnCheck", 40), "tileSound");
+  assert.strictEqual(scrolled, 1);
+});
 
 test("launch shows the last volume settings at once, and keeps the live ones", async function () {
   var store = {};

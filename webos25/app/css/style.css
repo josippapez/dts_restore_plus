@@ -22,6 +22,8 @@
 * { box-sizing: border-box; }
 /* .status and friends set display, which would otherwise beat the attribute. */
 [hidden] { display: none !important; }
+/* No scrollbars on a TV: .more shows that a screen goes on. */
+::-webkit-scrollbar { display: none; }
 
 html, body {
   margin: 0;
@@ -49,8 +51,17 @@ pre code { background: none; padding: 0; }
 
 /* ---- Screens: one at a time. The whole screen, header included, scrolls when a state is taller than
    1080px, so nothing is ever cut under a bar. The padding and scroll-padding keep every control and its
-   focus ring clear of the edges. ---- */
-.screen { flex: 1; min-height: 0; overflow-y: auto; padding: 48px 16px 64px; margin: 0 -16px; scroll-padding: 24px 0 24px; }
+   focus ring clear of the edges and of the fades there. ---- */
+.screen { flex: 1; min-height: 0; overflow-y: auto; padding: 48px 16px 64px; margin: 0 -16px; scroll-padding: 112px 0 128px; scroll-behavior: smooth; }
+/* The page fades out at an edge that has more behind it, with an arrow that way. */
+.more {
+  position: fixed; left: 0; right: 0; height: 112px; z-index: 10; pointer-events: none;
+  display: flex; justify-content: center; color: var(--text2);
+  opacity: 0; transition: opacity .2s ease;
+}
+.more.is-on { opacity: 1; }
+.more--up { top: 0; align-items: flex-start; padding-top: 12px; background: linear-gradient(to top, rgba(14,18,22,0), var(--bg) 75%); }
+.more--down { bottom: 0; align-items: flex-end; padding-bottom: 12px; background: linear-gradient(to bottom, rgba(14,18,22,0), var(--bg) 75%); }
 .screen__body { padding: 16px 0 0; }
 .head { display: flex; align-items: center; justify-content: space-between; min-height: 56px; margin-bottom: 8px; }
 .head__id { display: flex; align-items: baseline; }
@@ -156,6 +167,9 @@ pre code { background: none; padding: 0; }
 /* ---- Cards and headings ---- */
 .card { background: var(--card); border: 1px solid var(--card-line); border-radius: 24px; padding: 32px 40px; }
 .card + .card { margin-top: 24px; }
+/* A card the remote stops at to read, with nothing to press. As wide as the screen, so it doesn't grow. */
+.card.focusable { cursor: default; }
+.card.focusable:focus, .card.focusable.is-focused { transform: none; background: var(--raised); }
 .card--big { border-radius: 28px; padding: 48px 56px; }
 .card--switch { padding: 32px 40px; }
 .card--switch .small { margin-top: 16px; }
@@ -354,6 +368,7 @@ pre code { background: none; padding: 0; }
   html, body { height: auto; min-height: 100%; overflow: auto; font-size: 18px; }
   #app { height: auto; min-height: 100vh; padding: 20px 16px; }
   .screen__body { overflow: visible; }
+  .more { display: none; }
   .head, .hero, .foot, .screen__body--split, .screen__body--test { flex-direction: column; align-items: stretch; }
   .hero { padding: 24px; }
   .hero__icon { margin: 0 0 16px; }

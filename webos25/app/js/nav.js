@@ -23,14 +23,17 @@ function currentFocusIndex(list) {
   return -1;
 }
 
-function setFocus(el) {
+// The pointer only focuses what is under it: scrolling as well would put the next one there,
+// and the page would run away to its end.
+function setFocus(el, byPointer) {
   Array.prototype.slice.call(document.querySelectorAll("[data-nav]"))
     .forEach(function (n) { n.classList.remove("is-focused"); });
   currentFocus = el || null;
   if (!el) return;
   el.classList.add("is-focused");
-  if (typeof el.focus === "function") { try { el.focus(); } catch (e) {} }
-  // The body's scroll-padding keeps the ring clear of the header and the bottom edge.
+  if (typeof el.focus === "function") { try { el.focus({ preventScroll: true }); } catch (e) {} }
+  if (byPointer) return;
+  // The screen's scroll-padding keeps the ring clear of the edges.
   el.scrollIntoView({ block: "nearest", inline: "nearest" });
   // Near the top of a screen, show the screen from its top rather than cut under the header.
   var body = el.closest ? el.closest(".screen") : null;
@@ -39,9 +42,31 @@ function setFocus(el) {
 
 // Nothing focusable that way (e.g. a card of plain text above the buttons):
 // scroll instead, so the D-pad alone reaches the whole page.
+var scrolledAt = 0;
 function scrollPage(dir) {
+  if (Date.now() - scrolledAt < 100) return;   // still scrolling: a page from here would stop short of where that ends
   var grid = document.querySelector(".screen:not([hidden])");
   if (grid) grid.scrollTop += (dir === KEY.UP ? -1 : 1) * Math.round(grid.clientHeight * 0.6);
+}
+
+// The fades that say a screen goes on above or below (.more in style.css).
+function scrollHints() {
+  var s = document.querySelector(".screen:not([hidden])");
+  if (!s) return;
+  // Less than this is only the empty margin of the screen.
+  $("moreUp").classList.toggle("is-on", s.scrollTop > 48);
+  $("moreDown").classList.toggle("is-on", s.scrollHeight - s.clientHeight - s.scrollTop > 48);
+}
+
+function wireScrollHints() {
+  if (!window.ResizeObserver) return;   // webOS 4 and older, which only get the "plays DTS already" card
+  // A screen that opens or closes changes size too, so this also catches those.
+  var sizes = new ResizeObserver(scrollHints);
+  Array.prototype.slice.call(document.querySelectorAll(".screen"))
+    .forEach(function (s) {
+      s.addEventListener("scroll", function () { scrolledAt = Date.now(); scrollHints(); });
+      sizes.observe(s.querySelector(".screen__body"));
+    });
 }
 
 /* Geometry-based nearest-neighbour navigation. */
@@ -105,14 +130,11 @@ function onKey(e) {
   }
 }
 
-function wirePointerFocus() {
-  Array.prototype.slice.call(document.querySelectorAll("[data-nav]"))
-    .forEach(function (el) {
-      el.addEventListener("mouseenter", function () { if (!el.disabled) setFocus(el); });
-      // This runs after the button's own handler: one that opened a screen has
-      // already moved focus there, and this button is hidden now.
-      el.addEventListener("click", function () {
-        if (!el.disabled && el.getClientRects().length > 0) setFocus(el);
-      });
-    });
+function wirePointerFocus(el) {
+  el.addEventListener("mouseenter", function () { if (!el.disabled) setFocus(el, true); });
+  // This runs after the button's own handler: one that opened a screen has
+  // already moved focus there, and this button is hidden now.
+  el.addEventListener("click", function () {
+    if (!el.disabled && el.getClientRects().length > 0) setFocus(el);
+  });
 }
