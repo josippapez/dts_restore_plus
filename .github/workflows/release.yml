@@ -128,8 +128,9 @@ jobs:
             --exclude='.DS_Store' \
             restore
 
-      - name: Install ares-cli
-        run: npm install -g @webosose/ares-cli
+      - name: Install the webOS CLI
+        working-directory: packaging/webos-cli
+        run: npm ci
 
       - name: Populate app payloads from the committed restore/ binaries
         run: |
@@ -200,11 +201,10 @@ jobs:
           [ -s "payload/report/report-tv.sh" ] || { echo "MISSING payload/report/report-tv.sh"; exit 1; }
 
       - name: Build the .ipk
+        working-directory: packaging/webos-cli
         run: |
-          cd webos25/app
-          mkdir -p dist
-          ares-package . service -o dist
-          ls -la dist/*.ipk
+          npm run package
+          ls -la "$GITHUB_WORKSPACE"/webos25/app/dist/*.ipk
 
       - name: Generate Homebrew Channel manifest
         run: |

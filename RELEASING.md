@@ -423,8 +423,9 @@ cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko 
        ../kmod/earc-route-load.sh ../restore/init_4.4.sh                payload/4.4/
 mkdir -p payload/report
 cp -f  ../restore/report-tv.sh                                         payload/report/
-npm install -g @webosose/ares-cli
-ares-package . service -o dist        # -> dist/io.github.josippapez.dtsenabler_<ver>_all.ipk
+# Use the locked CLI (Node.js 20+). Keep service JavaScript unminified.
+npm ci --prefix ../../packaging/webos-cli
+npm run --prefix ../../packaging/webos-cli package        # -> dist/io.github.josippapez.dtsenabler_<ver>_all.ipk
 ```
 
 All four root `gst/` files are required for packaging even though C2 binds
