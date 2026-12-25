@@ -37,6 +37,20 @@ test("a C1 on an untested firmware can send DTS but not DTS-HD, and says why", f
   assert.strictEqual(r.multich.show, false);
 });
 
+test("webOS 25 only says it waits for a receiver when the sound output is not known", function () {
+  function now(out, hd) {
+    var ok = /^external_(arc|optical) (passThrough|auto)$/.test(out);
+    return V.receiver(with_(fx("w25-c5"), { active: true, passthroughRequested: true, passthroughHdRequested: hd,
+      decodeDtsRequested: false, passthroughOutput: out, passthroughToReceiver: ok })).now;
+  }
+  [true, false].forEach(function (hd) {
+    assert.deepStrictEqual(now("external_arc pcm", hd), { text: "Digital Sound Output is PCM. Set it to Pass Through.", cls: "warn" });
+    assert.deepStrictEqual(now("tv_speaker passThrough", hd), { text: "Sound goes to the TV speakers or another output.", cls: "warn" });
+    assert.deepStrictEqual(now("", hd), { text: "Waiting for an ARC, eARC or optical receiver.", cls: "warn" });
+    assert.strictEqual(now("external_arc passThrough", hd).cls, "ok");
+  });
+});
+
 test("a C1 on 03.53.45 offers DTS-HD and shows it on", function () {
   var s = fx("c1-03.53.45-hd44");
   assert.strictEqual(V.testedRows(s)[2].state, "ok");

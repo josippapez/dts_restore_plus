@@ -292,6 +292,9 @@
       if (s.passthroughToReceiver) {
         return { text: ch === "dtshd" && s.passthroughHdReady ? "DTS-HD and TrueHD go to the receiver." : "DTS goes to the receiver.", cls: "ok" };
       }
+      var o = splitOutput(outputOf(s));
+      if (o.where === "other") return { text: "Sound goes to the TV speakers or another output.", cls: "warn" };
+      if (o.where) return { text: "Digital Sound Output is " + (o.mode === "pcm" ? "PCM" : o.mode) + ". Set it to Pass Through.", cls: "warn" };
       return { text: "Waiting for an ARC, eARC or optical receiver.", cls: "warn" };
     }
     if (k === "c1") {
