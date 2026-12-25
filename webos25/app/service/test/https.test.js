@@ -242,7 +242,7 @@ test("the switch on the screen: shown on a C1 or CX with DTS on, locked with the
   v = view({httpsFastRequested: true, httpsFastRefusal: why});
   assert.deepEqual([v.disabled, v.cls, v.text], [false, "warn", "On, not used. " + why]);
   assert.match(view({httpsFastRequested: true}).text, /Restart TV/);
-  assert.match(view().desc, /Works on one C1 so far\.$/);
+  assert.match(view().desc, /Works on one C1 and one CX so far\.$/);
   assert.deepEqual([view({profile: CX}).show, view({profile: CX, hookInstalled: false}).show, view({profile: "webos25-armel-gst124"}).show], [true, false, false]);
-  assert.match(view({profile: CX}).desc, /One CX has played a film with it/);
+  assert.match(view({profile: CX}).desc, /one C1 and one CX/);
 });

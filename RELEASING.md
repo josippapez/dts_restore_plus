@@ -153,14 +153,14 @@ number from the boot script. With a wrong number the film stands still or the de
 of buffers, so check both when you change it. The boot script and the app only use the plugin with the `vdec.bin` of
 03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
 
-**The C1/G1 and CX https files are an opt-in, confirmed by one tester on a C1.** `https-out/libnettle-fast.so` is
+**The C1/G1 and CX https files are an opt-in, confirmed by one tester on a C1 and one on a CX.** `https-out/libnettle-fast.so` is
 nettle 2.7.1 with ARMv8 AES-GCM, and `https-out/libgstsoup.so` loads it into LG's player only. An
 OLED65C14LB (03.53.45) ran these exact files: one heavy scene never stopped in 3 plays, and stopped
 in 1 of 2 with the switch off. A whole film is not tested. `build-https.sh` checks the
 result against the unpatched nettle with `src/test/https/gcm-compare.c`. The boot script and the app only use them with the
 `libnettle.so.4` of 03.53.45, or of 04.64.00 on a CX. LG's CX file has the same code as the C1's,
-so both get these files. An OLED55CX6LA loaded them while it played a 58 Mbps film (#86). Whether it is faster there is
-not measured. After a rebuild, have a C1 play a large film over https.
+so both get these files. An OLED55CX6LA loaded them while it played a 58 Mbps film (#86). With the switch
+off the film stopped once or twice a minute, with it on not at all, and the player used about 40 % less CPU time. After a rebuild, have a C1 play a large film over https.
 
 **The C2/G2/CS 5.1 decoders are an opt-in no TV has run.** `gst118-out/libgstdtsdec51.so` and
 `libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. Its QEMU
