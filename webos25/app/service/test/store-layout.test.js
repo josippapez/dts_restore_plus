@@ -133,7 +133,7 @@ function tv(t) {
       this.services();
       return this.has(HOOK) ? run('sh "' + at(HOOK) + '"') : null;
     },
-    removeApp: function () { fs.rmSync(at(APP), {recursive: true, force: true}); },
+    removeApp: function () { fs.rmSync(at(APP), {recursive: true, force: true, maxRetries: 5}); },
     // Every file and link outside the app's folder and the TV's memory.
     outside: function () {
       var out = {};
