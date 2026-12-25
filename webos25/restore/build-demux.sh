@@ -267,6 +267,10 @@ echo "=== DV7 MP4 patch OK (P7 -> Dolby Vision in qtdemux) ==="
 # Normalize the RPU in the shared HEVC parser after the demuxer has set P7 caps.
 python3 "$(dirname "$0")/patch-p7-rpu-state.py" "$CTX/src"
 
+# The C6's codec parser library has no VC-1 parser (#124): import it weakly and
+# register vc1parse only where the library has it.
+python3 "$(dirname "$0")/patch-vc1-optional.py" "$CTX/src"
+
 # Minimal patch for an LG meson bug: gst-libs/gst/mpdclient/meson.build uses
 # gstmpdclient/pkg_name outside the "if xml2_dep.found()" guard, which breaks
 # configuration when dash is disabled. Move the endif to end of file.
@@ -354,6 +358,11 @@ arm-linux-gnueabi-strip --strip-unneeded "$OUT/libgstisomp4.so" "$OUT/libgstmpeg
 patchelf --replace-needed libbz2.so.1.0 libbz2.so.1 "$OUT/libgstmatroska.so"
 arm-linux-gnueabi-readelf -d "$OUT/libgstmatroska.so" | grep -q 'NEEDED.*\[libbz2\.so\.1\]' \
   || { echo "libgstmatroska.so does not NEED libbz2.so.1"; exit 1; }
+
+# Every VC-1 import must be weak, or the parser does not load on a C6 (#124).
+VC1_SYMS=$(arm-linux-gnueabi-readelf --dyn-syms -W "$OUT/libgstvideoparsersbad.so" | awk '$7 == "UND" && $8 ~ /^gst_vc1_/ { print $5 }')
+[ "$(printf '%s\n' "$VC1_SYMS" | grep -c '^WEAK$')" = 5 ] && ! printf '%s\n' "$VC1_SYMS" | grep -qv '^WEAK$' \
+  || { echo "libgstvideoparsersbad.so: expected 5 weak gst_vc1_ imports, got: $VC1_SYMS"; exit 1; }
 
 for so in "$OUT"/libgstisomp4.so "$OUT"/libgstmpegtsdemux.so "$OUT"/libgstmatroska.so \
           "$OUT"/libgstmpegpsdemux.so "$OUT"/libgstvideoparsersbad.so; do

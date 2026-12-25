@@ -302,8 +302,7 @@ sync points are kept.
 **Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
 in MKV, MP4 and M2TS. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
 library (`/usr/lib/librpu_m.so`) we have tested. The library of the C6 (43.21.79) and G6
-(43.21.63) is tested on a computer only, and a C6 on 43.21.98 cannot load our parser yet, so it
-plays profile 7 as HDR10. Everywhere else, and on any TV with the app
+(43.21.63) is tested on a computer only, not on a TV yet. Everywhere else, and on any TV with the app
 turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
 one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
 added, open an issue with the app's full report, which includes that library's hash.

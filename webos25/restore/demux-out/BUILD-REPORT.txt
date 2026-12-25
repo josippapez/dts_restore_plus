@@ -529,3 +529,21 @@ On a C5 (33.31.68), with 60 s of H.264, silent TrueHD and 40 subtitle tracks:
     4600 and 0.8 s with this file. The same 73520 buffers came out.
   - LG's web player, bound over LG's file: 3 s played after 14 s and 308 % CPU before,
     13 s played and 21 % with this file. A skip to 0:40 works in both.
+
+VC-1 only where the TV has it (libgstvideoparsersbad.so, 2026-12-25, issue #124)
+-------------------------------------------------------------------------------
+patch-vc1-optional.py: the five gst_vc1_* imports are weak, and vc1parse is registered only
+where the TV's libgstcodecparsers has them. The previous file did not load on a C6
+(OLED77C6HUP, 43.21.98): undefined symbol gst_vc1_parse_sequence_header. LG's own C6 plugin
+(read from 43.21.79) has no vc1parse either.
+Only libgstvideoparsersbad.so changed: the four demuxers rebuilt byte-identical.
+
+  sha256   : 152a0c034407156cef6c419578a0d6912ee10d488bbf717e3e8eda6b3f3c2465
+  size     : 286544 bytes
+
+Under QEMU, against LG's codec parser source built with and without VC-1: the previous file
+fails without it, with the C6's error. This one registers 10 elements without it, the same as
+LG's C6 plugin, and the same 11 as before with it. No C6 has run it yet.
+On a C5 (33.31.68), bound over LG's file: the same 11 elements, and h264parse and h265parse give
+byte-identical output to the previous file for H.264 and for a profile 7 clip, raw and from MKV.
+vc1parse refuses a raw VC-1 clip there, with LG's own file too, so VC-1 playback is not tested.

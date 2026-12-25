@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.118.1", items: [
+      { type: "fix", text: "Dolby Vision profile 7 films played as HDR10 on a C6.", tvs: ["w25"] }
+    ] },
     { version: "2.118.0", items: [
       { type: "new", text: "Experimental switch in More settings: TrueHD on LG's own route. LG then knows a film has Dolby Atmos, so the TV can show its Atmos notice.", tvs: ["w25"] },
       { type: "fix", text: "TV sound could stop when a TrueHD film started on a soundbar or receiver. AV Sync now does nothing during DTS-HD and TrueHD films sent there.", tvs: ["w25"] },

@@ -499,7 +499,11 @@ test("registry proof loads every factory from the bound video parser and only re
     "LGPSD=/usr/lib/gstreamer-1.0/libgstmpegpsdemux.so",
     'event() { printf "%s\\n" "$*" >> "$EVENTS"; }',
     'w25_bound() { [ "$1" = "$LGPARSE" ] && printf "%s\\n" "$PARSER_BOUND"; }',
-    'grep() { [ "$1" = -q ] && [ "$2" = " $LGPSD " ] && [ "$3" = /proc/mounts ] && [ "$PS_BOUND" = 1 ]; }',
+    'grep() {',
+    '  [ "$1" = -q ] || return 2',
+    '  if [ "$2" = gst_vc1_parse_sequence_header ]; then [ "$3" = /usr/lib/libgstcodecparsers-1.0.so.0 ] && [ "$VC1_LIB" = 1 ]; return $?; fi',
+    '  [ "$2" = " $LGPSD " ] && [ "$3" = /proc/mounts ] && [ "$PS_BOUND" = 1 ]',
+    '}',
     'rm() { [ "$CLEAR_CACHE" = 1 ] && command rm "$@"; }',
     'w25_umount() { event detach; [ "$1" = "$LGPARSE" ] && [ "$DETACH_OK" = 1 ] || return 1; PARSER_BOUND=0; }',
     'w25_log() { event "$*"; }',
@@ -533,7 +537,7 @@ test("registry proof loads every factory from the bound video parser and only re
     var env = {
       EVENTS: events, LOG: path.join(dir, "log"), REG_NEW: path.join(dir, "registry"),
       PARSER_BOUND: "1", PS_BOUND: "0", DETACH_OK: "1", MISSING: "", FOREIGN: "",
-      CLEAR_CACHE: "1", BOUND_SCAN: "ok", STOCK_SCAN: "ok"
+      CLEAR_CACHE: "1", BOUND_SCAN: "ok", STOCK_SCAN: "ok", VC1_LIB: "1"
     };
     write(env.REG_NEW, "stale registry cache");
     var run = sh(script, Object.assign(env, overrides));
@@ -552,6 +556,8 @@ test("registry proof loads every factory from the bound video parser and only re
 
   try {
     check({}, "0:", ["scan 1"].concat(core, parsers));
+    // A C6: the codec parser library has no VC-1, so vc1parse is not asked for (#124).
+    check({ VC1_LIB: "0", MISSING: "vc1parse" }, "0:", ["scan 1"].concat(core, parsers.filter(function (e) { return e !== "vc1parse"; })));
     check({ PARSER_BOUND: "0" }, "0:", ["scan 0"].concat(core));
     check({ MISSING: "qtdemux" }, "1:qtdemux", ["scan 1"].concat(core.slice(0, 4)));
     check({ PS_BOUND: "1", MISSING: "mpegpsdemux" }, "1:mpegpsdemux", ["scan 1"].concat(core, "mpegpsdemux"));
