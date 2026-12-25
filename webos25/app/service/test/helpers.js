@@ -106,10 +106,21 @@ function loaderInterpreter() {
   return loaderShell;
 }
 
+// A temporary folder that goes away when the test file ends.
+var tempDirs = [];
+function tempDir(prefix) {
+  if (!tempDirs.length) process.once("exit", function () {
+    tempDirs.forEach(function (dir) { fs.rmSync(dir, {recursive: true, force: true}); });
+  });
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
 /* A fixture contains only temporary paths.  Fake commands intentionally fail
  * through environment flags, so each failure is deterministic and observable. */
 function fixture() {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-c2-"));
+  var dir = tempDir("dts-c2-");
   var bin = path.join(dir, "bin");
   var state = path.join(dir, "state"), gst = path.join(state, "gst");
   var target = path.join(dir, "target"), payload = path.join(dir, "payload");
@@ -206,4 +217,4 @@ function bindStack(r, bin, live) {
   };
 }
 
-module.exports = {HOME_PRELUDE: HOME_PRELUDE, APP_DIR, INSTALLED, bindStack, ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, fixture, run, ok, initFn};
+module.exports = {HOME_PRELUDE: HOME_PRELUDE, APP_DIR, INSTALLED, bindStack, ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, tempDir, fixture, run, ok, initFn};

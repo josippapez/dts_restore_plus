@@ -16,7 +16,7 @@ function run(script, dir) {
 }
 
 test("the report reads the route log first on webOS 25, else the app log", function () {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-"));
+  var dir = h.tempDir("dts-report-");
   h.write(path.join(dir, h.INSTALLED, "log/dtsenabler.log"), "a1\na2\na3\na4\na5\n");
   var w25 = h.service.reportSteps("webos25-armel-gst124");
   var r = run(w25, dir);
@@ -29,7 +29,7 @@ test("the report reads the route log first on webOS 25, else the app log", funct
 });
 
 test("on a C1 the DTS-HD log is read only while DTS-HD is on", function () {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-"));
+  var dir = h.tempDir("dts-report-");
   h.write(path.join(dir, h.INSTALLED, "log/dtsenabler.log"), "app\n");
   h.write(path.join(dir, h.INSTALLED, "log/hd-4.4.log"), "hd\n");
   var c1 = h.service.reportSteps("webos6-armel-gst116");
@@ -75,7 +75,7 @@ function get(url) {
 }
 
 test("the full report runs report-tv.sh under the app's summary and serves it behind its token", async function () {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-share-"));
+  var dir = h.tempDir("dts-share-");
   var app = path.join(dir, "app");
   h.write(path.join(app, "payload/report/report-tv.sh"), 'echo "PROFILE=webos25-armel-gst124"\necho "<b>&"\n');
   h.exe(path.join(dir, "bin/ip"), 'echo "1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.44 uid 0"');
@@ -108,7 +108,7 @@ test("the full report runs report-tv.sh under the app's summary and serves it be
 });
 
 test("the full report says why when the TV has no network address", function () {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-share-"));
+  var dir = h.tempDir("dts-share-");
   h.exe(path.join(dir, "bin/ip"), "exit 1");
   var script = h.service.shareReportSteps("0123456789abcdef0123456789abcdef", "", process.execPath, "/nonexistent")
     .split("/tmp/dts25-share").join(path.join(dir, "share"));

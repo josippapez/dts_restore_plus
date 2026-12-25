@@ -17,7 +17,7 @@ var LIB = DEST + "/libearcdtsx.so";
 var MAT = DEST + "/earc-mat";
 
 function tv() {
-  var root = fs.mkdtempSync(path.join(os.tmpdir(), "dts-dtsx-"));
+  var root = h.tempDir("dts-dtsx-");
   var bin = path.join(root, "bin");
   h.write(path.join(root, APP, "payload/webos25/libearcdtsx.so"), "hook");
   h.write(path.join(root, "proc/1234/maps"), "00010000-00020000 r-xp /usr/sbin/arccontroller\n");

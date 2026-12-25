@@ -6,7 +6,7 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var spawnSync = require("node:child_process").spawnSync;
-var {service, sh, write, exe, run, ok, initFn, loadService, ROOT, SERVICE} = require("./helpers");
+var {service, sh, write, exe, tempDir, run, ok, initFn, loadService, ROOT, SERVICE} = require("./helpers");
 
 /* Issue #12: the passthrough toggle. dtsdec only sends the bitstream to
  * external_arc or external_optical with Pass Through or Auto; on speakers it
@@ -1003,7 +1003,7 @@ test("HD sink allowlist accepts exact tested hashes only", function () {
 
 /* Testers without SSH photograph the newest route log lines from the app. */
 test("the receiver log shows the last 80 route log lines and nothing else", function () {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-routelog-"));
+  var dir = tempDir("dts-routelog-");
   var lines = [];
   for (var i = 1; i <= 90; i++) lines.push("line " + i);
   write(path.join(dir, "lgroute.log"), lines.join("\n") + "\n");

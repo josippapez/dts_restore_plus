@@ -6,7 +6,7 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var spawnSync = require("node:child_process").spawnSync;
-var {service, C, sh, pathWithoutGst, write, run, ok, initFn, SERVICE, ROOT, HOME_PRELUDE} = require("./helpers");
+var {service, C, sh, pathWithoutGst, write, tempDir, run, ok, initFn, SERVICE, ROOT, HOME_PRELUDE} = require("./helpers");
 
 /* A registered dts_audiodec must not displace an exact-matched C2 profile.
  *
@@ -152,7 +152,7 @@ test("a soft-float GStreamer 1.16 C1 selects the CX-payload profile", function (
  * nothing was written to disk, where the old bind + configd restart could leave
  * the TV without sound, volume or Home keys. Issue #7: a UR7500 reports "ac3". */
 function appDtsShell(stock, live, extra) {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-edid-"));
+  var dir = tempDir("dts-edid-");
   var lls = path.join(dir, "factorydb.json"), state = path.join(dir, "live"), calls = path.join(dir, "calls");
   var user = path.join(dir, "configd_factory_db.json");
   write(lls, '{"tv.model":{"edidType":"' + stock + '","oledCPC":1}}');
@@ -414,7 +414,7 @@ test("the boot hook adds the Homebrew Channel group to the service's permissions
   var fn = initFn("w25_hb_permission");
   if (process.platform === "darwin") fn = fn.replace("sed -i ", "sed -i '' ");
   function run(content) {
-    var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-perm-"));
+    var dir = tempDir("dts-perm-");
     var f = path.join(dir, "perm.json");
     write(f, content);
     var r = sh(["w25_log() { :; }", "HB_GROUP=org.webosbrew.hbchannel.service.group", "HB_PERM=" + f, fn, "w25_hb_permission"].join("\n"));
@@ -440,7 +440,7 @@ test("the Enable call fits a luna message and writes the exact boot script", fun
   var start = lines.findIndex(function (l) { return /^base64 -d <<'B64EOF' \| gzip -dc > /.test(l); });
   assert.ok(start !== -1, "boot script heredoc not found");
   var end = lines.indexOf("B64EOF", start);
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-enable-"));
+  var dir = tempDir("dts-enable-");
   var out = path.join(dir, "init.sh");
   var block = [lines[start].replace(/> "[^"]*"$/, '> "' + out + '"')].concat(lines.slice(start + 1, end + 1));
   var r = sh(block.join("\n"));

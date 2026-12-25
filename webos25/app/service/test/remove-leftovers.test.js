@@ -28,7 +28,7 @@ test("Remove turns DTS:X off on the CX and C2 profiles too", function () {
 
 /* The disable steps' read of what "Show DTS tracks in apps: off" left behind. */
 function appDtsOff(stock, edidAfter) {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-warn-edid-"));
+  var dir = h.tempDir("dts-warn-edid-");
   var lls = path.join(dir, "factorydb.json"), init = path.join(dir, "init_dts25.sh");
   h.write(lls, '{"tv.model":{"edidType":"' + stock + '"}}');
   h.write(init, '# W25_APPDTS=on|off\necho "EDIDTYPE=' + edidAfter + '"\n');
