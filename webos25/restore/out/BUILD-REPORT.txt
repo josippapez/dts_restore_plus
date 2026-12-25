@@ -525,7 +525,9 @@ webOS 6 installs no adecswitch and init_4.4.sh doesn't rank truehdmat.
 The next out build has both changes above, and restarts LG's renderer for every resume that comes before LG's
 sink has played (issue #122). On an OLED77C5PUA (33.31.69, Denon X4800H) every second TrueHD start was noise:
 the player seeked 2.69 and 2.78 s after the setup, past the 2 s in which a seek counted as a resume, so the
-carrier ran at a quarter of its speed. The good starts seeked within 1.9 s. Host tests only, no TV has run it.
+carrier ran at a quarter of its speed. The good starts seeked within 1.9 s. On the owner's
+C5 (OLED77C51LA, 33.31.68, no receiver) the decoder's silent runs match 2.117.1's file. The resume fix itself
+is covered by host tests only.
 lgroute-control rebuilt byte-identically.
   out/libgstdtsdec.so
     size        : 3478144 bytes
