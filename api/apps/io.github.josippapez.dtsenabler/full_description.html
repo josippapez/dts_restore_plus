@@ -1,0 +1,19 @@
+<h1>DTS Enabler</h1>
+<p>Restores <strong>DTS</strong> and <strong>Dolby TrueHD</strong> sound on rooted LG TVs whose firmware can't play it.</p>
+<ul>
+<li><strong>webOS 25 and 26 firmware</strong>: DTS, DTS-HD MA (lossless, up to 7.1) and TrueHD in
+  <code>.mkv</code>, <code>.mp4</code>, <code>.ts</code> and <code>.m2ts</code></li>
+<li><strong>OLED A1, C1 and G1</strong> (webOS 6): DTS. TrueHD is an experimental switch</li>
+<li><strong>OLED CX</strong> (webOS 5): DTS. TrueHD is an experimental switch</li>
+<li><strong>OLED C2, G2 and CS</strong> on webOS 22 to 24 firmware: experimental DTS, on exact
+  firmware only. TrueHD and 5.1 to an eARC receiver are experimental switches, not tested on
+  a TV yet</li>
+</ul>
+<p><a href="https://github.com/josippapez/dts_restore_plus#which-tvs">Which TVs</a> lists what each one
+gets and what has been tested. A TV nobody has tested is refused, or needs a second press
+to go ahead. The app also tells you when you don't need it, for example on a C4 or G4 with
+webOS 24 firmware, where LG's own DTS decoder still works.</p>
+<p>LG's firmware files are not edited. The restore stays on after a restart. <strong>Turn off</strong> in
+the app undoes it, and <strong>Remove from TV</strong> also deletes its files.</p>
+<p>Requires the <a href="https://github.com/webosbrew/webos-homebrew-channel">Homebrew Channel</a>
+with <strong>root</strong>. Not endorsed by LG.</p>

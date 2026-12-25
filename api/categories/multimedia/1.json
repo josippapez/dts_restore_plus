@@ -1,0 +1,45 @@
+{
+  "category": {
+    "id": "multimedia",
+    "title": "Multimedia",
+    "count": 1
+  },
+  "paging": {
+    "page": 1,
+    "count": 1,
+    "maxPage": 1,
+    "itemsTotal": 1,
+    "prevUrl": null,
+    "nextUrl": null
+  },
+  "packages": [
+    {
+      "id": "io.github.josippapez.dtsenabler",
+      "title": "DTS Enabler",
+      "iconUri": "https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/assets/icon160.png",
+      "manifestUrl": "https://github.com/josippapez/dts_restore_plus/releases/download/webos25-2.118.0/io.github.josippapez.dtsenabler.manifest.json",
+      "manifest": {
+        "id": "io.github.josippapez.dtsenabler",
+        "version": "2.118.0",
+        "type": "web",
+        "title": "DTS Enabler",
+        "appDescription": "Restores DTS and Dolby TrueHD sound on rooted LG TVs with webOS 25 or 26 firmware, in MKV, MP4, TS and M2TS. Also restores DTS on OLED A1, C1 and G1 (webOS 6) and OLED CX (webOS 5), with TrueHD as an experimental switch. On OLED C2, G2 and CS with webOS 22 to 24 firmware it offers experimental DTS, on exact firmware only, with TrueHD and 5.1 to an eARC receiver as experimental switches not tested on a TV yet. Needs root and the Homebrew Channel.",
+        "iconUri": "https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/assets/icon160.png",
+        "sourceUrl": "https://github.com/josippapez/dts_restore_plus",
+        "rootRequired": true,
+        "ipkUrl": "https://github.com/josippapez/dts_restore_plus/releases/download/webos25-2.118.0/io.github.josippapez.dtsenabler_2.118.0_all.ipk",
+        "ipkSize": 40323472,
+        "ipkHash": {
+          "sha256": "043847eae4318f7e1d98e9845671462cb0fbcf9ca6accb4d35467363490a687e"
+        }
+      },
+      "pool": "main",
+      "category": "multimedia",
+      "requirements": {
+        "webosRelease": ">=5.0"
+      },
+      "shortDescription": "Restores DTS and Dolby TrueHD sound on rooted LG TVs with webOS 25 or 26 firmware, in MKV, MP4, TS and M2TS. Also restores DTS on OLED A1, C1 and G1 (webOS 6) and OLED CX (webOS 5), with TrueHD as an experimental switch. On OLED C2, G2 and CS with webOS 22 to 24 firmware it offers experimental DTS, on exact firmware only, with TrueHD and 5.1 to an eARC receiver as experimental switches not tested on a TV yet. Needs root and the Homebrew Channel.",
+      "fullDescriptionUrl": "../../apps/io.github.josippapez.dtsenabler/full_description.html"
+    }
+  ]
+}
