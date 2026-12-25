@@ -492,10 +492,46 @@ src/lgroute-delay.c, and puts it back a second after the carrier is gone. On an 
 Samsung HW-Q950A) LG set 95 ms, and all three TrueHD starts crashed the audio DSP within 6 ms of applying it;
 with AV Sync on Bypass, which sets no delay, it did not crash. The control's layout is the same in the nine
 webOS 22 to 26 kernels read. On the owner's C5 (OLED77C51LA, 33.31.68, no receiver) the control took 95 and 0,
-and the decoder's silent runs match the previous build. Not yet run with a receiver: pending the tester's C5.
+and the decoder's silent runs match the previous build. On the tester's C5
+LG set 95 ms on all 9 starts (7 TrueHD, 2 DTS-HD) with AV Sync Bypass off, it went back to 0 each time, and none crashed.
 lgroute-control rebuilt byte-identically.
   out/libgstdtsdec.so
     size        : 3478112 bytes
     sha256      : 4469706514b09d9384f17e2959cd7b0f3acec8066f9094ad99d5f042cb6b19ae
     max GLIBC   : GLIBC_2.35
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The next out build (issue #101) adds an app switch that puts TrueHD on LG's native ES route. truehdmat reads
+/run/dts25/home/dts25/truehd-native-es when it starts, after the boot's native-es marker: with it, TrueHD
+takes the native ES route on any sink build, as native-es does for every codec, and the route log says
+"truehd: native ES, opted in"; without it nothing changes. dtsdec never reads it. Rebuilding 3d411f4
+(2.117.1) reproduced out/libgstdtsdec.so and 4.4-out/libgstdtsdec.so byte for byte, so the changes below
+come from the source alone. lgroute-control rebuilt byte-identically.
+On an OLED48C24LA (webOS 26, 43.22.27, eARC to a Samsung HW-S95TR) this file with the switch on played
+TrueHD Atmos with LG's Atmos notification, and TrueHD 5.1 as Dolby Audio. A track switch during playback
+stayed on native ES. A resume onto a saved second TrueHD track logged "leaving native ES" and played on
+the carrier. DTS kept the HD route.
+  out/libgstdtsdec.so
+    size        : 3477480 bytes
+    sha256      : 075c2f23f4b839ecf2195b7b29b17ed5a08f16ee5f266d4c4f094bcb437a64c2
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+4.4-out/libgstdtsdec.so was rebuilt because it compiles the same gstdtsdec.c. The check isn't used there:
+webOS 6 installs no adecswitch and init_4.4.sh doesn't rank truehdmat.
+  4.4-out/libgstdtsdec.so
+    size        : 4089088 bytes
+    sha256      : 5f2b15d58e4eb0dae664c0f0a1d781b94e8c1ec88679dae49eae541c8afe1b65
+
+The next out build has both changes above, and restarts LG's renderer for every resume that comes before LG's
+sink has played (issue #122). On an OLED77C5PUA (33.31.69, Denon X4800H) every second TrueHD start was noise:
+the player seeked 2.69 and 2.78 s after the setup, past the 2 s in which a seek counted as a resume, so the
+carrier ran at a quarter of its speed. The good starts seeked within 1.9 s. Host tests only, no TV has run it.
+lgroute-control rebuilt byte-identically.
+  out/libgstdtsdec.so
+    size        : 3478144 bytes
+    sha256      : 580c7256f7d7a7d6bb478fb56abb1660db56d84c6fb62cad93becb52d934f880
+4.4-out/libgstdtsdec.so was rebuilt because it shares src/lgroute.h. Only the numbers in its local symbol
+names differ (25 bytes, all in .strtab).
+  4.4-out/libgstdtsdec.so
+    size        : 4089088 bytes
+    sha256      : da2c84596f0a1402773dcc3deb8328d54af12f744edb66afae951f348a1f56df

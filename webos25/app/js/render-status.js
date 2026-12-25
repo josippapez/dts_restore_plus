@@ -212,6 +212,11 @@ function renderStatus(s) {
   setSwitch("mkvFix", mkv.checked, !mkv.show || mkv.disabled);
   setSwitchState("sMkvFix", mkv.text, mkv.cls, mkv.note);
   $("btnMkvReport").hidden = !mkv.report;
+  // TrueHD on LG's own route: the opt-in marker truehdmat reads when TrueHD starts (issue #101).
+  var thdNative = V.truehdNativeView(s);
+  $("cardThdNative").hidden = !thdNative.show;
+  setSwitch("thdNative", thdNative.checked, !thdNative.show || thdNative.disabled);
+  setSwitchState("sThdNative", thdNative.text, thdNative.cls, thdNative.note);
   // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
   $("cardDtsx").hidden = !s.dtsxAvailable;
   setSwitch("dtsx", s.dtsxRequested === true, V.dtsxView(s).disabled);

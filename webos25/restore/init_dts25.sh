@@ -185,7 +185,8 @@ EXPECT_GST=1.24
 #   90 verified set for the B4 OLED55B46LA on firmware 43.22.79 (issue #114).
 #   91 the files are in W25_HOME, the app's own folder or /var/lib/webosbrew; nothing of
 #      ours outside it outlives a restart without it (registry, edidType, env files).
-W25_GATE_VERSION=91
+#   92 verified set for the C6 OLED77C6HUP on firmware 43.21.98 (issue #124).
+W25_GATE_VERSION=92
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -816,6 +817,10 @@ w25_verdict() {
 # Decoding only: the B6 loads only LG-signed kernel modules, and the eARC module does not
 # know this Realtek kernel (6.12.44-67.18.qilian.5).
 1.24|c476594b0c6a0316e6b2027458547508|49aba4f6213ad4e7399e16f4a9b8f63a|510a75379cd8d22e56728c246326a1cb|OLED*B6*|LG B6 OLED55B62LA (firmware 43.22.31, GStreamer 1.24.10)
+# C6H on firmware 43.21.98: the same stock builds as the B6 (owner report, #124). An OLED77C6HUP
+# passed the app's DTS and TrueHD tests on the TV every time after opting in. Decoding only:
+# it loads only LG-signed kernel modules.
+1.24|c476594b0c6a0316e6b2027458547508|49aba4f6213ad4e7399e16f4a9b8f63a|510a75379cd8d22e56728c246326a1cb|OLED*C6*|LG C6 OLED77C6HUP (firmware 43.21.98, GStreamer 1.24.10)
 # C4, G3 and C2 on webOS 26: the same stock builds of all three plugins on each (owner
 # reports). An OLED77C47LA on 43.21.96 played DTS and TrueHD decoded and to a receiver (#73).
 # An OLED77G36LA on 43.22.04 sent DTS-HD and TrueHD Atmos to a Denon (#70). An OLED48C24LA
@@ -924,7 +929,8 @@ w25_p7_parser_ready() {
     # C2 43.22.27, G3 43.22.04 and C4 43.21.96: same ABI and parser size, P7 shown as
     # Dolby Vision on the C2 (#83).
     0b9a2d14c354a4219eac35520270b7713bf1450e402adaa1007c60e0737cf39a) ;;
-    # C6 43.21.79 and G6 43.21.63: same output as the two above for 3503 RPUs, not tried on a TV yet.
+    # C6 43.21.79 and G6 43.21.63: same output as the two above for 3503 RPUs.
+    # A C6 on 43.21.98 has no gst_vc1_parse_sequence_header, so the bind is taken off again (#124).
     172be3da94259af739b582bd2f95928a44fe6bb30c98796104cd0cb1338f4194) ;;
     *) w25_log "P7 parser skipped: unrecognized native RPU library"; return 1 ;;
   esac
@@ -1748,7 +1754,7 @@ case "$VERDICT" in
   drift)
     w25_log "REFUSED: drift -- $REASON"
     w25_stand_down
-    toast "DTS/TrueHD stopped: this TV changed since it was last verified, so nothing was applied. Uninstall then Enable in DTS Enabler to opt in again."
+    toast "DTS/TrueHD stopped: this TV changed since it was last verified, so nothing was applied. In DTS Enabler, press Remove from TV, then Turn on."
     echo "REFUSED=drift"
     echo "REASON=$REASON"
     exit 0 ;;
@@ -1773,7 +1779,7 @@ fi
 if ! w25_disk_registry; then
   w25_log "REFUSED: LG's plugin registry could not be put back on disk"
   w25_stand_down
-  toast "DTS Enabler could not put LG's plugin list back, so nothing was applied. Restart the TV, then press Enable again."
+  toast "DTS Enabler could not put LG's plugin list back, so nothing was applied. Restart the TV, then open the app and press Apply or Turn on."
   echo "REFUSED=pipeline"
   echo "REASON=LG's plugin registry could not be put back on disk. Restart the TV, then try again"
   exit 0

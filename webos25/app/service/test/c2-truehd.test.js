@@ -11,7 +11,7 @@ var {THD, tv, thd} = require("./c2-tv");
 test("C2 TrueHD is off by default, and the switch is offered only once DTS is on", function () {
   var f = tv();
   assert.deepEqual(thd(f.status()), ["0", "0", "0"]);
-  assert.match(f.set(true).stdout, /^ERROR=Enable DTS first\.$/m);
+  assert.match(f.set(true).stdout, /^ERROR=Turn on DTS first\.$/m);
   assert.equal(fs.existsSync(f.state), false, "a refused switch leaves nothing behind");
   var r = f.enable();
   ok(r, "enable");
@@ -20,7 +20,7 @@ test("C2 TrueHD is off by default, and the switch is offered only once DTS is on
   assert.deepEqual(thd(f.status()), ["0", "0", "1"]);
   ok(run(f, service.c2Disable(false, f.o)), "disable");
   assert.deepEqual(thd(f.status()), ["0", "0", "0"]);
-  assert.match(f.set(true).stdout, /^ERROR=Enable DTS first\.$/m);
+  assert.match(f.set(true).stdout, /^ERROR=Turn on DTS first\.$/m);
 });
 
 [false, true].forEach(function (native) {
@@ -149,7 +149,7 @@ test("setC1TrueHd on a C2 runs the refresh only for an install that is ours and 
     var r = await new Promise(function (resolve) { m.handlers.setC1TrueHd({payload: {enabled: true}, respond: resolve}); });
     return [r.returnValue, r.summary || r.errorText, ran];
   }
-  assert.deepEqual(await set("unverified", "OK\n"), [false, "Enable DTS first.", 0]);
+  assert.deepEqual(await set("unverified", "OK\n"), [false, "Turn on DTS first.", 0]);
   assert.deepEqual(await set("drift", "OK\n"), [false, "the firmware changed", 0]);
   assert.deepEqual(await set("forced", "THD_REG=1\nOK\n"), [true, "TrueHD decoding on (experimental). Restart the TV, then play a TrueHD video.", 1]);
   assert.deepEqual(await set("forced", "THD_REG=0\nTHD_SKIP=this TV cannot load the decoder\nOK\n"),

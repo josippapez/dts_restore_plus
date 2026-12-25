@@ -486,12 +486,12 @@ function hookStaleness(profile, kv, expectedMd5) {
   // rewrites it anyway, so nagging here would offer a remedy whose real effect is
   // to re-enable a TV the user deliberately turned off.
   if (!out.hookLinked) {
-    out.hookStaleReason = "DTS is disabled on this TV, so the installed boot script does not run. Enable will refresh it.";
+    out.hookStaleReason = "DTS is disabled on this TV, so the installed boot script does not run. Turn on refreshes it.";
     return out;
   }
   if (!hookVer) {
     out.hookStale = true;
-    out.hookStaleReason = "The installed boot script carries no gate stamp, so an older build of this app wrote it. Enable to refresh it.";
+    out.hookStaleReason = "The installed boot script carries no gate stamp, so an older build of this app wrote it. Press Apply to update it.";
     return out;
   }
   // NUMERIC, not string, and direction matters. The CLI tarball and the app ship
@@ -505,25 +505,25 @@ function hookStaleness(profile, kv, expectedMd5) {
     out.hookNewer = true;
     out.hookStaleReason = "The installed boot script enforces gate version " + hookVer +
       ", which is NEWER than this app build's gate version " + appVer +
-      ". Update the app; do not re-Enable, which would replace it with the older gate.";
+      ". Update the app; do not press Apply, which would replace it with the older gate.";
     return out;
   }
   if (hookN !== null && appN !== null ? hookN < appN : hookVer !== appVer) {
     out.hookStale = true;
     out.hookStaleReason = "The installed boot script enforces gate version " + hookVer +
-      ", but this app build ships gate version " + appVer + ". Enable to refresh it.";
+      ", but this app build ships gate version " + appVer + ". Press Apply to update it.";
     return out;
   }
   // A switch writes this build's boot script, also in the old place.
   if (kv.HOOK_OLD_PLACE === "1") {
     out.hookStale = true;
-    out.hookStaleReason = "Its files are still outside the app's folder, so they would stay on the TV after the app is removed. Enable to move them.";
+    out.hookStaleReason = "Its files are still outside the app's folder, so they would stay on the TV after the app is removed. Press Apply to move them.";
     return out;
   }
   if (expectedMd5 && kv.HOOK_SCRIPT_MD5 && kv.HOOK_SCRIPT_MD5 !== expectedMd5) {
     out.hookStale = true;
     out.hookStaleReason = "The installed boot script reports gate version " + appVer +
-      " but its contents differ from what this app build would write. Enable to refresh it.";
+      " but its contents differ from what this app build would write. Press Apply to update it.";
     return out;
   }
   out.hookStaleReason = "The installed boot script matches this app build.";
@@ -589,20 +589,20 @@ function payloadStaleness(profile, kv) {
   if (drift.length && missing.length) {
     out.payloadStale = true;
     out.payloadStaleReason = "The staged payload differs from this app build (" + drift.join(", ") +
-      ") and is missing " + missing.join(", ") + ". Press Enable to re-stage it.";
+      ") and is missing " + missing.join(", ") + ". Press Apply to update it.";
     return out;
   }
   if (drift.length) {
     out.payloadStale = true;
     out.payloadStaleReason = "This app build ships newer " + drift.join(", ") +
-      " than the copy staged on this TV. Press Enable to re-stage it.";
+      " than the copy staged on this TV. Press Apply to update it.";
     return out;
   }
   if (missing.length) {
     out.payloadStale = true;
     out.payloadStaleReason = "This app build ships " + missing.join(", ") +
-      (missing.length > 1 ? ", which are not staged on this TV. Press Enable to stage them."
-                          : ", which is not staged on this TV. Press Enable to stage it.");
+      (missing.length > 1 ? ", which are not staged on this TV. Press Apply to install them."
+                          : ", which is not staged on this TV. Press Apply to install it.");
     return out;
   }
   out.payloadStaleReason = "The staged payload matches this app build.";

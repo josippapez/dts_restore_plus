@@ -292,7 +292,9 @@ sync points are kept.
   dropped, which no open decoder renders.
 - **No object audio in software decode.** The decoded DTS or TrueHD bed does not
   produce the Dolby Atmos or DTS:X badge. TrueHD passthrough can instead signal
-  Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. See
+  Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. On
+  other TVs, More settings > TrueHD on LG's own route (experimental, issue #101) puts TrueHD on
+  that route; DTS keeps its own. See
   [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
 
 ### Dolby Vision profile 7 (MKV, MP4 and M2TS)
@@ -300,7 +302,8 @@ sync points are kept.
 **Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
 in MKV, MP4 and M2TS. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
 library (`/usr/lib/librpu_m.so`) we have tested. The library of the C6 (43.21.79) and G6
-(43.21.63) is tested on a computer only, not on a TV yet. Everywhere else, and on any TV with the app
+(43.21.63) is tested on a computer only, and a C6 on 43.21.98 cannot load our parser yet, so it
+plays profile 7 as HDR10. Everywhere else, and on any TV with the app
 turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
 one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
 added, open an issue with the app's full report, which includes that library's hash.
@@ -716,6 +719,7 @@ GStreamer major.minor version:
 | LG B5 OLED48B5PUA (firmware 43.22.72) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `61cd58e420b151d168d8a53ac0a71c0e` | `ab6f349937c03ba95d0ebcfcb0d625e1` |
 | LG B4 OLED55B46LA (firmware 43.22.79) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `4ecaf3c54aeeb62549eab2b1e24876b9` | `f1eb4c9aa6989487493ac58eb9543afa` |
 | LG B6 OLED55B62LA (firmware 43.22.31) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
+| LG C6 OLED77C6HUP (firmware 43.21.98) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C4 OLED77C47LA (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
 | LG B3 OLED55B33LA (webOS 10.3.2, firmware 33.31.75) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG C3 OLED55C35LA (webOS 10.3.1, firmware 33.31.68) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |

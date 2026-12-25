@@ -26,6 +26,9 @@
 #ifndef LGROUTE_RUN
 #error "LGROUTE_RUN must name a scratch directory"
 #endif
+#ifndef TRUEHD_NATIVE_ES_MARKER
+#error "TRUEHD_NATIVE_ES_MARKER must name a scratch file"
+#endif
 #include "../gstdtsdec.c"
 
 gboolean
@@ -221,6 +224,41 @@ native_profiles (void)
   g_print ("native ES: Atmos sets atmos=true, plain TrueHD has no field\n");
 }
 
+/* The More settings opt-in (issue #101): without the boot's native-es, the
+ * marker alone puts TrueHD on native ES when the element starts. */
+static void
+opt_in (void)
+{
+  Rig rig;
+  gchar *dir = g_path_get_dirname (TRUEHD_NATIVE_ES_MARKER);
+  g_mkdir_with_parents (dir, 0755);
+  g_free (dir);
+  g_assert_true (g_file_set_contents (TRUEHD_NATIVE_ES_MARKER, "", 0, NULL));
+  rig_start (&rig, FALSE);
+  g_assert_true (GST_DTSDEC (rig.element)->hd_route.native_es);
+  push (&rig, ATMOS, 80);
+  g_assert_cmpint (rec.buffers, >, 0);
+  g_assert_cmpint (rec.caps_events, ==, 1);
+  g_assert_true (rec.caps_field[0]);
+  g_assert_true (rec.atmos_value);
+  rig_stop (&rig);
+
+  rig_start (&rig, FALSE);
+  push (&rig, PLAIN, 80);
+  g_assert_cmpint (rec.buffers, >, 0);
+  g_assert_false (rec.caps_field[0]);
+  rig_stop (&rig);
+  unlink (TRUEHD_NATIVE_ES_MARKER);
+
+  rig_start (&rig, FALSE);
+  g_assert_false (GST_DTSDEC (rig.element)->hd_route.native_es);
+  push (&rig, ATMOS, 80);
+  g_assert_cmpint (rec.caps_events, ==, 1);
+  g_assert_false (rec.caps_field[0]);
+  rig_stop (&rig);
+  g_print ("opt-in: the marker alone takes TrueHD to native ES; without it, the PCM carrier\n");
+}
+
 /* A flag of FALSE would still read as Atmos to LG's sink, so a stream whose
  * first major sync is broken must not send caps, or the valid one flips them. */
 static void
@@ -295,7 +333,7 @@ main (int argc, char **argv)
   GST_DEBUG_CATEGORY_INIT (dtsdec_debug, "dtsdec", 0, "test");
   /* An argument names one test, to see it fail or pass on its own. */
   static const struct { const char *name; void (*run) (void); } tests[] = {
-    { "pcm_carrier", pcm_carrier }, { "native_profiles", native_profiles },
+    { "pcm_carrier", pcm_carrier }, { "native_profiles", native_profiles }, { "opt_in", opt_in },
     { "invalid_first_sync", invalid_first_sync }, { "track_switch", track_switch },
     { "seek_and_change", seek_and_change }
   };

@@ -46,7 +46,9 @@ GST_DEBUG_CATEGORY_STATIC (lgroute_debug);
 /* How long after the start a flush still counts as a player's resume. A C2's
  * flushed 0.76 to 1.17 s after the setup, and LG played the late ones at a
  * quarter of the rate. After a restart of ours it is 1 s: a viewer skipping
- * around then must not use up the restarts, or the TV decodes. */
+ * around then must not use up the restarts, or the TV decodes. Before the first
+ * one, a flush LG's sink has not played ahead of counts at any time: in Jellyfin
+ * a C5's came up to 2.8 s after the setup, and those plays were noise. */
 #define RESUME_WINDOW(route) (((route)->restarts ? 1 : 2) * G_TIME_SPAN_SECOND)
 /* earc_route places no DTS-HD status probes where LG's own kernel already takes
  * DTS-HD (C3/G3, G4). There native ES switched cleanly (a G3); where the module
@@ -770,6 +772,7 @@ static gint16 queue_level (LgRoute *route)
 static gboolean carrier_slow (LgRoute *route, gsize size, gint64 now)
 {
   gboolean playing = sink_playing (route);
+  route->played |= playing;
   gint64 gap = now - route->last_push;
   route->last_push = now;
   if (!playing || !route->window_start || gap > 500 * G_TIME_SPAN_MILLISECOND) {
@@ -856,7 +859,8 @@ static GstPadProbeReturn event_probe (GstPad *pad, GstPadProbeInfo *info, gpoint
     /* A resume seeks right after the route starts, and then stayed silent or
      * played noise, while seeks later in playback kept working. */
     if (!route->native_es && route->configured
-      && g_get_monotonic_time () - route->configured_at < RESUME_WINDOW (route)) {
+      && (g_get_monotonic_time () - route->configured_at < RESUME_WINDOW (route)
+        || (!route->restarts && !route->played))) {
       if (!restart_wanted (route, "seek right after the start (resume)"))
         route_fail (route, "seek right after the start (resume)");
     } else
@@ -976,6 +980,7 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
     }
     GST_INFO_OBJECT (route->element, "lgroute: bypass transport verified, first carrier buffer");
     route->configured_at = g_get_monotonic_time ();
+    route->played = FALSE;
     carrier_native = route->native_es;
     if (route->native_es)
       lgroute_log ("native ES bypass tail %s of this renderer", route->converter);

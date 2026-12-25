@@ -44,6 +44,7 @@ var W25_HD_FLAG = require("./w25-optin").W25_HD_FLAG;
 var W25_MULTICH_FLAG = require("./w25-optin").W25_MULTICH_FLAG;
 var W25_DV_L5_FULL_FLAG = require("./w25-optin").W25_DV_L5_FULL_FLAG;
 var W25_DV_HDR10_FLAG = require("./w25-optin").W25_DV_HDR10_FLAG;
+var W25_TRUEHD_NATIVE_FLAG = require("./w25-optin").W25_TRUEHD_NATIVE_FLAG;
 var W25_PT_FLAG = require("./w25-optin").W25_PT_FLAG;
 var W25_PT_RUN = require("./w25-optin").W25_PT_RUN;
 var W25_RX_PLAYS_DTSHD_FLAG = require("./w25-optin").W25_RX_PLAYS_DTSHD_FLAG;
@@ -105,6 +106,7 @@ function w25StatusProbe() {
     APPBASE_PRELUDE,
     'echo "FEL_PAYLOAD=$({ [ -s ' + W25_DMX_DEST + '/libgstdovifel.so ] || [ -s "' + PAYLOAD_W25_DMX + '/libgstdovifel.so" ]; } && echo 1 || echo 0)"',
     'echo "FEL_DECODER=$(grep -q shvc-layer /usr/lib/gstreamer-1.0/libgstlxvideodec.so 2>/dev/null && echo 1 || echo 0)"',
+    'echo "TRUEHD_NATIVE=$([ -f ' + W25_TRUEHD_NATIVE_FLAG + ' ] && echo 1 || echo 0)"',
     w25HdReadinessSteps(),
     // Only while the watcher is alive: dtsdec ignores the file otherwise too.
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',

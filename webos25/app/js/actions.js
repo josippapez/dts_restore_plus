@@ -97,12 +97,12 @@ function doUpdate() {
 }
 
 function doEnable() {
-  if (!lastSupported) { toast("Enable refused: unsupported profile", "err"); return; }
-  toast("Enabling DTS…", "busy");
+  if (!lastSupported) { toast("DTS was not turned on: this TV is not supported", "err"); return; }
+  toast("Turning on DTS…", "busy");
   callService("enable", {}).then(function (r) {
-    toast("DTS enabled (" + (r.profile || "?") + ")", "ok");
+    toast("DTS is on (" + (r.profile || "?") + ")", "ok");
     return refreshStatus();
-  }).catch(function (e) { toast("Enable failed: " + errText(e), "err"); });
+  }).catch(function (e) { toast("DTS was not turned on: " + errText(e), "err"); });
 }
 
 // Two-step "Try anyway (experimental)" force-enable: a remote misclick must
@@ -223,6 +223,14 @@ function doDvFel(on) {
 function doHttpsFast(on) {
   toast(on ? "Turning on…" : "Turning off…", "busy");
   callService("setHttpsFast", { enabled: on }).then(function (res) {
+    toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
+    return refreshStatus();
+  }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+}
+
+function doThdNative(on) {
+  toast(on ? "Turning on…" : "Turning off…", "busy");
+  callService("setTruehdNative", { enabled: on }).then(function (res) {
     toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
     return refreshStatus();
   }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });

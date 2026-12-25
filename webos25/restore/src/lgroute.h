@@ -17,11 +17,12 @@ typedef struct {
   gboolean rerouted;   /* LG was asked once to route this stream again */
   gboolean replay;     /* set by the decoder at EOS: the next arm replays this stream */
   guint restarts;
-  /* These three fill the padding before next_check, so the C1's build of
+  /* These fill the padding before next_check, so the C1's build of
    * gstdtsdec.c (4.4-out, which has its own route) keeps the same code. */
   gint16 queue_low;        /* the fewest buffers waiting for LG's sink in this pace window, -1 without a queue */
   guint8 pace_restarted;   /* a slow carrier restarted LG's renderer once */
-  guint8 switched;         /* LG's sink had another track's caps when the route armed */
+  guint8 switched : 1;     /* LG's sink had another track's caps when the route armed */
+  guint8 played : 1;       /* LG's sink has played since the last setup */
   gint64 next_check, mixed_since, configured_at;
   gint64 restart_after;   /* a track-switch restart waits until LG has settled */
   gint64 restart_since, pending_push;   /* a pending restart: since when buffers have waited, the last one */

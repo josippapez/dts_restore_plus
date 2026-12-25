@@ -273,7 +273,7 @@ function c2Enable(firstForce, testOverrides, switches) {
     'OWNED=0; [ -f "$C2_OWNER" ] && OWNED=1; WAS_OWNED=$OWNED',
     'c2_tx_fail() { why=$1; verdict=$2; if [ "$WAS_OWNED" = 1 ]; then c2_recovery_fail "$why"; fi; [ -d "$C2_STATE" ] && [ ! -L "$C2_STATE" ] || c2_refuse "$verdict" "$why; no transaction-owned state required cleanup"; true > "$C2_RECOVERY" 2>/dev/null || c2_refuse recovery "$why; recovery marker could not be written, so partial first-install state was retained"; c2_recovery_fail "$why"; }',
     '[ "$OWNED" = 0 ] || { c2_baseline_complete || c2_refuse drift "owner exists without complete baseline"; [ ! -f "$C2_RECOVERY" ] || c2_refuse recovery "recovery state is never forceable"; }',
-    (!changes.length ? ':' : '[ "$OWNED" = 1 ] && [ "$(c2_hook_kind)" = exact ] || { echo "ERROR=Enable DTS first."; exit 0; }'),
+    (!changes.length ? ':' : '[ "$OWNED" = 1 ] && [ "$(c2_hook_kind)" = exact ] || { echo "ERROR=Turn on DTS first."; exit 0; }'),
     (firstForce ? ':' : '[ "$OWNED" = 1 ] || c2_refuse unverified "first C2/G2 enable requires literal force:true after canForce"'),
     'c2_inspect || c2_refuse foreign "$C2_INSPECT_REASON"',
     (switches.truehd ? 'c2_thd_usable || { echo "ERROR=TrueHD decoding is not available on this TV."; exit 0; }' : ':'),

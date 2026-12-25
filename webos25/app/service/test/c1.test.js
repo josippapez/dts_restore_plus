@@ -857,7 +857,7 @@ test("C1 TrueHD is off by default: Enable stages no truehddec and leaves the C1 
 test("the C1 TrueHD switch stages and ranks truehddec, survives Enable, and off puts everything back", function () {
   var t = trueHdTv();
   try {
-    assert.match(t.steps(service.c1TrueHdSteps(true)), /^ERROR=Enable DTS first\.$/m);
+    assert.match(t.steps(service.c1TrueHdSteps(true)), /^ERROR=Turn on DTS first\.$/m);
     t.steps(service.cxEnable(true));
     var before = t.state();
     assert.match(t.steps(service.c1TrueHdSteps(true)), /^OK$/m);
@@ -930,7 +930,7 @@ test("setC1TrueHd runs on the C1 and CX profiles only", function () {
   return Promise.all([
     set("webos6-armel-gst116", "THD_REG=1\nOK\n").then(function (res) { assert.match(res.summary, /^TrueHD decoding on \(experimental\)/); }),
     set("webos6-armel-gst116", "THD_REG=0\nOK\n").then(function (res) { assert.match(res.summary, /did not register/); }),
-    set("webos6-armel-gst116", "ERROR=Enable DTS first.\n").then(function (res) { assert.equal(res.errorText, "Enable DTS first."); }),
+    set("webos6-armel-gst116", "ERROR=Turn on DTS first.\n").then(function (res) { assert.equal(res.errorText, "Turn on DTS first."); }),
     set("cx-armv7-gst114", "THD_REG=1\nOK\n").then(function (res) { assert.equal(res.returnValue, true); }),
     set("webos25-armel-gst124", "OK\n").then(function (res) { assert.equal(res.returnValue, false); })
   ]);

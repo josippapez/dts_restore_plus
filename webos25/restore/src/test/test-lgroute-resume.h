@@ -308,6 +308,22 @@ static void resume_tests (void)
     g_assert_cmpint (route.restart_pending, ==, restarts == 0);
     lgroute_disarm (&route);
   }
+
+  /* 10c. A C5's resumes flushed 2.7 s after the setup, before LG's sink had played,
+   * and were noise. Once it has played, a flush that late is a skip. */
+  for (guint played = 0; played <= 1; played++) {
+    reset (&route);
+    caps_event (&route); graph = after;
+    if (played)
+      gst_element_set_state (route.sink, GST_STATE_PLAYING);
+    g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
+    route.configured_at -= 2785 * G_TIME_SPAN_MILLISECOND;
+    send_event (&route, gst_event_new_flush_stop (TRUE));
+    g_assert_false (route.failed);
+    g_assert_cmpint (route.restart_pending, ==, !played);
+    gst_element_set_state (route.sink, GST_STATE_NULL);
+    lgroute_disarm (&route);
+  }
 }
 
 /* A resume or a rebuild restarts LG's renderer instead of decoding. */

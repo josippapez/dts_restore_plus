@@ -38,7 +38,7 @@ test("C2 decoders: neither switch is offered while the install is in recovery", 
 
 test("C2 5.1 PCM: its decoders come and go with both switches, and nothing is left behind", function () {
   var f = tv();
-  assert.match(f.multich(true).stdout, /^ERROR=Enable DTS first\.$/m);
+  assert.match(f.multich(true).stdout, /^ERROR=Turn on DTS first\.$/m);
   ok(f.enable(), "enable");
   assert.deepEqual(mc(f.status()), ["0", "0", "1"]);
 
@@ -113,7 +113,7 @@ test("setMultich on a C2 runs the same refresh", async function () {
     var r = await new Promise(function (resolve) { m.handlers.setMultich({payload: {enabled: on}, respond: resolve}); });
     return [r.returnValue, r.summary || r.errorText];
   }
-  assert.deepEqual(await set(true, "unverified", "OK\n"), [false, "Enable DTS first."]);
+  assert.deepEqual(await set(true, "unverified", "OK\n"), [false, "Turn on DTS first."]);
   assert.deepEqual(await set(true, "drift", "OK\n"), [false, "the firmware changed"]);
   assert.deepEqual(await set(true, "forced", "MC_REG=1\nOK\n"), [true, "5.1 PCM on (experimental). Restart the TV, then play a DTS video."]);
   assert.deepEqual(await set(true, "forced", "MC_REG=0\nMC_SKIP=the decoder did not register\nOK\n"),

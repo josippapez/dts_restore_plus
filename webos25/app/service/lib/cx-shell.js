@@ -644,7 +644,7 @@ function c1TrueHdSteps(on, cx) {
     cxMoveFirst(!cx),
     'LOG=' + LOG,
     'log() { echo "[dts_restore-cx-truehd $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
-    '[ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Enable DTS first."; exit 1; }'
+    '[ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first."; exit 1; }'
   ].concat(on && cx ? [
     cxTrueHdPrereq(),
     '[ "$CXTHD_OK" = 1 ] || { echo "ERROR=TrueHD decoding is not available on this TV."; exit 1; }'
@@ -808,7 +808,7 @@ function c1WatcherStop() {
 function c1PassthroughSteps(on) {
   var lines = ["set -u", cxMoveFirst(true)];
   if (on) {
-    lines.push('[ -f "' + C1_GST + '/libgstdtsdec.so" ] && [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Enable DTS first."; exit 1; }');
+    lines.push('[ -f "' + C1_GST + '/libgstdtsdec.so" ] && [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first."; exit 1; }');
     lines.push('mkdir -p "$(dirname "' + C1_PT_FLAG + '")" && : > "' + C1_PT_FLAG + '"');
     lines.push('sh "' + CX_INIT_SCRIPT + '" </dev/null >/dev/null 2>&1');
     lines.push('i=0; while [ "$i" -lt 10 ]; do [ -s ' + C1_PT_RUN + '/sound-output ] && break; sleep 1; i=$((i + 1)); done');

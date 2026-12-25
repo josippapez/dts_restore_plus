@@ -51,7 +51,7 @@ function hd44Steps(on, tryUntested, cx) {
     "set -u",
     cxMoveFirst(!cx),
     'case "$(uname -r)" in ' + HD44_C1_KERNEL + '|' + HD44_CX_KERNEL + ') ;; *) echo "ERROR=DTS-HD needs kernel ' + HD44_C1_KERNEL + ' (C1) or ' + HD44_CX_KERNEL + ' (CX); this TV runs $(uname -r)."; exit 1 ;; esac',
-    '[ -e "' + CX_HOOK + '" ] || { echo "ERROR=Press Enable first: DTS-HD builds on the DTS restore it installs."; exit 1; }',
+    '[ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first: DTS-HD builds on the DTS restore it installs."; exit 1; }',
     'case "$(cut -d" " -f2- /run/dts25/sound-output 2>/dev/null)" in "external_arc passThrough"|"") ;; *) echo "ERROR=DTS-HD needs an eARC receiver with Digital Sound Output on Pass Through."; exit 1 ;; esac',
     'mkdir -p "' + HD44_DIR + '" || exit 1',
     'for f in ' + HD44_FILES + '; do',

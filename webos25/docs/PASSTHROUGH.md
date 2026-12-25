@@ -51,8 +51,10 @@ If the pace doesn't recover, the TV decodes after three slow quarter seconds in 
 arrives too slowly has nothing waiting, and restarts nothing.
 
 A seek in the first two seconds of a play is a resume, and restarts LG's renderer without waiting
-for static: that C2's resumes came 0.76 to 1.17 seconds after the start. Once a play has had a
-restart the limit is one second, so skipping around doesn't use up the two restarts a play gets.
+for static: that C2's resumes came 0.76 to 1.17 seconds after the start. A seek that comes before
+LG's sink has played at all counts too, however late: in Jellyfin a C5's came up to 2.8 seconds in.
+Once a play has had a restart the limit is one second, so skipping around doesn't use up the two
+restarts a play gets.
 
 A track switch restarts LG's renderer too, because it keeps the old track's pace. The route sees a
 switch when the old track's buffers still arrive after it arms, or when LG's sink has another track's
@@ -188,6 +190,12 @@ already holds caps: a switch from another codec's track, and a C4's first
 DTS-HD play after a restart (#77). Other fresh plays start on the PCM carrier.
 The route is settled when the decoder arms it, before the first carrier caps go
 out, and stays fixed until it is disarmed.
+
+**TrueHD opt-in.** More settings > TrueHD on LG's own route (experimental, off by
+default, issue #101) puts TrueHD on native ES on any TV while DTS-HD and TrueHD is
+on. truehdmat reads `/run/dts25/home/dts25/truehd-native-es` when it starts,
+after the boot's `native-es`, and the route log says `truehd: native ES, opted in`.
+DTS keeps its route.
 
 How LG turns the flag into a notification, across 15 firmware releases, is in
 [ATMOS-REPORTING.md](ATMOS-REPORTING.md).

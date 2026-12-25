@@ -168,6 +168,7 @@ service.register("status", function (message) {
         base.dvFelRequested = kv.DV_FEL === "1";
         base.dvFelReady = kv.DV_FEL_LIVE === "1";
         base.dvFelAvailable = base.dtsActive && base.p7DolbyVision && kv.FEL_PAYLOAD === "1" && kv.FEL_DECODER === "1";
+        base.truehdNativeRequested = kv.TRUEHD_NATIVE === "1";
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
         base.soundStuck = kv.HD_REASON === "sound-stuck";
@@ -536,7 +537,7 @@ function runMechanism(message, action) {
         res.edidType = kv.WARN_EDID;
         warnings.push("The TV's settings service did not answer, so \"Show DTS tracks in apps\" is " +
           "still on (audio format " + kv.WARN_EDID + "). Restart the TV; if apps still list DTS, " +
-          "press Enable, turn the switch off, then Remove.");
+          "press Turn on, turn the switch off, then Remove from TV.");
       }
       if (kv.REG_REVERTED !== undefined) {
         res.registryReverted = kv.REG_REVERTED === "1";

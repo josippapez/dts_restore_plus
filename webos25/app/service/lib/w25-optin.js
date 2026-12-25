@@ -104,6 +104,10 @@ function w25FelWantedSh() {
     .concat(W25_COMPAT_SH.slice(from, W25_COMPAT_SH.indexOf("}", from) + 1)).join("\n");
 }
 
+/* truehdmat hands TrueHD to LG's sink on the native ES route, for streams that start while
+ * this exists (gstdtsdec.c). DTS keeps its route. */
+var W25_TRUEHD_NATIVE_FLAG = W25_DEST + "/truehd-native-es";
+
 /* The newest route log lines, for testers without SSH to photograph. */
 function w25RouteLogSteps() {
   return 'tail -n 80 ' + W25_PT_RUN + '/lgroute.log 2>/dev/null; exit 0';
@@ -135,7 +139,7 @@ function w25HdReason(reason, output) {
   // Optical can never carry HD, so say that before any eARC readiness detail.
   if (/^external_optical /.test(output || "")) return "DTS-HD needs eARC. Optical carries only the DTS core.";
   if (reason === "untested-sink") return "This TV's LG audio sink build is not on the tested list.";
-  if (reason === "missing-helper") return "The eARC helper is missing. Enable DTS again to install it.";
+  if (reason === "missing-helper") return "The eARC helper is missing. Press Apply to install it.";
   if (reason === "earc-unavailable") return "eARC is unavailable or its audio controls could not be verified.";
   if (reason === "no-module") return "The DTS-HD kernel module is not loaded. Open the receiver log.";
   if (!w25HdOutput(output)) return "Set Sound > Advanced Settings > Digital Sound Output to Pass Through.";
@@ -178,7 +182,7 @@ function w25KmodCheckSteps(tryUnverified) {
 function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink, tryPlainDts) {
   var lines = ["set -u", 'FLAG=' + W25_PT_FLAG];
   if (hd === true) {
-    lines.push('[ -x ' + W25_DEST + '/lgroute-control ] || { echo "ERROR=The eARC helper is not installed. Enable DTS again to install it."; exit 1; }');
+    lines.push('[ -x ' + W25_DEST + '/lgroute-control ] || { echo "ERROR=The eARC helper is not installed. Press Apply to install it."; exit 1; }');
     lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_arc passThrough") ;; "external_optical "*) echo "ERROR=DTS-HD needs eARC. Optical carries only the DTS core."; exit 1 ;; *) echo "ERROR=Turn passthrough on and set Sound > Advanced Settings > Digital Sound Output to Pass Through first."; exit 1 ;; esac');
   }
   if (hd === true) lines = lines.concat(w25KmodCheckSteps(tryUnverified));
@@ -191,9 +195,9 @@ function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink, tryPlainDts
     if (!hd) lines.push('[ -f "' + W25_HDMI_DTS_FLAG + '" ] || rm -f "' + W25_KMOD_DEST + '/try-unverified"');
     // The press that turns DTS-HD on decides it, before the watcher starts below and reads it.
     if (hd) lines.push(tryUntestedSink ? ': > "' + W25_SINK_TRY_FLAG + '"' : 'rm -f "' + W25_SINK_TRY_FLAG + '"');
-    // "My receiver plays DTS-HD anyway" is hidden while DTS-HD is off, so a marker left
-    // here would come back on, unasked, the next time DTS-HD is picked.
-    if (!hd) lines.push('rm -f "' + W25_RX_PLAYS_DTSHD_FLAG + '"');
+    // "My receiver plays DTS-HD anyway" and "TrueHD on LG's own route" are hidden while DTS-HD
+    // is off, so a marker left here would come back on, unasked, the next time DTS-HD is picked.
+    if (!hd) lines.push('rm -f "' + W25_RX_PLAYS_DTSHD_FLAG + '" "' + W25_TRUEHD_NATIVE_FLAG + '"');
   }
   if (on) {
     lines.push('mkdir -p "$(dirname "$FLAG")" 2>/dev/null');
@@ -298,6 +302,16 @@ function w25DvFelSteps(on) {
   ].join("\n");
 }
 
+/* Read by truehdmat when a TrueHD stream starts, so no watcher or restart is involved. */
+function w25TruehdNativeSteps(on) {
+  return ["set -u",
+    on ? 'mkdir -p ' + W25_DEST + ' && : > ' + W25_TRUEHD_NATIVE_FLAG : 'rm -f ' + W25_TRUEHD_NATIVE_FLAG,
+    'echo "TRUEHD_NATIVE=$([ -f ' + W25_TRUEHD_NATIVE_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "PT_HD=$([ -f ' + W25_PT_FLAG + ' ] && [ -f ' + W25_HD_FLAG + ' ] && echo 1 || echo 0)"',
+    "exit 0"
+  ].join("\n");
+}
+
 /* On: the marker goes in and decode-dts goes out now. Off: the marker goes and a running
  * watcher restarts, so its follower reads the receiver's list again and applies it. */
 function w25RxPlaysDtshdSteps(on) {
@@ -330,7 +344,7 @@ function w25KmodReason(code, kernel) {
     case "crashed": return "The TV restarted while the DTS-HD kernel module was loading, so it is not loaded again. Turn DTS-HD off and on to retry.";
     case "lg-dts-core": return "lg-dts-core is enabled on this TV. Disable it first: its kernel hooks would collide.";
     case "glasshouse": return "Glasshouse DTS forwarding is enabled on this TV. Disable it first: its kernel hooks would collide.";
-    case "payload": return "The DTS-HD kernel module is not installed. Press Enable to install it.";
+    case "payload": return "The DTS-HD kernel module is not installed. Turn DTS off and on again to install it.";
   }
   return "";
 }
@@ -355,6 +369,7 @@ module.exports = {
   W25_DV_FEL_FLAG: W25_DV_FEL_FLAG,
   w25FelWantedSh: w25FelWantedSh,
   w25DvFelSteps: w25DvFelSteps,
+  W25_TRUEHD_NATIVE_FLAG: W25_TRUEHD_NATIVE_FLAG,
   w25RouteLogSteps: w25RouteLogSteps,
   w25HdReadinessSteps: w25HdReadinessSteps,
   w25HdReason: w25HdReason,
@@ -363,6 +378,7 @@ module.exports = {
   w25MultichSteps: w25MultichSteps,
   w25DvL5FullSteps: w25DvL5FullSteps,
   w25DvHdr10Steps: w25DvHdr10Steps,
+  w25TruehdNativeSteps: w25TruehdNativeSteps,
   w25RxPlaysDtshdSteps: w25RxPlaysDtshdSteps,
   w25MultichOutput: w25MultichOutput,
   w25PtReceiver: w25PtReceiver,
