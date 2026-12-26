@@ -1,5 +1,6 @@
 /* Luna methods for the opt-in switches: HD 4.4 passthrough, C1 TrueHD, passthrough,
- * multichannel, full-frame Dolby Vision, Dolby Vision as HDR10, TrueHD on LG's own route, receiver, App-DTS, DTS:X
+ * multichannel, full-frame Dolby Vision, Dolby Vision as HDR10, TrueHD on LG's own route, TrueHD in Dolby Atmos,
+ * receiver, App-DTS, DTS:X
  * and MAT. Split out of service.js; the code is moved as it was. */
 "use strict";
 
@@ -41,6 +42,8 @@ var w25DvHdr10Steps = require("./w25-optin").w25DvHdr10Steps;
 var w25DvFelSteps = require("./w25-optin").w25DvFelSteps;
 var w25HdmiDtsSteps = require("./w25-optin").w25HdmiDtsSteps;
 var w25TruehdNativeSteps = require("./w25-optin").w25TruehdNativeSteps;
+var w25ThdAtmosOutput = require("./w25-optin").w25ThdAtmosOutput;
+var w25ThdAtmosSteps = require("./w25-optin").w25ThdAtmosSteps;
 var w25MultichSteps = require("./w25-optin").w25MultichSteps;
 var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
@@ -362,6 +365,33 @@ service.register("setTruehdNative", function (message) {
         summary: !want ? "TrueHD back on the usual route, from the next video."
           : kv.PT_HD === "1" ? "TrueHD on LG's own route, from the next video."
           : "TrueHD on LG's own route. It starts once DTS-HD and TrueHD is on." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setTruehdAtmos: {enabled:boolean}. webOS 25 only: adecswitch gives TrueHD to LG's own Dolby
+ * decoder on the TV speakers. */
+service.register("setTruehdAtmos", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "TrueHD in Dolby Atmos is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25ThdAtmosSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.THD_ATMOS !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("truehd-atmos", d.profile, want ? "on" : "off", "soundOutput=" + (kv.PT_OUT || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "TrueHD in Dolby Atmos off, from the next video."
+          : w25ThdAtmosOutput(kv.PT_OUT) ? "TrueHD in Dolby Atmos on, from the next video."
+          : "TrueHD in Dolby Atmos on. It starts once the TV speakers play the sound." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

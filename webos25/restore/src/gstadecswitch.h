@@ -13,6 +13,7 @@
 #define __GST_ADECSWITCH_H__
 
 #include <gst/gst.h>
+#include "truehd-mat.h"
 
 G_BEGIN_DECLS
 
@@ -71,6 +72,24 @@ struct _GstAdecSwitch
   guint multich_channels;
   gint multich_serial;          /* atomic */
   gint multich_fold;            /* atomic: bytes per sample of a 7.1 stream, or 0 */
+
+  /* TrueHD on LG's own decoder (opt-in). `lg_truehd` is on while the current
+   * track goes that way; `lg_failed` asks the streaming thread to go back to
+   * avdec_truehd. Both atomic. The rest belongs to the streaming thread. */
+  gint lg_truehd;
+  gint lg_failed;
+  gint lg_unit;                 /* counts tracks, so LG restarts its decoder for each */
+  TruehdMat *mat;
+  GByteArray *mat_rest;         /* the start of a unit whose end hasn't come yet */
+  GstClockTime mat_rest_pts, mat_next;
+  gboolean mat_discont;
+  /* LG's decoder returns no time stamps for MAT, so the samples are counted:
+   * `lg_marks` says which one has which time. All of it under `lock`. */
+  GArray *lg_marks;
+  guint64 lg_in, lg_sent;       /* samples packed, and in frames already sent */
+  guint64 lg_out;               /* samples decoded */
+  guint lg_frame;               /* bytes of one sample in all channels; LG's thread only */
+  GstPad *mat_pad;              /* our ghost pad's inner side, during a push */
 
   /* Properties */
   guint grace_ms;               /* hw-teardown-grace-ms */

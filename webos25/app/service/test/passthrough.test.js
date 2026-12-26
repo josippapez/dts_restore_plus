@@ -563,19 +563,131 @@ test("5.1 PCM writes its marker and keeps the watcher running with or without pa
   }
 });
 
-test("the watcher is wanted for passthrough or 5.1 PCM", function () {
+/* The build-id note as it stands in LG's library, for the id in our own table. */
+function atmosDecoder(id) {
+  return Buffer.concat([Buffer.alloc(0x114), Buffer.from("040000001400000003000000474e5500" + id, "hex"), Buffer.alloc(64)]);
+}
+
+/* adecswitch reads the sound output from the watcher's file, so this switch needs the watcher too. */
+test("TrueHD in Dolby Atmos writes its marker, keeps the watcher running and asks for a known decoder", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-thdatmos-"));
+  try {
+    var bin = path.join(dir, "bin"), calls = path.join(dir, "calls"), lib = path.join(dir, "libgstlgaudiodec.so");
+    fs.mkdirSync(bin);
+    write(path.join(bin, "setsid"), '#!/bin/sh\nshift 2\necho "start $1" >> ' + calls + '\necho "1 tv_speaker auto" > ' + dir + '/sound-output\n');
+    write(path.join(bin, "sh"), '#!/bin/sh\necho "$W25_PT" >> ' + calls + "\n");
+    write(path.join(bin, "base64"), "#!/bin/sh\ncat\n");
+    fs.readdirSync(bin).forEach(function (f) { fs.chmodSync(path.join(bin, f), 0o755); });
+    var run = function (script) {
+      return spawnSync("/bin/sh", ["-c", script.split("$W25_HOME/dts25").join(dir).split("/run/dts25").join(dir)
+        .split("/usr/lib/gstreamer-1.0/libgstlgaudiodec.so").join(lib)],
+        {encoding: "utf8", env: Object.assign({}, process.env, {PATH: bin + ":" + process.env.PATH})});
+    };
+    var log = function () {
+      var l = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n").filter(Boolean) : [];
+      fs.rmSync(calls, {force: true});
+      return l;
+    };
+    var marker = path.join(dir, "truehd-atmos");
+    // No library, then another build of it: refused, and nothing is started.
+    [null, atmosDecoder("00112233445566778899aabbccddeeff00112233")].forEach(function (head) {
+      if (head) fs.writeFileSync(lib, head);
+      assert.match(run(service.w25ThdAtmosSteps(true)).stdout, /^ERROR=This TV's Dolby decoder is a version the app doesn't know yet\.$/m);
+      assert.ok(!fs.existsSync(marker));
+      assert.deepStrictEqual(log(), []);
+    });
+    fs.writeFileSync(lib, atmosDecoder(service.W25_THD_ATMOS_DECODERS[0]));
+    var r = run(service.w25ThdAtmosSteps(true));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^THD_ATMOS=1$/m);
+    assert.match(r.stdout, /^PT_OUT=tv_speaker auto$/m);
+    assert.ok(fs.existsSync(marker));
+    assert.match(log().join(), /^start W25_PT=start/);
+    // Turning the other two off must not take the watcher away from it.
+    write(path.join(dir, "passthrough"));
+    run(service.w25PassthroughSteps(false));
+    var l = log();
+    assert.strictEqual(l[0], "stop");
+    assert.match(l[1] || "", /W25_PT=start/);
+    run(service.w25MultichSteps(false));
+    assert.deepStrictEqual(log(), []);
+    // Off: the watcher stays for 5.1 PCM, and stops without it. Off also works after a firmware update.
+    fs.unlinkSync(lib);
+    write(path.join(dir, "multich"));
+    assert.match(run(service.w25ThdAtmosSteps(false)).stdout, /^THD_ATMOS=0$/m);
+    assert.ok(!fs.existsSync(marker));
+    assert.deepStrictEqual(log(), []);
+    fs.unlinkSync(path.join(dir, "multich"));
+    run(service.w25ThdAtmosSteps(false));
+    assert.deepStrictEqual(log(), ["stop"]);
+    assert.ok(Buffer.byteLength(JSON.stringify({command: service.w25ThdAtmosSteps(true)})) < 120 * 1024,
+      "the toggle must fit within the luna message limit");
+    // The path, the marker and the list of decoders are the ones adecswitch reads.
+    var src = fs.readFileSync(path.join(ROOT, "webos25", "restore", "src", "gstadecswitch.c"), "utf8");
+    assert.ok(src.includes('#define TRUEHD_LG_MARKER "/run/dts25/home/dts25/truehd-atmos"'));
+    assert.ok(service.w25ThdAtmosSteps(true).includes(": > $W25_HOME/dts25/truehd-atmos"));
+    assert.ok(service.w25ThdAtmosKnownSh().includes(src.match(/#define LG_AUDIODEC "([^"]+)"/)[1]));
+    var table = src.slice(src.indexOf("lg_decoders[] = {"));
+    var ids = table.slice(0, table.indexOf("\n};")).match(/\{ \{[^}]+\}/g).map(function (id) {
+      return id.match(/0x[0-9a-f]{2}/g).map(function (b) { return b.slice(2); }).join("");
+    });
+    assert.strictEqual(ids.join(), service.W25_THD_ATMOS_DECODERS.join());
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test("setTruehdAtmos reports what the TV did, and only on webOS 25", function () {
+  function mocked(profile, stdout) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {}}); },
+      rootExec: function () { return Promise.resolve({stdout: stdout, stderr: ""}); },
+      logActionResult: function () {}
+    });
+    return function (method, payload) {
+      return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
+    };
+  }
+  var w25 = "webos25-armel-gst124";
+  return Promise.all([
+    mocked(w25, "THD_ATMOS=1\nPT_OUT=tv_speaker auto\n")("setTruehdAtmos", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, true);
+      assert.match(res.summary, /on, from the next video\.$/);
+    }),
+    mocked(w25, "THD_ATMOS=1\nPT_OUT=external_arc auto\n")("setTruehdAtmos", {enabled: true}).then(function (res) {
+      assert.match(res.summary, /starts once the TV speakers/);
+    }),
+    mocked(w25, "THD_ATMOS=0\n")("setTruehdAtmos", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
+    }),
+    mocked("webos6-armel-gst116", "THD_ATMOS=1\n")("setTruehdAtmos", {enabled: true}).then(function (res) {
+      assert.strictEqual(res.returnValue, false);
+    }),
+    mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=1\nPT_OUT=tv_speaker passThrough\n")("status").then(function (s) {
+      assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosToSpeakers], [true, true, true]);
+    }),
+    mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=0\nPT_OUT=tv_speaker_optical auto\n")("status").then(function (s) {
+      assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosToSpeakers], [true, false, false]);
+    })
+  ]);
+});
+
+test("the watcher is wanted for passthrough, 5.1 PCM or TrueHD in Dolby Atmos", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-wanted-"));
   try {
     var body = service.w25InitScriptBody();
     var line = body.split("\n").filter(function (l) { return l.indexOf("w25_pt_wanted() {") === 0; });
     assert.strictEqual(line.length, 1);
     var wanted = function () {
-      return sh(["PT_FLAG=" + dir + "/pt", "MC_FLAG=" + dir + "/mc", line[0], "w25_pt_wanted && echo yes || echo no"].join("\n")).stdout.trim();
+      return sh(["PT_FLAG=" + dir + "/pt", "MC_FLAG=" + dir + "/mc", "AT_FLAG=" + dir + "/at", line[0], "w25_pt_wanted && echo yes || echo no"].join("\n")).stdout.trim();
     };
     assert.strictEqual(wanted(), "no");
     write(path.join(dir, "mc"));
     assert.strictEqual(wanted(), "yes");
     fs.unlinkSync(path.join(dir, "mc"));
+    write(path.join(dir, "at"));
+    assert.strictEqual(wanted(), "yes");
+    fs.unlinkSync(path.join(dir, "at"));
     write(path.join(dir, "pt"));
     assert.strictEqual(wanted(), "yes");
     assert.match(initFn("w25_pt_start"), /w25_pt_wanted \|\| return 0/);

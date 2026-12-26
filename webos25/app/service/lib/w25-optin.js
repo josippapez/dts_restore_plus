@@ -108,6 +108,19 @@ function w25FelWantedSh() {
  * this exists (gstdtsdec.c). DTS keeps its route. */
 var W25_TRUEHD_NATIVE_FLAG = W25_DEST + "/truehd-native-es";
 
+/* adecswitch gives TrueHD to LG's own Dolby decoder on the TV speakers, for streams that start
+ * while this exists (gstadecswitch.c). The watcher tells it which output is in use. */
+var W25_THD_ATMOS_FLAG = W25_DEST + "/truehd-atmos";
+/* The build ids of LG's decoder element that adecswitch knows, the same list as its lg_decoders. */
+var W25_THD_ATMOS_DECODERS = ["643a536fb3a24892c4e0cad547492831c3ae243e"];
+function w25ThdAtmosKnownSh() {
+  return 'od -An -v -tx1 -N 1024 /usr/lib/gstreamer-1.0/libgstlgaudiodec.so 2>/dev/null | tr -d " \\n" | grep -qE "040000001400000003000000474e5500(' + W25_THD_ATMOS_DECODERS.join("|") + ')"';
+}
+
+/* What the boot script's w25_pt_wanted says: who needs the sound-output watcher. */
+var W25_PT_WANTED = "[ -f " + W25_PT_FLAG + " ] || [ -f " + W25_MULTICH_FLAG + " ] || [ -f " + W25_THD_ATMOS_FLAG + " ]";
+var W25_PT_STOP_UNWANTED = W25_PT_WANTED + ' || W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1';
+
 /* The newest route log lines, for testers without SSH to photograph. */
 function w25RouteLogSteps() {
   return 'tail -n 80 ' + W25_PT_RUN + '/lgroute.log 2>/dev/null; exit 0';
@@ -206,7 +219,7 @@ function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink, tryPlainDts
   } else {
     lines.push('rm -f "$FLAG"');
     lines.push('[ ! -f "' + W25_HDMI_DTS_FLAG + '" ] || W25_HDMI_DTS=off sh "' + W25_INIT_SCRIPT + '" </dev/null');
-    lines.push('[ ! -f ' + W25_MULTICH_FLAG + ' ] || { ' + W25_PT_START.replace(/\n/g, "; ") + '; }');
+    lines.push('if ' + W25_PT_WANTED + '; then ' + W25_PT_START.replace(/\n/g, "; ") + '; fi');
   }
   lines.push(w25HdReadinessSteps());
   lines.push('echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"');
@@ -234,7 +247,7 @@ function w25HdmiDtsSteps(on, tryUnverified) {
     lines.push('W25_HDMI_DTS=off sh "' + W25_INIT_SCRIPT + '" </dev/null');
     lines.push('[ -f "' + W25_HD_FLAG + '" ] || rm -f "' + W25_KMOD_DEST + '/try-unverified"');
   }
-  lines.push('if [ -f "' + W25_PT_FLAG + '" ] || [ -f "' + W25_MULTICH_FLAG + '" ]; then\n' + W25_PT_START + '\nfi');
+  lines.push('if ' + W25_PT_WANTED + '; then\n' + W25_PT_START + '\nfi');
   // The watcher follows the module within 5 s, and an input with a device up to 10 s later.
   if (on) lines.push('i=0; while [ "$i" -lt 15 ] && ! grep -q listed ' + W25_PT_RUN + '/hdmi-dts-core 2>/dev/null; do sleep 1; i=$((i + 1)); done');
   lines.push(w25HdmiDtsState());
@@ -251,15 +264,26 @@ function w25HdmiDtsState() {
     'echo "HDMI_DTS_LISTED=$(grep -c listed ' + W25_PT_RUN + '/hdmi-dts-core 2>/dev/null || true)"';
 }
 
-/* The watcher runs for this marker too. Off stops it only when passthrough does not need it. */
+/* The watcher runs for these two markers as well. Off stops it only when nothing else needs it. */
 function w25MultichSteps(on) {
   return ["set -u", w25InitInstall(),
     on ? ': > ' + W25_MULTICH_FLAG + '\n' + W25_PT_START
-      : 'rm -f ' + W25_MULTICH_FLAG + '\n[ -f ' + W25_PT_FLAG + ' ] || W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1',
+      : 'rm -f ' + W25_MULTICH_FLAG + '\n' + W25_PT_STOP_UNWANTED,
     'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
     "exit 0"
   ].join("\n");
+}
+
+function w25ThdAtmosSteps(on) {
+  return ["set -u"].concat(on ? [
+    w25ThdAtmosKnownSh() + ' || { echo "ERROR=This TV\'s Dolby decoder is a version the app doesn\'t know yet."; exit 0; }',
+    w25InitInstall(), ': > ' + W25_THD_ATMOS_FLAG, W25_PT_START
+  ] : ['rm -f ' + W25_THD_ATMOS_FLAG, w25InitInstall(), W25_PT_STOP_UNWANTED]).concat([
+    'echo "THD_ATMOS=$([ -f ' + W25_THD_ATMOS_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
+    "exit 0"
+  ]).join("\n");
 }
 
 /* Read by the parser when a stream starts, so no watcher or restart is involved. */
@@ -317,7 +341,7 @@ function w25TruehdNativeSteps(on) {
 function w25RxPlaysDtshdSteps(on) {
   return ["set -u", w25InitInstall(),
     on ? ': > ' + W25_RX_PLAYS_DTSHD_FLAG + '\nrm -f ' + W25_DECODE_DTS_FLAG
-      : 'rm -f ' + W25_RX_PLAYS_DTSHD_FLAG + '\nif [ -f ' + W25_PT_FLAG + ' ] || [ -f ' + W25_MULTICH_FLAG + ' ]; then\nW25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1\n' + W25_PT_START + '\nfi',
+      : 'rm -f ' + W25_RX_PLAYS_DTSHD_FLAG + '\nif ' + W25_PT_WANTED + '; then\nW25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1\n' + W25_PT_START + '\nfi',
     'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     "exit 0"
@@ -327,6 +351,11 @@ function w25RxPlaysDtshdSteps(on) {
 /** Mirrors gst_adecswitch_multich_receiver(): ARC/eARC, and not forced to stereo PCM. */
 function w25MultichOutput(out) {
   return /^external_arc (passThrough|auto)$/.test(out || "");
+}
+
+/** Mirrors gst_adecswitch_on_speakers(): the TV's own speakers and nothing else. */
+function w25ThdAtmosOutput(out) {
+  return /^tv_speaker( |$)/.test(out || "");
 }
 
 /** "external_arc auto" -> true: an output dtsdec passes the DTS core through to.
@@ -376,6 +405,11 @@ module.exports = {
   w25HdOutput: w25HdOutput,
   w25PassthroughSteps: w25PassthroughSteps,
   w25MultichSteps: w25MultichSteps,
+  W25_THD_ATMOS_FLAG: W25_THD_ATMOS_FLAG,
+  W25_THD_ATMOS_DECODERS: W25_THD_ATMOS_DECODERS,
+  w25ThdAtmosKnownSh: w25ThdAtmosKnownSh,
+  w25ThdAtmosSteps: w25ThdAtmosSteps,
+  w25ThdAtmosOutput: w25ThdAtmosOutput,
   w25DvL5FullSteps: w25DvL5FullSteps,
   w25DvHdr10Steps: w25DvHdr10Steps,
   w25TruehdNativeSteps: w25TruehdNativeSteps,

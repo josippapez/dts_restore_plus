@@ -76,7 +76,8 @@ Never edit a generated `payload/**` binary.
   `lgroute-control.c` too).
   `4.4-out/libgstdtsdec.so` is built from `gstdtsdec.c`, `lgroute-control.c` and most of these
   headers too, so rebuild it with `build-4.4.sh` when they change;
-  `gstadecswitch.c`, `gstadecswitch.h`; `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
+  `gstadecswitch.c`, `gstadecswitch.h`, `truehd-mat.h` (TrueHD on LG's own decoder, checked on a C5
+  with firmware 33.31.68); `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
   `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in

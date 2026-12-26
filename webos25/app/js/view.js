@@ -461,6 +461,23 @@
     }, s.active ? "" : TURN_ON_FIRST);
   }
 
+  /** More settings: TrueHD in Dolby Atmos on the TV speakers. Shown where adecswitch knows LG's
+   * Dolby decoder, and while it is on so it can be turned off again. */
+  function truehdAtmosView(s) {
+    var on = s.truehdAtmosRequested === true;
+    var known = s.truehdAtmosAvailable === true;
+    var staged = (s.payloadStaleFiles || []).indexOf("libgstadecswitch.so") < 0;
+    return lock({
+      show: kind(s) === "w25" && (known || on),
+      checked: on,
+      text: !on ? "Off"
+        : !known ? "On, but not used: the app doesn't know this TV's Dolby decoder yet"
+        : !staged ? "On. It starts after Apply"
+        : s.truehdAtmosToSpeakers ? "On" : "On, used only while the TV speakers play the sound",
+      cls: on ? (known && staged && s.truehdAtmosToSpeakers ? "ok" : "warn") : null
+    }, s.active ? "" : TURN_ON_FIRST);
+  }
+
   /** Full-rate DTS-HD, shown while DTS-HD is picked. A CX loads its kernel module only once this is on. */
   function hbrView(s, ch, k) {
     if (ch !== "dtshd") return { show: false };
@@ -943,6 +960,7 @@
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
     truehdNativeView: truehdNativeView,
+    truehdAtmosView: truehdAtmosView,
     isWebos26: isWebos26,
     DISPLAY: DISPLAY,
     SKIP: SKIP

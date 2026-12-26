@@ -81,6 +81,7 @@ function init() {
   wireSwitch("mkvFix", doMkvFix);
   $("btnMkvReport").addEventListener("click", function () { openReport(this); });
   wireSwitch("thdNative", doThdNative);
+  wireSwitch("thdAtmos", doThdAtmos);
   $("btnRouteLog").addEventListener("click", function () {
     var box = $("routeLog");
     box.hidden = false;

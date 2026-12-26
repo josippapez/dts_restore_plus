@@ -157,7 +157,7 @@ function tv(t) {
 
 /* What a release up to 2.113 left on a TV: its files, our registry copied over LG's, the
  * edidType saved, plain env files, and every setting there is. */
-var SETTINGS = ["gain.conf", "passthrough", "passthrough-hd", "multich", "appdts.enabled", "appdts.last", "appdts.log", "hdmi-dts", "dv-l5-full", "dv-hdr10", "dv-fel",
+var SETTINGS = ["gain.conf", "passthrough", "passthrough-hd", "multich", "appdts.enabled", "appdts.last", "appdts.log", "hdmi-dts", "dv-l5-full", "dv-hdr10", "dv-fel", "truehd-atmos",
   "try-untested-sink", "try-plain-dts", "rx-plays-dtshd", "rx-no-dts", "decode-dts", "earc-mat", "stock.fp", "hdmi/try-unverified"];
 function release2113(v) {
   var fp = "gst_mm=1.24\nlibgstlibav=" + MD5.libgstlibav + "\nlibgstisomp4=" + MD5.libgstisomp4 + "\nlibgstmpegtsdemux=" + MD5.libgstmpegtsdemux + "\nverified=1\nforced=0\n";

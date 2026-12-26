@@ -683,6 +683,31 @@ test("DTS from HDMI devices: an untested kernel or a crashed load takes a second
   assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
 });
 
+test("TrueHD in Dolby Atmos: shown where the TV's decoder is known, off by default, says when it isn't used", async function () {
+  var s = Object.assign(fx("w25-c5"), { truehdAtmosAvailable: true });
+  var page = await render(s);
+  assert.strictEqual(page.els.cardThdAtmos.hidden, false);
+  assert.strictEqual(page.els.thdAtmos.attrs["aria-checked"], "false");
+  assert.strictEqual(page.els.sThdAtmos.textContent, "Off");
+  await click(page, "thdAtmos");
+  assert.deepStrictEqual(serviceCalls(page), ['setTruehdAtmos {"enabled":true}']);
+  var state = async function (extra) {
+    var els = (await render(Object.assign({}, s, { truehdAtmosRequested: true, truehdAtmosToSpeakers: true }, extra))).els;
+    assert.strictEqual(els.cardThdAtmos.hidden, false);
+    assert.strictEqual(els.thdAtmos.disabled, false, "it can always be turned off");
+    return els.sThdAtmos.textContent;
+  };
+  assert.strictEqual(await state({}), "On");
+  assert.match(await state({ truehdAtmosToSpeakers: false }), /^On, used only while the TV speakers/);
+  assert.strictEqual(await state({ payloadStale: true, payloadStaleFiles: ["libgstadecswitch.so"] }), "On. It starts after Apply");
+  assert.match(await state({ truehdAtmosAvailable: false }), /^On, but not used/);
+  // Hidden on a decoder it doesn't know and on other TVs, greyed out while DTS is off.
+  assert.strictEqual((await render(fx("w25-c5"))).els.cardThdAtmos.hidden, true);
+  assert.strictEqual((await render(Object.assign(fx("c1-03.21.05"), { truehdAtmosAvailable: true }))).els.cardThdAtmos.hidden, true);
+  var off = (await render(Object.assign({}, s, { active: false }))).els;
+  assert.strictEqual(off.thdAtmos.disabled, true);
+});
+
 test("TrueHD on LG's own route: shown with DTS-HD and TrueHD on webOS 25, off by default, calls the service", async function () {
   var s = fx("w25-c5");
   s.passthroughRequested = true; s.passthroughHdRequested = true;

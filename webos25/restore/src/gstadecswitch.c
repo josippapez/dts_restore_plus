@@ -25,6 +25,8 @@
  * INNER DECODERS are created by explicit factory name only:
  *   Dolby (x-ac3 / x-eac3 / x-private1-ac3) -> `decproxy`  (stays on the DSP)
  *   TrueHD (x-true-hd) -> `avdec_truehd`,  MLP (x-mlp) -> `avdec_mlp`
+ *     (or, opted in and on the TV's speakers, `decproxy`: see "TrueHD on LG's
+ *     own decoder")
  *   DTS (x-dts / x-private1-dts / x-unknown,codec-id=A_DTS) -> `dtsdec`
  * Never by a rank search: this element outranks all of them (320), so a rank
  * search would select itself.
@@ -163,6 +165,104 @@ gst_adecswitch_truehd_passthrough (const GstStructure * caps)
       && lgroute_control_receiver () && lgroute_control_unmixed () >= 0;
 }
 
+/* ---------------------------------------------------------------------------
+ * TrueHD on LG's own decoder, for Dolby Atmos on the TV's speakers (opt-in).
+ *
+ * avdec_truehd decodes the 7.1 bed and drops the Atmos objects. LG's hardware
+ * decoder renders them, but LG only offers it for TrueHD over HDMI: none of
+ * its GStreamer elements takes the format. LG's Dolby element drives the same
+ * decoder for Dolby Digital Plus, so we use that element for TrueHD too:
+ *
+ *   1. The track is packed into MAT frames, the form HDMI carries (truehd-mat.h),
+ *      and handed to decproxy as audio/x-eac3.
+ *   2. LG's element picks its E-AC-3 decoder, then pushes placeholder caps with
+ *      a DUMMY field, then starts the decoder (gst_lg_adec_downstream_event).
+ *      A probe on its src pad changes the decoder's codec to MAT in between.
+ *
+ * Everything after that is LG's: timing, seeks, the 10 channels (5.1.4) with
+ * their metadata, and the atmos field that makes the TV show Dolby Atmos.
+ *
+ * Measured on a C5 (33.31.68) with Dolby's Helicopter demo: the same sound in
+ * the height channels as LG's decode of its Dolby Digital Plus Atmos track.
+ * TrueHD 5.1 comes out bit for bit as FFmpeg decodes it.
+ *
+ * Step 2 writes into LG's decoder object, so it only happens with a library
+ * listed here, and only after the value there was seen to be the codec.
+ * ------------------------------------------------------------------------- */
+#ifndef TRUEHD_LG_MARKER
+#define TRUEHD_LG_MARKER "/run/dts25/home/dts25/truehd-atmos"
+#endif
+#ifndef LG_AUDIODEC
+#define LG_AUDIODEC "/usr/lib/gstreamer-1.0/libgstlgaudiodec.so"
+#endif
+#define LG_CODEC_AC3 2
+#define LG_CODEC_EAC3 3
+#define LG_CODEC_MAT 21
+#define TRUEHD_MAT_TIME (20 * GST_MSECOND)
+#define LG_BUFFER_METADATA 0x100000     /* its flags on what isn't sound: the Atmos metadata, */
+#define LG_BUFFER_BITSTREAM 0x200000    /* and a bitstream for a receiver */
+
+typedef struct
+{
+  guint8 build_id[20];          /* of LG_AUDIODEC */
+  guint object, codec;          /* the decoder object in LG's element, the codec in that */
+} LgDecoder;
+
+static const LgDecoder lg_decoders[] = {
+  /* webOS 25, 33.31.68 (C5) */
+  { { 0x64, 0x3a, 0x53, 0x6f, 0xb3, 0xa2, 0x48, 0x92, 0xc4, 0xe0,
+      0xca, 0xd5, 0x47, 0x49, 0x28, 0x31, 0xc3, 0xae, 0x24, 0x3e }, 0x204, 0x18 },
+};
+
+/* The entry for this TV's library, or NULL. */
+static const LgDecoder *
+gst_adecswitch_lg_decoder (void)
+{
+  static const guint8 note[16] = { 4, 0, 0, 0, 20, 0, 0, 0, 3, 0, 0, 0, 'G', 'N', 'U', 0 };
+  static gsize once;
+  static const LgDecoder *found;
+
+  if (g_once_init_enter (&once)) {
+    guint8 head[1024];
+    FILE *file = fopen (LG_AUDIODEC, "r");
+    gsize size = file != NULL ? fread (head, 1, sizeof head, file) : 0;
+
+    if (file != NULL)
+      fclose (file);
+    for (gsize i = 0; found == NULL && i + sizeof note + 20 <= size; i += 4)
+      if (!memcmp (head + i, note, sizeof note))
+        for (guint k = 0; k < G_N_ELEMENTS (lg_decoders); k++)
+          if (!memcmp (head + i + sizeof note, lg_decoders[k].build_id, 20))
+            found = &lg_decoders[k];
+    g_once_init_leave (&once, 1);
+  }
+  return found;
+}
+
+/* TRUE when the sound-output watcher says the TV's own speakers play. */
+static gboolean
+gst_adecswitch_on_speakers (void)
+{
+  FILE *file = fopen (LGROUTE_OUTPUT, "r");
+  gchar output[64] = "";
+  glong pid = 0;
+  gint fields = file != NULL ? fscanf (file, "%ld %63s", &pid, output) : 0;
+
+  if (file != NULL)
+    fclose (file);
+  return fields == 2 && !strcmp (output, "tv_speaker");
+}
+
+static gboolean
+gst_adecswitch_truehd_lg (const GstStructure * caps)
+{
+  gint rate = 48000;
+
+  gst_structure_get_int (caps, "rate", &rate);
+  return rate == 48000 && g_file_test (TRUEHD_LG_MARKER, G_FILE_TEST_EXISTS)
+      && gst_adecswitch_on_speakers () && gst_adecswitch_lg_decoder () != NULL;
+}
+
 static const gchar *
 gst_adecswitch_factory_for_caps (GstCaps * caps)
 {
@@ -179,7 +279,8 @@ gst_adecswitch_factory_for_caps (GstCaps * caps)
       || !g_strcmp0 (name, "audio/x-private1-ac3"))
     return DECPROXY_FACTORY;
   if (!g_strcmp0 (name, "audio/x-true-hd"))
-    return gst_adecswitch_truehd_passthrough (s) ? "truehdmat" : "avdec_truehd";
+    return gst_adecswitch_truehd_passthrough (s) ? "truehdmat"
+        : gst_adecswitch_truehd_lg (s) ? DECPROXY_FACTORY : "avdec_truehd";
   if (!g_strcmp0 (name, "audio/x-mlp"))
     return "avdec_mlp";
   if (!g_strcmp0 (name, "audio/x-dts")
@@ -957,6 +1058,317 @@ gst_adecswitch_post_configured (GstAdecSwitch * self)
           gst_structure_new_empty ("configured-decoder")));
 }
 
+/* Makes the decoder in LG's Dolby @element, about to start, a MAT decoder. */
+static gboolean
+gst_adecswitch_lg_set_mat (GstElement * element)
+{
+  const LgDecoder *lg = gst_adecswitch_lg_decoder ();
+  int (*get_codec_type) (gpointer decoder, guint * codec) = NULL;
+  void *library = dlopen (LG_AUDIODEC, RTLD_NOW | RTLD_NOLOAD);
+  guint8 *decoder;
+  guint codec = 0;
+  gboolean ok = FALSE;
+
+  if (library == NULL)
+    return FALSE;
+  *(void **) &get_codec_type = dlsym (library, "lgadec_get_codec_type");
+  if (lg != NULL && get_codec_type != NULL) {
+    decoder = *(guint8 **) ((guint8 *) element + lg->object);
+    if (decoder != NULL && get_codec_type (decoder, &codec) == 0
+        && (codec == LG_CODEC_AC3 || codec == LG_CODEC_EAC3)
+        && *(guint *) (decoder + lg->codec) == codec) {
+      *(guint *) (decoder + lg->codec) = LG_CODEC_MAT;
+      ok = get_codec_type (decoder, &codec) == 0 && codec == LG_CODEC_MAT;
+    }
+  }
+  dlclose (library);
+  return ok;
+}
+
+typedef struct
+{
+  guint64 sample;
+  GstClockTime pts;
+} LgMark;
+
+#define LG_TIME(samples) gst_util_uint64_scale (samples, GST_SECOND, 48000)
+
+/* The decoder starts over: at a new track, and after a flush. */
+static void
+gst_adecswitch_lg_clock_reset (GstAdecSwitch * self)
+{
+  g_mutex_lock (&self->lock);
+  g_array_set_size (self->lg_marks, 0);
+  self->lg_in = self->lg_sent = self->lg_out = 0;
+  g_mutex_unlock (&self->lock);
+}
+
+/* One more access unit goes in. A new mark when @pts isn't where counting puts
+ * it: at the start, and where the stream jumps. MKV time stamps are only right
+ * to the millisecond, so a small difference isn't one. */
+static void
+gst_adecswitch_lg_clock_in (GstAdecSwitch * self, GstClockTime pts)
+{
+  g_mutex_lock (&self->lock);
+  if (GST_CLOCK_TIME_IS_VALID (pts)) {
+    LgMark mark = { self->lg_in, pts };
+    LgMark *last = self->lg_marks->len == 0 ? NULL
+        : &g_array_index (self->lg_marks, LgMark, self->lg_marks->len - 1);
+
+    if (last == NULL || ABS (GST_CLOCK_DIFF (last->pts + LG_TIME (mark.sample - last->sample),
+                pts)) > 5 * GST_MSECOND)
+      g_array_append_val (self->lg_marks, mark);
+  }
+  self->lg_in += 40;
+  g_mutex_unlock (&self->lock);
+}
+
+/* The time of the next decoded sample, before @samples more of them. */
+static GstClockTime
+gst_adecswitch_lg_clock_out (GstAdecSwitch * self, guint64 samples)
+{
+  GstClockTime pts = GST_CLOCK_TIME_NONE;
+  LgMark *marks;
+
+  g_mutex_lock (&self->lock);
+  marks = (LgMark *) self->lg_marks->data;
+  while (self->lg_marks->len > 1 && marks[1].sample <= self->lg_out)
+    g_array_remove_index (self->lg_marks, 0);
+  if (self->lg_marks->len != 0)
+    pts = marks[0].pts + LG_TIME (self->lg_out - marks[0].sample);
+  self->lg_out += samples;
+  g_mutex_unlock (&self->lock);
+  return pts;
+}
+
+/* LG describes the decoded sound here, on its element's src pad. */
+static GstPadProbeReturn
+gst_adecswitch_lg_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
+{
+  GstAdecSwitch *self = GST_ADECSWITCH (user_data);
+  GstEvent *event;
+  const GstStructure *s;
+  GstCaps *caps;
+
+  if (!g_atomic_int_get (&self->lg_truehd))
+    return GST_PAD_PROBE_OK;
+  if (GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_BUFFER) {
+    GstBuffer *buffer = gst_buffer_make_writable (GST_PAD_PROBE_INFO_BUFFER (info));
+    guint flags = GST_BUFFER_FLAGS (buffer);
+    /* Metadata has the time of the sound after it. */
+    guint64 samples = flags & (LG_BUFFER_METADATA | LG_BUFFER_BITSTREAM) || !self->lg_frame ? 0
+        : gst_buffer_get_size (buffer) / self->lg_frame;
+
+    GST_BUFFER_PTS (buffer) = gst_adecswitch_lg_clock_out (self, samples);
+    GST_PAD_PROBE_INFO_DATA (info) = buffer;
+    return GST_PAD_PROBE_OK;
+  }
+  event = GST_PAD_PROBE_INFO_EVENT (info);
+  if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP)
+    gst_adecswitch_lg_clock_reset (self);
+  if (GST_EVENT_TYPE (event) != GST_EVENT_CAPS)
+    return GST_PAD_PROBE_OK;
+  gst_event_parse_caps (event, &caps);
+  s = gst_caps_get_structure (caps, 0);
+  if (gst_structure_has_field (s, "DUMMY")) {
+    GstElement *element = gst_pad_get_parent_element (pad);
+    gboolean ok = element != NULL && gst_adecswitch_lg_set_mat (element);
+
+    gst_adecswitch_lg_clock_reset (self);
+    gst_adecswitch_note (ok ? "truehd: LG's own decoder takes it"
+        : "truehd: LG's own decoder could not be set up, decoding instead");
+    if (!ok)
+      g_atomic_int_set (&self->lg_failed, TRUE);
+    gst_clear_object (&element);
+  } else if (gst_structure_has_field (s, "es") || gst_structure_has_field (s, "codec")) {
+    gint channels = 0;
+
+    gst_structure_get_int (s, "channels", &channels);
+    self->lg_frame = channels * (g_strcmp0 (gst_structure_get_string (s, "format"), "S32LE") ? 2 : 4);
+    /* The bitstream these fields announce for a receiver never comes: LG's
+     * decoder only makes one from Dolby Digital Plus. */
+    caps = gst_caps_copy (caps);
+    gst_structure_remove_fields (gst_caps_get_structure (caps, 0),
+        "es", "codec-str", "data-rate", "data-channels", "data-bps", NULL);
+    gst_caps_set_simple (caps, "codec", G_TYPE_UINT, LG_CODEC_EAC3, NULL);
+    GST_PAD_PROBE_INFO_DATA (info) = gst_event_new_caps (caps);
+    gst_event_set_seqnum (GST_PAD_PROBE_INFO_EVENT (info), gst_event_get_seqnum (event));
+    gst_event_unref (event);
+    gst_caps_unref (caps);
+  }
+  return GST_PAD_PROBE_OK;
+}
+
+static void
+gst_adecswitch_lg_element_added (GstBin * decproxy, GstElement * element, gpointer user_data)
+{
+  GstPad *pad;
+  (void) decproxy;
+
+  if (g_strcmp0 (G_OBJECT_TYPE_NAME (element), "GstLgAudioDecAc3")
+      || (pad = gst_element_get_static_pad (element, "src")) == NULL)
+    return;
+  gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH
+      | GST_PAD_PROBE_TYPE_BUFFER, gst_adecswitch_lg_probe, user_data, NULL);
+  gst_object_unref (pad);
+}
+
+/* What LG's decoder is told about the track: E-AC-3, with a stream-format that
+ * no Dolby track has and that changes with every track, because LG's element
+ * restarts its decoder only when that, the rate or the channels change. It
+ * refuses more than 6 channels (lgadec_select_codec). */
+static GstCaps *
+gst_adecswitch_lg_caps (GstAdecSwitch * self)
+{
+  gchar *format = g_strdup_printf ("mat%d", self->lg_unit);
+  GstCaps *caps = gst_caps_new_simple ("audio/x-eac3", "framed", G_TYPE_BOOLEAN, TRUE,
+      "rate", G_TYPE_INT, 48000, "channels", G_TYPE_INT, 6,
+      "stream-format", G_TYPE_STRING, format, NULL);
+
+  g_free (format);
+  return caps;
+}
+
+static GstEvent *
+gst_adecswitch_lg_caps_event (GstAdecSwitch * self, GstEvent * event)
+{
+  GstCaps *caps = gst_adecswitch_lg_caps (self);
+  GstEvent *ours = gst_event_new_caps (caps);
+
+  gst_event_set_seqnum (ours, gst_event_get_seqnum (event));
+  gst_caps_unref (caps);
+  return ours;
+}
+
+/* The inner decoder asks what we send it. By default the question goes on to the
+ * demuxer, which says TrueHD, and decproxy then can't link LG's Dolby decoder
+ * when the player grants it after the track's caps: the film never starts. */
+static gboolean
+gst_adecswitch_inner_query (GstPad * pad, GstObject * parent, GstQuery * query)
+{
+  GstPad *ghost = GST_PAD (gst_proxy_pad_get_internal (GST_PROXY_PAD (pad)));
+  GstElement *self = ghost != NULL ? gst_pad_get_parent_element (ghost) : NULL;
+  gboolean ours = self != NULL && GST_QUERY_TYPE (query) == GST_QUERY_CAPS
+      && g_atomic_int_get (&GST_ADECSWITCH (self)->lg_truehd);
+
+  if (ours) {
+    GstCaps *filter, *caps = gst_adecswitch_lg_caps (GST_ADECSWITCH (self)), *res;
+
+    gst_query_parse_caps (query, &filter);
+    res = filter != NULL ? gst_caps_intersect (filter, caps) : gst_caps_ref (caps);
+    gst_query_set_caps_result (query, res);
+    gst_caps_unref (res);
+    gst_caps_unref (caps);
+  }
+  gst_clear_object (&self);
+  gst_clear_object (&ghost);
+  return ours || gst_pad_query_default (pad, parent, query);
+}
+
+static void
+gst_adecswitch_lg_reset (GstAdecSwitch * self)
+{
+  if (self->mat == NULL)
+    return;
+  truehd_mat_reset (self->mat);
+  g_byte_array_set_size (self->mat_rest, 0);
+  g_mutex_lock (&self->lock);
+  self->lg_in = self->lg_sent;  /* what an unfinished frame held is lost */
+  g_mutex_unlock (&self->lock);
+  self->mat_next = GST_CLOCK_TIME_NONE;
+  self->mat_discont = TRUE;
+}
+
+/* One MAT frame to LG's decoder. */
+static int
+gst_adecswitch_lg_push (void *user, const uint8_t * frame, uint64_t pts)
+{
+  GstAdecSwitch *self = user;
+  GstBuffer *buffer = gst_buffer_new_allocate (NULL, TRUEHD_MAT_SIZE, NULL);
+
+  gst_buffer_fill (buffer, 0, frame, TRUEHD_MAT_SIZE);
+  GST_BUFFER_PTS (buffer) = GST_CLOCK_TIME_IS_VALID (pts) ? pts : self->mat_next;
+  GST_BUFFER_DURATION (buffer) = TRUEHD_MAT_TIME;
+  if (GST_BUFFER_PTS_IS_VALID (buffer))
+    self->mat_next = GST_BUFFER_PTS (buffer) + TRUEHD_MAT_TIME;
+  if (self->mat_discont)
+    GST_BUFFER_FLAG_SET (buffer, GST_BUFFER_FLAG_DISCONT);
+  self->mat_discont = FALSE;
+  g_mutex_lock (&self->lock);
+  self->lg_sent = self->lg_in;
+  g_mutex_unlock (&self->lock);
+  return gst_pad_push (self->mat_pad, buffer);
+}
+
+/* Packs a TrueHD buffer. FALSE when the stream isn't one LG's decoder takes. */
+static gboolean
+gst_adecswitch_lg_feed (GstAdecSwitch * self, GstBuffer * buffer, GstFlowReturn * flow)
+{
+  GstClockTime pts = GST_BUFFER_PTS (buffer), unit_pts;
+  const guint8 *data;
+  gsize size, at = 0, joined;
+  GstMapInfo map;
+  gboolean ok = TRUE;
+
+  if (GST_BUFFER_IS_DISCONT (buffer) && self->mat->synced)
+    gst_adecswitch_lg_reset (self);
+  if (!gst_buffer_map (buffer, &map, GST_MAP_READ)) {
+    *flow = GST_FLOW_ERROR;
+    return TRUE;
+  }
+  data = map.data;
+  size = map.size;
+  unit_pts = pts;
+  joined = self->mat_rest->len;
+  if (joined != 0) {
+    unit_pts = self->mat_rest_pts;
+    g_byte_array_append (self->mat_rest, map.data, map.size);
+    data = self->mat_rest->data;
+    size = self->mat_rest->len;
+  }
+  self->mat_pad = GST_PAD (gst_proxy_pad_get_internal (GST_PROXY_PAD (self->sinkpad)));
+  *flow = GST_FLOW_OK;
+  while (ok && *flow == GST_FLOW_OK && size - at >= 10) {
+    guint32 n;
+    gint samples;
+
+    if (!self->mat->synced && truehd_mat_major_sync (data + at, size - at) == 0) {
+      at++;                     /* before the first major sync, or lost */
+      continue;
+    }
+    n = truehd_mat_unit_size (data + at, size - at);
+    if (n == 0) {
+      if (((data[at] & 0x0f) << 8 | data[at + 1]) >= 5)
+        break;                  /* the end comes with the next buffer */
+      self->mat->synced = FALSE;
+      at++;
+      continue;
+    }
+    samples = truehd_mat_major_sync (data + at, n);
+    if (samples != 0 && samples != 40) {
+      ok = FALSE;               /* 96 kHz, 192 kHz or the 44.1 kHz family */
+      break;
+    }
+    *flow = truehd_mat_add (self->mat, data + at, n, unit_pts, gst_adecswitch_lg_push, self);
+    gst_adecswitch_lg_clock_in (self, unit_pts);
+    at += n;
+    if (joined != 0 && at >= joined) {
+      unit_pts = pts;
+      joined = 0;
+    } else if (GST_CLOCK_TIME_IS_VALID (unit_pts))
+      unit_pts += GST_SECOND / 1200;
+  }
+  gst_clear_object (&self->mat_pad);
+  if (self->mat_rest->len != 0) {
+    g_byte_array_remove_range (self->mat_rest, 0, at);
+  } else if (at < size) {
+    g_byte_array_append (self->mat_rest, data + at, size - at);
+  }
+  self->mat_rest_pts = unit_pts;
+  gst_buffer_unmap (buffer, &map);
+  return ok;
+}
+
 static GstPadProbeReturn
 gst_adecswitch_plug (GstAdecSwitch * self, const gchar *factory_name, GstCaps *caps)
 {
@@ -1005,6 +1417,9 @@ gst_adecswitch_plug (GstAdecSwitch * self, const gchar *factory_name, GstCaps *c
      * is on the TV today, since it is now our child rather than its. */
     g_object_set (decoder, "propagate-sticky-event", FALSE, NULL);
   }
+  if (is_hw && GST_IS_BIN (decoder))
+    g_signal_connect_object (decoder, "element-added",
+        G_CALLBACK (gst_adecswitch_lg_element_added), self, 0);
 
   /* uMS re-grants decoder resources on this message, which is how it reacts to
    * decodebin3's own decoder removals (gstdecodebin3.c:5249-5255). */
@@ -1094,6 +1509,25 @@ have_decoder:
   return GST_PAD_PROBE_OK;
 }
 
+/* Back to avdec_truehd, before the next buffer goes in. The new decoder must
+ * see the track's own caps, not the ones LG's decoder was given. */
+static GstPadProbeReturn
+gst_adecswitch_lg_give_up (GstAdecSwitch * self)
+{
+  GstPadProbeReturn ret;
+  GstPad *inner;
+
+  g_atomic_int_set (&self->lg_truehd, FALSE);
+  g_atomic_int_set (&self->lg_failed, FALSE);
+  ret = gst_adecswitch_plug (self, "avdec_truehd", self->caps);
+  if (ret != GST_PAD_PROBE_OK)
+    return ret;
+  inner = GST_PAD (gst_proxy_pad_get_internal (GST_PROXY_PAD (self->sinkpad)));
+  gst_pad_push_event (inner, gst_event_new_caps (self->caps));
+  gst_object_unref (inner);
+  return GST_PAD_PROBE_OK;
+}
+
 static GstPadProbeReturn
 gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer data)
 {
@@ -1106,27 +1540,62 @@ gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer da
       self->truehd_fallback = FALSE;
       return gst_adecswitch_plug (self, "avdec_truehd", self->caps);
     }
+    if (g_atomic_int_get (&self->lg_truehd)) {
+      GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER (info);
+      GstFlowReturn flow = GST_FLOW_OK;
+
+      if (g_atomic_int_get (&self->lg_failed)
+          || !gst_adecswitch_lg_feed (self, buffer, &flow))
+        return gst_adecswitch_lg_give_up (self);
+      GST_PAD_PROBE_INFO_FLOW_RETURN (info) = flow;
+      gst_buffer_unref (buffer);
+      return GST_PAD_PROBE_HANDLED;
+    }
     return GST_PAD_PROBE_OK;
   }
   GstEvent *event = GST_PAD_PROBE_INFO_EVENT (info);
-  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START)
+  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START) {
     g_atomic_int_inc (&self->label_serial);
+    self->lg_unit++;
+  }
+  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START
+      || GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP)
+    gst_adecswitch_lg_reset (self);
   if (GST_EVENT_TYPE (event) != GST_EVENT_CAPS)
     return GST_PAD_PROBE_OK;
   gst_event_parse_caps (event, &caps);
   factory = gst_adecswitch_factory_for_caps (caps);
   gint serial = g_atomic_int_add (&self->label_serial, 1) + 1;
 
-  if (!g_strcmp0 (factory, DECPROXY_FACTORY))
+  gboolean lg_truehd = !g_strcmp0 (factory, DECPROXY_FACTORY)
+      && gst_structure_has_name (gst_caps_get_structure (caps, 0), "audio/x-true-hd");
+
+  if (!g_strcmp0 (factory, DECPROXY_FACTORY) && !lg_truehd)
     gst_adecswitch_check_label (self, serial,
         (AudioLabel) { AUDIO_CODEC_AC3, ATMOS_PRESENT },
         (AudioLabel) { AUDIO_CODEC_EAC3, ATMOS_PRESENT });
   if (self->caps && gst_caps_is_equal (self->caps, caps)
-      && !g_strcmp0 (factory, "truehdmat")
-      && !g_strcmp0 (self->decoder_factory, "avdec_truehd"))
+      && (!g_strcmp0 (factory, "truehdmat") || lg_truehd)
+      && !g_strcmp0 (self->decoder_factory, "avdec_truehd")) {
     factory = "avdec_truehd";
+    lg_truehd = FALSE;
+  }
   self->truehd_fallback = FALSE;
   gst_caps_replace (&self->caps, caps);
+  if (lg_truehd) {
+    if (self->mat == NULL) {
+      self->mat = g_new (TruehdMat, 1);
+      self->mat_rest = g_byte_array_new ();
+      self->lg_marks = g_array_new (FALSE, FALSE, sizeof (LgMark));
+    }
+    if (!g_atomic_int_get (&self->lg_truehd))
+      gst_adecswitch_lg_reset (self);
+    GST_PAD_PROBE_INFO_DATA (info) = gst_adecswitch_lg_caps_event (self, event);
+    gst_event_unref (event);
+    caps = self->caps;
+  }
+  g_atomic_int_set (&self->lg_failed, FALSE);
+  g_atomic_int_set (&self->lg_truehd, lg_truehd);
   if (!factory || (self->decoder && !g_strcmp0 (self->decoder_factory, factory)))
     return GST_PAD_PROBE_OK;
   return gst_adecswitch_plug (self, factory, caps);
@@ -1235,6 +1704,11 @@ gst_adecswitch_finalize (GObject * object)
 {
   GstAdecSwitch *self = GST_ADECSWITCH (object);
 
+  g_free (self->mat);
+  if (self->mat_rest != NULL)
+    g_byte_array_unref (self->mat_rest);
+  if (self->lg_marks != NULL)
+    g_array_unref (self->lg_marks);
   g_mutex_clear (&self->lock);
   g_cond_clear (&self->cond);
 
@@ -1332,6 +1806,7 @@ gst_adecswitch_class_init (GstAdecSwitchClass * klass)
 static void
 gst_adecswitch_init (GstAdecSwitch * self)
 {
+  GstPad *inner;
   GstPadTemplate *tmpl;
 
   g_mutex_init (&self->lock);
@@ -1347,9 +1822,12 @@ gst_adecswitch_init (GstAdecSwitch * self)
   self->sinkpad = gst_ghost_pad_new_no_target_from_template ("sink", tmpl);
   gst_object_unref (tmpl);
   gst_pad_set_query_function (self->sinkpad, gst_adecswitch_sink_query);
+  inner = GST_PAD (gst_proxy_pad_get_internal (GST_PROXY_PAD (self->sinkpad)));
+  gst_pad_set_query_function (inner, gst_adecswitch_inner_query);
+  gst_object_unref (inner);
   gst_pad_add_probe (self->sinkpad,
-      GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_BUFFER,
-      gst_adecswitch_sink_event_probe, self, NULL);
+      GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH
+      | GST_PAD_PROBE_TYPE_BUFFER, gst_adecswitch_sink_event_probe, self, NULL);
   gst_element_add_pad (GST_ELEMENT_CAST (self), self->sinkpad);
 
   tmpl = gst_static_pad_template_get (&src_template);

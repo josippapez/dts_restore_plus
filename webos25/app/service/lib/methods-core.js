@@ -49,6 +49,7 @@ var w25HdOutput = require("./w25-optin").w25HdOutput;
 var w25HdReason = require("./w25-optin").w25HdReason;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
 var w25MultichOutput = require("./w25-optin").w25MultichOutput;
+var w25ThdAtmosOutput = require("./w25-optin").w25ThdAtmosOutput;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
 var w25Disable = require("./w25-shell").w25Disable;
 var w25Enable = require("./w25-shell").w25Enable;
@@ -169,6 +170,9 @@ service.register("status", function (message) {
         base.dvFelReady = kv.DV_FEL_LIVE === "1";
         base.dvFelAvailable = base.dtsActive && base.p7DolbyVision && kv.FEL_PAYLOAD === "1" && kv.FEL_DECODER === "1";
         base.truehdNativeRequested = kv.TRUEHD_NATIVE === "1";
+        base.truehdAtmosRequested = kv.THD_ATMOS === "1";
+        base.truehdAtmosAvailable = kv.THD_ATMOS_KNOWN === "1";
+        base.truehdAtmosToSpeakers = base.truehdAtmosRequested && w25ThdAtmosOutput(kv.PT_OUT);
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
         base.soundStuck = kv.HD_REASON === "sound-stuck";

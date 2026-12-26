@@ -101,7 +101,9 @@ function w25Enable(force) {
     'log "force: $FORCE"',
     'OLD_HOME=$W25_HOME; export W25_HOME="' + NEW_HOME + '"',
     'MOVING=0; [ "$OLD_HOME" = "$W25_HOME" ] || [ ! -d "$OLD_HOME/dts25" ] || MOVING=1'
-  ].concat(W25_COMPAT_SH, [
+    // Without its comments, a quarter of the message the hub limits. The rows of the
+    // verified sets skip theirs anyway.
+  ].concat(W25_COMPAT_SH.filter(function (l) { return !/^\s*#/.test(l); }), [
     'if w25_reg_is_ours; then WAS_OURS=1; else WAS_OURS=0; fi',
     'w25_refuse_stand_down() {',
     '  w25_stand_down',

@@ -379,6 +379,34 @@ else
 fi
 
 echo
+echo "=== 13a. TrueHD on LG's own decoder, for Atmos on the TV's speakers (Linux, GStreamer, FFmpeg) ==="
+if [ "$(uname -s)" = Linux ] && command -v ffmpeg >/dev/null && pkg-config --exists gstreamer-1.0 2>/dev/null; then
+  for RATE in 48000 96000; do
+    ffmpeg -v error -y -f lavfi -i "aevalsrc=0.2*sin(440*2*PI*t)|0.2*sin(550*2*PI*t)|0.1*random(0)|0.2*sin(60*2*PI*t)|0.1*random(1)|0.2*sin(660*2*PI*t):c=5.1:s=$RATE:d=1" \
+        -c:a truehd -strict -2 -f truehd "$WORK/$RATE.thd" </dev/null
+  done
+  # FFmpeg packs MAT frames by the stream's timing since 4.4.
+  set -- "$WORK/48000.thd" "$WORK/96000.thd"
+  if [ "$(ffmpeg -version | sed -n '1s/^ffmpeg version n\{0,1\}\([0-9]*\).*/\1/p')" -ge 5 ]; then
+    ffmpeg -v error -y -f truehd -i "$WORK/48000.thd" -c copy -f spdif "$WORK/48000.spdif" </dev/null
+    set -- "$@" "$WORK/48000.spdif"
+  fi
+  for LG_CF in "-O2" "-O1 -g -fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined"; do
+    # shellcheck disable=SC2086
+    $CC -std=gnu11 $LG_CF -Wall -Wextra -Werror -Wno-unused-parameter \
+        -DVERSION='"test"' -DPACKAGE='"test"' -DGST_PACKAGE_NAME='"test"' -DGST_PACKAGE_ORIGIN='"test"' \
+        -DLGROUTE_RUN="\"$WORK/truehd-lg\"" -DTRUEHD_LG_MARKER="\"$WORK/truehd-lg/truehd-atmos\"" \
+        -DLG_AUDIODEC="\"$WORK/truehd-lg/libgstlgaudiodec.so\"" \
+        -o "$WORK/test-adecswitch-truehd-lg" "$HERE/test-adecswitch-truehd-lg.c" \
+        "$HERE/../lgroute-control.c" $(pkg-config --cflags --libs gstreamer-1.0)
+    G_DEBUG=fatal-warnings ASAN_OPTIONS=detect_leaks=0 "$WORK/test-adecswitch-truehd-lg" "$@"
+    G_DEBUG=fatal-warnings ASAN_OPTIONS=detect_leaks=0 "$WORK/test-adecswitch-truehd-lg" unknown
+  done
+else
+  echo "skip  Linux, GStreamer and ffmpeg required"
+fi
+
+echo
 echo "=== 13b. TrueHD MAT carrier caps: the Atmos field per route, the native ES opt-in, track switch, first sync (Linux, GStreamer, FFmpeg) ==="
 if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-audio-1.0 gstreamer-base-1.0 libavformat libavcodec libavutil 2>/dev/null; then
   # gstdtsdec.c is included by the test; lgroute.c is linked with its arm step renamed.

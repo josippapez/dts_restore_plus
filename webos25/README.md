@@ -289,13 +289,38 @@ sync points are kept.
 - **TrueHD Atmos:** the **full base bed decodes** — measured on a C5, a real
   `Dolby TrueHD + Dolby Atmos` 7.1 MKV yields `audio/x-raw, S32LE, 48000, channels=8`
   (`channel-mask=0x0c3f`) with no substream or downmix warnings. Only the **object layer** is
-  dropped, which no open decoder renders.
+  dropped, which no open decoder renders. LG's own decoder can, see
+  [below](#truehd-in-dolby-atmos-on-the-tv-speakers-opt-in).
 - **No object audio in software decode.** The decoded DTS or TrueHD bed does not
   produce the Dolby Atmos or DTS:X badge. TrueHD passthrough can instead signal
   Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. On
   other TVs, More settings > TrueHD on LG's own route (experimental, issue #101) puts TrueHD on
   that route; DTS keeps its own. See
   [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
+
+### TrueHD in Dolby Atmos on the TV speakers (opt-in)
+
+More settings > **TrueHD in Dolby Atmos** (experimental, off by default) lets LG's own Dolby decoder
+play TrueHD instead of ours. It decodes the Atmos objects, which our decoder can't.
+
+- **When it is used:** TrueHD at 48 kHz, while the TV speakers are the sound output, from the next
+  video. Everything else, 96 and 192 kHz TrueHD included, is decoded as before.
+- **Which TVs:** only firmware whose decoder library `adecswitch` knows. That is 33.31.68 on a C5
+  so far. The switch is hidden on others.
+- **Tested:** on one C5, muted. LG's sound chip reports TrueHD with Atmos, 16 input channels, and
+  playing, pausing, 260 jumps and track changes work. Nobody has listened to it yet.
+- **Volume screen:** its TrueHD settings change our decoder only, so they do nothing here. LG's
+  own sound settings apply, as with Dolby Digital Plus.
+
+How it works: `adecswitch` packs TrueHD into Dolby MAT frames (`truehd-mat.h`, checked against
+FFmpeg's packing) and plugs `decproxy` as it does for Dolby Digital Plus. The media server then
+grants LG's `GstLgAudioDecAc3`. Just before that starts, `adecswitch` changes the codec in LG's
+decoder object from E-AC-3 to MAT, which LG's library and sound chip support but no LG app uses. The
+place of that field differs per build, so `lg_decoders[]` lists it by the library's build id, and
+the change is made only if LG's own `lgadec_get_codec_type` agrees before and after. If it doesn't,
+TrueHD is decoded as before. LG's decoder returns no time stamps for MAT, so `adecswitch` counts the
+samples. The marker is `/run/dts25/home/dts25/truehd-atmos`. The sound-output watcher runs for it
+too, because `adecswitch` reads the output from it.
 
 ### Dolby Vision profile 7 (MKV, MP4 and M2TS)
 
