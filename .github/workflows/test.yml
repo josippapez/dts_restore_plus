@@ -49,6 +49,59 @@ jobs:
       - run: node --check webos25/app/service/report-server.js
       - run: node .github/scripts/check-service.js
 
+  frontend-compat:
+    name: Frontend compatibility / webOS ${{ matrix.webos }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        # Match the browser major, not LG-specific patches or device APIs.
+        # https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine
+        include:
+          - { webos: '5', build: '555668' } # Chromium 68
+          - { webos: '6', build: '706915' } # Chromium 79
+          - { webos: '22', build: '810006' } # Chromium 87
+          - { webos: '23', build: '909017' } # Chromium 94
+          - { webos: '24', build: '1056772' } # Chromium 108
+          - { webos: '25', build: '120.0.6099.109' }
+          - { webos: '26', build: '132.0.6834.159' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - run: npm ci --prefix .github/scripts --ignore-scripts
+      - name: Fetch and verify browser
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          if [[ "$BUILD" == *.* ]]; then
+            archive="chrome-for-testing-public/$BUILD/linux64/chrome-headless-shell-linux64.zip"
+            binary=chrome-headless-shell-linux64/chrome-headless-shell
+          else
+            archive="chromium-browser-snapshots/Linux_x64/$BUILD/chrome-linux.zip"
+            binary=chrome-linux/chrome
+          fi
+          # Only the selected archive may be present when using --ignore-missing.
+          cd "$(mktemp -d "$RUNNER_TEMP/chromium.XXXXXX")"
+          curl -fsSL --retry 3 "https://storage.googleapis.com/$archive" -o "$BUILD.zip"
+          sha256sum --check --strict --ignore-missing "$GITHUB_WORKSPACE/.github/scripts/chromium.sha256"
+          unzip -q "$BUILD.zip"
+          echo "CHROME=$PWD/$binary" >> "$GITHUB_ENV"
+      # Run the browser and its local test server together without external network access.
+      - name: Check frontend startup
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            -e HOME=/tmp -e FONTCONFIG_FILE=/.github/scripts/fonts.conf \
+            -v /usr:/usr:ro -v "$(command -v node):/node:ro" -v "$(dirname "$CHROME"):/browser:ro" \
+            -v "$PWD/webos25/app:/webos25/app:ro" -v "$PWD/.github/scripts:/.github/scripts:ro" \
+            ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 \
+            /node /.github/scripts/frontend.js "/browser/$(basename "$CHROME")" --isolated
+
   consistency:
     name: Consistency checks
     runs-on: ubuntu-24.04
