@@ -14,3 +14,11 @@ updates:
           - "patch"
     commit-message:
       prefix: "CI"
+
+  - package-ecosystem: "npm"
+    directory: "/packaging/webos-cli"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "build"
+      include: "scope"

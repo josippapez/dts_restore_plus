@@ -5,7 +5,7 @@
   "main": "service.js",
   "license": "LGPL-2.1-or-later",
   "engines": {
-    "node": ">=0.12"
+    "node": ">=8.12.0"
   },
   "dependencies": {}
 }
