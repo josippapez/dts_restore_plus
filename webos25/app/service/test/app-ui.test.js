@@ -1261,3 +1261,9 @@ test("a TV that keeps LG's MKV reader gets the switch, and a reason where it can
   page = await render(fx("native"));
   assert.strictEqual(page.els.cardMkvFix.hidden, true);
 });
+
+test("every picture the page names ships with the app", function () {
+  var names = (HTML.match(/<img src="[^"]+"/g) || []).map(function (s) { return s.slice(10, -1); });
+  assert.ok(names.indexOf("img/full-frame-off.svg") >= 0);
+  names.forEach(function (n) { assert.ok(fs.existsSync(path.join(APPDIR, n)), n); });
+});

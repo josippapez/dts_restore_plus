@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.120.0", items: [
+      { type: "better", text: "More settings: example pictures under some switches show what they change.", tvs: ["w25", "c1"] }
+    ] },
     { version: "2.119.0", items: [
       { type: "new", text: "Experimental switch in More settings: Dolby Atmos in TrueHD, for the TV's own speakers. LG's Dolby decoder then plays TrueHD films with their Atmos sound. Only for a C5 on firmware 33.31.68 so far.", tvs: ["w25"] },
       { type: "fix", text: "Dolby Vision profile 7 films played as HDR10 on a C6.", tvs: ["w25"] },

@@ -308,7 +308,8 @@ play TrueHD instead of ours. It decodes the Atmos objects, which our decoder can
 - **Which TVs:** only firmware whose decoder library `adecswitch` knows. That is 33.31.68 on a C5
   so far. The switch is hidden on others.
 - **Tested:** on one C5, muted. LG's sound chip reports TrueHD with Atmos, 16 input channels, and
-  playing, pausing, 260 jumps and track changes work. Nobody has listened to it yet.
+  playing, pausing, 260 jumps and track changes work. One film has played with the sound on, and the
+  TV showed its Dolby Atmos notice. How it sounds and the lip-sync aren't confirmed yet.
 - **Volume screen:** its TrueHD settings change our decoder only, so they do nothing here. LG's
   own sound settings apply, as with Dolby Digital Plus.
 

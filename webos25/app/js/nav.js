@@ -34,7 +34,9 @@ function setFocus(el, byPointer) {
   if (typeof el.focus === "function") { try { el.focus({ preventScroll: true }); } catch (e) {} }
   if (byPointer) return;
   // The screen's scroll-padding keeps the ring clear of the edges.
-  el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  // A switch with example pictures under it brings them along: they can't take focus themselves.
+  var withPictures = el.closest ? el.closest(".card--shots") : null;
+  (withPictures || el).scrollIntoView({ block: "nearest", inline: "nearest" });
   // Near the top of a screen, show the screen from its top rather than cut under the header.
   var body = el.closest ? el.closest(".screen") : null;
   if (body && el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop < 300) body.scrollTop = 0;

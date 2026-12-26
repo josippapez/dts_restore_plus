@@ -310,6 +310,13 @@ pre code { background: none; padding: 0; }
 .screen__body--one { column-count: 1; }
 .screen__body--volume { max-width: 960px; }
 .screen__body--settings > .card > * + *, .screen__body--volume > .card > * + * { margin-top: 12px; }
+/* Drawn examples of what a switch changes. */
+.shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.screen__body--settings > .card > .shots { margin-top: 20px; }
+.shot { margin: 0; }
+.shot img { display: block; width: 100%; border-radius: 12px; }
+.shot figcaption { margin-top: 8px; font-size: 22px; color: var(--muted); }
+.shots__note { margin: 0; font-size: 22px; color: var(--muted); }
 .mixer { display: grid; grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; align-items: center; margin-top: 16px; }
 .mixer__head { text-align: center; color: var(--muted); font-size: 24px; font-weight: 600; }
 .mixer__label { font-size: 28px; font-weight: 500; }

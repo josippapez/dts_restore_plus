@@ -405,7 +405,7 @@
         <h1 id="h-settings">More settings</h1>
       </header>
       <div class="screen__body screen__body--settings">
-          <section class="card card--switch" id="cardAppDts" aria-labelledby="h-appdts" hidden>
+          <section class="card card--switch card--shots" id="cardAppDts" aria-labelledby="h-appdts" hidden>
             <button id="appDts" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-appdts" disabled>
               <span class="sw__text">
                 <span id="h-appdts" class="sw__title">Show DTS tracks in apps <span class="tag">Experimental</span></span>
@@ -415,9 +415,13 @@
               </span>
               <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
             </button>
+            <div class="shots">
+              <figure class="shot"><img src="img/app-dts-off.svg" alt="An app's sound menu with only an AC3 track"><figcaption>Off</figcaption></figure>
+              <figure class="shot"><img src="img/app-dts-on.svg" alt="The same menu with DTS and DTS-HD tracks too"><figcaption>On</figcaption></figure>
+            </div>
           </section>
 
-          <section class="card card--switch" id="cardDvFull" aria-labelledby="h-dvfull" hidden>
+          <section class="card card--switch card--shots" id="cardDvFull" aria-labelledby="h-dvfull" hidden>
             <button id="dvFull" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-dvfull">
               <span class="sw__text">
                 <span id="h-dvfull" class="sw__title">Full-frame Dolby Vision <span class="tag">Experimental</span></span>
@@ -426,6 +430,10 @@
               </span>
               <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
             </button>
+            <div class="shots">
+              <figure class="shot"><img src="img/full-frame-off.svg" alt="A film picture with a darker band at the top and at the bottom"><figcaption>Off</figcaption></figure>
+              <figure class="shot"><img src="img/full-frame-on.svg" alt="The same picture without the bands"><figcaption>On</figcaption></figure>
+            </div>
           </section>
 
           <section class="card card--switch" id="cardDvHdr10" aria-labelledby="h-dvhdr10" hidden>
@@ -439,7 +447,7 @@
             </button>
           </section>
 
-          <section class="card card--switch" id="cardDvFel" aria-labelledby="h-dvfel" hidden>
+          <section class="card card--switch card--shots" id="cardDvFel" aria-labelledby="h-dvfel" hidden>
             <button id="dvFel" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-dvfel">
               <span class="sw__text">
                 <span id="h-dvfel" class="sw__title">Full Dolby Vision (FEL) <span class="tag">Experimental</span></span>
@@ -448,6 +456,11 @@
               </span>
               <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
             </button>
+            <div class="shots">
+              <figure class="shot"><img src="img/fel-off.svg" alt="A bright sky with no detail around the sun"><figcaption>Off</figcaption></figure>
+              <figure class="shot"><img src="img/fel-on.svg" alt="The same sky with the sun and the clouds visible"><figcaption>On</figcaption></figure>
+            </div>
+            <p class="shots__note">Drawn stronger than most films show it.</p>
           </section>
 
           <section class="card card--switch" id="cardHttpsFast" aria-labelledby="h-httpsfast" hidden>
@@ -486,7 +499,7 @@
             </button>
           </section>
 
-          <section class="card card--switch" id="cardThdAtmos" aria-labelledby="h-thdatmos" hidden>
+          <section class="card card--switch card--shots" id="cardThdAtmos" aria-labelledby="h-thdatmos" hidden>
             <button id="thdAtmos" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-thdatmos">
               <span class="sw__text">
                 <span id="h-thdatmos" class="sw__title">Dolby Atmos in TrueHD <span class="tag">Experimental</span></span>
@@ -495,6 +508,9 @@
               </span>
               <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
             </button>
+            <div class="shots">
+              <figure class="shot"><img src="img/atmos-notice.svg" alt="A film with a Dolby Atmos notice in the corner"><figcaption>What the TV shows</figcaption></figure>
+            </div>
           </section>
 
           <section class="card" id="cardExtras" aria-labelledby="h-extras" hidden>
