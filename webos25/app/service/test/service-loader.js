@@ -10,9 +10,9 @@
  * rebinds that name in EVERY module that declares it, which is what replacing the one
  * global binding did when the service was a single file. A name no module declares (process,
  * for one) is set on the context, as before. */
-var fs = require("node:fs");
-var path = require("node:path");
-var vm = require("node:vm");
+var fs = require("fs");
+var path = require("path");
+var vm = require("vm");
 
 var SERVICE_DIR = path.resolve(__dirname, "..");
 var SERVICE = path.join(SERVICE_DIR, "service.js");
