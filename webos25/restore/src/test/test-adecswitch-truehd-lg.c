@@ -53,6 +53,10 @@ static guint8 object[64];
 static guint forced_codec;
 static guint started;           /* times the decoder was started */
 static guint started_codec;
+static gint restarting;         /* 1 while the decoder starts over, and it takes its time when `slow` */
+static gboolean slow;
+static gint64 restart_over;
+static gint early;              /* flushes that came during a restart or right after it */
 static gchar *started_format;
 static GByteArray *taken;       /* what the decoder in use was fed */
 static GArray *times, *heard;   /* of the frames it was fed, of the pieces it gave */
@@ -102,6 +106,9 @@ lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
   LgDec *self = (LgDec *) parent;
   GstCaps *caps;
 
+  if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START
+      && (g_atomic_int_get (&restarting) || g_get_monotonic_time () < restart_over + 50 * G_TIME_SPAN_MILLISECOND))
+    g_atomic_int_inc (&early);
   if (GST_EVENT_TYPE (event) != GST_EVENT_CAPS)
     return gst_pad_event_default (pad, parent, event);
   gst_event_parse_caps (event, &caps);
@@ -116,6 +123,9 @@ lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
     gst_caps_replace (&self->caps, caps);
     memcpy (object + 0x18, &codec, sizeof codec);
     memcpy ((guint8 *) self + 0x204, &decoder, sizeof decoder);
+    g_atomic_int_set (&restarting, 1);
+    if (slow)
+      g_usleep (60 * G_TIME_SPAN_MILLISECOND);
     caps = gst_caps_from_string ("audio/x-raw,format=S8,rate=8000,channels=1,DUMMY=1");
     gst_pad_push_event (self->src, gst_event_new_caps (caps));
     gst_caps_unref (caps);
@@ -128,6 +138,8 @@ lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
     gst_caps_set_simple (caps, "codec", G_TYPE_UINT, started_codec, NULL);
     gst_pad_push_event (self->src, gst_event_new_caps (caps));
     gst_caps_unref (caps);
+    restart_over = g_get_monotonic_time ();
+    g_atomic_int_set (&restarting, 0);
   }
   gst_event_unref (event);
   return TRUE;
@@ -374,6 +386,19 @@ no_start_before_a_code (void)
   g_print ("ok    MAT frames: no unit starts right before a code, and a late one is made up for\n");
 }
 
+/* A jump from the player's thread, @data us after the decoder began to start over. */
+static gpointer
+jump (gpointer data)
+{
+  gint64 give_up = g_get_monotonic_time () + 5 * G_TIME_SPAN_SECOND;
+  while (!g_atomic_int_get (&restarting) && g_get_monotonic_time () < give_up)
+    g_usleep (100);
+  g_usleep (GPOINTER_TO_UINT (data));
+  gst_pad_push_event (upstream, gst_event_new_flush_start ());
+  gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+  return NULL;
+}
+
 static void
 on (const gchar *path, gboolean yes, const gchar *text)
 {
@@ -552,6 +577,29 @@ main (int argc, char **argv)
   g_assert_cmpuint (taken->len, ==, hires_size);
   g_assert_true (gst_structure_has_name (gst_caps_get_structure (plain_caps, 0), "audio/x-true-hd"));
 
+  /* A jump while LG's decoder starts over for the next track, and right after:
+   * the flush waits, the decoder is still a MAT decoder, and it plays. */
+  static const guint after[] = { 0, 20000, 61000, 90000 };
+  slow = TRUE;
+  for (guint i = 0; i < G_N_ELEMENTS (after); i++) {
+    GThread *player = g_thread_new ("player", jump, GUINT_TO_POINTER (after[i]));
+    GstCaps *caps = gst_caps_from_string (TRUEHD);
+    guint n = started;
+    gst_pad_push_event (upstream, gst_event_new_stream_start ("race"));
+    gst_pad_push_event (upstream, gst_event_new_caps (caps));
+    gst_caps_unref (caps);
+    g_thread_join (player);
+    g_assert_cmpint (early, ==, 0);
+    g_assert_cmpuint (started, ==, n + 1);
+    g_assert_cmpuint (started_codec, ==, LG_CODEC_MAT);
+    gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+    forget ();
+    play (thd, size, 0);
+    g_assert_cmpstr (self->decoder_factory, ==, "decproxy");
+    g_assert_cmpuint (taken->len, ==, first->len);
+  }
+  slow = FALSE;
+
   /* The decoder object isn't what we know: the same. */
   forced_codec = 7;
   gst_caps_replace (&plain_caps, NULL);
@@ -562,7 +610,7 @@ main (int argc, char **argv)
   g_assert_cmpuint (taken->len, ==, size);
   g_assert_true (!memcmp (taken->data, thd, size));
   g_assert_nonnull (plain_caps);
-  g_print ("ok    TrueHD on LG's decoder: opt-in, codec, tracks, pieces, seek, Dolby in between, fallback\n");
+  g_print ("ok    TrueHD on LG's decoder: opt-in, codec, tracks, pieces, seek, a jump during a restart, Dolby in between, fallback\n");
   g_byte_array_unref (first);
   g_free (format);
 

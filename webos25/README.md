@@ -310,6 +310,9 @@ play TrueHD instead of ours. It decodes the Atmos objects, which our decoder can
 - **Tested:** on one C5, muted. LG's sound chip reports TrueHD with Atmos, 16 input channels, and
   playing, pausing, 260 jumps and track changes work. One film has played with the sound on, and the
   TV showed its Dolby Atmos notice. How it sounds and the lip-sync aren't confirmed yet.
+- **Update to 2.120.1 or later:** in 2.119.0 and 2.120.0 a jump during a track change could crash
+  LG's sound chip, and the TV had no sound until it was restarted. Fixed and tested on a C5 with
+  about 100 track changes followed by a jump.
 - **Volume screen:** its TrueHD settings change our decoder only, so they do nothing here. LG's
   own sound settings apply, as with Dolby Digital Plus.
 
@@ -319,7 +322,9 @@ grants LG's `GstLgAudioDecAc3`. Just before that starts, `adecswitch` changes th
 decoder object from E-AC-3 to MAT, which LG's library and sound chip support but no LG app uses. The
 place of that field differs per build, so `lg_decoders[]` lists it by the library's build id, and
 the change is made only if LG's own `lgadec_get_codec_type` agrees before and after. If it doesn't,
-TrueHD is decoded as before. LG's decoder returns no time stamps for MAT, so `adecswitch` counts the
+TrueHD is decoded as before. LG's element restarts its decoder for every track. A flush during that
+restart kept the codec at E-AC-3 and crashed the sound chip, so `adecswitch` holds a flush back until
+the restart is over, about 0.1 s. LG's decoder returns no time stamps for MAT, so `adecswitch` counts the
 samples. The marker is `/run/dts25/home/dts25/truehd-atmos`. The sound-output watcher runs for it
 too, because `adecswitch` reads the output from it.
 

@@ -90,6 +90,10 @@ struct _GstAdecSwitch
   guint64 lg_out;               /* samples decoded */
   guint lg_frame;               /* bytes of one sample in all channels; LG's thread only */
   GstPad *mat_pad;              /* our ghost pad's inner side, during a push */
+  /* LG's element is restarting its decoder, and when that was last over. A flush
+   * waits for it (gst_adecswitch_lg_event). Both under `lock`. */
+  gboolean lg_restarting;
+  gint64 lg_restarted_at;
 
   /* Properties */
   guint grace_ms;               /* hw-teardown-grace-ms */

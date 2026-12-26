@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.120.1", items: [
+      { type: "fix", text: "With Dolby Atmos in TrueHD on, the TV could lose all sound until a restart when a film jumped just as its sound track changed.", tvs: ["w25"] }
+    ] },
     { version: "2.120.0", items: [
       { type: "better", text: "More settings: example pictures under some switches show what they change.", tvs: ["w25", "c1"] }
     ] },

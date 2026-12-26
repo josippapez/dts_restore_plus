@@ -201,6 +201,8 @@ gst_adecswitch_truehd_passthrough (const GstStructure * caps)
 #define TRUEHD_MAT_TIME (20 * GST_MSECOND)
 #define LG_BUFFER_METADATA 0x100000     /* its flags on what isn't sound: the Atmos metadata, */
 #define LG_BUFFER_BITSTREAM 0x200000    /* and a bitstream for a receiver */
+#define LG_RESTART_SETTLE_US (100 * G_TIME_SPAN_MILLISECOND)
+#define LG_RESTART_MAX_HOLD_US G_TIME_SPAN_SECOND
 
 typedef struct
 {
@@ -1199,6 +1201,60 @@ gst_adecswitch_lg_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_dat
   return GST_PAD_PROBE_OK;
 }
 
+typedef struct
+{
+  GstAdecSwitch *self;
+  GstPadEventFunction event;    /* LG's own */
+} LgSink;
+
+/* Everything LG's element is told goes through here.
+ *
+ * It restarts its decoder inside the caps event, in 10 to 20 ms. A flush from the
+ * player's thread in that time, as when a track switch comes with a jump, closed
+ * its src pad before the DUMMY caps got there, so the decoder started as Dolby
+ * Digital Plus. The end of that flush then reached the sound chip before the chip
+ * had set the decoder up, its firmware crashed, and the TV had no sound until it
+ * was restarted (C5, 33.31.68). So a flush waits until the restart is over, and a
+ * little longer for the chip. */
+static GstFlowReturn
+gst_adecswitch_lg_event (GstPad * pad, GstObject * parent, GstEvent * event)
+{
+  LgSink *lg = pad->eventdata;
+  GstAdecSwitch *self = lg->self;
+  gboolean caps = GST_EVENT_TYPE (event) == GST_EVENT_CAPS, ok;
+
+  if (caps) {
+    g_mutex_lock (&self->lock);
+    if (GST_PAD_IS_FLUSHING (pad)) {    /* the flush was first: the caps come again after it */
+      g_mutex_unlock (&self->lock);
+      gst_event_unref (event);
+      return GST_FLOW_FLUSHING;
+    }
+    self->lg_restarting = TRUE;
+    g_mutex_unlock (&self->lock);
+  } else if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START) {
+    gint64 now = g_get_monotonic_time (), cap = now + LG_RESTART_MAX_HOLD_US;
+
+    g_mutex_lock (&self->lock);
+    while (now < cap && (self->lg_restarting
+            || (self->lg_restarted_at != 0 && now < self->lg_restarted_at + LG_RESTART_SETTLE_US))) {
+      g_cond_wait_until (&self->cond, &self->lock, self->lg_restarting ? cap
+          : MIN (cap, self->lg_restarted_at + LG_RESTART_SETTLE_US));
+      now = g_get_monotonic_time ();
+    }
+    g_mutex_unlock (&self->lock);
+  }
+  ok = lg->event (pad, parent, event);
+  if (caps) {
+    g_mutex_lock (&self->lock);
+    self->lg_restarting = FALSE;
+    self->lg_restarted_at = g_get_monotonic_time ();
+    g_cond_broadcast (&self->cond);
+    g_mutex_unlock (&self->lock);
+  }
+  return ok ? GST_FLOW_OK : caps ? GST_FLOW_NOT_NEGOTIATED : GST_FLOW_ERROR;
+}
+
 static void
 gst_adecswitch_lg_element_added (GstBin * decproxy, GstElement * element, gpointer user_data)
 {
@@ -1211,6 +1267,16 @@ gst_adecswitch_lg_element_added (GstBin * decproxy, GstElement * element, gpoint
   gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH
       | GST_PAD_PROBE_TYPE_BUFFER, gst_adecswitch_lg_probe, user_data, NULL);
   gst_object_unref (pad);
+  pad = gst_element_get_static_pad (element, "sink");
+  if (pad != NULL && gst_adecswitch_lg_decoder () != NULL && GST_PAD_EVENTFUNC (pad) != NULL
+      && GST_PAD_EVENTFULLFUNC (pad) == NULL && pad->eventdata == NULL) {
+    LgSink *lg = g_new (LgSink, 1);
+
+    lg->self = GST_ADECSWITCH (user_data);
+    lg->event = GST_PAD_EVENTFUNC (pad);
+    gst_pad_set_event_full_function_full (pad, gst_adecswitch_lg_event, lg, g_free);
+  }
+  gst_clear_object (&pad);
 }
 
 /* What LG's decoder is told about the track: E-AC-3, with a stream-format that
