@@ -507,7 +507,7 @@ takes the native ES route on any sink build, as native-es does for every codec, 
 "truehd: native ES, opted in"; without it nothing changes. dtsdec never reads it. Rebuilding 3d411f4
 (2.117.1) reproduced out/libgstdtsdec.so and 4.4-out/libgstdtsdec.so byte for byte, so the changes below
 come from the source alone. lgroute-control rebuilt byte-identically.
-On an OLED48C24LA (webOS 26, 43.22.27, eARC to a Samsung HW-S95TR) this file with the switch on played
+On an OLED48C24LA (webOS 26, 43.22.27, eARC to an LG S95TR) this file with the switch on played
 TrueHD Atmos with LG's Atmos notification, and TrueHD 5.1 as Dolby Audio. A track switch during playback
 stayed on native ES. A resume onto a saved second TrueHD track logged "leaving native ES" and played on
 the carrier. DTS kept the HD route.
