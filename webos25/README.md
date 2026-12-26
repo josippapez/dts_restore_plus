@@ -290,7 +290,7 @@ sync points are kept.
   `Dolby TrueHD + Dolby Atmos` 7.1 MKV yields `audio/x-raw, S32LE, 48000, channels=8`
   (`channel-mask=0x0c3f`) with no substream or downmix warnings. Only the **object layer** is
   dropped, which no open decoder renders. LG's own decoder can, see
-  [below](#truehd-in-dolby-atmos-on-the-tv-speakers-opt-in).
+  [below](#dolby-atmos-in-truehd-on-the-tv-speakers-opt-in).
 - **No object audio in software decode.** The decoded DTS or TrueHD bed does not
   produce the Dolby Atmos or DTS:X badge. TrueHD passthrough can instead signal
   Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. On
@@ -298,9 +298,9 @@ sync points are kept.
   that route; DTS keeps its own. See
   [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
 
-### TrueHD in Dolby Atmos on the TV speakers (opt-in)
+### Dolby Atmos in TrueHD on the TV speakers (opt-in)
 
-More settings > **TrueHD in Dolby Atmos** (experimental, off by default) lets LG's own Dolby decoder
+More settings > **Dolby Atmos in TrueHD** (experimental, off by default) lets LG's own Dolby decoder
 play TrueHD instead of ours. It decodes the Atmos objects, which our decoder can't.
 
 - **When it is used:** TrueHD at 48 kHz, while the TV speakers are the sound output, from the next

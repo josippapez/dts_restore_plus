@@ -569,7 +569,7 @@ function atmosDecoder(id) {
 }
 
 /* adecswitch reads the sound output from the watcher's file, so this switch needs the watcher too. */
-test("TrueHD in Dolby Atmos writes its marker, keeps the watcher running and asks for a known decoder", function () {
+test("Dolby Atmos in TrueHD writes its marker, keeps the watcher running and asks for a known decoder", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-thdatmos-"));
   try {
     var bin = path.join(dir, "bin"), calls = path.join(dir, "calls"), lib = path.join(dir, "libgstlgaudiodec.so");
@@ -672,7 +672,7 @@ test("setTruehdAtmos reports what the TV did, and only on webOS 25", function ()
   ]);
 });
 
-test("the watcher is wanted for passthrough, 5.1 PCM or TrueHD in Dolby Atmos", function () {
+test("the watcher is wanted for passthrough, 5.1 PCM or Dolby Atmos in TrueHD", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-wanted-"));
   try {
     var body = service.w25InitScriptBody();

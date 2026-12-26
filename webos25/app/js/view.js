@@ -461,7 +461,7 @@
     }, s.active ? "" : TURN_ON_FIRST);
   }
 
-  /** More settings: TrueHD in Dolby Atmos on the TV speakers. Shown where adecswitch knows LG's
+  /** More settings: Dolby Atmos in TrueHD on the TV speakers. Shown where adecswitch knows LG's
    * Dolby decoder, and while it is on so it can be turned off again. */
   function truehdAtmosView(s) {
     var on = s.truehdAtmosRequested === true;

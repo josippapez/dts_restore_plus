@@ -683,7 +683,7 @@ test("DTS from HDMI devices: an untested kernel or a crashed load takes a second
   assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
 });
 
-test("TrueHD in Dolby Atmos: shown where the TV's decoder is known, off by default, says when it isn't used", async function () {
+test("Dolby Atmos in TrueHD: shown where the TV's decoder is known, off by default, says when it isn't used", async function () {
   var s = Object.assign(fx("w25-c5"), { truehdAtmosAvailable: true });
   var page = await render(s);
   assert.strictEqual(page.els.cardThdAtmos.hidden, false);

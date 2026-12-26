@@ -1,5 +1,5 @@
 /* Luna methods for the opt-in switches: HD 4.4 passthrough, C1 TrueHD, passthrough,
- * multichannel, full-frame Dolby Vision, Dolby Vision as HDR10, TrueHD on LG's own route, TrueHD in Dolby Atmos,
+ * multichannel, full-frame Dolby Vision, Dolby Vision as HDR10, TrueHD on LG's own route, Dolby Atmos in TrueHD,
  * receiver, App-DTS, DTS:X
  * and MAT. Split out of service.js; the code is moved as it was. */
 "use strict";
@@ -378,7 +378,7 @@ service.register("setTruehdAtmos", function (message) {
   detectProfile().then(function (d) {
     if (d.profile !== PROFILE_W25) {
       message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "TrueHD in Dolby Atmos is only available on the webOS 25 profile (found '" + d.profile + "')." });
+        errorText: "Dolby Atmos in TrueHD is only available on the webOS 25 profile (found '" + d.profile + "')." });
       return;
     }
     return rootExec(w25ThdAtmosSteps(want)).then(function (r) {
@@ -389,9 +389,9 @@ service.register("setTruehdAtmos", function (message) {
       }
       logActionResult("truehd-atmos", d.profile, want ? "on" : "off", "soundOutput=" + (kv.PT_OUT || ""));
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
-        summary: !want ? "TrueHD in Dolby Atmos off, from the next video."
-          : w25ThdAtmosOutput(kv.PT_OUT) ? "TrueHD in Dolby Atmos on, from the next video."
-          : "TrueHD in Dolby Atmos on. It starts once the TV speakers play the sound." });
+        summary: !want ? "Dolby Atmos in TrueHD off, from the next video."
+          : w25ThdAtmosOutput(kv.PT_OUT) ? "Dolby Atmos in TrueHD on, from the next video."
+          : "Dolby Atmos in TrueHD on. It starts once the TV speakers play the sound." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
