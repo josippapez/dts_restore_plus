@@ -99,16 +99,7 @@ async function render(status, homeNav, opts) {
       setItem: function (k, v) { opts.store[k] = String(v); }
     };
   }
-  sandbox.webOS = { service: { request: function (_uri, o) {
-    calls.push(o.method + " " + JSON.stringify(o.parameters));
-    var read = o.method === "status" || o.method === "getMakeupGain";
-    var answer = o.method === "status" ? status
-      : o.method === "getMakeupGain" && opts.gain ? opts.gain
-      : opts.answers && opts.answers[o.method] || { returnValue: true, summary: "ok" };
-    // A list answers call by call, its last answer from then on.
-    if (Array.isArray(answer)) answer = answer.length > 1 ? answer.shift() : answer[0];
-    (read && opts.hold || Promise.resolve()).then(function () { o.onSuccess(answer); });
-  } } };
+  sandbox.webOS = require("./mock-webos")(status, opts, calls);
   if (opts.settingsLayout) {
     // More settings' cards, in page order, hidden or not as the page starts them.
     settingsBody = opts.settingsLayout.body = { className: "screen__body screen__body--settings",

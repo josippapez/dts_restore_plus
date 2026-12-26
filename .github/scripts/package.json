@@ -1,0 +1,7 @@
+{
+  "name": "frontend-compatibility",
+  "private": true,
+  "devDependencies": {
+    "chrome-remote-interface": "0.34.0"
+  }
+}
