@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.121.2", items: [
+      { type: "fix", text: "The Update button also shows when you come back to the app, not only after you close and reopen it." },
+      { type: "better", text: "What's new stays on the home screen after you've read it." }
+    ] },
     { version: "2.121.1", items: [
       { type: "better", text: "Turning DTS to a receiver, DTS-HD or DTS from HDMI devices on or off is up to 15 seconds faster.", tvs: ["w25"] },
       { type: "better", text: "DTS:X to the receiver asks for a second press on a TV that isn't on the tested list." }

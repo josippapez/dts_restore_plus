@@ -48,10 +48,11 @@ function refreshStatus(quiet) {
   });
 }
 
-/* Update banner. checkUpdate runs once after the first status load and fails quietly
- * (offline, no release yet): the banner just stays hidden. Update now sends back exactly
- * what checkUpdate answered, which is all the service accepts. The app is killed when
- * the package is replaced, so the progress line only lives until then. */
+/* Update banner. checkUpdate runs after the first status load, when the user comes back to
+ * the app and on Check again. It fails quietly (offline, no release yet): the banner just
+ * stays hidden. Update now sends back exactly what checkUpdate answered, which is all the
+ * service accepts. The app is killed when the package is replaced, so the progress line
+ * only lives until then. */
 var offeredUpdate = null;
 var updatePoll = null;
 

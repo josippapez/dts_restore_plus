@@ -46,7 +46,7 @@ async function render(status, homeNav, opts) {
   var calls = [];
   var navEls = [];
   var docClick = [];
-  var docKey = [];
+  var docKey = [], docVisible = [];
   var settingsBody = null;
   var document = {
     readyState: "complete", activeElement: null, body: element("body"),
@@ -75,6 +75,7 @@ async function render(status, homeNav, opts) {
     addEventListener: function (type, fn, capture) {
       if (type === "click" && capture) docClick.push(fn);
       if (type === "keydown") docKey.push(fn);
+      if (type === "visibilitychange") docVisible.push(fn);
     }
   };
   var sandbox = { document: document, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
@@ -120,7 +121,8 @@ async function render(status, homeNav, opts) {
     vm.runInContext(fs.readFileSync(path.join(APPDIR, "js", f), "utf8"), sandbox);
   });
   await settle();
-  return { els: els, calls: calls, docClick: docClick, docKey: docKey };
+  return { els: els, calls: calls, docClick: docClick, docKey: docKey,
+    visible: function (on) { document.hidden = !on; docVisible.forEach(function (fn) { fn(); }); return settle(); } };
 }
 function settle() { return new Promise(function (r) { setTimeout(r, 50); }); }
 async function click(page, id) {
@@ -217,10 +219,11 @@ test("the report screen shows the full report's link as a QR code, with the scre
   assert.match(page.els.repShareText.textContent, /works for 10 minutes/);
 });
 
-test("What's new shows after an update until it is opened, then only from More settings", async function () {
+test("What's new stays on the home screen, in colour until it is opened", async function () {
   var store = { "dtsenabler.newsSeen": "2.114.0" };
   var page = await render(fx("w25-c5"), ["btnNews", "btnCheck"], { version: "2.114.1", store: store });
   assert.strictEqual(page.els.btnNews.hidden, false);
+  assert.strictEqual(page.els.btnNews.classList.contains("pill--new"), true);
   await click(page, "btnNews");
   assert.strictEqual(page.els.screenNews.hidden, false);
   var cards = page.els.newsList.children;
@@ -230,37 +233,35 @@ test("What's new shows after an update until it is opened, then only from More s
   assert.strictEqual(cards[0].children[1].textContent, "Fixed");
   assert.match(cards[0].children[2].children[0].textContent, /static when a film resumed/);
   assert.strictEqual(store["dtsenabler.newsSeen"], "2.114.1");
-  // Back can't land on the button that is gone now.
   await click(page, "btnNewsBack");
   assert.strictEqual(page.els.home.hidden, false);
-  assert.strictEqual(page.els.btnNews.hidden, true);
-  assert.strictEqual(page.els.btnNews.classList.contains("is-focused"), false);
-  var again = await render(fx("w25-c5"), [], { version: "2.114.1", store: store });
-  assert.strictEqual(again.els.btnNews.hidden, true);
-  await click(again, "tileMore");
-  await click(again, "btnNewsAgain");
+  assert.strictEqual(page.els.btnNews.hidden, false);
+  assert.strictEqual(page.els.btnNews.classList.contains("pill--new"), false);
+  assert.strictEqual(page.els.btnNews.classList.contains("is-focused"), true);
+  var again = await render(fx("w25-c5"), ["btnNews"], { version: "2.114.1", store: store });
+  assert.strictEqual(again.els.btnNews.hidden, false);
+  assert.strictEqual(again.els.btnNews.classList.contains("pill--new"), false);
+  await click(again, "btnNews");
   assert.strictEqual(again.els.newsList.children.length, cards.length);
-  await click(again, "btnNewsBack");
-  assert.strictEqual(again.els.screenSettings.hidden, false);
 });
 
-test("What's new stays away on a first install, and shows after the update that brings it", async function () {
+test("What's new isn't in colour on a first install, but is after the update that brings it", async function () {
   var off = Object.assign({}, fx("w25-c5"), { active: false, hookInstalled: false });
   var store = {};
   var first = await render(off, [], { version: "2.114.1", store: store });
   assert.strictEqual(first.els.heroTitle.textContent, "DTS and TrueHD sound is off");
-  assert.strictEqual(first.els.btnNews.hidden, true);
+  assert.strictEqual(first.els.btnNews.classList.contains("pill--new"), false);
   assert.strictEqual(store["dtsenabler.newsSeen"], "2.114.1");
   // Older versions saved no version: their saved status, or DTS being on, says it's an update.
   var known = await render(off, [], { version: "2.114.1", store: { "dtsenabler.lastStatus": JSON.stringify(off) } });
-  assert.strictEqual(known.els.btnNews.hidden, false);
+  assert.strictEqual(known.els.btnNews.classList.contains("pill--new"), true);
   var on = await render(fx("w25-c5"), [], { version: "2.114.1", store: {} });
-  assert.strictEqual(on.els.btnNews.hidden, false);
+  assert.strictEqual(on.els.btnNews.classList.contains("pill--new"), true);
 });
 
-test("What's new stays away when an update has nothing for this TV", async function () {
+test("What's new isn't in colour when an update has nothing for this TV", async function () {
   var page = await render(fx("c1-03.53.45-hd44"), [], { version: "2.114.1", store: { "dtsenabler.newsSeen": "2.114.0" } });
-  assert.strictEqual(page.els.btnNews.hidden, true);
+  assert.strictEqual(page.els.btnNews.classList.contains("pill--new"), false);
 });
 
 test("webOS 25 tests TrueHD too: its own clip, its own answers, its own report row", async function () {
@@ -967,6 +968,21 @@ test("a newer version shows only the Update pill; the warning shows once it is p
   assert.strictEqual(page.els.btnUpdate.hidden, false);
   assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
   assert.match(HTML, /id="btnUpdate"[^>]* data-nav/);
+});
+
+test("coming back to the app, and Check again, look for a new version", async function () {
+  var opts = { answers: { checkUpdate: { returnValue: true, latest: "2.92.0", current: "2.92.0", newer: false } } };
+  var page = await render(fx("w25-c5"), ["btnUpdate"], opts);
+  function checks() { return page.calls.filter(function (c) { return c === "checkUpdate {}"; }).length; }
+  assert.strictEqual(checks(), 1);
+  await page.visible(false);
+  assert.strictEqual(checks(), 1, "not while the app is in the background");
+  opts.answers.checkUpdate = OFFER;
+  await page.visible(true);
+  assert.strictEqual(checks(), 2);
+  assert.strictEqual(page.els.btnUpdate.hidden, false);
+  await click(page, "btnRefresh");
+  assert.strictEqual(checks(), 3);
 });
 
 test("Update now sends back exactly what the check offered, and a refusal shows on the banner", async function () {

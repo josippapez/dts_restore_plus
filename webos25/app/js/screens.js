@@ -211,15 +211,15 @@ function renderNewsButton() {
   if (!appVersion || !statusLive) return;
   var seen = newsSeen();
   if (!seen && !usedBefore && !/^(on|refresh)$/.test(V.hero(lastStatus).state)) seen = newsSeen(appVersion);
-  $("btnNews").hidden = !window.DtsNews.hasNew(V.kind(lastStatus), appVersion, seen);
+  // Always there to read again, in colour while it has something the user hasn't opened.
+  $("btnNews").hidden = !window.DtsNews.forTv(V.kind(lastStatus), appVersion).length;
+  $("btnNews").classList.toggle("pill--new", window.DtsNews.hasNew(V.kind(lastStatus), appVersion, seen));
 }
 
 function openNews(opener) {
   openScreen("news", opener);
-  // The home button goes away once this was opened, so Back can't return to it.
-  if (opener === $("btnNews")) trail[trail.length - 1].opener = null;
   newsSeen(appVersion);
-  $("btnNews").hidden = true;
+  $("btnNews").classList.remove("pill--new");
   var list = $("newsList");
   list.textContent = "";
   window.DtsNews.forTv(V.kind(lastStatus), appVersion).forEach(function (n) {

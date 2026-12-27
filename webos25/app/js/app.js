@@ -32,10 +32,11 @@ function init() {
   $("btnUninstall").addEventListener("click", doUninstall);
   $("btnRestart").addEventListener("click", doRestart);
   $("btnRestart").addEventListener("blur", restartButtonReset);
-  $("btnRefresh").addEventListener("click", function () { refreshStatus(); });
+  $("btnRefresh").addEventListener("click", function () { refreshStatus(); checkUpdate(); });
+  // The TV keeps the app open in the background, so a new version can come out while it waits.
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) checkUpdate(); });
   $("btnUpdate").addEventListener("click", doUpdate);
   $("btnNews").addEventListener("click", function () { openNews(this); });
-  $("btnNewsAgain").addEventListener("click", function () { openNews(this); });
   $("btnDetails").addEventListener("click", function () {
     var open = this.getAttribute("aria-expanded") !== "true";
     $("techDetails").hidden = !open;
