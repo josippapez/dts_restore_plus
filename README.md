@@ -509,6 +509,10 @@ TrueHD and MLP, and `gstcool.conf`, where `avdec_truehd`, `avdec_mlp` and `adecs
 rank so LG picks them. Our `dtsdec` is found through the regenerated registry. The configs are
 made on the TV by editing its own live files, so nothing from LG ships in this project.
 
+With **Full Dolby Vision (FEL)** on, the MP4 reader joins the two video tracks of a
+[dual-track profile 7 MP4](webos25/README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts)
+before parsing. This fixes files that would stay on the loading screen.
+
 #### What happens to a DTS or TrueHD track
 
 By default DTS and TrueHD are decoded to PCM. That works everywhere. Two opt-ins send the original

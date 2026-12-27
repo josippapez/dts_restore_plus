@@ -190,7 +190,8 @@ EXPECT_GST=1.24
 #   94 the sound-output watcher also runs for Dolby Atmos in TrueHD (truehd-atmos).
 #   95 stopping the sound-output watcher takes one look at the process list, not hundreds.
 #   96 verified set for the G3 on 43.21.71 (issue #140).
-W25_GATE_VERSION=96
+#   97 with FEL on, the MP4 reader joins the two video tracks of a profile 7 file.
+W25_GATE_VERSION=97
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint

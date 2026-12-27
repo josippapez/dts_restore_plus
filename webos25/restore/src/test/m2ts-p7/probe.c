@@ -1,4 +1,4 @@
-/* probe <coreelements> <mpegtsdemux> <input> <output-dir> <dolby-vision-support> [seek ms]...
+/* probe <coreelements> <demux plugin> <input> <output-dir> <dolby-vision-support> [seek ms]...
  * Demuxes a file and writes the buffers of every pad to <output-dir>/<pad>, each after a line
  * "<PTS> <DTS> <size>". The seeks are done one after the other, each once data has come. */
 #include <gst/gst.h>
@@ -68,7 +68,9 @@ pad_added (GstElement * demux, GstPad * pad, gpointer directory)
   if (!file)
     abort ();
   g_print ("PAD\t%s\t%s\n", GST_PAD_NAME (pad), text);
-  g_object_set (sink, "sync", FALSE, "async", FALSE, NULL);
+  /* Pace the short MP4 seek fixture so it cannot reach EOS before the seek. */
+  g_object_set (sink, "sync", g_getenv ("P7_PROBE_MP4") != NULL,
+      "async", FALSE, NULL);
   gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER |
       GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH,
       record, file, (GDestroyNotify) (GCallback) fclose);
@@ -117,7 +119,8 @@ main (int argc, char **argv)
   }
   pipeline = gst_pipeline_new (NULL);
   source = gst_element_factory_make ("filesrc", NULL);
-  demux = gst_element_factory_make ("tsdemux", NULL);
+  demux = gst_element_factory_make (g_getenv ("P7_PROBE_MP4") ?
+      "qtdemux" : "tsdemux", NULL);
   g_object_set (source, "location", argv[3], NULL);
   gst_bin_add_many (GST_BIN (pipeline), source, demux, NULL);
   pad = gst_element_get_static_pad (source, "src");

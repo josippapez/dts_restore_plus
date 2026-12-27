@@ -413,6 +413,15 @@ and DTS in MKV are unaffected.
   `libgstisomp4.so`. It reads the DOVI config only from the `dvcC`/`dvvC` box, so the MKV
   `hvcE` fix has no MP4 counterpart. Verified with P7 MEL/FEL MP4s (DV badge, sound), a P8.1
   MP4 (still DV) and DTS in MP4 (still decodes).
+- **MP4 with two video tracks:** with **Full Dolby Vision (FEL)** on, playback could
+  stall before the first picture. LG combines the tracks after parsing, but the FEL
+  parser needs both to start. Our MP4 reader (`patch-mp4-p7.py`, `src/qtdemux-p7.h`)
+  pairs pictures by decoding time and gives the parser one track with both layers
+  and the original RPU. This applies to unencrypted, non-fragmented profile 7 files
+  with one `hev1` or `hvc1` base track, one `dvhe` or `dvh1` enhancement track and
+  four-byte NAL lengths. For `dvh1`, the reader puts the parameter sets from `hvcC`
+  before the first enhancement picture at startup and after a skip. With FEL off,
+  LG still combines the tracks.
 - **M2TS with two video tracks:** a UHD Blu-ray stream has the main video on one PID (0x1011)
   and the enhancement layer with the RPU on another (0x1015). LG's `tsdemux` gives them out as
   two unrelated videos and plays the first as HDR10. Ours (`patch-m2ts-p7.py`,
@@ -469,8 +478,11 @@ and DTS in MKV are unaffected.
     decoder, so our stream has a form of its own there. Apps 2.111.0 and 2.112.0 break the picture
     on webOS 26. A second C2 (OLED48C24LA, same firmware) played it together with **Full-frame
     Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
-    FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works. No other
-    TV with webOS 25 or 26 has been tested. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
+    FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
+    A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
+  - On a G3 with webOS 25, a dual-track `hvc1` + `dvh1` MP4 played in Dolby Vision
+    with FEL on and off, also after a skip. With FEL on, the decoder reported two
+    layers. See the [build report](restore/demux-out/BUILD-REPORT.txt).
   - The G4 and G5 have that new decoder on webOS 25 too. Up to app 2.112.2 they got the old
     decoder's form there, which breaks the picture, so update the app before you turn this on. The
     plugin now looks for the decoder's own name (`vx_codec` in `/lib/firmware/vdec.bin`) instead of

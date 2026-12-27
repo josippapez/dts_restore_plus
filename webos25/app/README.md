@@ -673,7 +673,9 @@ The boot-script side is `restore/init_dts25.sh`.
   `dts25/dv-fel` and runs the boot script: that registers `libgstdovifel.so` from
   `/run/dts25/home/fel25/`, or takes it out again. `/run/dts25/fel` marks it live. Any
   failure with it in the registry scan is retried without it, so sound never depends on it.
-  LG's waiting player is retired after a change, so it counts from the next video. What it does:
+  LG's waiting player is retired after a change, so it counts from the next video.
+  With the switch on, the MP4 reader joins the two tracks of a dual-track profile 7
+  video before the FEL parser sees it. See
   [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
   On a C1, A1 or G1 the same switch writes `installed/dtsc1/dv-fel` and stages
   `payload/c1/libgstdovifel.so` in `installed/cx/fel/`. The boot script
