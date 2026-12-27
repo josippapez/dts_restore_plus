@@ -187,14 +187,10 @@ var DETECT_PROBE = [
   '    case "$HARDWARE_ID" in',
   '      HE_DTV_W22O_AFABATAA|HE_DTV_W22O_AFABATPU|HE_DTV_W23M_AFADATAA)',
   '        case "$PRODUCT_ID" in OLED*C2*|OLED*G2*|OLED*CS*|[0-9][0-9]UR91*) C2_MODEL=1 ;; *) C2_MODEL=0 ;; esac',
-  // Each accepted C2/G2 firmware is listed EXPLICITLY as a firmware+webOS+GStreamer
-  // triple. This is a list of known-analyzed images, not a loosened range: 7.4.0
-  // pairs only with 1.18.2, and 9.2.2 only with 1.18.5, so a mix of the two never
-  // selects the profile.
-  '        C2_FWOK=0',
-  '        { [ "$WEBOS_MANUFACTURING_VERSION" = "04.40.93" ] || [ "$WEBOS_MANUFACTURING_VERSION" = "04.40.93.01" ]; } && [ "$WEBOS_RELEASE" = "7.4.0" ] && [ "$GST_VERSION" = "1.18.2" ] && C2_FWOK=1',
-  '        { [ "$WEBOS_MANUFACTURING_VERSION" = "23.25.55" ] || [ "$WEBOS_MANUFACTURING_VERSION" = "23.25.55.01" ]; } && [ "$WEBOS_RELEASE" = "9.2.2" ] && [ "$GST_VERSION" = "1.18.5" ] && C2_FWOK=1',
-  '        { [ "$WEBOS_MANUFACTURING_VERSION" = "13.30.56" ] || [ "$WEBOS_MANUFACTURING_VERSION" = "13.30.50" ] || [ "$WEBOS_MANUFACTURING_VERSION" = "13.30.85" ]; } && [ "$WEBOS_RELEASE" = "8.3.0" ] && [ "$GST_VERSION" = "1.18.5" ] && C2_FWOK=1',
+  // The firmware number itself is not checked: LG ships the same plugins under several (#139).
+  // compatVerdict() and the boot script accept only the plugin hashes of a known set.
+  '        case "$WEBOS_RELEASE:$GST_VERSION" in 7.*:1.18.2|8.*:1.18.5|9.*:1.18.5) C2_FWOK=1 ;; *) C2_FWOK=0 ;; esac',
+  '        [ "$WEBOS_MANUFACTURING_VERSION" != unknown ] || C2_FWOK=0',
   // Name the gate(s) that actually failed. "one or more of these seven mismatched"
   // is unactionable for an owner -- they cannot tell a wrong firmware from a wrong
   // ABI, and the opt-in button is simply absent with no explanation. Report the
@@ -699,7 +695,7 @@ function compatVerdict(profile, kv) {
       (kv.C2_MOUNT_MKV === "owned" || kv.C2_FP_LIBGSTMATROSKA === kv.C2_MATROSKA_SHA256) &&
       (kv.C2_MOUNT_CONFIG === "owned" || kv.C2_FP_GSTCOOL === kv.C2_GSTCOOL_SHA256);
     var reason = matchedSet && matchedSet.native
-      ? "This firmware (" + matchedSet.label + ") has LG's own DTS decoder; the experimental fix binds DTS-capable demuxers only, with no decoder and no rank change. It requires an explicit two-step opt-in."
+      ? "LG's files on this TV are the same as on " + matchedSet.label + ", with LG's own DTS decoder; the experimental fix binds DTS-capable demuxers only, with no decoder and no rank change. It requires an explicit two-step opt-in."
       : "C2/G2 support is experimental and requires an explicit two-step opt-in.";
     var verdict = "unverified";
     var canForce = hashable && exactHashes && !foreign && !ownerPresent;
@@ -733,10 +729,10 @@ function compatVerdict(profile, kv) {
     else if (owned && baselineIdentity && measurableBaseline && bound) { verdict = "forced"; reason = "App-owned experimental C2/G2 baseline is active; boot revalidates pristine hashes before every apply."; }
     else if (owned && baselineIdentity && measurableBaseline && exactHashes) { verdict = "forced"; reason = "App-owned experimental C2/G2 baseline is unchanged."; }
     else if (owned) { verdict = "drift"; reason = "C2/G2 firmware, plugin, or gstcool.conf identity differs from the persisted baseline; refusing unconditionally."; canForce = false; }
-    else if (!exactHashes) { verdict = "refused"; reason = "The three stock C2 plugin SHA-256 values do not exactly match any analyzed C2/G2 firmware (" + C2_EXPECTED_SETS.map(function (t) { return t.label; }).join("; ") + "); refusing."; canForce = false; }
+    else if (!exactHashes) { verdict = "refused"; reason = "LG's files on firmware " + (kv.WEBOS_MANUFACTURING_VERSION || "unknown") + " aren't the same as on any C2, G2 or CS firmware the app knows. Send a report and this one can be looked at."; canForce = false; }
     return {
       verdict: verdict, verdictReason: reason,
-      verifiedLabel: "EXPERIMENTAL C2/G2/CS opt-in — firmware matched",
+      verifiedLabel: "EXPERIMENTAL C2/G2/CS opt-in — LG's files matched",
       canForce: canForce, loaderResolves: null, loaderDetail: "validated after inert staging",
       measured: { libgstlibav: kv.C2_LIBAV_SHA256 || null, libgstisomp4: kv.C2_ISOMP4_SHA256 || null, libgstmatroska: kv.C2_MATROSKA_SHA256 || null }
     };

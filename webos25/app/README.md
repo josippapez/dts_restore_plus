@@ -202,21 +202,19 @@ optional sets of decoders, with its own state, boot hook and recovery.
 | OLED77CSPSA | 13.30.50 (webOS 8.3.0) | DTS plays (issue #61) |
 | 75UR91006LA | 23.25.55 (webOS 9.2.2) | Passed the app's tests. Real files not confirmed (issue #78) |
 
-No C2 or G2 owner has reported it working yet, and no TV on 04.40.93 (webOS 7.4.0). The app accepts
-13.30.85 (webOS 8.3.0) because an OLED48C24LA reported the same plugins as the two CS TVs on 13.30.5x
-(issue #139).
+No C2 or G2 owner has reported it working yet, and no TV on 04.40.93 (webOS 7.4.0). An
+OLED48C24LA on 13.30.85 (webOS 8.3.0) has the same plugins as the two CS TVs on 13.30.5x (issue #139).
 
-**Which TVs it accepts.** Every field must match: the OTA ID, the model, the exact firmware
-with its webOS and GStreamer version, the soft-float ABI, and the SHA-256 of the three stock
-plugins as one set. The accepted firmware is in `service/lib/detect.js` and the hash sets are
-`C2_EXPECTED_SETS` in `service/lib/cx-constants.js`. Anything else is refused and can't be
-forced. A match still needs the two presses of **Try anyway (risky)**.
+**Which TVs it accepts.** Every field must match: the OTA ID, the model, the webOS version with
+its GStreamer version, the soft-float ABI, and the SHA-256 of the three stock plugins as one set. The
+hash sets are `C2_EXPECTED_SETS` in `service/lib/cx-constants.js`. The firmware number can be a new
+one, because LG ships the same plugins under several. Anything else is refused and can't be forced. A match still needs the two presses of **Try anyway (risky)**.
 
 **Two ways it works:**
 
 - **Our decoder** (04.40.93 and 23.25.55): binds the legacy libav, Matroska and MP4 plugins
   and raises `avdec_dca` from rank 0 to 290. DTS is decoded to stereo.
-- **LG's decoder** (13.30.5x and 13.30.85, the `native` set): these TVs register LG's own `dts_audiodec`,
+- **LG's decoder** (webOS 23, the `native` set): these TVs register LG's own `dts_audiodec`,
   so only the demuxers are bound and no rank changes.
 
 Details:
@@ -245,8 +243,8 @@ Details:
   - Without an eARC receiver, or when the TV keeps the receiver on stereo, the decoders mix to
     stereo. DTS is then quieter than with the switch off, by about 7 dB in an offline test.
   - They log to `/run/dtsc2/51.log`, which **Make the full report** includes.
-- **Send DTS to the receiver** (experimental, off by default, webOS 23 with firmware 13.30.5x
-  or 13.30.85 only) is under **More settings**, **Receiver extras**. It sends DTS, DTS-HD MA and DTS:X
+- **Send DTS to the receiver** (experimental, off by default, webOS 23
+  only) is under **More settings**, **Receiver extras**. It sends DTS, DTS-HD MA and DTS:X
   untouched to an eARC receiver. Digital Sound Output has to be on Pass Through, which the app
   doesn't change for you. It works on one CS (`OLED77CSPSA`, 13.30.50, Samsung soundbar, with
   `restore/dts-native-test.sh`, which does the same by hand). No C2 or G2 has tried it, and the

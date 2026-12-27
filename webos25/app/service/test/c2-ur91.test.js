@@ -31,9 +31,11 @@ function with_(o) { return Object.assign({}, UR91, o); }
 test("the UR91 identity reaches the C2 profile, and only through the exact gates", function () {
   assert.ok(SET, "the 23.25.55 set exists");
   assert.equal(select(UR91).profile, C.C2);
-  // Each gate still bites: wrong firmware, webOS, GStreamer, or another model on this board.
-  assert.equal(select(with_({fw: "99.99.99"})).profile, "webos22-o22-c2-diagnostic");
-  assert.equal(select(with_({webos: "9.2.1"})).profile, "webos22-o22-c2-diagnostic");
+  // A firmware number nobody reported yet is fine, the hashes decide (#139).
+  assert.equal(select(with_({fw: "23.99.99"})).profile, C.C2);
+  // Each gate still bites: no firmware, wrong webOS or GStreamer, or another model on this board.
+  assert.equal(select(with_({fw: "unknown"})).profile, "webos22-o22-c2-diagnostic");
+  assert.equal(select(with_({webos: "10.2.1"})).profile, "webos22-o22-c2-diagnostic");
   assert.equal(select(with_({gst: "1.18.2"})).profile, "webos22-o22-c2-diagnostic");
   var other = select(with_({pid: "55QNED80T6LA"}));
   assert.equal(other.profile, "webos22-o22-c2-diagnostic");
@@ -50,19 +52,27 @@ test("a UR91 with the C2 23.25.55 hashes is Try anyway, never verified", functio
   var bad = service.compatVerdict(C.C2, {C2_HASH_TOOL: "1", C2_GSTCOOL_SHA256: "a".repeat(64),
     C2_LIBAV_SHA256: SET.libav, C2_ISOMP4_SHA256: SET.iso, C2_MATROSKA_SHA256: "b".repeat(64)});
   assert.equal(bad.canForce, false, "a different plugin build stays refused");
+  assert.equal(bad.verdict, "refused");
 });
 
 test("the boot/enable shell identity check accepts the UR91 and nothing else new", function () {
-  function enable(id) {
+  function enable(id, mkv) {
     var f = fixture();
     exe(f.command("nyx-cmd"), 'case "$*" in *hardware_id) echo ' + id.hw + ';; *product_id) echo ' + id.pid + ';; *board_type) echo ' + id.board + ';; *webos_manufacturing_version) echo ' + id.fw + ';; *webos_release) echo ' + id.webos + ';; esac');
-    exe(f.command("sha256sum"), 'case "$1" in *libgstlibav.so) h="' + SET.libav + '";; *libgstisomp4.so) h="' + SET.iso + '";; *libgstmatroska.so) h="' + SET.mkv + '";; *gstcool.conf) h="' + "a".repeat(64) + '";; *) exec /usr/bin/shasum -a 256 "$1";; esac; echo "$h  $1"');
+    exe(f.command("sha256sum"), 'case "$1" in *libgstlibav.so) h="' + SET.libav + '";; *libgstisomp4.so) h="' + SET.iso + '";; *libgstmatroska.so) h="' + (mkv || SET.mkv) + '";; *gstcool.conf) h="' + "a".repeat(64) + '";; *) exec /usr/bin/shasum -a 256 "$1";; esac; echo "$h  $1"');
     exe(f.command("gst-inspect-1.0"), '[ "$1" = --version ] && { echo "GStreamer ' + id.gst + '"; exit 0; }; if [ -n "${GST_REGISTRY_1_0:-}" ] && [ "$#" -eq 0 ]; then printf registry > "$GST_REGISTRY_1_0" || exit 1; fi; exit 0');
     return run(f, service.c2Enable(true, f.overrides()));
   }
   var good = enable(UR91);
   ok(good, "UR91 enable");
   assert.match(good.stdout, /^OK$/m, good.stdout);
+  var newFirmware = enable(with_({fw: "23.99.99"}));
+  assert.match(newFirmware.stdout, /^OK$/m, newFirmware.stdout);
+  var otherFiles = enable(with_({fw: "23.99.99"}), "b".repeat(64));
+  assert.match(otherFiles.stdout, /REFUSED=/, "a new firmware with other LG files");
+  assert.doesNotMatch(otherFiles.stdout, /^OK$/m);
+  var noFirmware = enable(with_({fw: ""}));
+  assert.match(noFirmware.stdout, /REFUSED=/);
   var wrongModel = enable(with_({pid: "55QNED80T6LA"}));
   assert.match(wrongModel.stdout, /REFUSED=/);
   assert.doesNotMatch(wrongModel.stdout, /^OK$/m);

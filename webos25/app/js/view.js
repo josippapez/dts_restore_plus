@@ -25,6 +25,8 @@
   function kind(s) {
     s = s || {};
     // An app-owned C2 install reports through the C2 branch whatever the profile says.
+    // One the app refuses gets no Sound screen and no list of what works.
+    if (s.profile === C2 && s.verdict === "refused") return "none";
     if (s.profile === C2 || typeof s.c2Native === "boolean") return "c2";
     if (s.profile === W25) return "w25";
     if (s.profile === C1) return "c1";
