@@ -71,6 +71,11 @@ DOCKERFILE_EOF
     COMMON="$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir)" && pwd -P)"
     set -- "$@" -v "$COMMON:$COMMON:ro"
   fi
+  # Docker's own profile blocks unshare(), which luna-call.h needs. TVs allow it.
+  # Apple's container has neither the profile nor the option.
+  if docker run --help 2>&1 | grep -q -- --security-opt; then
+    set -- "$@" --security-opt seccomp=unconfined
+  fi
   docker run --rm -i "$@" -w /src -e LEGACY="$LEGACY" "$IMAGE" \
     bash -euo pipefail -s <<'CONTAINER_EOF'
 git config --global --add safe.directory /src
