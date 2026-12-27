@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.121.5", items: [
+      { type: "new", text: "A C2, G2 or CS on firmware 13.30.85 (webOS 23) can now turn on DTS. It has the same LG files as two CS TVs where DTS plays, but no TV on this firmware has run it yet.", tvs: ["c2"] }
+    ] },
     { version: "2.121.3", items: [
       { type: "new", text: "The switch 5.1 when the TV decodes now also covers the TV speakers and a soundbar playing together (WOW Orchestra): DTS films should reach the soundbar as Dolby instead of stereo. Experimental, no TV has run it yet.", tvs: ["w25"] }
     ] },

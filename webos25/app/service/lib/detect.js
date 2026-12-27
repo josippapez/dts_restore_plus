@@ -194,7 +194,7 @@ var DETECT_PROBE = [
   '        C2_FWOK=0',
   '        { [ "$WEBOS_MANUFACTURING_VERSION" = "04.40.93" ] || [ "$WEBOS_MANUFACTURING_VERSION" = "04.40.93.01" ]; } && [ "$WEBOS_RELEASE" = "7.4.0" ] && [ "$GST_VERSION" = "1.18.2" ] && C2_FWOK=1',
   '        { [ "$WEBOS_MANUFACTURING_VERSION" = "23.25.55" ] || [ "$WEBOS_MANUFACTURING_VERSION" = "23.25.55.01" ]; } && [ "$WEBOS_RELEASE" = "9.2.2" ] && [ "$GST_VERSION" = "1.18.5" ] && C2_FWOK=1',
-  '        { [ "$WEBOS_MANUFACTURING_VERSION" = "13.30.56" ] || [ "$WEBOS_MANUFACTURING_VERSION" = "13.30.50" ]; } && [ "$WEBOS_RELEASE" = "8.3.0" ] && [ "$GST_VERSION" = "1.18.5" ] && C2_FWOK=1',
+  '        { [ "$WEBOS_MANUFACTURING_VERSION" = "13.30.56" ] || [ "$WEBOS_MANUFACTURING_VERSION" = "13.30.50" ] || [ "$WEBOS_MANUFACTURING_VERSION" = "13.30.85" ]; } && [ "$WEBOS_RELEASE" = "8.3.0" ] && [ "$GST_VERSION" = "1.18.5" ] && C2_FWOK=1',
   // Name the gate(s) that actually failed. "one or more of these seven mismatched"
   // is unactionable for an owner -- they cannot tell a wrong firmware from a wrong
   // ABI, and the opt-in button is simply absent with no explanation. Report the
