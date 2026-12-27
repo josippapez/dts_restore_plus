@@ -28,7 +28,7 @@ disabled DTS decide the fix.
 |---|---|---|---|
 | **CX-class** (CX, BX, 2020-2021 NanoCell/LCD) | **1.14.4** on a CX `[VERIFIED]`; 1.14-class for the rest `[ASSUMED]` | **Demuxer nerf**: DTS is stripped from `libgstmatroska.so` and the MP4 demuxers | `cx-armv7-gst114`: **override the demuxers and libav** with files rebuilt from LG source, **raise `avdec_dca`** from 0 to 290 in `gstcool.conf`, refresh the registry |
 | **webOS 6** (`o20n`, `W21O`; A1/C1/G1) | **1.16.2** `[VERIFIED]` on a C1 | **Decoder absent**: the demuxer emits DTS, LG's decoder takes `audio/x-dtsl` only, and ffmpeg `dca` is not compiled in `[FIRMWARE]` | `webos6-armel-gst116`: the CX files plus our own `dtsdec`, built for 1.16 and ranked above `avdec_dca` |
-| **webOS 22 to 24 / C2-class** (`o22`, `W22O`; C2/G2/CS) | **1.18.2** on webOS 22 (`04.40.93`), **1.18.5** on webOS 23 (`13.30.5x`) and 24 (`23.25.55`) | On `04.40.93`: **re-tag and no decoder** `[FIRMWARE]`. On `13.30.56`: LG's decoder works, but the demuxers hide DTS from it (CS9 tester report, issue #37). On `23.25.55`: LG's decoder is registered, but the stock Matroska demuxer hands DTS out as `audio/x-unknown, codec-id=A_DTS`, which `dts_audiodec` doesn't accept, so MKV DTS is silent without our demuxer ([webos-lghd](https://github.com/File48/webos-lghd)'s report on a C2) | [`webos22-o22-gst118`](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in), an opt-in in the app |
+| **webOS 22 to 24 / C2-class** (`o22`, `W22O`; C2/G2/CS) | **1.18.2** on webOS 22 (`04.40.93`), **1.18.5** on webOS 23 (`13.30.5x`, `13.30.85`) and 24 (`23.25.55`) | On `04.40.93`: **re-tag and no decoder** `[FIRMWARE]`. On `13.30.56`: LG's decoder works, but the demuxers hide DTS from it (CS9 tester report, issue #37). `13.30.85` has the same plugins, and DTS plays on a C2 (issue #139). On `23.25.55`: LG's decoder is registered, but the stock Matroska demuxer hands DTS out as `audio/x-unknown, codec-id=A_DTS`, which `dts_audiodec` doesn't accept, so MKV DTS is silent without our demuxer ([webos-lghd](https://github.com/File48/webos-lghd)'s report on a C2) | [`webos22-o22-gst118`](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in), an opt-in in the app |
 | **webOS 23 / C3-class** (`o22n`, `W23O`; C3/G3/M3) | **1.18.5** `[FIRMWARE]` | **Gated decoder**: `dts_audiodec` ships at rank 290, but Matroska emits `audio/x-unknown, codec-id=A_DTS` by default and MP4 emits `audio/x-gst-fourcc-dtsc` `[FIRMWARE]` | No profile. The plan is demuxers only: [`DESIGN-C3-PROFILE.md`](DESIGN-C3-PROFILE.md) |
 | **webOS 22 / B2-class**, Realtek (`k8hp`, `W22H`; B2, QNED8x, UQ7x/9x) | **1.18.2** `[FIRMWARE]` | **No registered DTS decoder**; the demuxers re-tag DTS; RTINGS reports no DTS passthrough | Refused, see [2.4](#24-b2b3-diagnostic-refusal-only) |
 | **webOS 23 / B3-class**, Realtek (`k8hpp`, `W23H`; B3, QNED8x, UR8x) | **1.18.5** `[FIRMWARE]` | Registers `omxdtsdec1` at rank 0 `[FIRMWARE]`; RTINGS reports DTS passthrough | Refused, see [2.4](#24-b2b3-diagnostic-refusal-only) |
@@ -141,7 +141,7 @@ we inject our own decoder.
 |---|---|---|---|
 | C4/G4/M4/T4 on webOS 24 | present, working | nothing | no |
 | C3/G3/M3 on webOS 23/24 | present, rank 290 | un-nerf the demuxer only | **no, LG's own applies** |
-| CS on webOS 23 (`13.30.5x`) | present, works once the demuxers are replaced | un-nerf the demuxer only | **no, LG's own applies** |
+| CS and C2 on webOS 23 (`13.30.5x`, `13.30.85`) | present, works once the demuxers are replaced | un-nerf the demuxer only | **no, LG's own applies** |
 | C2/G2 on webOS 22 (`04.40.93`), C1/G1 | absent | inject a decoder | yes, would need porting |
 | webOS 25 and later | absent on a C5 | inject a decoder | yes, implemented |
 
@@ -180,8 +180,8 @@ there.
 
 ## 4. Open points
 
-- **No C2 or G2 on webOS 22 to 24 has reported**, and no TV on `04.40.93`. The C2-family results
-  come from CS TVs.
+- **No G2 on webOS 22 to 24 has reported**, no C2 on webOS 24, and no TV on `04.40.93`. The C2-family
+  results come from CS TVs and one C2 on webOS 23.
 - **No C3 on webOS 23 firmware has been tried** with a demuxers-only fix.
 - **B2/B3:** the stock Realtek sink path is unverified for local DTS files.
 - **B9/C9:** reuse of the CX libraries is a community *request*, not a confirmed report.

@@ -155,12 +155,12 @@ var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
  *   reported version string (as for 04.40.93) because the OTA image name carries
  *   the sub-revision and DeviceInfo may report either; the exact hash triple below
  *   is the real gate, so accepting both spellings widens nothing. DTS plays on that
- *   CS from MP4, TS and M2TS (issue #1). No C2 or G2 owner has reported on either set.
+ *   CS from MP4, TS and M2TS (issue #1). No C2 or G2 owner has reported on sets 1 and 2.
  *   The 23.25.55 set is also what a 75UR91006LA (HE_DTV_W23M_AFADATAA, issue #78) reports;
  *   that board is admitted through the identity gate, still unverified.
  * Set 3 (native): 13.30.56 / webOS 8.3.0 (GStreamer 1.18.5) on an OLED55CS9LA
  *   (issue #37). An OLED77CSPSA on 13.30.50 reported the same three hashes (#61), and so did
- *   an OLED48C24LA on 13.30.85 (#139). Its libgstlibav and libgstmatroska are LG's webOS 23 C3 build, which
+ *   an OLED48C24LA on 13.30.85 (#139), where DTS plays. Its libgstlibav and libgstmatroska are LG's webOS 23 C3 build, which
  *   registers LG's own dts_audiodec but never hands it DTS. The owner got DTS playing
  *   by binding only the demuxers, so this set takes DESIGN-C3-PROFILE.md's mechanism:
  *   no libgstlibav, no gstcool.conf, no rank change. Which set matched is the only

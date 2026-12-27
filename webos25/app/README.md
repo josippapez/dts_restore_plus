@@ -200,10 +200,10 @@ optional sets of decoders, with its own state, boot hook and recovery.
 | OLED55CS6LA | 23.25.55 (webOS 9.2.2) | MP4, TS and M2TS play and pass the self-test. Disable, Uninstall and a new Enable work (issue #1) |
 | OLED55CS9LA | 13.30.56 (webOS 8.3.0) | DTS plays, also after a restart (issue #37) |
 | OLED77CSPSA | 13.30.50 (webOS 8.3.0) | DTS plays (issue #61) |
+| OLED48C24LA | 13.30.85 (webOS 8.3.0) | DTS, DTS-HD and DTS:X play on the TV speakers and over optical, also after restarts and a full power-off (issue #139) |
 | 75UR91006LA | 23.25.55 (webOS 9.2.2) | Passed the app's tests. Real files not confirmed (issue #78) |
 
-No C2 or G2 owner has reported it working yet, and no TV on 04.40.93 (webOS 7.4.0). An
-OLED48C24LA on 13.30.85 (webOS 8.3.0) has the same plugins as the two CS TVs on 13.30.5x (issue #139).
+Not reported yet: a G2, a C2 on webOS 24, and any TV on 04.40.93 (webOS 7.4.0).
 
 **Which TVs it accepts.** Every field must match: the OTA ID, the model, the webOS version with
 its GStreamer version, the soft-float ABI, and the SHA-256 of the three stock plugins as one set. The
@@ -630,7 +630,7 @@ service for all root work.
 | Profile | TVs | What it does | Tested |
 |---|---|---|---|
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
-| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23) | Three CS sets play DTS. No C2 or G2 yet. DTS to a receiver works on one CS (by script). No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
+| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet. DTS to a receiver works on one CS (by script). No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD, Smoother films over HTTPS on 04.64.00 | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs. Smoother films over HTTPS stopped the stutter on one CX |
 | `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. A G1 is untested |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
