@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.121.901", items: [
+      { type: "new", text: "Test build for the C9: TrueHD in stereo and Dolby Vision for profile 7 and 8 MKV films, as a switch in More settings. It has only run in an emulator so far.", tvs: ["native"] }
+    ] },
     { version: "2.121.6", items: [
       { type: "better", text: "A C2, G2 or CS on a firmware nobody has tested yet now gets Try anyway, if LG's files on it are the same as on a TV the app knows. Before, the app refused it.", tvs: ["c2"] },
       { type: "better", text: "A G3 on firmware 43.21.71 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["w25"] }
