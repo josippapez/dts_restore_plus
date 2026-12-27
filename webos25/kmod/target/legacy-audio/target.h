@@ -24,12 +24,18 @@
     X(_AUDIO_ConnectRenderer, 190, 0xfbd15345, 0) \
     X(_AUDIO_ConnectOutput_FindOutCtrlModule, 290, 0x6d51cac6, 0) \
     X(_AUDIO_ConnectOutput_FindConnectModule, 508, 0x4d33bae8, 0) \
-    X(_AUDIO_ConnectOutput_FindOutModule, 352, 0x47d00ffc, 0)
+    X(_AUDIO_ConnectOutput_FindOutModule, 352, 0x47d00ffc, 0) \
+    X(decoder_hdmi_audiomode_get, 292, 0x326b3096, 0) \
+    X(decoder_config, 580, 0x377f23a1, 0) \
+    X(MIXED_IP_AUDIO_SetEarcOutputFormat, 152, 0xd0b1de00, 0)
 #include "../../core/code.h"
 
 /* From these on, functions are checked and hooks armed only while HBR is configured: the load
  * neither needs nor touches them. */
 enum { EARC_HBR_FUNCTION = EF__AUDIO_ConnectOutput_FindOutModule, EARC_HBR_HOOK = 3 };
+/* And from these on, only while the parameter hdmi names an input (hdmi.h). */
+enum { EARC_HDMI_FUNCTION = EF_decoder_hdmi_audiomode_get, EARC_HDMI_HOOK = 6 };
+#define EARC_TARGET_HDMI "../target/legacy-audio/hdmi.h"
 
 /* Encoded types: 3 = ARC port; 6 = MAT, LG's HBR passthrough. The shapes pin these values
  * and offsets: renderer + 0x1b0 = device and device + 0x8c = index (_AUDIO_ConnectRenderer),
@@ -55,6 +61,14 @@ static const struct earc_hook earc_hooks[] = {
     /* _AUDIO_ConnectOutput_FindOutModule, eARC port, at `ldp w6, w7, [sp, #0x44]` just before it
      * sends the ARC module its es-out (sp + 0x44), mode (+0x48) and channels (+0x4c). */
     {EF__AUDIO_ConnectOutput_FindOutModule, 0xc4, 0x29489fe6, WHEN_HBR(), ES_FORCE(0x44)},
+    /* HDMI, EARC_HDMI_HOOK on; the word of sndout_earc_output_type above is theirs too when no
+     * lease is held. decoder_hdmi_audiomode_get ("AudioMode", which LG's service polls) at `ldr
+     * w1, [sp, #0x9c]`, after KDRV_HDMI21_HAL_Rx_GetAudioInfo(x22 = port, sp + 0x98). */
+    {EF_decoder_hdmi_audiomode_get, 0x40, 0xb9409fe1, HDMI_INFO(22, 0x98, 1)},
+    /* decoder_config at `ldr w2, [sp, #0x130]`, after the same call (x28 = port, sp + 0x128). */
+    {EF_decoder_config, 0x638, 0xb94133e2, HDMI_INFO(28, 0x128, 0)},
+    /* MIXED_IP_AUDIO_SetEarcOutputFormat(format, rate). */
+    {EF_MIXED_IP_AUDIO_SetEarcOutputFormat, 0, 0xa9be7bfd, HDMI_FORMAT(0)},
 };
 
 /* LG's eARC-on byte and main renderer index: the one byte store in sndout_earc_onoff and the

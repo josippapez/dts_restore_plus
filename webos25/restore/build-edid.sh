@@ -4,14 +4,15 @@
 # services: libedidaudio.so keeps "Show DTS tracks in apps" out of the
 # HDMI-input EDID (src/edidaudio.c, loaded into /usr/sbin/eim), and
 # libearcdtsx.so lists DTS:X for a receiver that lists DTS-HD without it
-# (src/earcdtsx.c, loaded into /usr/sbin/arccontroller). Both are 32-bit ARM,
+# (src/earcdtsx.c, loaded into /usr/sbin/arccontroller), and libedidhdmi.so lists
+# DTS on a C1's HDMI input (src/edidhdmi.c, loaded into eim). All are 32-bit ARM,
 # EABI5 soft-float (ld-linux.so.3). libedidaudio.so uses the same container
-# recipe as build-switch.sh (glibc 2.35). libearcdtsx.so is also offered on
-# webOS 6, where the C1 has glibc 2.28, so it is built against Ubuntu 18.04's
+# recipe as build-switch.sh (glibc 2.35). libearcdtsx.so and libedidhdmi.so
+# run on webOS 6, where the C1 has glibc 2.28, so they are built against Ubuntu 18.04's
 # glibc 2.27 with the C1 builds' ceiling of 2.17, like build-gst116.sh. Before
 # glibc 2.34, dlsym and pthread_once live in libdl and libpthread.
 #
-# Produces webos25/restore/edid-out/{libedidaudio.so,libearcdtsx.so}. Requires Docker.
+# Produces webos25/restore/edid-out/{libedidaudio,libearcdtsx,libedidhdmi}.so. Requires Docker.
 #
 set -euo pipefail
 
@@ -79,6 +80,7 @@ CONTAINER_EOF
 CONTAINER_EOF
   echo "$BUILD_FN"
   echo "build libearcdtsx.so earcdtsx.c ioctl"
+  echo "build libedidhdmi.so edidhdmi.c _Z23_EDID_CTRL_GetEDIDTablehP16EDID_CTRL_PARAMSPhPi _Z30_EDID_CTRL_GetAudioBlockbyType17EDID_AUDIO_TYPE_T"
 } | docker run --rm -i \
   -v "$HERE/src":/work:ro \
   -v "$OUT":/out \
