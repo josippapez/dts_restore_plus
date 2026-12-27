@@ -53,6 +53,8 @@ webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16
                               experimental opt-in, off by default)
 webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14.4 TrueHD/MLP decoder, CX
                               and C2/G2/CS: experimental opt-in, off by default)
+                             libgstdtsdec.so                     (GStreamer 1.14.4 dtsdec, Realtek webOS 5 TVs:
+                              experimental opt-in, off by default)
 webos25/restore/gst118-out/  libgstdtsdec51.so, libgsttruehddec51.so (GStreamer 1.18 decoders with 5.1 PCM output,
                               C2/G2/CS: experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
@@ -80,7 +82,9 @@ Never edit a generated `payload/**` binary.
   `gstadecswitch.c`, `gstadecswitch.h`, `truehd-mat.h` (TrueHD on LG's own decoder, checked on a C5
   with firmware 33.31.68 and a C6 with 43.21.98, the other rows of `lg_decoders[]` have run on no TV); `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
-  `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5);
+  `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5, and
+  included by the next one, so both change); `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
+  `gst114-out/`, see below);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
   `gst114-out/`, see below); `gst118/gstpcm51dec.c` (both files in `gst118-out/`, see below)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
@@ -142,6 +146,15 @@ switch only after the status probe passes on the TV, and `install.sh --truehd` r
 check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM 2.0 on a Denon
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
+
+**The Realtek webOS 5 DTS passthrough is an opt-in that no TV has run** (#129). It is offered only
+where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's
+GStreamer loads the decoder. `gst114-out/libgstdtsdec.so` is `gstdtsdec114.c`: the C1's dtsdec behind
+a gate that sends silence until the boot script's watcher has put LG's gains at 0 dB, because any
+other gain turns the bitstream into loud noise. The two talk through `/run/dtsc1/last-decision` and
+`/run/dtsc1/gains-ok`, so change both together. `build-gst114.sh` tests the plugin's side and
+`realtek.test.js` the watcher's. Before the label goes, a Realtek TV has to play a film from its
+start, after a seek, a pause and a second film, and sound right on its own speakers afterwards.
 
 **The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by two testers.**
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
@@ -422,6 +435,8 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/https-out/libgstsoup.so                             payload/c1/
 mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
+mkdir -p payload/cx-dts
+cp -f  ../restore/gst114-out/libgstdtsdec.so                           payload/cx-dts/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
        ../restore/kmod-out/earc_route-4.4-cx.ko \

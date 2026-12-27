@@ -83,6 +83,10 @@ function cxTested(kv) {
  * The passthrough opt-in and the sound-output watcher's paths are compiled in. */
 var C1_GST          = CX_STATE + "/gst116";
 var C1_DTSDEC_RANK  = "300";
+/* A Realtek webOS 5 TV (sound card Mars, #129) gets a 1.14 dtsdec in that folder while its passthrough
+ * switch is on, with this marker: LG's gains change the bitstream there, so the boot script's watcher
+ * holds them at 0 dB while DTS goes out. */
+var C1_GAINS        = C1_GST + "/gains";
 /* C1/G1 only, an experimental opt-in: webOS 6 has no TrueHD decoder, so truehddec
  * decodes TrueHD and MLP to stereo. Staged only while the marker is there. A directory
  * of its own: init_4.4.sh adds it to its registry scan, which leaves gst116's dtsdec out. */
@@ -220,6 +224,7 @@ module.exports = {
   CX_DOWNMIX: CX_DOWNMIX,
   CX_DCA_RANK: CX_DCA_RANK,
   C1_GST: C1_GST,
+  C1_GAINS: C1_GAINS,
   C1_DTSDEC_RANK: C1_DTSDEC_RANK,
   C1_THD: C1_THD,
   C1_THD_RANK: C1_THD_RANK,

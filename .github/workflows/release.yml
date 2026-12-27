@@ -65,7 +65,7 @@ jobs:
                    demux-out/libgstmatroska.so demux-out/libgstmpegpsdemux.so \
                    demux-out/libgstvideoparsersbad.so fel-out/libgstdovifel.so \
                    gst116-out/libgstdtsdec.so gst116-out/libgsttruehddec.so \
-                   gst114-out/libgsttruehddec.so \
+                   gst114-out/libgsttruehddec.so gst114-out/libgstdtsdec.so \
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
                    fel-114-out/libgstdovifel.so \
@@ -173,6 +173,11 @@ jobs:
           mkdir -p payload/cx-truehd
           cp -f ../restore/gst114-out/libgsttruehddec.so payload/cx-truehd/
           [ -s "payload/cx-truehd/libgsttruehddec.so" ] || { echo "MISSING CX TrueHD payload"; exit 1; }
+          # GStreamer 1.14.4 dtsdec for Realtek webOS 5 TVs. In its own directory: the app scans
+          # that one alone to see whether the TV can load it.
+          mkdir -p payload/cx-dts
+          cp -f ../restore/gst114-out/libgstdtsdec.so payload/cx-dts/
+          [ -s "payload/cx-dts/libgstdtsdec.so" ] || { echo "MISSING Realtek DTS payload"; exit 1; }
           # C2-only TS demuxer (LG 1.14.4). Kept OUT of payload/cx because that
           # directory is shared with the cx-armv7-gst114 profile. Optional at
           # runtime: if it cannot stage or its deps do not resolve, the C2 engine

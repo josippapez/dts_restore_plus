@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.121.4", items: [
+      { type: "new", text: "On a webOS 5 TV with a Realtek chip, such as the NANO91, the Sound screen can send DTS 5.1 to a receiver over ARC or eARC. Experimental, no TV has run it yet.", tvs: ["cx"] }
+    ] },
     { version: "2.121.3", items: [
       { type: "new", text: "The switch 5.1 when the TV decodes now also covers the TV speakers and a soundbar playing together (WOW Orchestra): DTS films should reach the soundbar as Dolby instead of stereo. Experimental, no TV has run it yet.", tvs: ["w25"] }
     ] },
