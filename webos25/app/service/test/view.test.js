@@ -46,6 +46,8 @@ test("webOS 25 only says it waits for a receiver when the sound output is not kn
   [true, false].forEach(function (hd) {
     assert.deepStrictEqual(now("external_arc pcm", hd), { text: "Digital Sound Output is PCM. Set it to Pass Through.", cls: "warn" });
     assert.deepStrictEqual(now("tv_speaker passThrough", hd), { text: "Sound goes to the TV speakers or another output.", cls: "warn" });
+    // WOW Orchestra, on a G5 (#133) and a C6.
+    assert.deepStrictEqual(now("tv_speaker_external_arc passThrough", hd), { text: "Sound goes to the TV speakers and the soundbar together, so the app can't send DTS. Set Sound Out to the soundbar only.", cls: "warn" });
     assert.deepStrictEqual(now("", hd), { text: "Waiting for an ARC, eARC or optical receiver.", cls: "warn" });
     assert.strictEqual(now("external_arc passThrough", hd).cls, "ok");
   });

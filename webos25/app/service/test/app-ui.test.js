@@ -537,6 +537,10 @@ test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by 
   // Another stale file does not hold it back.
   assert.strictEqual((await render(Object.assign({}, s, { dvL5FullRequested: true, payloadStale: true,
     payloadStaleFiles: ["libgstmatroska.so"] }))).els.sDvFull.textContent, "On");
+  // It keeps the full enhancement layer out, so it says so while both are on (#124).
+  var fel = (await render(Object.assign({}, s, { dvL5FullRequested: true, dvFelRequested: true }))).els;
+  assert.strictEqual(fel.sDvFull.textContent, "On. Full Dolby Vision (FEL) isn't used while this is on");
+  assert.match(fel.sDvFull.className, /val--warn/);
   // On while the parser is not in use: still shown, so it can be turned off.
   var idle = (await render(Object.assign({}, s, { dvL5FullRequested: true, p7DolbyVision: false }))).els;
   assert.strictEqual(idle.cardDvFull.hidden, false);

@@ -74,7 +74,7 @@
   function outputLabel(out) {
     var o = splitOutput(out);
     if (!o.where) return "Not known yet";
-    var where = o.where === "arc" ? "HDMI ARC or eARC" : o.where === "optical" ? "Optical" : "TV speakers or another output";
+    var where = /^tv_speaker_external_/.test(out) ? "TV speakers and soundbar together" : o.where === "arc" ? "HDMI ARC or eARC" : o.where === "optical" ? "Optical" : "TV speakers or another output";
     var mode = o.mode === "passThrough" ? "Pass Through" : o.mode === "auto" ? "Auto" : o.mode === "pcm" ? "PCM" : o.mode;
     return where + ", " + mode;
   }
@@ -293,6 +293,9 @@
         return { text: ch === "dtshd" && s.passthroughHdReady ? "DTS-HD and TrueHD go to the receiver." : "DTS goes to the receiver.", cls: "ok" };
       }
       var o = splitOutput(outputOf(s));
+      if (/^tv_speaker_external_/.test(outputOf(s))) {
+        return { text: "Sound goes to the TV speakers and the soundbar together, so the app can't send DTS. Set Sound Out to the soundbar only.", cls: "warn" };
+      }
       if (o.where === "other") return { text: "Sound goes to the TV speakers or another output.", cls: "warn" };
       if (o.where) return { text: "Digital Sound Output is " + (o.mode === "pcm" ? "PCM" : o.mode) + ". Set it to Pass Through.", cls: "warn" };
       return { text: "Waiting for an ARC, eARC or optical receiver.", cls: "warn" };
@@ -380,8 +383,9 @@
       checked: on,
       text: !on ? "Off"
         : !live ? "On, but the Dolby Vision parser isn't in use on this TV right now"
-        : staged ? "On" : "On. It starts after Apply",
-      cls: on ? (live && staged ? "ok" : "warn") : null
+        : !staged ? "On. It starts after Apply"
+        : s.dvFelRequested ? "On. Full Dolby Vision (FEL) isn't used while this is on" : "On",
+      cls: on ? (live && staged && !s.dvFelRequested ? "ok" : "warn") : null
     };
   }
 
