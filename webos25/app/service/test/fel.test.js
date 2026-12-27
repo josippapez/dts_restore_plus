@@ -445,7 +445,7 @@ test("the switch on a C1: shown with DTS on, locked with the reason, and never l
   function view(over) { return V.dvFelView(Object.assign({profile: C1, model: "OLED55C16LA", hookInstalled: true, dvFelAvailable: true, dvFelRefusal: ""}, over || {})); }
   var v = view();
   assert.deepEqual([v.show, v.checked, v.disabled, v.text], [true, false, false, "Off"]);
-  assert.match(v.desc, /One C1 has played 5 minutes of a film, no whole film yet\.$/);
+  assert.match(v.desc, /Two C1s have played part of a film, no whole film yet\.$/);
   v = view({dvFelAvailable: false, dvFelRefusal: "Only works with TV firmware 03.53.45 so far."});
   assert.deepEqual([v.show, v.disabled, v.note], [true, true, "Only works with TV firmware 03.53.45 so far."]);
   assert.equal(view({hookInstalled: false}).show, false);

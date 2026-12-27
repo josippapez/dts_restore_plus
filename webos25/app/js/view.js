@@ -442,7 +442,7 @@
       show: c1 ? !!s.hookInstalled || on : kind(s) === "w25" && (s.dvFelAvailable === true || on),
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
-        (c1 ? "One C1 has played 5 minutes of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5." : "Not tested on this TV yet."),
+        (c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5." : "Not tested on this TV yet."),
       text: !on ? "Off"
         : apply ? "On. It starts after Apply"
         : c1 && s.dvFelRefusal ? "On, not used. " + s.dvFelRefusal

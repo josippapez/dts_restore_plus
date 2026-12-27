@@ -143,11 +143,12 @@ check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
 
-**The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by one tester as a test build.**
+**The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by two testers.**
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
 (03.53.45) played about 5 minutes of a profile 7 MKV with TrueHD Atmos with the test build, in a
-web app with direct play: 13 pauses and skips, 6,769 frames, none dropped. A whole film and
-LG's Media Player are not tested. The committed file makes the same stream on that TV. The build of
+web app with direct play: 13 pauses and skips, 6,769 frames, none dropped. A second C1 played
+30 minutes of a film smoothly with the file of 2.120.1. A whole film and LG's Media Player are
+not tested. The committed file makes the same stream on that TV. The build of
 2.120.2 has not run on a C1 yet: it only adds the full frame for **Full-frame Dolby Vision**, a switch
 the C1 doesn't have, and gives the same stream without it in the host tests. The one other
 difference is where the number of picture buffers comes from (`src/compat-fel-114.h`): LG's
