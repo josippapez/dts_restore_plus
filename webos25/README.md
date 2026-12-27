@@ -186,6 +186,11 @@ old folders once the new ones work. If that fails, the older install goes on. Th
    Atmos (which plain Dolby Digital cannot carry) to `eac3`, so LG passes the DD+
    Atmos bitstream through. The track still starts as PCM for a moment.
 
+   AAC isn't one of its families, so a change to or from an AAC track still makes `decodebin3`
+   replace the whole bin. A seek in that moment starts its flush in the old decoder and ends it in
+   the new one, where the end is lost, and LG's sink then waited for ever. The bin passes that end on:
+   the new one when it finds the sink still flushing, the old one when it is unlinked mid-flush.
+
    **On LG's own chips, a `decproxy` is never taken to NULL while playback is running.** Switching
    away from Dolby parks it instead: unlinked and locked, but still alive and
    still owning its DSP decoder, and the next switch back reuses it. Taking one
@@ -347,8 +352,15 @@ place of that field and the number of MAT can differ per build, so `lg_decoders[
 library's build id. The change is made only if LG's own `lgadec_get_codec_name` calls that number
 MAT and `lgadec_get_codec_type` agrees before and after. If they don't, TrueHD is decoded as before.
 LG's element restarts its decoder for every track. A flush during that restart kept the codec at
-E-AC-3 and crashed the sound chip, so with the switch on `adecswitch` holds a flush back until the
-restart is over, about 0.1 s. LG's decoder returns no time stamps for MAT, so `adecswitch` counts the samples. The marker is
+E-AC-3, and the sound chip crashes when it has to flush a Dolby decoder that never got any sound. That
+can also happen between two Dolby tracks with the switch off, so on every TV in `lg_decoders[]`
+`adecswitch` holds a flush back until the restart is over (at most about 0.1 s) and sends it around a
+decoder without sound. LG's element then keeps the next segment and frees it once too often, so
+`adecswitch` holds one more reference to it and sends it on itself. LG's element also keeps such a
+segment through a jump and sends it after the new one, which put the film at a wrong position, so
+`adecswitch` stops the old one.
+
+LG's decoder returns no time stamps for MAT, so `adecswitch` counts the samples. The marker is
 `/run/dts25/home/dts25/truehd-atmos`. The sound-output watcher runs for it too, because `adecswitch`
 reads the output from it.
 
@@ -441,7 +453,8 @@ and DTS in MKV are unaffected.
   - Works on one C2 (OLED65C26LD, webOS 26 43.22.27) since app 2.112.1: its owner played a FEL
     test clip and skipped in it without a broken picture (issue #111). webOS 26 has a new video
     decoder, so our stream has a form of its own there. Apps 2.111.0 and 2.112.0 break the picture
-    on webOS 26. No other TV with webOS 25 or 26 has been tested. A C1 with webOS 6
+    on webOS 26. A second C2 (OLED48C24LA, same firmware) played it together with **Full-frame
+    Dolby Vision** and skipped fine. No other TV with webOS 25 or 26 has been tested. A C1 with webOS 6
     has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
   - The G4 and G5 have that new decoder on webOS 25 too. Up to app 2.112.2 they got the old
     decoder's form there, which breaks the picture, so update the app before you turn this on. The
@@ -651,6 +664,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C2 | not given | Samsung Q995GF | DTS-HD, TrueHD |
   | C2 OLED65C24LA | 33.31.68 | Denon AVR-X2800H | DTS-HD, TrueHD Atmos (issue #103) |
   | C2 OLED48C24LA | 43.22.27 | LG S95TR | DTS:X, TrueHD Atmos (issue #97) |
+  | C2 | webOS 26 | Denon AVR-X3300W behind an eARC adapter | DTS in films. The app's test clip crackled |
   | CS | 33.31.68 | Samsung HW-Q930F | DTS, DTS-HD and DTS:X demos (discussion #17) |
   | G2 OLED55G26LA | 33.22.95 | Denon AVR-S770H | DTS-HD, TrueHD 7.1, before the kernel module. DTS-HD now loads it after a second press, not tested there |
   | C3 OLED55C32LA | 43.21.71 | Denon DHT-S517 | TrueHD Atmos |

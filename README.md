@@ -49,14 +49,9 @@ Every TV not on a tested list is refused by default. The app shows why and offer
 You need a rooted TV with the **Homebrew Channel** installed. The Homebrew Channel is the app
 store for rooted LG TVs.
 
-1. Open the Homebrew Channel and go to **Settings > Add repository**. Paste:
-
-   ```
-   https://josippapez.github.io/dts_restore_plus/api/apps.json
-   ```
-
-2. Install **DTS Enabler** from the list. The package is pulled from the GitHub release and its
-   sha256 is verified. Updates arrive through the Homebrew Channel.
+1. Open the Homebrew Channel. **DTS Enabler** is in its list since December 2026.
+2. Install it. The package is pulled from the GitHub release and its sha256 is verified.
+   Updates arrive through the Homebrew Channel.
 3. Open the app. The big card on the home screen says whether DTS and TrueHD sound is on, and
    the header shows your model and webOS.
 4. Press **Turn on** on that card. DTS and TrueHD stay on after a restart.

@@ -13,12 +13,11 @@ The Homebrew Channel (HBC) uses a **two-file model**:
    (`…/releases/latest/download/io.github.josippapez.dtsenabler.manifest.json`), so the listing
    itself does not change with a release.
 
-## Option A: official listing (not merged yet)
+## Option A: official listing (live since 27 December 2026)
 
-The request to list the app is open:
-[webosbrew/apps-repo #206](https://github.com/webosbrew/apps-repo/pull/206). Once it is merged,
-"DTS Enabler" shows up in the Homebrew Channel for everyone. If you change the listing in this
-folder, that request does not follow by itself.
+"DTS Enabler" shows up in the Homebrew Channel for everyone, through
+[webosbrew/apps-repo #206](https://github.com/webosbrew/apps-repo/pull/206). A change to the
+listing in this folder needs a new pull request there. The version comes from our latest release.
 
 ## Option B: self-hosted repository (live)
 

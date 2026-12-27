@@ -62,6 +62,15 @@ static gint restarting;         /* 1 while the decoder starts over, and it takes
 static gboolean slow;
 static gint64 restart_over;
 static gint early;              /* flushes that came during a restart or right after it */
+static gboolean had_sound;      /* the decoder, since its start */
+static guint chip_crashes;      /* flushes of one that never had any; MAT doesn't mind */
+static gint sound_in;           /* since the last stream-start or flush, as LG counts it */
+static gint playing_out;        /* 1 while the last track plays out, when `slow` */
+static gint flushes;            /* flush-starts that LG's element was told of */
+static guint no_segment;        /* sound that came out without one */
+static gboolean mute;           /* the decoder takes sound and gives none yet */
+static GstClockTime out_start;  /* of the last segment that came out */
+static GPtrArray *late;         /* the segments LG kept and sent, two references each */
 static gchar *started_format;
 static GByteArray *taken;       /* what the decoder in use was fed */
 static GArray *times, *heard;   /* of the frames it was fed, of the pieces it gave */
@@ -100,10 +109,25 @@ forget (void)
   discont = raw = 0;
 }
 
-typedef struct { GstElement parent; guint8 raw[0x300]; GstPad *src; GstCaps *caps; } LgDec;
+typedef struct { GstElement parent; guint8 raw[0x300]; GstPad *src; GstCaps *caps; GstEvent *segment; gboolean sent; } LgDec;
 typedef struct { GstElementClass parent; } LgDecClass;
 static GType lg_dec_get_type (void);
 G_DEFINE_TYPE_WITH_CODE (LgDec, lg_dec, GST_TYPE_ELEMENT, {})
+
+/* LG sends the segment it kept and drops one reference more than it has. */
+static void
+lg_dec_late_segment (LgDec *self)
+{
+  GstEvent *segment = g_steal_pointer (&self->segment);
+
+  if (segment == NULL)
+    return;
+  if (late == NULL)
+    late = g_ptr_array_new ();
+  g_ptr_array_add (late, gst_event_ref (gst_event_ref (segment)));
+  gst_pad_push_event (self->src, segment);
+  gst_event_unref (segment);
+}
 
 static gboolean
 lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
@@ -111,6 +135,29 @@ lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
   LgDec *self = (LgDec *) parent;
   GstCaps *caps;
 
+  if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START)
+    g_atomic_int_inc (&flushes);
+  if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP) {
+    if (!had_sound && started_codec != mat)
+      chip_crashes++;
+    g_atomic_int_set (&sound_in, 0);
+    self->sent = FALSE;
+  }
+  /* Once it has sent sound, the next segment goes out after the next sound. */
+  if (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT && self->sent) {
+    gst_event_take (&self->segment, event);
+    return TRUE;
+  }
+  /* The next track: LG waits until this one has played out, or for a flush. */
+  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START && slow && g_atomic_int_get (&sound_in)) {
+    gint64 played = g_get_monotonic_time () + 2 * G_TIME_SPAN_SECOND;
+    gint n = g_atomic_int_get (&flushes);
+    g_atomic_int_set (&sound_in, 0);
+    g_atomic_int_set (&playing_out, 1);
+    while (g_atomic_int_get (&flushes) == n && g_get_monotonic_time () < played)
+      g_usleep (100);
+    g_atomic_int_set (&playing_out, 0);
+  }
   if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START
       && (g_atomic_int_get (&restarting) || g_get_monotonic_time () < restart_over + 50 * G_TIME_SPAN_MILLISECOND))
     g_atomic_int_inc (&early);
@@ -143,6 +190,7 @@ lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
     gst_caps_set_simple (caps, "codec", G_TYPE_UINT, started_codec, NULL);
     gst_pad_push_event (self->src, gst_event_new_caps (caps));
     gst_caps_unref (caps);
+    had_sound = FALSE;
     restart_over = g_get_monotonic_time ();
     g_atomic_int_set (&restarting, 0);
   }
@@ -157,7 +205,16 @@ lg_dec_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
 {
   (void) pad;
   take (buffer);
-  if (GST_IS_ELEMENT (parent) && !strcmp (G_OBJECT_TYPE_NAME (parent), "GstLgAudioDecAc3"))
+  if (GST_IS_ELEMENT (parent) && !strcmp (G_OBJECT_TYPE_NAME (parent), "GstLgAudioDecAc3")) {
+    had_sound = TRUE;
+    if (mute)
+      return GST_FLOW_OK;
+    LgDec *self = (LgDec *) parent;
+    GstEvent *segment = gst_pad_get_sticky_event (self->src, GST_EVENT_SEGMENT, 0);
+    if (segment == NULL)
+      no_segment++;
+    gst_clear_event (&segment);
+    g_atomic_int_set (&sound_in, 1);
     for (guint i = 0; i < 5; i++) {
       static const guint flags[] = { 0x100000, 0, 0x800000, 0, 0x1000000 };
       guint size = flags[i] == 0 ? 480 * 40 : flags[i] == 0x1000000 ? 61440 : 312;
@@ -165,8 +222,11 @@ lg_dec_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
       gst_buffer_memset (sound, 0, 0, size);
       GST_BUFFER_PTS (sound) = 0;
       GST_BUFFER_FLAG_SET (sound, flags[i]);
-      gst_pad_push (((LgDec *) parent)->src, sound);
+      gst_pad_push (self->src, sound);
     }
+    self->sent = TRUE;
+    lg_dec_late_segment (self);
+  }
   return GST_FLOW_OK;
 }
 
@@ -174,6 +234,7 @@ static void
 lg_dec_finalize (GObject *obj)
 {
   gst_caps_replace (&((LgDec *) obj)->caps, NULL);
+  gst_clear_event (&((LgDec *) obj)->segment);
   G_OBJECT_CLASS (lg_dec_parent_class)->finalize (obj);
 }
 
@@ -291,6 +352,10 @@ out_event (GstPad *pad, GstObject *parent, GstEvent *event)
   if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
     gst_event_parse_caps (event, &caps);
     gst_caps_replace (&out_caps, caps);
+  } else if (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT) {
+    const GstSegment *segment;
+    gst_event_parse_segment (event, &segment);
+    out_start = segment->start;
   }
   gst_event_unref (event);
   return TRUE;
@@ -395,6 +460,9 @@ no_start_before_a_code (void)
   g_print ("ok    MAT frames: no unit starts right before a code, and a late one is made up for\n");
 }
 
+/* Held while the track's thread pushes: a queue stops it before a flush ends. */
+static GMutex pushing;
+
 /* A jump from the player's thread, @data us after the decoder began to start over. */
 static gpointer
 jump (gpointer data)
@@ -404,8 +472,25 @@ jump (gpointer data)
     g_usleep (100);
   g_usleep (GPOINTER_TO_UINT (data));
   gst_pad_push_event (upstream, gst_event_new_flush_start ());
+  g_mutex_lock (&pushing);
   gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+  g_mutex_unlock (&pushing);
   return NULL;
+}
+
+/* A jump while the last track plays out. Returns how long its flush took, in us. */
+static gpointer
+jump_out (gpointer data)
+{
+  gint64 begin = g_get_monotonic_time (), took;
+  (void) data;
+  while (!g_atomic_int_get (&playing_out) && g_get_monotonic_time () < begin + 5 * G_TIME_SPAN_SECOND)
+    g_usleep (100);
+  begin = g_get_monotonic_time ();
+  gst_pad_push_event (upstream, gst_event_new_flush_start ());
+  took = g_get_monotonic_time () - begin;
+  gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+  return GINT_TO_POINTER ((gint) took);
 }
 
 static void
@@ -627,7 +712,8 @@ main (int argc, char **argv)
   g_assert_true (gst_structure_has_name (gst_caps_get_structure (plain_caps, 0), "audio/x-true-hd"));
 
   /* A jump while LG's decoder starts over for the next track, and right after:
-   * the flush waits, the decoder is still a MAT decoder, and it plays. */
+   * the flush waits, the decoder is still a MAT decoder, and it plays. It has had no
+   * sound yet, so it isn't told of the flush: that crashed the sound chip. */
   static const guint after[] = { 0, 20000, 61000, 90000 };
   slow = TRUE;
   for (guint i = 0; i < G_N_ELEMENTS (after); i++) {
@@ -639,6 +725,7 @@ main (int argc, char **argv)
     gst_caps_unref (caps);
     g_thread_join (player);
     g_assert_cmpint (early, ==, 0);
+    g_assert_cmpuint (chip_crashes, ==, 0);
     g_assert_cmpuint (started, ==, n + 1);
     g_assert_cmpuint (started_codec, ==, mat);
     gst_pad_push_event (upstream, gst_event_new_segment (&segment));
@@ -648,19 +735,109 @@ main (int argc, char **argv)
     g_assert_cmpuint (taken->len, ==, first->len);
   }
 
-  /* With the switch off, a jump in a Dolby track isn't held back. */
+  /* The same with the switch off, from one Dolby track to another. Sound follows the
+   * caps at once, as from the demuxer, but none gets past a flush. */
   on (TRUEHD_LG_MARKER, FALSE, NULL);
-  {
-    GThread *player = g_thread_new ("player", jump, NULL);
-    GstCaps *caps = gst_caps_from_string ("audio/x-ac3,rate=48000,channels=6");
-    gst_pad_push_event (upstream, gst_event_new_stream_start ("off"));
+  for (guint i = 0; i < 2 * G_N_ELEMENTS (after); i++) {
+    GThread *player = g_thread_new ("player", jump, GUINT_TO_POINTER (after[i / 2]));
+    GstCaps *caps = gst_caps_from_string (i % 2 ? "audio/x-eac3,rate=48000,channels=6" : "audio/x-ac3,rate=48000,channels=6");
+    guint n = started;
+    g_atomic_int_set (&sound_in, 0);    /* the last one has played out */
+    g_mutex_lock (&pushing);
+    gst_pad_push_event (upstream, gst_event_new_stream_start (i % 2 ? "dd+" : "dd"));
     gst_pad_push_event (upstream, gst_event_new_caps (caps));
+    gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+    gst_pad_push (upstream, gst_buffer_new_allocate (NULL, 8, NULL));
+    g_mutex_unlock (&pushing);
     gst_caps_unref (caps);
     g_thread_join (player);
-    g_assert_cmpint (early, ==, 1);
+    g_assert_cmpint (early, ==, 0);
+    g_assert_cmpuint (chip_crashes, ==, 0);
+    g_assert_cmpuint (started, ==, n + 1);
+    /* It plays on, and hears of the next jump. */
+    gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+    forget ();
+    play (thd, 5000, 5000);
+    g_assert_cmpuint (taken->len, ==, 5000);
+    g_assert_cmpuint (no_segment, ==, 0);
+    gint told = g_atomic_int_get (&flushes);
+    gst_pad_push_event (upstream, gst_event_new_flush_start ());
+    gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+    g_assert_cmpint (g_atomic_int_get (&flushes), ==, told + 1);
+    g_assert_cmpuint (chip_crashes, ==, 0);
+    gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+    play (thd, 5000, 5000);
   }
-  on (TRUEHD_LG_MARKER, TRUE, "");
+
+  /* A jump while LG waits for the last track to play out ends that at once. */
+  g_usleep (LG_RESTART_SETTLE_US);
+  GThread *player = g_thread_new ("player", jump_out, NULL);
+  g_assert_true (g_atomic_int_get (&sound_in));
+  gst_pad_push_event (upstream, gst_event_new_stream_start ("next"));
+  g_assert_cmpint (GPOINTER_TO_INT (g_thread_join (player)), <, 50 * G_TIME_SPAN_MILLISECOND);
   slow = FALSE;
+
+  /* The segments that LG's element keeps. One goes out at once after a flush that went
+   * around LG's element, and LG's own, too late, doesn't replace a newer one. */
+  track ("kept", "audio/x-ac3,rate=48000,channels=2");
+  play (thd, 5000, 5000);
+  gst_pad_push_event (upstream, gst_event_new_stream_start ("kept 2"));
+  GstCaps *next = gst_caps_from_string ("audio/x-ac3,rate=48000,channels=1");
+  gst_pad_push_event (upstream, gst_event_new_caps (next));
+  gst_caps_unref (next);
+  gint told = g_atomic_int_get (&flushes);
+  guint sent = late->len;
+  for (guint i = 1; i <= 2; i++) {
+    gst_pad_push_event (upstream, gst_event_new_flush_start ());
+    gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+    segment.start = segment.time = i * GST_SECOND;
+    gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+    g_assert_cmpuint (out_start, ==, i * GST_SECOND);
+    mute = i == 1;
+    play (thd, 5000, 5000);
+    g_assert_cmpuint (out_start, ==, i * GST_SECOND);
+  }
+  g_assert_cmpint (g_atomic_int_get (&flushes), ==, told + 1);
+  g_assert_cmpuint (late->len, ==, sent + 1);
+  /* Without a flush it goes out when LG sends it. */
+  segment.start = segment.time = 3 * GST_SECOND;
+  gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+  g_assert_cmpuint (out_start, ==, 2 * GST_SECOND);
+  play (thd, 5000, 5000);
+  g_assert_cmpuint (out_start, ==, 3 * GST_SECOND);
+  g_assert_cmpuint (late->len, ==, sent + 2);
+  /* With a jump before that, the old one doesn't come after the new one. */
+  for (guint i = 4; i <= 5; i++) {
+    segment.start = segment.time = i * GST_SECOND;
+    gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+    g_assert_cmpuint (out_start, ==, i == 4 ? 3 * GST_SECOND : i * GST_SECOND);
+    if (i == 4) {
+      gst_pad_push_event (upstream, gst_event_new_flush_start ());
+      gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+    }
+  }
+  play (thd, 5000, 5000);
+  g_assert_cmpuint (out_start, ==, 5 * GST_SECOND);
+  g_assert_cmpuint (late->len, ==, sent + 3);
+  /* A jump while LG's decoder is parked for a TrueHD track: it gets no flush, and the
+   * segment still goes out at once when it is used again. */
+  track ("parks it", TRUEHD ",x=5");
+  play (thd, 5000, 5000);
+  g_assert_cmpstr (self->decoder_factory, ==, "avdec_truehd");
+  gst_pad_push_event (upstream, gst_event_new_flush_start ());
+  gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+  gst_pad_push_event (upstream, gst_event_new_stream_start ("again"));
+  next = gst_caps_from_string ("audio/x-ac3,rate=48000,channels=2");
+  gst_pad_push_event (upstream, gst_event_new_caps (next));
+  gst_caps_unref (next);
+  segment.start = segment.time = 6 * GST_SECOND;
+  gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+  g_assert_cmpstr (self->decoder_factory, ==, "decproxy");
+  g_assert_cmpuint (out_start, ==, 6 * GST_SECOND);
+  play (thd, 5000, 5000);
+  g_assert_cmpuint (out_start, ==, 6 * GST_SECOND);
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  on (TRUEHD_LG_MARKER, TRUE, "");
 
   /* The decoder object isn't what we know: the same. */
   forced_codec = 7;
@@ -672,7 +849,7 @@ main (int argc, char **argv)
   g_assert_cmpuint (taken->len, ==, size);
   g_assert_true (!memcmp (taken->data, thd, size));
   g_assert_nonnull (plain_caps);
-  g_print ("ok    TrueHD on LG's decoder: opt-in, codec, tracks, pieces, seek, a jump during a restart, Dolby in between, fallback\n");
+  g_print ("ok    TrueHD on LG's decoder: opt-in, codec, tracks, pieces, seek, a jump during a restart and while LG waits, Dolby in between, fallback\n");
   g_byte_array_unref (first);
   g_free (format);
 
@@ -685,6 +862,9 @@ done:
   gst_object_unref (upstream);
   gst_object_unref (out);
   gst_object_unref (pipeline);
+  /* LG dropped one reference too many of each, and it wasn't one that somebody needed. */
+  for (guint i = 0; late != NULL && i < late->len; i++)
+    g_assert_cmpint (GST_MINI_OBJECT_REFCOUNT_VALUE (g_ptr_array_index (late, i)), >=, 2);
   g_free (thd); g_free (hires); g_free (ref);
   return 0;
 }

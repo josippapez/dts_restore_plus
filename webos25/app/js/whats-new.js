@@ -11,6 +11,11 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.120.3", items: [
+      { type: "fix", text: "A film could hang when it jumped right after a change between an AAC sound track and a Dolby or DTS one.", tvs: ["w25"] },
+      { type: "fix", text: "Jumping in a film right while the TV changed between two Dolby sound tracks could leave the TV without sound until a restart.", tvs: ["w25"] },
+      { type: "fix", text: "A film could go on from the wrong place when it jumped right after a change to a Dolby sound track.", tvs: ["w25"] }
+    ] },
     { version: "2.120.2", items: [
       { type: "new", text: "Dolby Atmos in TrueHD, for the TV's own speakers, now also shows on a C2, C3, C4, C6, G4 and G5 with firmware we've checked. Not tested on those TVs yet. If TrueHD is silent, turn it off.", tvs: ["w25"] },
       { type: "new", text: "Dolby Atmos in TrueHD also runs for a soundbar or receiver when Digital Sound Output is on Auto, and for the TV speakers and a soundbar together. Experimental, not tested on a TV yet.", tvs: ["w25"] },

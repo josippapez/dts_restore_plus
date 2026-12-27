@@ -1190,6 +1190,19 @@ gst_adecswitch_lg_clock_out (GstAdecSwitch * self, guint64 samples)
   return pts;
 }
 
+/* The DUMMY caps: LG's element has a new decoder and is about to start it. */
+static gboolean
+gst_adecswitch_lg_starts (GstPadProbeInfo * info)
+{
+  GstCaps *caps;
+
+  if (!(GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM)
+      || GST_EVENT_TYPE (GST_PAD_PROBE_INFO_EVENT (info)) != GST_EVENT_CAPS)
+    return FALSE;
+  gst_event_parse_caps (GST_PAD_PROBE_INFO_EVENT (info), &caps);
+  return gst_structure_has_field (gst_caps_get_structure (caps, 0), "DUMMY");
+}
+
 /* LG describes the decoded sound here, on its element's src pad. */
 static GstPadProbeReturn
 gst_adecswitch_lg_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
@@ -1199,6 +1212,26 @@ gst_adecswitch_lg_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_dat
   const GstStructure *s;
   GstCaps *caps;
 
+  if (gst_adecswitch_lg_starts (info)) {
+    g_mutex_lock (&self->lock);
+    if (self->lg_restarting)    /* not after a reset of the chip, on another thread */
+      self->lg_fed_at = 0;
+    g_mutex_unlock (&self->lock);
+  }
+  if (!(GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_BUFFER)
+      && GST_EVENT_TYPE (event = GST_PAD_PROBE_INFO_EVENT (info)) == GST_EVENT_SEGMENT) {
+    gboolean late;
+
+    g_mutex_lock (&self->lock);
+    if (self->lg_segment_thread == g_thread_self ())
+      self->lg_segment_thread = NULL;
+    late = event == self->lg_segment_kept && self->lg_segment_late;
+    g_mutex_unlock (&self->lock);
+    if (late) {                 /* the film would go on from where it was */
+      gst_event_unref (event);
+      return GST_PAD_PROBE_HANDLED;
+    }
+  }
   if (!g_atomic_int_get (&self->lg_truehd))
     return GST_PAD_PROBE_OK;
   if (GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_BUFFER) {
@@ -1259,22 +1292,70 @@ typedef struct
   GstPadEventFunction event;    /* LG's own */
 } LgSink;
 
+/* LG's element keeps a segment until after the next sound when it has sent any since
+ * the last flush it knows of. It then sends it and drops one reference too many: its
+ * src pad is left with a freed segment, and the next flush damages the player's memory
+ * (C5, 33.31.68). So that reference is ours. It leaks if LG never sends the segment.
+ * After a flush that LG's element didn't get the sink has no segment left: it would
+ * play from 0, so the sound waits for as long as the film is in. We send it then.
+ * LG's element doesn't drop the one it keeps at a flush, and sends it after the new
+ * one. gst_adecswitch_lg_probe stops it then, and after we sent it. */
+static gboolean
+gst_adecswitch_lg_segment (LgSink * lg, GstPad * pad, GstObject * parent, GstEvent * segment)
+{
+  GstAdecSwitch *self = lg->self;
+  GstEvent *ours = gst_event_ref (segment), *old;
+  gboolean ok, kept, send;
+  GstPad *src;
+
+  g_mutex_lock (&self->lock);
+  self->lg_segment_thread = g_thread_self ();
+  g_mutex_unlock (&self->lock);
+  gst_event_ref (segment);
+  ok = lg->event (pad, parent, segment);
+  g_mutex_lock (&self->lock);
+  kept = self->lg_segment_thread != NULL;
+  self->lg_segment_thread = NULL;
+  send = kept && self->lg_flushed;
+  self->lg_flushed = FALSE;
+  if (kept) {
+    old = self->lg_segment_kept;
+    self->lg_segment_kept = ours;
+    ours = old;
+  }
+  self->lg_segment_late = !kept;        /* a newer one is out */
+  g_mutex_unlock (&self->lock);
+  gst_clear_event (&ours);
+  if (!kept)
+    gst_event_unref (segment);
+  if (send && (src = gst_element_get_static_pad (GST_ELEMENT (parent), "src")) != NULL) {
+    gst_pad_push_event (src, gst_event_ref (segment));  /* lg_segment_kept has one too */
+    gst_object_unref (src);
+    g_mutex_lock (&self->lock);
+    self->lg_segment_late = TRUE;
+    g_mutex_unlock (&self->lock);
+  }
+  return ok;
+}
+
 /* Everything LG's element is told goes through here.
  *
- * It restarts its decoder inside the caps event, in 10 to 20 ms. A flush from the
- * player's thread in that time, as when a track switch comes with a jump, closed
- * its src pad before the DUMMY caps got there, so the decoder started as Dolby
- * Digital Plus. The end of that flush then reached the sound chip before the chip
- * had set the decoder up, its firmware crashed, and the TV had no sound until it
- * was restarted (C5, 33.31.68). So a flush waits until the restart is over, and a
- * little longer for the chip. Only with the opt-in on: LG's element also waits for
- * the last track to play out there, and a flush is what ends that wait. */
+ * It restarts its decoder inside the caps event, in 10 to 20 ms. The sound chip only
+ * finishes setting it up at the first sound, and its firmware crashes when it has
+ * to flush a decoder that never had any: no sound until the TV is restarted (C5,
+ * 33.31.68). A track switch with a jump does that, because the flush closes every
+ * pad above us and no sound gets through any more. Waiting alone doesn't help then.
+ * So a flush waits for the restart, which needs an open src pad for the DUMMY caps,
+ * and goes around a decoder that has had no sound: there is nothing in it. After
+ * the first sound it waits a little for the chip.
+ * LG's element waits for the last track to play out at stream-start, before the caps,
+ * and a flush still ends that at once. */
 static GstFlowReturn
 gst_adecswitch_lg_event (GstPad * pad, GstObject * parent, GstEvent * event)
 {
   LgSink *lg = pad->eventdata;
   GstAdecSwitch *self = lg->self;
-  gboolean caps = GST_EVENT_TYPE (event) == GST_EVENT_CAPS, ok;
+  gboolean caps = GST_EVENT_TYPE (event) == GST_EVENT_CAPS, around = FALSE, ok;
 
   if (caps) {
     g_mutex_lock (&self->lock);
@@ -1286,27 +1367,48 @@ gst_adecswitch_lg_event (GstPad * pad, GstObject * parent, GstEvent * event)
     self->lg_restarting = TRUE;
     g_mutex_unlock (&self->lock);
   } else if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START
-      && g_file_test (TRUEHD_LG_MARKER, G_FILE_TEST_EXISTS)) {
+      || GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP) {
     gint64 now = g_get_monotonic_time (), cap = now + LG_RESTART_MAX_HOLD_US;
 
     g_mutex_lock (&self->lock);
     while (now < cap && (self->lg_restarting
-            || (self->lg_restarted_at != 0 && now < self->lg_restarted_at + LG_RESTART_SETTLE_US))) {
+            || (self->lg_fed_at != 0 && now < self->lg_fed_at + LG_RESTART_SETTLE_US))) {
       g_cond_wait_until (&self->cond, &self->lock, self->lg_restarting ? cap
-          : MIN (cap, self->lg_restarted_at + LG_RESTART_SETTLE_US));
+          : MIN (cap, self->lg_fed_at + LG_RESTART_SETTLE_US));
       now = g_get_monotonic_time ();
     }
+    /* It gets the end of a flush if it got the start. */
+    around = !self->lg_restarting && !self->lg_flushing && self->lg_fed_at == 0;
+    self->lg_flushing = GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START && !around;
+    self->lg_flushed = TRUE;
     g_mutex_unlock (&self->lock);
   }
-  ok = lg->event (pad, parent, event);
+  /* The rest of LG's function for a flush: on to the src pad. */
+  ok = around ? gst_pad_event_default (pad, parent, event)
+      : GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT ? gst_adecswitch_lg_segment (lg, pad, parent, event)
+      : lg->event (pad, parent, event);
   if (caps) {
     g_mutex_lock (&self->lock);
     self->lg_restarting = FALSE;
-    self->lg_restarted_at = g_get_monotonic_time ();
     g_cond_broadcast (&self->cond);
     g_mutex_unlock (&self->lock);
   }
   return ok ? GST_FLOW_OK : caps ? GST_FLOW_NOT_NEGOTIATED : GST_FLOW_ERROR;
+}
+
+/* Sound goes into LG's element. */
+static GstPadProbeReturn
+gst_adecswitch_lg_fed (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
+{
+  GstAdecSwitch *self = GST_ADECSWITCH (user_data);
+  (void) pad; (void) info;
+
+  if (self->lg_fed_at == 0) {   /* only written on this thread */
+    g_mutex_lock (&self->lock);
+    self->lg_fed_at = g_get_monotonic_time ();
+    g_mutex_unlock (&self->lock);
+  }
+  return GST_PAD_PROBE_OK;
 }
 
 static void
@@ -1329,6 +1431,7 @@ gst_adecswitch_lg_element_added (GstBin * decproxy, GstElement * element, gpoint
     lg->self = GST_ADECSWITCH (user_data);
     lg->event = GST_PAD_EVENTFUNC (pad);
     gst_pad_set_event_full_function_full (pad, gst_adecswitch_lg_event, lg, g_free);
+    gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, gst_adecswitch_lg_fed, user_data, NULL);
   }
   gst_clear_object (&pad);
 }
@@ -1510,6 +1613,10 @@ gst_adecswitch_plug (GstAdecSwitch * self, const gchar *factory_name, GstCaps *c
     self->parked_hw = NULL;
     reused = TRUE;
     gst_element_set_locked_state (decoder, FALSE);
+    /* No flush reached it, so its LG element may keep the next segment. */
+    g_mutex_lock (&self->lock);
+    self->lg_flushed = TRUE;
+    g_mutex_unlock (&self->lock);
     GST_INFO_OBJECT (self, "reusing parked %s", GST_OBJECT_NAME (decoder));
     goto have_decoder;
   }
@@ -1648,6 +1755,62 @@ gst_adecswitch_lg_give_up (GstAdecSwitch * self)
   return GST_PAD_PROBE_OK;
 }
 
+/* decodebin3 replaces its decoder when the new track is one we don't take, such as
+ * AAC, or the last one was. A jump in that moment starts its flush in the old decoder
+ * and ends it in the new one, where the end is lost: we have nothing inside yet, and
+ * LG's decproxy keeps a flush-stop that comes before its first buffer. LG's sink then
+ * waited for ever and the film hung (C5, a jump within 30 ms of the switch). */
+static void
+gst_adecswitch_end_flush (GstAdecSwitch * self, GstPad * peer)
+{
+  GST_INFO_OBJECT (self, "ending the flush of the decoder %s us",
+      g_atomic_int_get (&self->flushing) ? "after" : "before");
+  gst_pad_send_event (peer, gst_event_new_flush_stop (TRUE));
+}
+
+static gboolean
+gst_adecswitch_waits_for_flush_stop (GstPad * peer)
+{
+  return GST_PAD_IS_ACTIVE (peer) && GST_PAD_IS_FLUSHING (peer);
+}
+
+/* decodebin3 removes us. */
+static void
+gst_adecswitch_src_unlinked (GstPad * pad, GstPad * peer, gpointer user_data)
+{
+  GstAdecSwitch *self = GST_ADECSWITCH (user_data);
+  (void) pad;
+
+  if (g_atomic_int_get (&self->flushing) && gst_adecswitch_waits_for_flush_stop (peer))
+    gst_adecswitch_end_flush (self, peer);
+}
+
+/* Before @event goes on. Anything serialized means that the flush is over above us. */
+static void
+gst_adecswitch_track_flush (GstAdecSwitch * self, GstEvent * event)
+{
+  GstPad *peer;
+
+  if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START) {
+    g_atomic_int_set (&self->flushing, TRUE);
+    return;
+  }
+  if (!GST_EVENT_IS_SERIALIZED (event))
+    return;
+  peer = gst_pad_get_peer (self->srcpad);
+  /* In this order: a flush that starts right now sets ours first. */
+  if (peer != NULL && gst_adecswitch_waits_for_flush_stop (peer)
+      && !g_atomic_int_get (&self->flushing)) {
+    GstPad *inner = GST_PAD (gst_proxy_pad_get_internal (GST_PROXY_PAD (self->srcpad)));
+
+    gst_adecswitch_end_flush (self, inner);
+    gst_object_unref (inner);
+  }
+  gst_clear_object (&peer);
+  if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP)
+    g_atomic_int_set (&self->flushing, FALSE);
+}
+
 static GstPadProbeReturn
 gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer data)
 {
@@ -1674,6 +1837,7 @@ gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer da
     return GST_PAD_PROBE_OK;
   }
   GstEvent *event = GST_PAD_PROBE_INFO_EVENT (info);
+  gst_adecswitch_track_flush (self, event);
   if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START) {
     g_atomic_int_inc (&self->label_serial);
     self->lg_unit++;
@@ -1829,6 +1993,7 @@ gst_adecswitch_finalize (GObject * object)
     g_byte_array_unref (self->mat_rest);
   if (self->lg_marks != NULL)
     g_array_unref (self->lg_marks);
+  gst_clear_event (&self->lg_segment_kept);
   g_mutex_clear (&self->lock);
   g_cond_clear (&self->cond);
 
@@ -1958,6 +2123,7 @@ gst_adecswitch_init (GstAdecSwitch * self)
   gst_pad_add_probe (self->srcpad,
       GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_BUFFER,
       gst_adecswitch_multich_probe, self, NULL);
+  g_signal_connect (self->srcpad, "unlinked", G_CALLBACK (gst_adecswitch_src_unlinked), self);
   gst_element_add_pad (GST_ELEMENT_CAST (self), self->srcpad);
 }
 

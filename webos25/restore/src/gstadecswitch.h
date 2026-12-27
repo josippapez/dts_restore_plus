@@ -57,6 +57,9 @@ struct _GstAdecSwitch
    * Written and read on the event/streaming threads under `lock`. */
   GstEvent *resource_event;
 
+  /* A flush has started on our sink pad and isn't over. Atomic. */
+  gint flushing;
+
   /* Set once this bin has told decodebin3 it is ready ("configured-decoder").
    * Atomic. */
   gint configured;
@@ -90,10 +93,19 @@ struct _GstAdecSwitch
   guint64 lg_out;               /* samples decoded */
   guint lg_frame;               /* bytes of one sample in all channels; LG's thread only */
   GstPad *mat_pad;              /* our ghost pad's inner side, during a push */
-  /* LG's element is restarting its decoder, and when that was last over. A flush
-   * waits for it (gst_adecswitch_lg_event). Both under `lock`. */
+  /* For a flush of LG's decoder (gst_adecswitch_lg_event), all under `lock`: LG's
+   * element is restarting it, when it got its first sound after that (0: none yet),
+   * and LG's element is in a flush. */
   gboolean lg_restarting;
-  gint64 lg_restarted_at;
+  gint64 lg_fed_at;
+  gboolean lg_flushing;
+  /* For a segment that LG's element keeps (gst_adecswitch_lg_segment), under `lock`:
+   * the thread that brings one, until it is out; a flush since the last one, or that
+   * the decoder was parked; the last one kept, and whether it is of no use any more. */
+  GThread *lg_segment_thread;
+  gboolean lg_flushed;
+  GstEvent *lg_segment_kept;
+  gboolean lg_segment_late;
 
   /* Properties */
   guint grace_ms;               /* hw-teardown-grace-ms */

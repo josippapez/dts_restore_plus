@@ -152,7 +152,8 @@ G_DEFINE_TYPE (TestProxy, test_proxy, GST_TYPE_ELEMENT)
 static gboolean
 proxy_sink_event (GstPad *pad, GstObject *parent, GstEvent *event)
 {
-  (void) pad;
+  if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START || GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP)
+    return gst_pad_event_default (pad, parent, event);
   if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS)
     gst_element_post_message (GST_ELEMENT (parent), gst_message_new_application (parent,
         gst_structure_new_empty ("configured-decoder")));
@@ -587,6 +588,150 @@ close_after_switch (void)
   g_print ("Closing right after a switch waits for the old decoder, a seek does not\n");
 }
 
+/* A jump while decodebin3 replaces its decoder, as between AAC, which adecswitch doesn't
+ * take, and Dolby. The flush starts in the old decoder and ends in the new one, and on a
+ * C5 its end never got to LG's sink: the film hung. */
+static gint flush_starts, flush_stops;
+static gboolean
+sink_flush_event (GstPad *pad, GstObject *parent, GstEvent *event)
+{
+  flush_starts += GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START;
+  flush_stops += GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP;
+  return gst_pad_event_default (pad, parent, event);
+}
+
+/* LG's decproxy until its first buffer. */
+static gboolean
+eat_flush_event (GstPad *pad, GstObject *parent, GstEvent *event)
+{
+  if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START || GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP) {
+    gst_event_unref (event);
+    return TRUE;
+  }
+  return proxy_sink_event (pad, parent, event);
+}
+
+static void
+jump_in_plug (GstBin *bin, GstElement *element, gpointer upstream)
+{
+  GstPad *pad;
+  (void) bin;
+  if (strcmp (G_OBJECT_TYPE_NAME (element), "TestProxy"))
+    return;
+  pad = gst_element_get_static_pad (element, "sink");
+  gst_pad_set_event_function (pad, eat_flush_event);
+  gst_object_unref (pad);
+  gst_pad_push_event (upstream, gst_event_new_flush_start ());
+}
+
+static void
+jump_while_replaced (void)
+{
+  static GstStaticPadTemplate any = GST_STATIC_PAD_TEMPLATE ("sink", GST_PAD_SINK, GST_PAD_ALWAYS, GST_STATIC_CAPS_ANY);
+  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstPad *upstream = gst_pad_new ("demuxer", GST_PAD_SRC);
+  GstPad *sink = gst_pad_new_from_static_template (&any, "sink");
+  GstCaps *ac3 = gst_caps_from_string ("audio/x-ac3,rate=48000,channels=6");
+
+  gst_pad_set_event_function (sink, sink_flush_event);
+  gst_pad_set_active (upstream, TRUE);
+  gst_pad_set_active (sink, TRUE);
+  g_assert_cmpint (gst_element_set_state (pipeline, GST_STATE_PLAYING), !=, GST_STATE_CHANGE_FAILURE);
+  /* 0: the new decoder gets the flush-stop. 1: it came while nothing was linked, the
+   * new decoder gets the track first. 2: no jump. */
+  for (gint round = 0; round < 3; round++) {
+    GstAdecSwitch *self = GST_ADECSWITCH (gst_element_factory_make ("adecswitch", NULL));
+
+    flush_starts = flush_stops = 0;
+    if (round < 2)
+      gst_pad_send_event (sink, gst_event_new_flush_start ());
+    gst_bin_add (GST_BIN (pipeline), GST_ELEMENT (self));
+    g_assert_cmpint (gst_pad_link (self->srcpad, sink), ==, GST_PAD_LINK_OK);
+    g_assert_cmpint (gst_pad_link (upstream, self->sinkpad), ==, GST_PAD_LINK_OK);
+    g_assert_true (gst_element_sync_state_with_parent (GST_ELEMENT (self)));
+    if (round == 0)
+      gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+    g_assert_null (self->decoder);
+    g_assert_true (gst_pad_push_event (upstream, gst_event_new_stream_start ("ac3")));
+    g_assert_false (GST_PAD_IS_FLUSHING (sink));
+    g_assert_cmpint (flush_stops, ==, round < 2);
+    g_assert_true (gst_pad_push_event (upstream, gst_event_new_caps (ac3)));
+
+    /* A jump of its own goes through once. */
+    flush_starts = flush_stops = 0;
+    gst_pad_push_event (upstream, gst_event_new_flush_start ());
+    if (round == 1) {
+      /* The next track is AAC: decodebin3 removes us before the flush is over. */
+      g_assert_true (GST_PAD_IS_FLUSHING (sink));
+      gst_pad_unlink (upstream, self->sinkpad);
+      gst_pad_unlink (self->srcpad, sink);
+      gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+    } else {
+      gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+      gst_pad_push_event (upstream, gst_event_new_stream_start ("ac3"));
+      gst_pad_unlink (upstream, self->sinkpad);
+      gst_pad_unlink (self->srcpad, sink);
+    }
+    g_assert_false (GST_PAD_IS_FLUSHING (sink));
+    g_assert_cmpint (flush_starts, ==, 1);
+    g_assert_cmpint (flush_stops, ==, 1);
+    gst_element_set_state (GST_ELEMENT (self), GST_STATE_NULL);
+    gst_bin_remove (GST_BIN (pipeline), GST_ELEMENT (self));
+  }
+
+  /* TrueHD to Dolby inside us, and the jump starts while the decproxy is set up: our
+   * own src pad has to come out of the flush too, or it takes no sound. */
+  GstAdecSwitch *self = GST_ADECSWITCH (gst_element_factory_make ("adecswitch", NULL));
+  GstCaps *hd = gst_caps_from_string ("audio/x-true-hd,rate=44100");
+  GstSegment segment;
+  GstPad *src;
+
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  gst_bin_add (GST_BIN (pipeline), GST_ELEMENT (self));
+  gst_pad_link (self->srcpad, sink);
+  gst_pad_link (upstream, self->sinkpad);
+  g_assert_true (gst_element_sync_state_with_parent (GST_ELEMENT (self)));
+  gst_pad_push_event (upstream, gst_event_new_stream_start ("hd"));
+  gst_pad_push_event (upstream, gst_event_new_caps (hd));
+  g_signal_connect (self, "element-added", G_CALLBACK (jump_in_plug), upstream);
+  flush_stops = 0;
+  gst_pad_push_event (upstream, gst_event_new_stream_start ("ac3"));
+  gst_pad_push_event (upstream, gst_event_new_caps (ac3));
+  gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+  gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+  g_assert_cmpstr (self->decoder_factory, ==, "decproxy");
+  g_assert_cmpint (flush_stops, ==, 1);
+  src = gst_element_get_static_pad (self->decoder, "src");
+  gst_pad_set_chain_function (sink, out_chain);
+  gst_pad_push_event (src, gst_event_new_stream_start ("ac3"));
+  gst_pad_push_event (src, gst_event_new_segment (&segment));
+  g_assert_cmpint (gst_pad_push (src, gst_buffer_new_allocate (NULL, 8, NULL)), ==, GST_FLOW_OK);
+  gst_object_unref (src);
+  gst_caps_unref (hd);
+  gst_pad_unlink (upstream, self->sinkpad);
+  gst_pad_unlink (self->srcpad, sink);
+  gst_element_set_state (GST_ELEMENT (self), GST_STATE_NULL);
+  gst_bin_remove (GST_BIN (pipeline), GST_ELEMENT (self));
+
+  /* Playback is over: a pad that is shut down isn't waiting for anything. */
+  self = GST_ADECSWITCH (gst_object_ref_sink (gst_element_factory_make ("adecswitch", NULL)));
+  gst_pad_link (self->srcpad, sink);
+  gst_pad_set_active (sink, FALSE);
+  g_atomic_int_set (&self->flushing, TRUE);
+  flush_stops = 0;
+  gst_pad_unlink (self->srcpad, sink);
+  g_assert_cmpint (flush_stops, ==, 0);
+  gst_object_unref (self);
+
+  gst_pad_set_active (upstream, FALSE);
+  gst_object_unref (upstream);
+  gst_object_unref (sink);
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  gst_object_unref (pipeline);
+  gst_caps_unref (ac3);
+  g_print ("A jump while the decoder is replaced: LG's sink gets the end of the flush, once\n");
+}
+
 int
 main (int argc, char **argv)
 {
@@ -686,5 +831,6 @@ main (int argc, char **argv)
   dolby_start (TRUE);
   g_print ("Film starting on AC-3: parked on LG's chips, taken down and unmuted on Realtek\n");
   close_after_switch ();
+  jump_while_replaced ();
   return 0;
 }
