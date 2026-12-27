@@ -557,6 +557,8 @@ test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, s
   assert.deepStrictEqual(serviceCalls(page), ['setDvFel {"enabled":true}']);
   async function els(over) { return (await render(Object.assign({}, s, over))).els; }
   assert.match((await els({ model: "OLED65G54LW" })).sDvFelDesc.textContent, /Not tested on this TV yet\.$/);
+  assert.match((await els({ model: "OLED65G33LA", webosVersion: "11.2.0" })).sDvFelDesc.textContent, /Works on a C2 and a G3 with webOS 26\.$/);
+  assert.match((await els({ model: "OLED65G33LA", webosVersion: "10.3.1" })).sDvFelDesc.textContent, /Not tested on this TV yet\.$/);
   var on = { dvFelRequested: true, dvFelReady: true };
   assert.strictEqual((await els(on)).sDvFel.textContent, "On");
   assert.strictEqual((await els({ dvFelRequested: true })).sDvFel.textContent, "On, not registered yet. Use Restart TV in More settings.");

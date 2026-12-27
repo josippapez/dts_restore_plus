@@ -373,7 +373,9 @@ straight disc copy.
 1. Make sure the binaries in `webos25/restore/**` are current and committed
    (rebuilt + verified if they were affected — see above).
 2. Pick the version, MAJOR.MINOR.PATCH: a bug fix bumps PATCH (`2.82.0` → `2.82.1`),
-   a feature MINOR (`2.83.0`), a breaking change MAJOR (`3.0.0`). Set it in
+   a feature MINOR (`2.83.0`), a breaking change MAJOR (`3.0.0`). A release that brings in a
+   branch with test builds always bumps MINOR: those are numbered `X.Y.9NN`, and a tester isn't
+   offered anything lower ([rule](.claude/rules/branches.md)). Set it in
    `webos25/app/appinfo.json` + `webos25/app/service/package.json`; the tag carries
    the same number (`webos25-2.82.1` ships app `2.82.1`). The workflow refuses a tag
    that is not `webos25-MAJOR.MINOR.PATCH` or does not match the app

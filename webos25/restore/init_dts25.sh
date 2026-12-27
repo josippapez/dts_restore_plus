@@ -189,7 +189,8 @@ EXPECT_GST=1.24
 #   93 vc1parse is asked for only where LG's codec parser library has it (issue #124).
 #   94 the sound-output watcher also runs for Dolby Atmos in TrueHD (truehd-atmos).
 #   95 stopping the sound-output watcher takes one look at the process list, not hundreds.
-W25_GATE_VERSION=95
+#   96 verified set for the G3 on 43.21.71 (issue #140).
+W25_GATE_VERSION=96
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -845,6 +846,9 @@ w25_verdict() {
 # OLED65C39LC's report, #109). An OLED65C31LA on this firmware sent DTS:X and TrueHD Atmos to a
 # Denon after opting in.
 1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*C3*|LG C3 OLED65C31LA (webOS 11.2.0, GStreamer 1.24.10)
+# G3 on webOS 11.2 (43.21.71): the same stock plugins again. An OLED65G33LA sent TrueHD Atmos
+# to a Sonos Arc and played a profile 7 FEL film after opting in (#140).
+1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*G3*|LG G3 OLED65G33LA (webOS 11.2.0, GStreamer 1.24.10)
 W25_SETS
   [ "$VERDICT" = verified ] && return 0
   # A hash match on an untested model leaves VERDICT=unverified + CANFORCE=1 and must

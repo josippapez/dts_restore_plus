@@ -42,12 +42,13 @@ rebuild — but still cut a release so the assets carry the change.
    (`0x0c0f`) not AC-3's **rear** pair (`0x003f`). Do not test this with an
    ffmpeg-muxed TS — no BD PES substream framing, so TrueHD reports 2 channels and
    decodes to nothing.
-3. Pick MAJOR.MINOR.PATCH (fix → PATCH, feature → MINOR, breaking → MAJOR) and set
+3. Pick MAJOR.MINOR.PATCH (fix → PATCH, feature → MINOR, breaking → MAJOR; a merged
+   branch that had test builds → MINOR, see [`branches.md`](../../rules/branches.md)) and set
    it in `webos25/app/appinfo.json` and `webos25/app/service/package.json`; the tag
    is `webos25-` plus the same number. The workflow refuses a mismatch. Check the docs
    match what ships, per the docs rule in `.claude/rules/releasing.md`: the
    `README.md` tables, `webos25/app/README.md`, `webos25/README.md`, `RELEASING.md`.
-4. Ensure everything is committed and on `main`.
+4. Ensure everything is committed and on `main`, and that nothing on it still waits for a tester.
 5. **Tag to release:**
    ```sh
    git tag webos25-<X.Y.Z>    # e.g. webos25-2.82.1
