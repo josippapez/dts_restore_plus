@@ -2,7 +2,7 @@
 
 https://github.com/josippapez/dts_restore_plus
 
-Questions, testing and development chat: [Discord](https://discord.gg/bgXKWJuCKm)
+Questions, testing and development chat: [Discord](https://discord.gg/2CNVuE5HmJ)
 
 Getting this to work on each TV takes a lot of time. If it helps you, you can tip the developer: [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/josippapez)
 
@@ -137,7 +137,7 @@ state and the Dolby Vision state. What each part means:
 
 **Where to report.** [Issues](https://github.com/josippapez/dts_restore_plus/issues) for an
 unsupported TV or a playback problem (there are templates for both), or
-[Discord](https://discord.gg/bgXKWJuCKm) for questions.
+[Discord](https://discord.gg/2CNVuE5HmJ) for questions.
 
 Common cases:
 
