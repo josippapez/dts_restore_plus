@@ -149,8 +149,8 @@ function trueHdAnswer(message, d, want, r) {
       : "TrueHD decoding is on, but " + (kv.THD_SKIP || "the decoder did not register") + ". Restart the TV and check again." });
 }
 
-/* Decode TrueHD and 5.1 PCM on a C2, G2 or CS. Both refresh the whole install, so they need the
- * same go-ahead as Enable: a refresh on changed firmware would take DTS off. */
+/* Decode TrueHD, 5.1 PCM and Send DTS to the receiver on a C2, G2 or CS. Each refreshes the whole
+ * install, so it needs the same go-ahead as Enable: a refresh on changed firmware would take DTS off. */
 function c2Switch(message, d, switches, name) {
   var compat = compatVerdict(d.profile, d.probes || {});
   if (!compat || compat.verdict !== "forced") {
@@ -161,10 +161,17 @@ function c2Switch(message, d, switches, name) {
   return rootExec(c2Enable(false, undefined, switches)).then(function (r) {
     var kv = parseKv(r.stdout);
     var truehd = "truehd" in switches;
-    var want = truehd ? switches.truehd : switches.multich;
+    var want = switches[Object.keys(switches)[0]];
     if (truehd && !kv.REASON) return trueHdAnswer(message, d, want, r);
     if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
       message.respond({ returnValue: false, errorText: kv.ERROR || name + " could not be changed" + (kv.REASON ? ": " + kv.REASON : ".") });
+      return;
+    }
+    if ("dtssend" in switches) {
+      logActionResult("dts-send", d.profile, want ? "on" : "off", "");
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: want ? "Send DTS to the receiver is on (experimental). Set Digital Sound Output to Pass Through, then play a DTS video."
+          : "Send DTS to the receiver is off." });
       return;
     }
     logActionResult("multich", d.profile, want ? "on" : "off", "registry=" + (kv.MC_REG || ""));
@@ -235,6 +242,18 @@ service.register("setPassthrough", function (message) {
           : "Passthrough on. It starts once the TV sends sound to an ARC/eARC or optical receiver.")
       });
     });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setDtsSend: {enabled:boolean}. DTS itself to an eARC receiver, C2/G2/CS with webOS 23. */
+service.register("setDtsSend", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile === PROFILE_C2) return c2Switch(message, d, { dtssend: want }, "Sending DTS");
+    message.respond({ returnValue: false, profile: d.profile, supported: false,
+      errorText: "Sending DTS is only available on a C2, G2 or CS with webOS 23 (found '" + d.profile + "')." });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });

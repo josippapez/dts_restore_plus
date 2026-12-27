@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=19"
+echo "report_version=20"
 
 echo
 echo "--- loader / ABI ---"
@@ -310,9 +310,20 @@ video_log() {
 }
 echo "Video decoder log (last plays):"
 bounded video_log
-for f in truehd multich; do
+for f in truehd multich dts-send; do
   [ -e "$C2/$f.on" ] && echo "optin_c2_$f=on" || echo "optin_c2_$f=off"
 done
+# Send DTS to the receiver: whether its watcher runs, and LG's lists as arccontroller has them.
+# earcCapability is what the sound service picks from; DTS is missing from it here also while the
+# watcher has added it, and the log has what it added.
+if [ -e "$C2/owner" ]; then
+  W=$(cat /run/dtsc2/dts-send.pid 2>/dev/null)
+  [ -n "$W" ] && [ -d "/proc/$W" ] && echo "c2_dts_watcher=running" || echo "c2_dts_watcher=stopped"
+  arc_state() { luna-send -n 1 -w 3000 luna://com.webos.service.arccontroller/getARCState '{}' </dev/null 2>/dev/null | tr -d '\r\n\t'; }
+  echo "arc_state=$(bounded arc_state)"
+  echo "C2 DTS log:"
+  tail -n 10 /run/dtsc2/dts-send.log 2>/dev/null
+fi
 echo "C2 decoders: $(ls "$C2/decoders" 2>/dev/null | tr '\n' ' ')"
 echo "C2 5.1 log:"
 tail -n 40 /run/dtsc2/51.log 2>/dev/null

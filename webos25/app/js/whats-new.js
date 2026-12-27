@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.121.0", items: [
+      { type: "new", text: "On a C2, G2 or CS with webOS 23, the new switch Send DTS to the receiver sends DTS, DTS-HD and DTS:X to an eARC receiver. Experimental: it worked on one CS with a test script, and no TV has run the switch yet.", tvs: ["c2"] },
+      { type: "better", text: "Dolby Atmos in TrueHD now has a first report from a C6: the TV shows Dolby Atmos, with a soundbar on Auto and with the TV speakers and a soundbar together.", tvs: ["w25"] }
+    ] },
     { version: "2.120.4", items: [
       { type: "fix", text: "A film could, rarely, freeze at the start or at a change of sound track, and leave the TV without sound until a restart.", tvs: ["w25"] },
       { type: "fix", text: "Closing a film could, rarely, leave the TV without sound until a restart.", tvs: ["w25"] },

@@ -243,13 +243,28 @@ Details:
   - Without an eARC receiver, or when the TV keeps the receiver on stereo, the decoders mix to
     stereo. DTS is then quieter than with the switch off, by about 7 dB in an offline test.
   - They log to `/run/dtsc2/51.log`, which **Make the full report** includes.
-- **Both switches** appear once DTS is on, and only if the TV's own GStreamer can load the
+- **Send DTS to the receiver** (experimental, off by default, webOS 23 with firmware 13.30.5x
+  only) is under **More settings**, **Receiver extras**. It sends DTS, DTS-HD MA and DTS:X
+  untouched to an eARC receiver. Digital Sound Output has to be on Pass Through, which the app
+  doesn't change for you. It works on one CS (`OLED77CSPSA`, 13.30.50, Samsung soundbar, with
+  `restore/dts-native-test.sh`, which does the same by hand). No C2 or G2 has tried it, and the
+  switch itself, with its watcher, has only run in the tests.
+  - LG's own decoder already hands the DTS to LG's eARC output. LG sends PCM because its short
+    list of what the receiver takes leaves DTS out. A small watcher adds the DTS types that the
+    receiver itself lists, about 1 and 5 seconds after each change of the eARC state, also after
+    a restart. LG's own service replaces the list on each change, which is why it is sent again.
+  - It can't be on together with **5.1 when the TV decodes**, whose decoder replaces LG's.
+  - Turning it off gives LG's list back at once. The log is `/run/dtsc2/dts-send.log`, which
+    **Make the full report** includes with the list in use.
+  - webOS 22 has no DTS output, and webOS 24 also needs a kernel change, so neither has it.
+- **Both decoder switches** appear once DTS is on, and only if the TV's own GStreamer can load the
   decoder (for 5.1, also only if LG's sound output has the multichannel setting). The choices
   are the markers `truehd.on` and `multich.on` in `installed/c2`, and the
   decoders are staged in `decoders/` there. If one can't load or breaks the plugin registry, it is
   dropped and DTS keeps working. **Turn off** keeps the choices, **Remove from TV** deletes them.
   Turn both off before you install an app version older than 2.110.0, which refuses to remove a
-  setup that has these files.
+  setup that has these files. The same goes for **Send DTS to the receiver** and a version older
+  than the one that added it.
   - **Not tested on a TV yet.** Both ran offline on the real `23.25.55` (webOS 24) system files
     under QEMU: install, switches on, reboot, playback through LG's `decodebin`, switches off
     and uninstall. They haven't run against `13.30.5x` or `04.40.93` system files.
@@ -615,7 +630,7 @@ service for all root work.
 | Profile | TVs | What it does | Tested |
 |---|---|---|---|
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
-| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes | Three CS sets play DTS. No C2 or G2 yet. No TV has run the experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
+| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23) | Three CS sets play DTS. No C2 or G2 yet. DTS to a receiver works on one CS (by script). No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD, Smoother films over HTTPS on 04.64.00 | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs. Smoother films over HTTPS stopped the stutter on one CX |
 | `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play. Smoother films over HTTPS works on the same C1. A G1 is untested |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
@@ -625,7 +640,7 @@ service for all root work.
 DTS decodes to **S32LE, up to 7.1** (DTS-HD MA lossless included), and TrueHD to **S32LE** —
 LG's sink accepts only integer PCM. After the sink, the TV folds it into
 its own speakers and sends a receiver a stereo copy, unless **5.1 when the TV decodes**
-is on. Sending DTS to a receiver is an opt-in on webOS 25 (see the
+is on. Sending DTS to a receiver is an opt-in on webOS 25 and on a C2, G2 or CS with webOS 23 (see the
 switches below and [`../README.md`](../README.md#send-dts-to-a-receiver-passthrough-opt-in)).
 See `../docs/MULTI-MODEL.md` for the full gap list.
 
@@ -692,7 +707,7 @@ The boot-script side is `restore/init_dts25.sh`.
   starts the sound-output watcher, or stops it when nothing else needs it. On the TV speakers (alone or
   with a soundbar), and on ARC or eARC with Digital Sound Output on Auto, `adecswitch` then gives
   TrueHD to LG's decoder. The card says "Not tested on this TV
-  yet" everywhere but on a C5 with webOS 25
+  yet" everywhere but on a C5 with webOS 25 and a C6
   ([how it works](../README.md#dolby-atmos-in-truehd-without-passthrough-opt-in)). From the next video.
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.

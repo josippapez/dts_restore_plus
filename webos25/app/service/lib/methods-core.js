@@ -262,7 +262,7 @@ service.register("status", function (message) {
         base.containersActive = hook && allBinds;
         base.active = hook && kv.INIT === "exact" && owned && kv.BASELINE === "1" && kv.RECOVERY !== "1" && allBinds;
         base.recovery = kv.RECOVERY === "1";
-        // Both switches refresh the install, which only this verdict allows (c2Switch).
+        // The switches refresh the install, which only this verdict allows (c2Switch).
         var canRefresh = !!c && c.verdict === "forced";
         base.c1TrueHdAvailable = canRefresh && (kv.THD_OK === "1" || kv.THD_FLAG === "1");
         base.c1TrueHdRequested = kv.THD_FLAG === "1";
@@ -271,6 +271,9 @@ service.register("status", function (message) {
         base.multichRequested = kv.MC_FLAG === "1";
         base.multichReady = kv.MC_REG === "1";
         base.multichToReceiver = base.multichReady && w25MultichOutput(kv.SOUND_OUT);
+        base.dtsSendAvailable = canRefresh && (kv.DTS_OK === "1" || kv.DTS_FLAG === "1");
+        base.dtsSendRequested = kv.DTS_FLAG === "1";
+        base.dtsSendRunning = kv.DTS_RUN === "1";
         base.soundOutputNow = kv.SOUND_OUT || "";
         base.ownershipRefusal = kv.INSPECT !== "1" ? (kv.REASON || "ambiguous C2 ownership") : "";
         base.verified = false;

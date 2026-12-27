@@ -681,6 +681,7 @@ test("Dolby Atmos in TrueHD: shown where the TV's decoder is known, off by defau
   assert.strictEqual(page.els.sThdAtmos.textContent, "Off");
   var desc = async function (extra) { return (await render(Object.assign({}, s, extra))).els.sThdAtmosDesc.textContent; };
   assert.match(await desc({ model: "OLED77C51LA.DEUQLJP" }), /Atmos sound, .* Works on a C5's speakers\.$/);
+  assert.match(await desc({ model: "OLED77C6HUP.DUSQLJR", webosVersion: "11.0.0" }), /One C6 shows Dolby Atmos with it\.$/);
   assert.match(await desc({ model: "OLED65C44LA" }), /Not tested on this TV yet\. If TrueHD is silent, turn this off\.$/);
   assert.match(await desc({ model: "OLED77C51LA.DEUQLJP", webosVersion: "11.0.0" }), /Not tested on this TV yet/);
   await click(page, "thdAtmos");
@@ -1260,4 +1261,13 @@ test("every picture the page names ships with the app", function () {
   var names = (HTML.match(/<img src="[^"]+"/g) || []).map(function (s) { return s.slice(10, -1); });
   assert.ok(names.indexOf("img/full-frame-off.svg") >= 0);
   names.forEach(function (n) { assert.ok(fs.existsSync(path.join(APPDIR, n)), n); });
+});
+
+test("Send DTS to the receiver is a switch on a C2 that can do it", async function () {
+  assert.strictEqual((await render(fx("c2"))).els.rxDtsSendRow.hidden, true);
+  var c2 = await render(Object.assign(fx("c2"), { active: true, hookInstalled: true, dtsSendAvailable: true }));
+  assert.strictEqual(c2.els.rxDtsSendRow.hidden, false);
+  assert.strictEqual(c2.els.sDtsSend.textContent, "Off");
+  await click(c2, "dtsSend");
+  assert.deepStrictEqual(serviceCalls(c2), ['setDtsSend {"enabled":true}']);
 });

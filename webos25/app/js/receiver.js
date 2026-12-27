@@ -53,7 +53,7 @@ function renderReceiver(s) {
   armedChoice = "";
   $("cardReceiver").hidden = $("rxPanel").hidden = true;
   if (!r.show) {
-    ["rxMultichRow", "rxHdmiDtsRow", "rxPlaysDtshdRow", "rxHbrRow", "rxTrueHdRow"].forEach(function (id) { $(id).hidden = true; });
+    ["rxMultichRow", "rxDtsSendRow", "rxHdmiDtsRow", "rxPlaysDtshdRow", "rxHbrRow", "rxTrueHdRow"].forEach(function (id) { $(id).hidden = true; });
     renderExtras();
     return;
   }
@@ -99,6 +99,11 @@ function renderReceiver(s) {
     $("sMultichDesc").textContent = r.multich.desc;
     setSwitchState("sMultich", r.multich.text, r.multich.cls, r.multich.note);
   }
+  $("rxDtsSendRow").hidden = !r.dtsSend.show;
+  if (r.dtsSend.show) {
+    setSwitch("dtsSend", r.dtsSend.checked, r.dtsSend.disabled || receiverBusy);
+    setSwitchState("sDtsSend", r.dtsSend.text, r.dtsSend.cls, r.dtsSend.note);
+  }
   $("rxHdmiDtsRow").hidden = !r.hdmiDts.show;
   if (r.hdmiDts.show) {
     setSwitch("hdmiDts", r.hdmiDts.checked, r.hdmiDts.disabled || receiverBusy);
@@ -139,7 +144,7 @@ function layoutSettings() {
 }
 
 function renderExtras() {
-  var any = ["rxMultichRow", "rxHdmiDtsRow", "cardDtsx", "rxHbrRow", "rxTrueHdRow"].some(function (id) { return !$(id).hidden; });
+  var any = ["rxMultichRow", "rxDtsSendRow", "rxHdmiDtsRow", "cardDtsx", "rxHbrRow", "rxTrueHdRow"].some(function (id) { return !$(id).hidden; });
   $("cardExtras").hidden = !any;
   layoutSettings();
 }

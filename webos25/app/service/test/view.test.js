@@ -610,3 +610,21 @@ test("A/B Render needs the staged decoder", function () {
   assert.strictEqual(V.volumeView(with_(s, { dtsPayloadStaged: true })).abDisabled, false);
   assert.strictEqual(V.volumeView(fx("c2")).abDisabled, true);
 });
+
+test("a C2 offers Send DTS to the receiver only where the service does, and never beside 5.1", function () {
+  var s = with_(fx("c2"), { active: true, hookInstalled: true, soundOutputNow: "external_arc passThrough", multichAvailable: true });
+  assert.strictEqual(V.receiver(s).dtsSend.show, false);
+  var offered = with_(s, { dtsSendAvailable: true });
+  function send(extra) { var d = V.receiver(with_(offered, extra)).dtsSend; return [d.checked, d.disabled, d.text, d.cls, d.note]; }
+  assert.deepStrictEqual(send({}), [false, false, "Off", null, ""]);
+  assert.deepStrictEqual(send({ multichRequested: true }), [false, true, "Off", null, "Turn off 5.1 when the TV decodes first."]);
+  assert.deepStrictEqual(send({ dtsSendRequested: true, dtsSendRunning: true }), [true, false, "On", "ok", ""]);
+  assert.deepStrictEqual(send({ dtsSendRequested: true, dtsSendRunning: true, soundOutputNow: "external_arc auto" }),
+    [true, false, "On, waiting for an eARC receiver with Digital Sound Output on Pass Through", "warn", ""]);
+  assert.strictEqual(send({ dtsSendRequested: true })[2], "On, not running. Use Restart TV in More settings.");
+  var on = with_(offered, { dtsSendRequested: true, dtsSendRunning: true });
+  var m = V.receiver(on).multich;
+  assert.deepStrictEqual([m.disabled, m.note], [true, "Turn off Send DTS to the receiver first."]);
+  assert.strictEqual(V.receiver(on).now.text, "DTS goes to an eARC receiver that takes it.");
+  assert.strictEqual(V.testExpected(on, "dts", "rx"), "dts");
+});

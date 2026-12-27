@@ -142,7 +142,8 @@ var C2_REGISTRY_SRC = C2_STATE + "/registry.arm.bin";
 var C2_DEC         = C2_STATE + "/decoders";
 var C2_THD_FLAG    = C2_STATE + "/truehd.on";
 var C2_MC_FLAG     = C2_STATE + "/multich.on";
-var C2_RUN         = "/run/dtsc2";   // where the 5.1 decoders write 51.log
+var C2_DTS_FLAG    = C2_STATE + "/dts-send.on";   // Send DTS to the receiver
+var C2_RUN         = "/run/dtsc2";   // where the 5.1 decoders write 51.log, and the DTS watcher's pid and log
 var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
 /* Accepted C2/G2 stock artifact SETS. Each entry is one exact firmware -- the gate
  * stays exact-match; this is a list of known sets, NOT a loosened check.
@@ -254,6 +255,7 @@ module.exports = {
   C2_DEC: C2_DEC,
   C2_THD_FLAG: C2_THD_FLAG,
   C2_MC_FLAG: C2_MC_FLAG,
+  C2_DTS_FLAG: C2_DTS_FLAG,
   C2_RUN: C2_RUN,
   C2_HOOK: C2_HOOK,
   C2_EXPECTED_SETS: C2_EXPECTED_SETS,

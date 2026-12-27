@@ -129,7 +129,8 @@
     if (k === "c2") {
       return [
         row("DTS on the TV", "warn", "Experimental. Works on a CS. No C2 or G2 owner has reported yet"),
-        row("DTS to a receiver", "no", "Not available on this TV yet"),
+        s.dtsSendAvailable ? row("DTS to a receiver", "warn", "Experimental, no TV has run it yet. See More settings")
+          : row("DTS to a receiver", "no", "Not available on this TV yet"),
         row("TrueHD on the TV", "warn", "Not tested on a TV yet"),
         row("5.1 PCM to a receiver", "warn", "Not tested on a TV yet")
       ];
@@ -235,11 +236,11 @@
     return tiles;
   }
 
-  function unavailableTiles() {
+  function unavailableTiles(s) {
     var dts = tile("dts", "DTS", "DTS 5.1 to the receiver.");
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC.");
     dts.disabled = hd.disabled = true;
-    dts.note = hd.note = "Not available on this TV yet.";
+    dts.note = hd.note = s && s.dtsSendAvailable ? "Use Send DTS to the receiver under More settings." : "Not available on this TV yet.";
     return [tile("off", "Let the TV decode it", "The TV decodes DTS. A receiver gets stereo."), dts, hd];
   }
 
@@ -315,6 +316,10 @@
       return s.hd44Output === EARC_PT ? { text: "DTS-HD goes to the eARC receiver.", cls: "ok" }
         : { text: "Waiting for an eARC receiver on Pass Through.", cls: "warn" };
     }
+    if (k === "c2" && s.dtsSendRequested) {
+      return s.dtsSendRunning && outputOf(s) === EARC_PT ? { text: "DTS goes to an eARC receiver that takes it.", cls: "ok" }
+        : { text: "The TV decodes DTS. Sending it needs eARC and Pass Through.", cls: "warn" };
+    }
     return { text: "The TV decodes DTS.", cls: null };
   }
 
@@ -337,7 +342,24 @@
         : s.multichToReceiver ? "On"
         : "On, waiting for an eARC receiver with Digital Sound Output on Auto or Pass Through",
       cls: s.multichRequested ? (s.multichToReceiver ? "ok" : "warn") : null
-    }, s.active ? "" : TURN_ON_FIRST);
+    }, !s.active ? TURN_ON_FIRST : c2 && s.dtsSendRequested ? "Turn off Send DTS to the receiver first." : "");
+  }
+
+  /** DTS itself to an eARC receiver on a C2, G2 or CS with webOS 23. eARC can't be read, so the
+   * sound output and its mode are what the state goes by. */
+  function dtsSendView(s) {
+    if (kind(s) !== "c2" || !s.dtsSendAvailable) return { show: false };
+    var on = s.dtsSendRequested === true;
+    var set = outputOf(s) === EARC_PT;
+    return lock({
+      show: true,
+      checked: on,
+      text: !on ? "Off"
+        : !s.dtsSendRunning ? "On, not running. Use Restart TV in More settings."
+        : set ? "On"
+        : "On, waiting for an eARC receiver with Digital Sound Output on Pass Through",
+      cls: on ? (s.dtsSendRunning && set ? "ok" : "warn") : null
+    }, !s.active ? TURN_ON_FIRST : s.multichRequested ? "Turn off 5.1 when the TV decodes first." : "");
   }
 
   /** Shown where the boot watcher can decode DTS on the TV for a receiver that lists no DTS-HD. */
@@ -473,9 +495,10 @@
       show: kind(s) === "w25" && (known || on),
       checked: on,
       desc: "LG's Dolby decoder plays TrueHD films, with their Atmos sound, on the TV's own speakers. " +
-        "It also runs for a soundbar or receiver on Auto (Digital Sound Output), not tested yet. " +
+        "It also runs for a soundbar or receiver on Auto (Digital Sound Output). " +
         "The TrueHD settings on the Volume screen don't change it. From the next video. " +
         (/^OLED\d+C5/.test(s.model || "") && !isWebos26(s) ? "Works on a C5's speakers."
+          : /^OLED\d+C6/.test(s.model || "") ? "One C6 shows Dolby Atmos with it."
           : "Not tested on this TV yet. If TrueHD is silent, turn this off."),
       text: !on ? "Off"
         : !known ? "On, but not used: the app doesn't know this TV's Dolby decoder yet"
@@ -684,14 +707,16 @@
       kind: k,
       choice: ch,
       intro: available ? "Pick one. When it works, your receiver shows the format on its display."
+        : s.dtsSendAvailable ? "This TV decodes DTS itself. To send DTS to an eARC receiver, use Send DTS to the receiver under More settings."
         : "This TV decodes DTS itself. Sending DTS to a receiver isn't available on it yet.",
-      tiles: k === "w25" ? w25Tiles(s, out) : k === "c1" ? c1Tiles(s) : cxHd ? cxTiles(s) : unavailableTiles(),
+      tiles: k === "w25" ? w25Tiles(s, out) : k === "c1" ? c1Tiles(s) : cxHd ? cxTiles(s) : unavailableTiles(s),
       checks: checks,
       howTo: howTo,
       listen: listening(s),
       now: nowLine(s, ch),
       notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
       multich: multichView(s),
+      dtsSend: dtsSendView(s),
       rxPlaysDtshd: rxPlaysDtshdView(s),
       hdmiDts: hdmiDtsView(s),
       hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },
@@ -809,6 +834,7 @@
   function testingLabel(s, where) {
     if (where === "tv") return "Testing: " + (kind(s) === "w25" ? "DTS and TrueHD" : "DTS") + " on the TV speakers";
     var ch = choiceOf(s);
+    if (kind(s) === "c2" && s.dtsSendRequested) return "Testing: DTS to the receiver";
     if (ch === "off") return "Testing: the TV decodes it, so the receiver should show PCM";
     return "Testing: " + choiceLabel(s, ch);
   }
@@ -818,6 +844,7 @@
   function testExpected(s, codec, where) {
     if (where === "tv") return "tv";
     var ch = choiceOf(s);
+    if (codec === "dts" && kind(s) === "c2" && s.dtsSendRequested) return "dts";
     if (codec === "truehd") return kind(s) === "w25" && ch === "dtshd" ? "truehd" : "pcm";
     if (ch === "dtshd") return kind(s) === "w25" && s.decodeDtsRequested ? "pcm" : "dtshd";
     return ch === "dts" ? "dts" : "pcm";
