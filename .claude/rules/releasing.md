@@ -63,6 +63,8 @@ it does **not** rebuild from source. Three obligations follow:
    or app), cut a release: `git tag webos25-<X.Y.Z> && git push origin webos25-<X.Y.Z>`.
    The **Release (webOS 25)** workflow builds the CLI tarball + the `.ipk` and
    publishes them. Confirm the run is green and both assets are attached.
+   Something a tester still has to prove isn't released: it stays on a branch as a test build
+   ([`branches.md`](branches.md)).
 
 Do NOT hand-upload release assets or let the release drift behind the committed
 binaries. Full procedure: [`RELEASING.md`](../../RELEASING.md). Agents: use the
