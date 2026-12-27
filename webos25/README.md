@@ -184,7 +184,8 @@ old folders once the new ones work. If that fails, the older install goes on. Th
    ends up sending stereo PCM, with or without this tool. For a few seconds after
    each Dolby track starts, the bin looks at LG's label and rewrites `ac3` with
    Atmos (which plain Dolby Digital cannot carry) to `eac3`, so LG passes the DD+
-   Atmos bitstream through. The track still starts as PCM for a moment.
+   Atmos bitstream through. Without Atmos the label is the same as for plain Dolby Digital, so the
+   bin looks for a DD+ frame in the track's first buffers. The track still starts as PCM for a moment.
 
    AAC isn't one of its families, so a change to or from an AAC track still makes `decodebin3`
    replace the whole bin. A seek in that moment starts its flush in the old decoder and ends it in
@@ -360,9 +361,21 @@ decoder without sound. LG's element then keeps the next segment and frees it onc
 segment through a jump and sends it after the new one, which put the film at a wrong position, so
 `adecswitch` stops the old one.
 
+A film can also start on its Dolby track and change to TrueHD or DTS a few milliseconds later. LG's
+element flushes its decoder when the film is closed, and that crashed the chip too. So a decoder that
+is put aside without sound gets one silent frame first. Reproduced and fixed on a C5 (33.31.68).
+
 LG's decoder returns no time stamps for MAT, so `adecswitch` counts the samples. The marker is
 `/run/dts25/home/dts25/truehd-atmos`. The sound-output watcher runs for it too, because `adecswitch`
 reads the output from it.
+
+### Starting programs from the media player
+
+LG's sound driver deadlocks when another process still has a copy of the player's sound output while
+LG closes and reopens it: `can not open audio renderer. already opened`, then no sound on the TV until
+a restart. The plugins start `luna-send` for LG's audio label, and a new process has copies of all the
+player's open files until it closes them. So `luna-call.h` starts it from a thread that has no files
+of the player. Never start a process from a plugin any other way. Reproduced and fixed on a C5 (33.31.68).
 
 ### Dolby Vision profile 7 (MKV, MP4 and M2TS)
 

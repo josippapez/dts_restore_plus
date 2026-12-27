@@ -11,6 +11,11 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.120.4", items: [
+      { type: "fix", text: "A film could, rarely, freeze at the start or at a change of sound track, and leave the TV without sound until a restart.", tvs: ["w25"] },
+      { type: "fix", text: "Closing a film could, rarely, leave the TV without sound until a restart.", tvs: ["w25"] },
+      { type: "fix", text: "Dolby Digital Plus tracks from Blu-ray discs without Atmos could reach a receiver as stereo. They should now go out as Dolby Digital Plus. Not tested with a receiver yet.", tvs: ["w25"] }
+    ] },
     { version: "2.120.3", items: [
       { type: "fix", text: "A film could hang when it jumped right after a change between an AAC sound track and a Dolby or DTS one.", tvs: ["w25"] },
       { type: "fix", text: "Jumping in a film right while the TV changed between two Dolby sound tracks could leave the TV without sound until a restart.", tvs: ["w25"] },

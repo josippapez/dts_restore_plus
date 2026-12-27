@@ -76,6 +76,7 @@ Never edit a generated `payload/**` binary.
   `lgroute-control.c` too).
   `4.4-out/libgstdtsdec.so` is built from `gstdtsdec.c`, `lgroute-control.c` and most of these
   headers too, so rebuild it with `build-4.4.sh` when they change;
+  `luna-call.h` (linked into `libgstdtsdec.so`, `libgstadecswitch.so` and both `gst118-out/` files);
   `gstadecswitch.c`, `gstadecswitch.h`, `truehd-mat.h` (TrueHD on LG's own decoder, checked on a C5
   with firmware 33.31.68, the other rows of `lg_decoders[]` have run on no TV); `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
@@ -104,7 +105,7 @@ Never edit a generated `payload/**` binary.
   `webos25/restore/src/https/`, built by `build-https.sh`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
   `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
-  `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`)
+  `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`, which `gstadecswitch.c` uses too)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
 - the kernel module in `webos25/kmod/`: `core/`, `platform/`, `target/`, `earc_route_brk.c`,

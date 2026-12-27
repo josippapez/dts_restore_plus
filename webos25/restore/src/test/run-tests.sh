@@ -363,7 +363,10 @@ fi
 echo
 echo "=== 13. TrueHD fallback switching (Linux + GStreamer development files) ==="
 if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-1.0 2>/dev/null; then
-  $CC -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
+  $CC -std=gnu11 -O2 -Wall -Wextra -Werror \
+      -o "$WORK/test-luna-call" "$HERE/test-luna-call.c" $(pkg-config --cflags --libs glib-2.0)
+  "$WORK/test-luna-call"
+  $CC -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
       -DVERSION='"test"' -DPACKAGE='"test"' \
       -DGST_PACKAGE_NAME='"test"' -DGST_PACKAGE_ORIGIN='"test"' \
       -DLGROUTE_RUN="\"$WORK/adecswitch\"" -DMULTICH_MARKER="\"$WORK/adecswitch/multich\"" \

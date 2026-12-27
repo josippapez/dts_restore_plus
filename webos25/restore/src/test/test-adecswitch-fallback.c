@@ -161,6 +161,14 @@ proxy_sink_event (GstPad *pad, GstObject *parent, GstEvent *event)
   return TRUE;
 }
 
+static GstFlowReturn
+proxy_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
+{
+  (void) pad; (void) parent;
+  gst_buffer_unref (buffer);
+  return GST_FLOW_OK;
+}
+
 static gboolean
 proxy_src_event (GstPad *pad, GstObject *parent, GstEvent *event)
 {
@@ -192,6 +200,7 @@ test_proxy_init (TestProxy *self)
   GstPad *sink = gst_pad_new_from_template (gst_element_class_get_pad_template (klass, "sink"), "sink");
   GstPad *src = gst_pad_new_from_template (gst_element_class_get_pad_template (klass, "src"), "src");
   gst_pad_set_event_function (sink, proxy_sink_event);
+  gst_pad_set_chain_function (sink, proxy_chain);
   gst_pad_set_event_function (src, proxy_src_event);
   gst_element_add_pad (GST_ELEMENT (self), sink);
   gst_element_add_pad (GST_ELEMENT (self), src);
@@ -732,6 +741,96 @@ jump_while_replaced (void)
   g_print ("A jump while the decoder is replaced: LG's sink gets the end of the flush, once\n");
 }
 
+/* An AC-3 frame of 448 kbps at @rate (0 is 48 kHz, 1 is 44.1, 2 is 32), with the DD+
+ * frame of a Blu-ray style track after it or without. */
+static GstBuffer *
+dolby_frames (guint rate, gboolean ac3, gboolean ddp)
+{
+  const gsize core = !ac3 ? 0 : rate == 0 ? 1792 : rate == 1 ? 1950 : 2688, size = core + (ddp ? 700 : 0);
+  guint8 *data = g_malloc0 (size);
+  if (ac3) {
+    memcpy (data, (guint8[]) { 0x0b, 0x77, 0, 0, rate << 6 | 30, 8 << 3 }, 6);
+    /* The sound can look like the start of a DD+ frame. */
+    memcpy (data + 900, (guint8[]) { 0x0b, 0x77, 0, 0, 0, 16 << 3 }, 6);
+  }
+  if (ddp)
+    memcpy (data + core, (guint8[]) { 0x0b, 0x77, 0x40, 0, 0x30, 16 << 3 }, 6);
+  return gst_buffer_new_wrapped (data, size);
+}
+
+/* A Blu-ray style DD+ track without Atmos: LG calls it ac3 + none, like plain AC-3,
+ * and a receiver got stereo PCM (GitHub #122). Runs after multichannel (), whose
+ * luna-send it uses. */
+static void
+ddp_label (void)
+{
+  for (guint rate = 0; rate < 3; rate++)
+    for (guint kind = 1; kind < 4; kind++) {
+      GstBuffer *buffer = dolby_frames (rate, kind & 1, kind & 2);
+      g_assert_cmpint (gst_adecswitch_has_ddp_frame (buffer), ==, (kind & 2) != 0);
+      gst_buffer_unref (buffer);
+    }
+
+  static GstStaticPadTemplate out = GST_STATIC_PAD_TEMPLATE ("out", GST_PAD_SINK, GST_PAD_ALWAYS, GST_STATIC_CAPS_ANY);
+  gchar *log = g_build_filename (LGROUTE_RUN, "luna.log", NULL), *reply = g_build_filename (LGROUTE_RUN, "label", NULL);
+  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstElement *self = gst_element_factory_make ("adecswitch", NULL);
+  GstPad *upstream = gst_pad_new ("demuxer", GST_PAD_SRC), *sink = gst_pad_new_from_static_template (&out, "out");
+  GstCaps *caps = gst_caps_from_string ("audio/x-ac3,rate=48000,channels=6");
+  GstSegment segment;
+  /* One track after the other in one film, LG's label for it, and what we write. */
+  const struct { gboolean ddp, split; const gchar *label, *written; } tracks[] = {
+    { TRUE, FALSE, "\"immersive\":\"none\",", "\"codec\":\"eac3\",\"immersive\":\"none\"" },
+    { FALSE, FALSE, "\"immersive\":\"none\",", NULL },
+    { TRUE, TRUE, "", "\"codec\":\"eac3\",\"immersive\":\"none\"" },
+    { FALSE, FALSE, "\"immersive\":\"atmos\",", "\"codec\":\"eac3\",\"immersive\":\"atmos\"" },
+  };
+
+  gst_pad_set_event_function (sink, out_event);
+  gst_pad_set_active (upstream, TRUE);
+  gst_pad_set_active (sink, TRUE);
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  gst_bin_add_many (GST_BIN (pipeline), self, gst_element_factory_make ("audiosink", NULL), NULL);
+  g_assert_cmpint (gst_pad_link (GST_ADECSWITCH (self)->srcpad, sink), ==, GST_PAD_LINK_OK);
+  g_assert_cmpint (gst_pad_link (upstream, GST_ADECSWITCH (self)->sinkpad), ==, GST_PAD_LINK_OK);
+  g_assert_cmpint (gst_element_set_state (pipeline, GST_STATE_PLAYING), !=, GST_STATE_CHANGE_FAILURE);
+  for (guint i = 0; i < G_N_ELEMENTS (tracks); i++) {
+    gchar *label = g_strdup_printf ("{\"returnValue\":true,\"p\":[{\"codec\":\"ac3\",%s\"pipelineId\":\"_t\"}]}", tracks[i].label);
+    gchar *name = g_strdup_printf ("track%u", i);
+
+    gst_pad_push_event (upstream, gst_event_new_stream_start (name));
+    g_unlink (log);
+    g_assert_true (g_file_set_contents (reply, label, -1, NULL));
+    g_assert_true (gst_pad_push_event (upstream, gst_event_new_caps (caps)));
+    gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+    for (guint n = 0; n < 4; n++) {
+      if (tracks[i].split)
+        gst_pad_push (upstream, dolby_frames (0, n % 2 == 0, n % 2 == 1));
+      else
+        gst_pad_push (upstream, dolby_frames (0, TRUE, tracks[i].ddp));
+    }
+    if (tracks[i].written != NULL)
+      g_assert_true (luna_waits (log, tracks[i].written, 1));
+    /* Once: the label is right now, and plain AC-3 is left alone. */
+    g_usleep (900 * G_TIME_SPAN_MILLISECOND);
+    g_assert_cmpint (luna_count (log, "setAudioInputInfo"), ==, tracks[i].written != NULL);
+    g_free (label);
+    g_free (name);
+  }
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  gst_pad_unlink (upstream, GST_ADECSWITCH (self)->sinkpad);
+  gst_pad_unlink (GST_ADECSWITCH (self)->srcpad, sink);
+  gst_pad_set_active (upstream, FALSE);
+  gst_pad_set_active (sink, FALSE);
+  gst_object_unref (upstream);
+  gst_object_unref (sink);
+  gst_object_unref (pipeline);
+  gst_caps_unref (caps);
+  g_free (log);
+  g_free (reply);
+  g_print ("Blu-ray style DD+ without Atmos: relabelled by its frames, plain AC-3 left alone\n");
+}
+
 int
 main (int argc, char **argv)
 {
@@ -832,5 +931,6 @@ main (int argc, char **argv)
   g_print ("Film starting on AC-3: parked on LG's chips, taken down and unmuted on Realtek\n");
   close_after_switch ();
   jump_while_replaced ();
+  ddp_label ();
   return 0;
 }

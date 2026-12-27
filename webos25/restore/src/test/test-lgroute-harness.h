@@ -112,6 +112,7 @@ int lgroute_delay_set (int port, int ms)
 }
 static gchar luna_dir[] = "/tmp/lgroute-luna-XXXXXX", luna_send[64];
 #define LUNA_SEND luna_send
+#include "../luna-call.h"   /* before the fakes below: it closes real files */
 
 /* Count LG input reports from the fake luna-send's log. */
 static int luna_count (const gchar *needle)

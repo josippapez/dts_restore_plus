@@ -12,7 +12,7 @@ it does **not** rebuild from source. Three obligations follow:
    - the sources of the committed binaries, all in `webos25/restore/src/`:
      `gstdtsdec.c`, `gstdtsdec.h`, `dtsdec-track.h`, `lgroute.c`, `lgroute.h`,
      `lgroute-graph.h`, `lgroute-delay.c`, `lgroute-delay.h`, `lgroute-control.c`, `lgroute-control.h`, `gstadecswitch.c`,
-     `gstadecswitch.h`, `truehd-mat.h`, `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`, `audio-label.h`,
+     `gstadecswitch.h`, `truehd-mat.h`, `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`, `audio-label.h`, `luna-call.h`,
      `edidaudio.c`, `edidaudio.h`, `earcdtsx.c`, `earcdtsx.h`, `gst116/gstdtsdec116.c` (the C1/G1
      dtsdec: re-verify it on a C1, not a C5), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
      decoder, an off-by-default experimental opt-in no TV has run: QEMU tests only; its CX build in

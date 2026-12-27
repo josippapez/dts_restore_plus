@@ -537,3 +537,11 @@ names differ (25 bytes, all in .strtab).
   4.4-out/libgstdtsdec.so
     size        : 4089088 bytes
     sha256      : da2c84596f0a1402773dcc3deb8328d54af12f744edb66afae951f348a1f56df
+
+The next out build starts luna-send from a thread without the player's open files (src/luna-call.h). A copy of
+LG's sound output in a new process deadlocked LG's driver on the owner's C5 (33.31.68). Built with
+libgstadecswitch.so from the same header, and both ran together on that C5.
+lgroute-control rebuilt byte-identically.
+  out/libgstdtsdec.so
+    size        : 3482720 bytes
+    sha256      : fd720206b93ec0ae372157f49cee25cd76a9a78665953dd0d40716053790756f

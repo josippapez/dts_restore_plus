@@ -5,6 +5,7 @@
 #include "lgroute.h"
 #include "lgroute-delay.h"
 #include "lgroute-graph.h"
+#include "luna-call.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -64,9 +65,6 @@ GST_DEBUG_CATEGORY_STATIC (lgroute_debug);
 #define BYPASS_SEEN LGROUTE_RUN "/bypass-seen"
 #ifndef LGROUTE_LEASE
 #define LGROUTE_LEASE "/dev/earc_route"
-#endif
-#ifndef LUNA_SEND
-#define LUNA_SEND "/usr/bin/luna-send"
 #endif
 /* How long LG may keep the PCM carrier mixed before earc_route takes the route:
  * the second after which webos25-2.79 decoded instead, so every stream 2.79
@@ -146,19 +144,6 @@ static void session_unref (LgSession *session)
     g_free (session);
 }
 
-/* One luna-send call; TRUE when LG replies returnValue:true. */
-static gboolean luna (const gchar *uri, const gchar *payload, gchar **reply)
-{
-  const gchar *argv[] = { LUNA_SEND, "-n", "1", "-w", "2000", uri, payload, NULL };
-  /* LG's LD_PRELOAD in the media pipeline breaks luna-send. */
-  gchar **env = g_environ_unsetenv (g_get_environ (), "LD_PRELOAD"), *out = NULL;
-  gboolean ok = g_spawn_sync (NULL, (gchar **) argv, env, G_SPAWN_STDERR_TO_DEV_NULL,
-      NULL, NULL, &out, NULL, NULL, NULL) && out && strstr (out, "\"returnValue\":true");
-  g_strfreev (env);
-  if (reply) *reply = out; else g_free (out);
-  return ok;
-}
-
 /* Values reach a JSON payload; anything beyond [A-Za-z0-9_.-] is refused. */
 static gboolean token (const gchar *value)
 {
@@ -178,7 +163,7 @@ static gboolean input_set (const gchar *pipeline, const gchar *resource, const g
       "\"resource\":\"%s\",\"sourceType\":\"MEDIA\"},\"categoryInfo\":{\"codec\":\"%s\"%s%s%s,"
       "\"immersive\":\"%s\"}}", pipeline, resource, codec,
       channel ? ",\"channel\":\"" : "", channel ? channel : "", channel ? "\"" : "", immersive);
-  gboolean ok = luna ("luna://com.webos.service.audio/tv/setQualityAttribute", payload, NULL);
+  gboolean ok = luna_call ("luna://com.webos.service.audio/tv/setQualityAttribute", payload, NULL);
   g_free (payload);
   return ok;
 }
@@ -209,7 +194,7 @@ static gboolean input_query (LgSession *session)
   g_free (args);
   gchar *key = g_strdup_printf ("\"pipelineId\":\"%s\"", session->pipeline);
   gboolean ok = token (session->pipeline)
-      && luna ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply);
+      && luna_call ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply);
   gchar *match = ok ? strstr (reply, key) : NULL, *object = match, *end;
   g_free (key);
   while (object && object > reply && *object != '{')
@@ -1154,6 +1139,7 @@ void lgroute_init (LgRoute *route, GstElement *element)
     GST_DEBUG_CATEGORY_INIT (lgroute_debug, "dtsdec-lgroute", 0, "LG eARC HD transport");
     g_once_init_leave (&category, 1);
   }
+  luna_call_start ();
   memset (route, 0, sizeof *route);
   route->element = element;
   route->lease_fd = -1;

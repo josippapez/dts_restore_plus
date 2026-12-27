@@ -52,7 +52,8 @@ docker run --rm -i \
       libglib2.0-dev:armel >/dev/null 2>&1
 
     cp /work/gstadecswitch.c /work/gstadecswitch.h /work/lgroute-control.c /work/lgroute-control.h \
-      /work/audio-label.h /work/atmos-state.h /work/truehd-mat.h /tmp/
+      /work/audio-label.h /work/atmos-state.h /work/truehd-mat.h /work/eac3-silence.h \
+      /work/luna-call.h /tmp/
     cd /tmp
 
     export PKG_CONFIG_LIBDIR=/usr/lib/arm-linux-gnueabi/pkgconfig:/usr/share/pkgconfig

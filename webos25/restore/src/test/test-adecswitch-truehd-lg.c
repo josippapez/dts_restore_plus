@@ -64,6 +64,7 @@ static gint64 restart_over;
 static gint early;              /* flushes that came during a restart or right after it */
 static gboolean had_sound;      /* the decoder, since its start */
 static guint chip_crashes;      /* flushes of one that never had any; MAT doesn't mind */
+static guint silence;           /* silent frames of ours that LG's element got */
 static gint sound_in;           /* since the last stream-start or flush, as LG counts it */
 static gint playing_out;        /* 1 while the last track plays out, when `slow` */
 static gint flushes;            /* flush-starts that LG's element was told of */
@@ -204,6 +205,13 @@ static GstFlowReturn
 lg_dec_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
 {
   (void) pad;
+  if (gst_buffer_get_size (buffer) == sizeof eac3_silence
+      && !gst_buffer_memcmp (buffer, 0, eac3_silence, sizeof eac3_silence)) {
+    silence++;
+    had_sound = TRUE;
+    gst_buffer_unref (buffer);
+    return GST_FLOW_OK;
+  }
   take (buffer);
   if (GST_IS_ELEMENT (parent) && !strcmp (G_OBJECT_TYPE_NAME (parent), "GstLgAudioDecAc3")) {
     had_sound = TRUE;
@@ -230,6 +238,16 @@ lg_dec_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
   return GST_FLOW_OK;
 }
 
+/* LG's element flushes its decoder when it stops. */
+static GstStateChangeReturn
+lg_dec_change_state (GstElement *element, GstStateChange transition)
+{
+  if (transition == GST_STATE_CHANGE_PAUSED_TO_READY && ((LgDec *) element)->caps != NULL
+      && !had_sound && started_codec != mat)
+    chip_crashes++;
+  return GST_ELEMENT_CLASS (lg_dec_parent_class)->change_state (element, transition);
+}
+
 static void
 lg_dec_finalize (GObject *obj)
 {
@@ -242,6 +260,7 @@ static void
 lg_dec_class_init (LgDecClass *klass)
 {
   G_OBJECT_CLASS (klass)->finalize = lg_dec_finalize;
+  GST_ELEMENT_CLASS (klass)->change_state = lg_dec_change_state;
   gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "LG", "Codec/Decoder/Audio", "Test", "test");
 }
 
@@ -839,6 +858,23 @@ main (int argc, char **argv)
   gst_segment_init (&segment, GST_FORMAT_TIME);
   on (TRUEHD_LG_MARKER, TRUE, "");
 
+  /* A Dolby track that ends before its first sound: LG's decoder gets a silent frame when
+   * our decoder takes over, but not one that had sound or one for MAT. */
+  on (TRUEHD_LG_MARKER, FALSE, NULL);
+  for (guint i = 0; i < 2; i++) {
+    guint before = silence;
+    track ("short", i ? "audio/x-ac3,rate=48000,channels=2" : "audio/x-ac3,rate=48000,channels=1");
+    g_assert_false (had_sound);
+    if (i)
+      play (thd, 5000, 5000);
+    track ("not short", i ? TRUEHD ",x=6" : TRUEHD ",x=7");
+    play (thd, 5000, 5000);
+    g_assert_cmpstr (self->decoder_factory, ==, "avdec_truehd");
+    g_assert_true (had_sound);
+    g_assert_cmpuint (silence, ==, before + !i);
+  }
+  on (TRUEHD_LG_MARKER, TRUE, "");
+
   /* The decoder object isn't what we know: the same. */
   forced_codec = 7;
   gst_caps_replace (&plain_caps, NULL);
@@ -855,6 +891,7 @@ main (int argc, char **argv)
 
 done:
   gst_element_set_state (pipeline, GST_STATE_NULL);
+  g_assert_cmpuint (chip_crashes, ==, 0);
   gst_pad_unlink (upstream, self->sinkpad);
   gst_pad_unlink (self->srcpad, out);
   gst_pad_set_active (upstream, FALSE);

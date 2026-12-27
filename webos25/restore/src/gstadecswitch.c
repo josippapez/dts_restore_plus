@@ -40,7 +40,9 @@
 
 #include "gstadecswitch.h"
 #include "audio-label.h"
+#include "eac3-silence.h"
 #include "lgroute-control.h"
+#include "luna-call.h"
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
@@ -372,11 +374,10 @@ gst_adecswitch_is_decproxy (GstElement * element)
  * TrueHD Atmos is advertised by the MAT carrier caps instead. Keep the
  * original AC-3 / E-AC-3 correction, but do not poll or rewrite TrueHD labels.
  * ------------------------------------------------------------------------- */
-#ifndef LUNA_SEND
-#define LUNA_SEND "/usr/bin/luna-send"
-#endif
 #define LABEL_POLLS 16
 #define LABEL_POLL_US (300 * G_TIME_SPAN_MILLISECOND)
+/* A Blu-ray style track has a DD+ frame in its first two buffers. */
+#define DDP_LOOK_BUFFERS 8
 
 /* @pipeline's object in a getAudioInputProperty @reply and its length, or NULL. */
 static const gchar *
@@ -432,24 +433,6 @@ gst_adecswitch_label_codec (const gchar * reply, const gchar * pipeline, gchar c
     return FALSE;
   g_strlcpy (codec, value + sizeof key - 1, end - value - (sizeof key - 1) + 1);
   return codec[0] != 0;
-}
-
-static gboolean
-gst_adecswitch_luna (const gchar * uri, const gchar * payload, gchar ** reply)
-{
-  const gchar *argv[] = { LUNA_SEND, "-n", "1", "-w", "2000", uri, payload, NULL };
-  /* LG's LD_PRELOAD in the media pipeline breaks luna-send. */
-  gchar **env = g_environ_unsetenv (g_get_environ (), "LD_PRELOAD"), *out = NULL;
-  gboolean ok = g_spawn_sync (NULL, (gchar **) argv, env, G_SPAWN_STDERR_TO_DEV_NULL,
-      NULL, NULL, &out, NULL, NULL, NULL) && out != NULL
-      && strstr (out, "\"returnValue\":true") != NULL;
-
-  g_strfreev (env);
-  if (reply != NULL)
-    *reply = out;
-  else
-    g_free (out);
-  return ok;
 }
 
 /* This process's pipeline id, from -scom.webos.pipeline.<id>. */
@@ -551,6 +534,31 @@ typedef struct
   AudioLabel replacement;
 } LabelCheck;
 
+/* TRUE when @buffer has a Dolby Digital Plus frame. In a Blu-ray style track one
+ * follows every AC-3 frame, in the same buffer or in its own. */
+static gboolean
+gst_adecswitch_has_ddp_frame (GstBuffer * buffer)
+{
+  static const guint16 kbps[] = { 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192,
+    224, 256, 320, 384, 448, 512, 576, 640 };
+  guint8 head[6];
+  gsize at = 0;
+
+  while (gst_buffer_extract (buffer, at, head, sizeof head) == sizeof head
+      && head[0] == 0x0b && head[1] == 0x77) {
+    guint rate = head[4] >> 6, code = head[4] & 0x3f;
+
+    if (head[5] >> 3 > 10)      /* bsid: 11 to 16 is DD+ */
+      return TRUE;
+    if (rate == 3 || code / 2 >= G_N_ELEMENTS (kbps))
+      break;
+    /* 1536 samples at 48, 44.1 or 32 kHz. */
+    at += rate == 0 ? kbps[code / 2] * 4
+        : rate == 1 ? (kbps[code / 2] * 320 / 147 + code % 2) * 2 : kbps[code / 2] * 6;
+  }
+  return FALSE;
+}
+
 /* Its own thread: LG lists a pipeline up to a few seconds after it starts,
  * and its decoder's report can change the label after that. */
 static gpointer
@@ -561,16 +569,26 @@ gst_adecswitch_label_thread (gpointer data)
   gchar pipeline[64], resource[16];
 
   for (guint i = 0; i < LABEL_POLLS && gst_adecswitch_pipeline_id (pipeline); i++) {
-    gchar *reply = NULL;
-    gboolean wrong;
+    AudioLabel match = check->match, replacement = check->replacement;
+    gchar *reply = NULL, codec[32];
+    gboolean known, wrong;
 
     g_usleep (LABEL_POLL_US);
     if (g_atomic_int_get (&self->label_serial) != check->serial)
       break;
-    wrong = gst_adecswitch_luna
-        ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply)
-        && gst_adecswitch_label_matches (reply, pipeline,
-            check->match);
+    known = luna_call
+        ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply);
+    wrong = known && gst_adecswitch_label_matches (reply, pipeline, match);
+    /* Without Atmos the label is the same as for plain AC-3, so go by the frames in
+     * the track. LG's own caps can't tell: its decoder doesn't send them again for a
+     * track with the same channels, and they said eac3 for the AC-3 track after a
+     * DD+ one (C5). */
+    if (known && !wrong && g_atomic_int_get (&self->ddp_frames)
+        && gst_adecswitch_label_codec (reply, pipeline, codec)
+        && !strcmp (codec, audio_codec_to_string (match.codec))) {
+      match.atmos = replacement.atmos = ATMOS_ABSENT;
+      wrong = TRUE;
+    }
     g_free (reply);
     if (wrong && gst_adecswitch_resource (self, resource)
         && g_atomic_int_get (&self->label_serial) == check->serial) {
@@ -578,16 +596,16 @@ gst_adecswitch_label_thread (gpointer data)
           "\"requestType\":\"setAudioInputInfo\",\"pipelineInfo\":{\"pipelineId\":\"%s\","
           "\"resource\":\"%s\",\"sourceType\":\"MEDIA\"},\"categoryInfo\":{\"codec\":\"%s\","
           "\"immersive\":\"%s\"}}", pipeline, resource,
-          audio_codec_to_string (check->replacement.codec),
-          atmos_state_to_string (check->replacement.atmos));
-      gboolean ok = gst_adecswitch_luna
+          audio_codec_to_string (replacement.codec),
+          atmos_state_to_string (replacement.atmos));
+      gboolean ok = luna_call
           ("luna://com.webos.service.audio/tv/setQualityAttribute", payload, NULL);
       gchar *text = g_strdup_printf ("audio label: LG reported codec=%s, immersive=%s, "
           "requested codec=%s, immersive=%s on %s: %s",
-          audio_codec_to_string (check->match.codec),
-          atmos_state_to_string (check->match.atmos),
-          audio_codec_to_string (check->replacement.codec),
-          atmos_state_to_string (check->replacement.atmos),
+          audio_codec_to_string (match.codec),
+          atmos_state_to_string (match.atmos),
+          audio_codec_to_string (replacement.codec),
+          atmos_state_to_string (replacement.atmos),
           resource, ok ? "accepted" : "refused");
 
       GST_INFO_OBJECT (self, "%s", text);
@@ -697,7 +715,7 @@ gst_adecswitch_set_label (const gchar * pipeline, const gchar * resource,
       "\"requestType\":\"setAudioInputInfo\",\"pipelineInfo\":{\"pipelineId\":\"%s\","
       "\"resource\":\"%s\",\"sourceType\":\"MEDIA\"},\"categoryInfo\":{\"codec\":\"%s\"%s,"
       "\"immersive\":\"none\"}}", pipeline, resource, codec, channel);
-  gboolean ok = gst_adecswitch_luna
+  gboolean ok = luna_call
       ("luna://com.webos.service.audio/tv/setQualityAttribute", payload, NULL);
 
   g_free (payload);
@@ -735,7 +753,7 @@ gst_adecswitch_multich_thread (gpointer data)
     if (unmixed != 0 || tries >= MULTICH_TRIES)
       continue;
     reply = NULL;
-    if (gst_adecswitch_luna
+    if (luna_call
         ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply)
         && gst_adecswitch_label_codec (reply, pipeline, codec)
         && gst_adecswitch_resource (self, resource)
@@ -758,7 +776,7 @@ gst_adecswitch_multich_thread (gpointer data)
 
   /* The next track's label is LG's to write; only our own is taken back. */
   reply = NULL;
-  if (saved[0] && gst_adecswitch_luna
+  if (saved[0] && luna_call
       ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply)
       && gst_adecswitch_label_codec (reply, pipeline, codec) && !strcmp (codec, "pcm"))
     gst_adecswitch_set_label (pipeline, resource, saved, 0);
@@ -1214,8 +1232,10 @@ gst_adecswitch_lg_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_dat
 
   if (gst_adecswitch_lg_starts (info)) {
     g_mutex_lock (&self->lock);
-    if (self->lg_restarting)    /* not after a reset of the chip, on another thread */
+    if (self->lg_restarting) {  /* not after a reset of the chip, on another thread */
       self->lg_fed_at = 0;
+      self->lg_silent = TRUE;
+    }
     g_mutex_unlock (&self->lock);
   }
   if (!(GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_BUFFER)
@@ -1263,8 +1283,13 @@ gst_adecswitch_lg_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_dat
     gst_adecswitch_lg_clock_reset (self);
     gst_adecswitch_note (ok ? "truehd: LG's own decoder takes it"
         : "truehd: LG's own decoder could not be set up, decoding instead");
-    if (!ok)
+    if (ok) {                   /* the chip can flush a MAT decoder at any time */
+      g_mutex_lock (&self->lock);
+      self->lg_silent = FALSE;
+      g_mutex_unlock (&self->lock);
+    } else {
       g_atomic_int_set (&self->lg_failed, TRUE);
+    }
     gst_clear_object (&element);
   } else if (gst_structure_has_field (s, "es") || gst_structure_has_field (s, "codec")) {
     gint channels = 0;
@@ -1406,9 +1431,43 @@ gst_adecswitch_lg_fed (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
   if (self->lg_fed_at == 0) {   /* only written on this thread */
     g_mutex_lock (&self->lock);
     self->lg_fed_at = g_get_monotonic_time ();
+    self->lg_silent = FALSE;
     g_mutex_unlock (&self->lock);
   }
   return GST_PAD_PROBE_OK;
+}
+
+/* A film can start on its Dolby track and go to TrueHD or DTS a few ms later. LG's
+ * decoder for the first then never gets any sound, and LG's element flushes it when the
+ * film is closed, which crashes the sound chip (gst_adecswitch_lg_event). So @decoder,
+ * which is unlinked by now, gets one silent frame. */
+static void
+gst_adecswitch_lg_silence (GstAdecSwitch * self, GstElement * decoder)
+{
+  gboolean silent;
+  GstEvent *event;
+  GstBuffer *frame;
+  GstPad *sink;
+
+  g_mutex_lock (&self->lock);
+  silent = self->lg_silent;
+  g_mutex_unlock (&self->lock);
+  if (!silent || (sink = gst_element_get_static_pad (decoder, "sink")) == NULL)
+    return;
+  event = gst_pad_get_sticky_event (sink, GST_EVENT_SEGMENT, 0);
+  if (event == NULL) {
+    GstSegment segment;
+
+    gst_segment_init (&segment, GST_FORMAT_TIME);
+    gst_pad_send_event (sink, gst_event_new_segment (&segment));
+  }
+  gst_clear_event (&event);
+  gst_adecswitch_note ("LG's Dolby decoder had no sound yet, it gets a silent frame");
+  frame = gst_buffer_new_allocate (NULL, sizeof eac3_silence, NULL);
+  gst_buffer_fill (frame, 0, eac3_silence, sizeof eac3_silence);
+  GST_BUFFER_PTS (frame) = 0;
+  gst_pad_chain (sink, frame);
+  gst_object_unref (sink);
 }
 
 static void
@@ -1727,6 +1786,7 @@ have_decoder:
       /* Park it: unlinked and locked, but still PLAYING and still owning its
        * DSP decoder, so the flush that would have raced its destruction just
        * finds a live decoder. Destroyed when the bin leaves PAUSED. */
+      gst_adecswitch_lg_silence (self, old_decoder);
       self->parked_hw = old_decoder;
       GST_INFO_OBJECT (self, "parking %s instead of tearing it down",
           GST_OBJECT_NAME (old_decoder));
@@ -1834,6 +1894,13 @@ gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer da
       gst_buffer_unref (buffer);
       return GST_PAD_PROBE_HANDLED;
     }
+    if (self->ddp_look > 0) {
+      self->ddp_look--;
+      if (gst_adecswitch_has_ddp_frame (GST_PAD_PROBE_INFO_BUFFER (info))) {
+        self->ddp_look = 0;
+        g_atomic_int_set (&self->ddp_frames, TRUE);
+      }
+    }
     return GST_PAD_PROBE_OK;
   }
   GstEvent *event = GST_PAD_PROBE_INFO_EVENT (info);
@@ -1851,6 +1918,8 @@ gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer da
   factory = gst_adecswitch_factory_for_caps (caps);
   gint serial = g_atomic_int_add (&self->label_serial, 1) + 1;
 
+  g_atomic_int_set (&self->ddp_frames, FALSE);
+  self->ddp_look = DDP_LOOK_BUFFERS;
   gboolean lg_truehd = !g_strcmp0 (factory, DECPROXY_FACTORY)
       && gst_structure_has_name (gst_caps_get_structure (caps, 0), "audio/x-true-hd");
 
@@ -2132,6 +2201,7 @@ plugin_init (GstPlugin * plugin)
 {
   GST_DEBUG_CATEGORY_INIT (adecswitch_debug, "adecswitch", 0,
       "audio decoder-switching bin");
+  luna_call_start ();
 
   return gst_element_register (plugin, "adecswitch", ADECSWITCH_RANK,
       GST_TYPE_ADECSWITCH);

@@ -52,6 +52,7 @@
 #include <libavutil/mem.h>
 
 #include "lgroute-control.h"
+#include "luna-call.h"
 
 #if defined PCM51_DTS
 /* Two plugins in one process cannot register the same GType name. */
@@ -74,9 +75,6 @@
 
 #ifndef PCM51_LOG
 #define PCM51_LOG "/run/dtsc2/51.log"
-#endif
-#ifndef LUNA_SEND
-#define LUNA_SEND "/usr/bin/luna-send"
 #endif
 
 GST_DEBUG_CATEGORY_STATIC (pcm51_debug);
@@ -240,7 +238,7 @@ pcm51_pipeline_id (gchar id[64])
 static gboolean
 pcm51_describe (GstPcm51Dec * self, guint channels)
 {
-  gchar pipeline[64], *payload, *reply = NULL, **env;
+  gchar pipeline[64], *payload;
   GstElement *sink = NULL;
   guint index = 0;
   gboolean accepted;
@@ -263,15 +261,8 @@ pcm51_describe (GstPcm51Dec * self, guint channels)
       "\"sourceAttribute\":\"MEDIA\",\"reset\":false,\"gameInfo\":{\"isGameMode\":false}},"
       "\"categoryInfo\":{\"codec\":\"pcm\",\"channel\":%u,\"immersive\":\"none\"}}",
       pipeline, index, channels);
-  const gchar *argv[] = { LUNA_SEND, "-n", "1", "-w", "2000",
-    "luna://com.webos.service.audiooutput/quality/setQualityAttribute", payload, NULL
-  };
-  /* LG's LD_PRELOAD in the media pipeline breaks luna-send. */
-  env = g_environ_unsetenv (g_get_environ (), "LD_PRELOAD");
-  accepted = g_spawn_sync (NULL, (gchar **) argv, env, G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL,
-      &reply, NULL, NULL, NULL) && reply != NULL && strstr (reply, "\"returnValue\":true") != NULL;
-  g_strfreev (env);
-  g_free (reply);
+  accepted = luna_call ("luna://com.webos.service.audiooutput/quality/setQualityAttribute",
+      payload, NULL);
   g_free (payload);
   return accepted;
 }
@@ -1176,6 +1167,7 @@ plugin_init (GstPlugin * plugin)
 {
   GST_DEBUG_CATEGORY_INIT (pcm51_debug, PCM51_NAME, 0, PCM51_CODEC " to 5.1 PCM");
   av_log_set_level (AV_LOG_ERROR);
+  luna_call_start ();
   /* Above truehddec and avdec_dca, which gstcool.conf ranks 290: both stay in place for
    * while this plugin is not staged. */
   return gst_element_register (plugin, PCM51_NAME, GST_RANK_PRIMARY + 100,
