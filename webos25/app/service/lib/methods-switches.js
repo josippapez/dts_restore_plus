@@ -391,7 +391,7 @@ service.register("setTruehdAtmos", function (message) {
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: !want ? "Dolby Atmos in TrueHD off, from the next video."
           : w25ThdAtmosOutput(kv.PT_OUT) ? "Dolby Atmos in TrueHD on, from the next video."
-          : "Dolby Atmos in TrueHD on. It starts once the TV speakers play the sound." });
+          : "Dolby Atmos in TrueHD on. It starts on the TV speakers, or on a receiver with Digital Sound Output on Auto." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

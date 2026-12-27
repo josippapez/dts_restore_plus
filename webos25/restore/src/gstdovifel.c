@@ -116,6 +116,7 @@ typedef struct {
   gboolean discont;
   gboolean end_sequence;        /* the decoder still has pictures of another place */
   gint shown_fel;               /* for the log: -1 nothing yet, else FelShvcUnit.fel */
+  gboolean l5_full;             /* Full-frame Dolby Vision was on when the film started */
 
   GMutex lock;
   gint two_layers;              /* atomic: the decoder is open for two layers */
@@ -496,6 +497,7 @@ conv_probe (DoviFelConv * self)
     return;
   felshvc_set_buffers (self->fel, DOVIFEL_BUFFERS);
   felshvc_set_webos26 (self->fel, dovifel_webos26 ());
+  felshvc_set_full_area (self->fel, self->l5_full);
   if (gst_structure_get_fraction (gst_caps_get_structure (self->caps, 0), "framerate",
           &num, &denom) && num > 0 && denom > 0)
     felshvc_set_rate (self->fel, num, denom);
@@ -591,13 +593,10 @@ conv_event (GstPad * pad, GstObject * parent, GstEvent * event)
       gst_caps_replace (&self->caps, caps);
       conv_read_caps (self);
       if (first) {
-        gboolean l5_full = dovi_l5_full_wanted ();
-
         conv_note_caps ("profile 7:", caps);
-        g_object_set_data (G_OBJECT (self), DOVI_L5_FULL_KEY, GINT_TO_POINTER (l5_full));
+        self->l5_full = dovi_l5_full_wanted ();
+        g_object_set_data (G_OBJECT (self), DOVI_L5_FULL_KEY, GINT_TO_POINTER (self->l5_full));
         conv_probe (self);
-        if (l5_full)
-          conv_refuse (self, "Full-frame Dolby Vision is on");
       } else if (self->mode == CONV_PLAIN && !g_atomic_int_get (&self->two_layers)) {
         conv_send_caps (self);
       }

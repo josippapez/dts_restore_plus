@@ -401,6 +401,12 @@ if [ "$(uname -s)" = Linux ] && command -v ffmpeg >/dev/null && pkg-config --exi
         "$HERE/../lgroute-control.c" $(pkg-config --cflags --libs gstreamer-1.0)
     G_DEBUG=fatal-warnings ASAN_OPTIONS=detect_leaks=0 "$WORK/test-adecswitch-truehd-lg" "$@"
     G_DEBUG=fatal-warnings ASAN_OPTIONS=detect_leaks=0 "$WORK/test-adecswitch-truehd-lg" unknown
+    for TV in 643a536fb3a24892c4e0cad547492831c3ae243e:21 dc3c58c746aec9887c87cf74ae71641c53172884:22 \
+              427c751d40eb69b641741eefa7eed51689245e97:21 2193f2863f61a63adc3a12f35b1ab97cde1b9546:22 \
+              20e4527784998a18b8e23385654600188bafa666:21 e227dd20e371bba26d5997cd68a7ccd0c6a0ecd5:20; do
+      G_DEBUG=fatal-warnings ASAN_OPTIONS=detect_leaks=0 "$WORK/test-adecswitch-truehd-lg" \
+          tv "$WORK/48000.thd" "${TV%:*}" "${TV#*:}"
+    done
   done
 else
   echo "skip  Linux, GStreamer and ffmpeg required"
@@ -537,6 +543,9 @@ fi
 
 echo
 echo "=== 20. Dolby Vision profile 7 with its full enhancement layer: dovifelparse (Linux, GStreamer with h265parse) ==="
+$CC -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror -Wno-unused-parameter \
+    -Wno-unused-function -o "$WORK/test-felshvc-area" "$HERE/test-felshvc-area.c" -lm
+"$WORK/test-felshvc-area"
 # The clips are pictures of moving boxes with metadata of our own, one with a full and one with a minimal enhancement layer.
 if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-app-1.0 2>/dev/null; then
   printf 'old decoder' > "$WORK/vdec-old.bin"

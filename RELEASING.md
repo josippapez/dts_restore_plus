@@ -77,7 +77,7 @@ Never edit a generated `payload/**` binary.
   `4.4-out/libgstdtsdec.so` is built from `gstdtsdec.c`, `lgroute-control.c` and most of these
   headers too, so rebuild it with `build-4.4.sh` when they change;
   `gstadecswitch.c`, `gstadecswitch.h`, `truehd-mat.h` (TrueHD on LG's own decoder, checked on a C5
-  with firmware 33.31.68); `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
+  with firmware 33.31.68, the other rows of `lg_decoders[]` have run on no TV); `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
   `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
@@ -146,7 +146,9 @@ check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
 (03.53.45) played about 5 minutes of a profile 7 MKV with TrueHD Atmos with the test build, in a
 web app with direct play: 13 pauses and skips, 6,769 frames, none dropped. A whole film and
-LG's Media Player are not tested. The committed file makes the same stream on that TV. The one
+LG's Media Player are not tested. The committed file makes the same stream on that TV. The build of
+2.120.2 has not run on a C1 yet: it only adds the full frame for **Full-frame Dolby Vision**, a switch
+the C1 doesn't have, and gives the same stream without it in the host tests. The one other
 difference is where the number of picture buffers comes from (`src/compat-fel-114.h`): LG's
 decoder adds 4 of its own when the driver's `vdec_lite_model` is N, as on that C1, and by LG's
 code 2 when it is Y, which no TV has confirmed. The test build always counted on 4. Ours gets the

@@ -25,7 +25,7 @@
  * INNER DECODERS are created by explicit factory name only:
  *   Dolby (x-ac3 / x-eac3 / x-private1-ac3) -> `decproxy`  (stays on the DSP)
  *   TrueHD (x-true-hd) -> `avdec_truehd`,  MLP (x-mlp) -> `avdec_mlp`
- *     (or, opted in and on the TV's speakers, `decproxy`: see "TrueHD on LG's
+ *     (or, opted in and where LG's decoder plays, `decproxy`: see "TrueHD on LG's
  *     own decoder")
  *   DTS (x-dts / x-private1-dts / x-unknown,codec-id=A_DTS) -> `dtsdec`
  * Never by a rank search: this element outranks all of them (320), so a rank
@@ -166,7 +166,7 @@ gst_adecswitch_truehd_passthrough (const GstStructure * caps)
 }
 
 /* ---------------------------------------------------------------------------
- * TrueHD on LG's own decoder, for Dolby Atmos on the TV's speakers (opt-in).
+ * TrueHD on LG's own decoder, for Dolby Atmos without passthrough (opt-in).
  *
  * avdec_truehd decodes the 7.1 bed and drops the Atmos objects. LG's hardware
  * decoder renders them, but LG only offers it for TrueHD over HDMI: none of
@@ -197,10 +197,11 @@ gst_adecswitch_truehd_passthrough (const GstStructure * caps)
 #endif
 #define LG_CODEC_AC3 2
 #define LG_CODEC_EAC3 3
-#define LG_CODEC_MAT 21
 #define TRUEHD_MAT_TIME (20 * GST_MSECOND)
 #define LG_BUFFER_METADATA 0x100000     /* its flags on what isn't sound: the Atmos metadata, */
-#define LG_BUFFER_BITSTREAM 0x200000    /* and a bitstream for a receiver */
+#define LG_BUFFER_BITSTREAM 0x200000    /* a bitstream for a receiver, */
+#define LG_BUFFER_METADATA_2 0x800000   /* more metadata, */
+#define LG_BUFFER_RAW 0x1000000         /* and what went in, not decoded */
 #define LG_RESTART_SETTLE_US (100 * G_TIME_SPAN_MILLISECOND)
 #define LG_RESTART_MAX_HOLD_US G_TIME_SPAN_SECOND
 
@@ -208,12 +209,28 @@ typedef struct
 {
   guint8 build_id[20];          /* of LG_AUDIODEC */
   guint object, codec;          /* the decoder object in LG's element, the codec in that */
+  guint mat;                    /* the codec number of MAT, which differs between libraries */
 } LgDecoder;
 
 static const LgDecoder lg_decoders[] = {
-  /* webOS 25, 33.31.68 (C5) */
+  /* webOS 25: C5 33.31.68 and .69, C2 33.31.68, G5 33.31.69 */
   { { 0x64, 0x3a, 0x53, 0x6f, 0xb3, 0xa2, 0x48, 0x92, 0xc4, 0xe0,
-      0xca, 0xd5, 0x47, 0x49, 0x28, 0x31, 0xc3, 0xae, 0x24, 0x3e }, 0x204, 0x18 },
+      0xca, 0xd5, 0x47, 0x49, 0x28, 0x31, 0xc3, 0xae, 0x24, 0x3e }, 0x204, 0x18, 21 },
+  /* webOS 25: C3 33.31.68, C4 and G4 33.31.69 */
+  { { 0xdc, 0x3c, 0x58, 0xc7, 0x46, 0xae, 0xc9, 0x88, 0x7c, 0x87,
+      0xcf, 0x74, 0xae, 0x71, 0x64, 0x1c, 0x53, 0x17, 0x28, 0x84 }, 0x204, 0x18, 22 },
+  /* webOS 26: C5 43.21.96 and 43.22.04, G5 43.21.96 */
+  { { 0x42, 0x7c, 0x75, 0x1d, 0x40, 0xeb, 0x69, 0xb6, 0x41, 0x74,
+      0x1e, 0xef, 0xa7, 0xee, 0xd5, 0x16, 0x89, 0x24, 0x5e, 0x97 }, 0x204, 0x18, 21 },
+  /* webOS 26: C3 43.21.96, C4 43.21.96 and 43.22.04 */
+  { { 0x21, 0x93, 0xf2, 0x86, 0x3f, 0x61, 0xa6, 0x3a, 0xdc, 0x3a,
+      0x12, 0xf3, 0x5b, 0x1a, 0xb9, 0x7c, 0xde, 0x1b, 0x95, 0x46 }, 0x204, 0x18, 22 },
+  /* webOS 26: C2 43.21.94 */
+  { { 0x20, 0xe4, 0x52, 0x77, 0x84, 0x99, 0x8a, 0x18, 0xb8, 0xe2,
+      0x33, 0x85, 0x65, 0x46, 0x00, 0x18, 0x8b, 0xaf, 0xa6, 0x66 }, 0x204, 0x18, 21 },
+  /* webOS 26: C6 43.21.98 and 43.22.38 */
+  { { 0xe2, 0x27, 0xdd, 0x20, 0xe3, 0x71, 0xbb, 0xa2, 0x6d, 0x59,
+      0x97, 0xcd, 0x68, 0xa7, 0xcc, 0xd0, 0xc6, 0xa0, 0xec, 0xd5 }, 0x204, 0x18, 20 },
 };
 
 /* The entry for this TV's library, or NULL. */
@@ -241,18 +258,44 @@ gst_adecswitch_lg_decoder (void)
   return found;
 }
 
-/* TRUE when the sound-output watcher says the TV's own speakers play. */
+/* What the sound-output watcher says: the output, and Digital Sound Output. */
 static gboolean
-gst_adecswitch_on_speakers (void)
+gst_adecswitch_output (gchar output[64], gchar mode[64])
 {
   FILE *file = fopen (LGROUTE_OUTPUT, "r");
-  gchar output[64] = "";
   glong pid = 0;
-  gint fields = file != NULL ? fscanf (file, "%ld %63s", &pid, output) : 0;
+  gint fields = file != NULL ? fscanf (file, "%ld %63s %63s", &pid, output, mode) : 0;
 
   if (file != NULL)
     fclose (file);
-  return fields == 2 && !strcmp (output, "tv_speaker");
+  if (fields < 3)
+    mode[0] = 0;
+  return fields >= 2;
+}
+
+/* TRUE when the sound-output watcher names an output LG's decoder can serve: the
+ * TV's own speakers, alone or together with a soundbar, or a receiver on Auto,
+ * for which LG encodes what the decoder plays (Dolby MAT when the receiver lists
+ * it, else Dolby Digital Plus; read in LG's audio service, not tried on a TV yet).
+ * On Pass Through LG wants the track itself, and the receiver would get stereo. */
+static gboolean
+gst_adecswitch_lg_output (void)
+{
+  gchar output[64], mode[64];
+
+  return gst_adecswitch_output (output, mode)
+      && (!strcmp (output, "tv_speaker") || !strcmp (output, "tv_speaker_external_arc")
+      || (!strcmp (output, "external_arc") && !strcmp (mode, "auto")));
+}
+
+/* LG names TrueHD on its own decoder "ac3" with Atmos too. With a receiver in
+ * play that would ask for plain Dolby Digital, so it gets the correction below. */
+static gboolean
+gst_adecswitch_lg_receiver (void)
+{
+  gchar output[64], mode[64];
+
+  return gst_adecswitch_output (output, mode) && strcmp (output, "tv_speaker");
 }
 
 static gboolean
@@ -262,7 +305,7 @@ gst_adecswitch_truehd_lg (const GstStructure * caps)
 
   gst_structure_get_int (caps, "rate", &rate);
   return rate == 48000 && g_file_test (TRUEHD_LG_MARKER, G_FILE_TEST_EXISTS)
-      && gst_adecswitch_on_speakers () && gst_adecswitch_lg_decoder () != NULL;
+      && gst_adecswitch_lg_output () && gst_adecswitch_lg_decoder () != NULL;
 }
 
 static const gchar *
@@ -1066,6 +1109,7 @@ gst_adecswitch_lg_set_mat (GstElement * element)
 {
   const LgDecoder *lg = gst_adecswitch_lg_decoder ();
   int (*get_codec_type) (gpointer decoder, guint * codec) = NULL;
+  const gchar *(*get_codec_name) (guint codec) = NULL;
   void *library = dlopen (LG_AUDIODEC, RTLD_NOW | RTLD_NOLOAD);
   guint8 *decoder;
   guint codec = 0;
@@ -1074,13 +1118,16 @@ gst_adecswitch_lg_set_mat (GstElement * element)
   if (library == NULL)
     return FALSE;
   *(void **) &get_codec_type = dlsym (library, "lgadec_get_codec_type");
-  if (lg != NULL && get_codec_type != NULL) {
+  *(void **) &get_codec_name = dlsym (library, "lgadec_get_codec_name");
+  /* Under a wrong number LG's decoder starts and stays silent. */
+  if (lg != NULL && get_codec_type != NULL && get_codec_name != NULL
+      && !g_strcmp0 (get_codec_name (lg->mat), "MAT")) {
     decoder = *(guint8 **) ((guint8 *) element + lg->object);
     if (decoder != NULL && get_codec_type (decoder, &codec) == 0
         && (codec == LG_CODEC_AC3 || codec == LG_CODEC_EAC3)
         && *(guint *) (decoder + lg->codec) == codec) {
-      *(guint *) (decoder + lg->codec) = LG_CODEC_MAT;
-      ok = get_codec_type (decoder, &codec) == 0 && codec == LG_CODEC_MAT;
+      *(guint *) (decoder + lg->codec) = lg->mat;
+      ok = get_codec_type (decoder, &codec) == 0 && codec == lg->mat;
     }
   }
   dlclose (library);
@@ -1155,12 +1202,16 @@ gst_adecswitch_lg_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_dat
   if (!g_atomic_int_get (&self->lg_truehd))
     return GST_PAD_PROBE_OK;
   if (GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_BUFFER) {
-    GstBuffer *buffer = gst_buffer_make_writable (GST_PAD_PROBE_INFO_BUFFER (info));
+    GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER (info);
     guint flags = GST_BUFFER_FLAGS (buffer);
     /* Metadata has the time of the sound after it. */
-    guint64 samples = flags & (LG_BUFFER_METADATA | LG_BUFFER_BITSTREAM) || !self->lg_frame ? 0
-        : gst_buffer_get_size (buffer) / self->lg_frame;
+    guint64 samples = flags & (LG_BUFFER_METADATA | LG_BUFFER_METADATA_2 | LG_BUFFER_BITSTREAM)
+        || !self->lg_frame ? 0 : gst_buffer_get_size (buffer) / self->lg_frame;
 
+    /* MAT frames as they went in: the sink takes them for Dolby Digital Plus. */
+    if (flags & LG_BUFFER_RAW)
+      return GST_PAD_PROBE_DROP;
+    buffer = gst_buffer_make_writable (buffer);
     GST_BUFFER_PTS (buffer) = gst_adecswitch_lg_clock_out (self, samples);
     GST_PAD_PROBE_INFO_DATA (info) = buffer;
     return GST_PAD_PROBE_OK;
@@ -1191,7 +1242,8 @@ gst_adecswitch_lg_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_dat
      * decoder only makes one from Dolby Digital Plus. */
     caps = gst_caps_copy (caps);
     gst_structure_remove_fields (gst_caps_get_structure (caps, 0),
-        "es", "codec-str", "data-rate", "data-channels", "data-bps", NULL);
+        "es", "codec-str", "data-rate", "data-channels", "data-bps",
+        "sample-number", "au-length", NULL);
     gst_caps_set_simple (caps, "codec", G_TYPE_UINT, LG_CODEC_EAC3, NULL);
     GST_PAD_PROBE_INFO_DATA (info) = gst_event_new_caps (caps);
     gst_event_set_seqnum (GST_PAD_PROBE_INFO_EVENT (info), gst_event_get_seqnum (event));
@@ -1215,7 +1267,8 @@ typedef struct
  * Digital Plus. The end of that flush then reached the sound chip before the chip
  * had set the decoder up, its firmware crashed, and the TV had no sound until it
  * was restarted (C5, 33.31.68). So a flush waits until the restart is over, and a
- * little longer for the chip. */
+ * little longer for the chip. Only with the opt-in on: LG's element also waits for
+ * the last track to play out there, and a flush is what ends that wait. */
 static GstFlowReturn
 gst_adecswitch_lg_event (GstPad * pad, GstObject * parent, GstEvent * event)
 {
@@ -1232,7 +1285,8 @@ gst_adecswitch_lg_event (GstPad * pad, GstObject * parent, GstEvent * event)
     }
     self->lg_restarting = TRUE;
     g_mutex_unlock (&self->lock);
-  } else if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START) {
+  } else if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_START
+      && g_file_test (TRUEHD_LG_MARKER, G_FILE_TEST_EXISTS)) {
     gint64 now = g_get_monotonic_time (), cap = now + LG_RESTART_MAX_HOLD_US;
 
     g_mutex_lock (&self->lock);
@@ -1636,7 +1690,7 @@ gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer da
   gboolean lg_truehd = !g_strcmp0 (factory, DECPROXY_FACTORY)
       && gst_structure_has_name (gst_caps_get_structure (caps, 0), "audio/x-true-hd");
 
-  if (!g_strcmp0 (factory, DECPROXY_FACTORY) && !lg_truehd)
+  if (!g_strcmp0 (factory, DECPROXY_FACTORY) && (!lg_truehd || gst_adecswitch_lg_receiver ()))
     gst_adecswitch_check_label (self, serial,
         (AudioLabel) { AUDIO_CODEC_AC3, ATMOS_PRESENT },
         (AudioLabel) { AUDIO_CODEC_EAC3, ATMOS_PRESENT });

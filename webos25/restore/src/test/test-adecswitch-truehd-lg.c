@@ -6,6 +6,7 @@
  *
  * Usage: test-adecswitch-truehd-lg 48k.thd 96k.thd [48k.spdif]
  *        test-adecswitch-truehd-lg unknown      (a library that isn't in the table)
+ *        test-adecswitch-truehd-lg tv 48k.thd <build id> <its codec number of MAT>
  * run-tests.sh sets LGROUTE_RUN, TRUEHD_LG_MARKER and LG_AUDIODEC. */
 #include <dlfcn.h>
 #include <glib/gstdio.h>
@@ -15,6 +16,8 @@ static int fake_unmixed (void) { return -1; }
 static int fake_receiver (void) { return 0; }
 static gint library;
 static int fake_get_codec_type (gpointer decoder, guint *codec);
+static guint mat = 21;          /* MAT in this library */
+static const gchar *fake_get_codec_name (guint codec) { return codec == mat ? "MAT" : "AAC"; }
 static void *
 fake_dlopen (const char *name, int flags)
 {
@@ -25,6 +28,8 @@ static void *
 fake_dlsym (void *handle, const char *name)
 {
   g_assert_true (handle == &library);
+  if (!strcmp (name, "lgadec_get_codec_name"))
+    return (void *) fake_get_codec_name;
   g_assert_cmpstr (name, ==, "lgadec_get_codec_type");
   return (void *) fake_get_codec_type;
 }
@@ -60,7 +65,7 @@ static gint early;              /* flushes that came during a restart or right a
 static gchar *started_format;
 static GByteArray *taken;       /* what the decoder in use was fed */
 static GArray *times, *heard;   /* of the frames it was fed, of the pieces it gave */
-static guint discont;
+static guint discont, raw;      /* raw: buffers with what went in that came out */
 static GstCaps *plain_caps;     /* what avdec_truehd was given */
 static GstCaps *out_caps;
 
@@ -92,7 +97,7 @@ forget (void)
   g_byte_array_set_size (taken, 0);
   g_array_set_size (times, 0);
   g_array_set_size (heard, 0);
-  discont = 0;
+  discont = raw = 0;
 }
 
 typedef struct { GstElement parent; guint8 raw[0x300]; GstPad *src; GstCaps *caps; } LgDec;
@@ -134,7 +139,7 @@ lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
     g_free (started_format);
     started_format = g_strdup (gst_structure_get_string (s, "stream-format"));
     caps = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=10,es=true,codec-str=eac3,"
-        "data-rate=192000,data-channels=2,data-bps=16,atmos=true");
+        "data-rate=192000,data-channels=2,data-bps=16,sample-number=1536,au-length=768,atmos=true");
     gst_caps_set_simple (caps, "codec", G_TYPE_UINT, started_codec, NULL);
     gst_pad_push_event (self->src, gst_event_new_caps (caps));
     gst_caps_unref (caps);
@@ -145,20 +150,21 @@ lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
   return TRUE;
 }
 
-/* Decoded sound comes without a time: 20 ms per frame in two pieces, each
- * after its metadata. */
+/* Decoded sound comes without a time: 20 ms per frame in two pieces, each after
+ * its metadata, of one kind and the other. The frame itself comes out as well. */
 static GstFlowReturn
 lg_dec_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
 {
   (void) pad;
   take (buffer);
   if (GST_IS_ELEMENT (parent) && !strcmp (G_OBJECT_TYPE_NAME (parent), "GstLgAudioDecAc3"))
-    for (guint i = 0; i < 4; i++) {
-      GstBuffer *sound = gst_buffer_new_allocate (NULL, i % 2 ? 480 * 40 : 312, NULL);
-      gst_buffer_memset (sound, 0, 0, i % 2 ? 480 * 40 : 312);
+    for (guint i = 0; i < 5; i++) {
+      static const guint flags[] = { 0x100000, 0, 0x800000, 0, 0x1000000 };
+      guint size = flags[i] == 0 ? 480 * 40 : flags[i] == 0x1000000 ? 61440 : 312;
+      GstBuffer *sound = gst_buffer_new_allocate (NULL, size, NULL);
+      gst_buffer_memset (sound, 0, 0, size);
       GST_BUFFER_PTS (sound) = 0;
-      if (i % 2 == 0)
-        GST_BUFFER_FLAG_SET (sound, 0x100000);
+      GST_BUFFER_FLAG_SET (sound, flags[i]);
       gst_pad_push (((LgDec *) parent)->src, sound);
     }
   return GST_FLOW_OK;
@@ -295,7 +301,10 @@ out_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
 {
   GstClockTime pts = GST_BUFFER_PTS (buffer);
   (void) pad; (void) parent;
-  g_array_append_val (heard, pts);
+  if (GST_BUFFER_FLAG_IS_SET (buffer, 0x1000000))
+    raw++;
+  else
+    g_array_append_val (heard, pts);
   gst_buffer_unref (buffer);
   return GST_FLOW_OK;
 }
@@ -413,10 +422,11 @@ on (const gchar *path, gboolean yes, const gchar *text)
 int
 main (int argc, char **argv)
 {
-  static const guint8 build_id[] = { 4, 0, 0, 0, 20, 0, 0, 0, 3, 0, 0, 0, 'G', 'N', 'U', 0,
+  guint8 build_id[] = { 4, 0, 0, 0, 20, 0, 0, 0, 3, 0, 0, 0, 'G', 'N', 'U', 0,
     0x64, 0x3a, 0x53, 0x6f, 0xb3, 0xa2, 0x48, 0x92, 0xc4, 0xe0,
     0xca, 0xd5, 0x47, 0x49, 0x28, 0x31, 0xc3, 0xae, 0x24, 0x3e };
   gboolean unknown = argc == 2 && !strcmp (argv[1], "unknown");
+  gboolean tv = argc == 5 && !strcmp (argv[1], "tv");
   gchar elf[400] = "", *thd = NULL, *hires = NULL, *ref = NULL;
   gsize size = 0, hires_size = 0, ref_size = 0;
 
@@ -426,6 +436,8 @@ main (int argc, char **argv)
   times = g_array_new (FALSE, FALSE, sizeof (GstClockTime));
   heard = g_array_new (FALSE, FALSE, sizeof (GstClockTime));
   g_mkdir_with_parents (LGROUTE_RUN, 0755);
+  for (guint i = 0; tv && i < 20; i++)
+    build_id[16 + i] = g_ascii_xdigit_value (argv[3][2 * i]) << 4 | g_ascii_xdigit_value (argv[3][2 * i + 1]);
   memcpy (elf + 276, build_id, sizeof build_id);
   if (unknown)
     elf[300]++;
@@ -455,11 +467,31 @@ main (int argc, char **argv)
     g_print ("ok    TrueHD stays with our decoder on a firmware we don't know\n");
     goto done;
   }
+  if (tv) {
+    on (TRUEHD_LG_MARKER, TRUE, "");
+    on (LGROUTE_OUTPUT, TRUE, SPEAKERS);
+    g_assert_true (g_file_get_contents (argv[2], &thd, &size, NULL));
+    mat = strtoul (argv[4], NULL, 10);
+    track ("a", TRUEHD);
+    play (thd, size, 0);
+    g_assert_cmpstr (self->decoder_factory, ==, "decproxy");
+    g_assert_cmpuint (started_codec, ==, mat);
+    g_assert_cmpuint (taken->len, >, 5 * TRUEHD_MAT_SIZE);
+    /* The number means something else in this library: our decoder. */
+    mat++;
+    track ("b", TRUEHD ",x=1");
+    play (thd, size, 0);
+    g_assert_cmpstr (self->decoder_factory, ==, "avdec_truehd");
+    g_assert_cmpuint (started_codec, ==, LG_CODEC_EAC3);
+    g_assert_cmpuint (taken->len, ==, size);
+    g_print ("ok    TrueHD on LG's decoder with library %.8s, where MAT is %u\n", argv[3], mat - 1);
+    goto done;
+  }
   no_start_before_a_code ();
   g_assert_true (g_file_get_contents (argv[1], &thd, &size, NULL));
   g_assert_true (g_file_get_contents (argv[2], &hires, &hires_size, NULL));
 
-  /* Off, or not on the TV's speakers: our decoder, with nothing changed. */
+  /* Off, or an output LG's decoder can't serve: our decoder, with nothing changed. */
   on (TRUEHD_LG_MARKER, FALSE, NULL);
   on (LGROUTE_OUTPUT, TRUE, SPEAKERS);
   track ("off", TRUEHD ",x=1");
@@ -468,6 +500,19 @@ main (int argc, char **argv)
   g_assert_cmpuint (taken->len, ==, size);
   g_assert_true (!memcmp (taken->data, thd, size));
   on (TRUEHD_LG_MARKER, TRUE, "");
+  static const gchar *const no[] = { "1 external_arc passThrough\n", "1 external_arc pcm\n",
+      "1 external_arc\n", "1 external_optical auto\n", "1 bt_soundbar auto\n", "" };
+  for (guint i = 0; i < G_N_ELEMENTS (no); i++) {
+    on (LGROUTE_OUTPUT, TRUE, no[i]);
+    g_assert_false (gst_adecswitch_lg_output ());
+  }
+  static const gchar *const yes[] = { "1 external_arc auto\n", "1 tv_speaker_external_arc auto\n",
+      "1 tv_speaker_external_arc passThrough\n", SPEAKERS };
+  for (guint i = 0; i < G_N_ELEMENTS (yes); i++) {
+    on (LGROUTE_OUTPUT, TRUE, yes[i]);
+    g_assert_true (gst_adecswitch_lg_output ());
+    g_assert_cmpint (gst_adecswitch_lg_receiver (), ==, yes[i] != yes[G_N_ELEMENTS (yes) - 1]);
+  }
   on (LGROUTE_OUTPUT, TRUE, "1 external_arc passThrough\n");
   track ("arc", TRUEHD ",x=2");
   g_assert_cmpstr (self->decoder_factory, ==, "avdec_truehd");
@@ -481,7 +526,7 @@ main (int argc, char **argv)
   play (thd, size, 0);
   g_assert_cmpstr (self->decoder_factory, ==, "decproxy");
   g_assert_cmpuint (started, ==, 1);
-  g_assert_cmpuint (started_codec, ==, LG_CODEC_MAT);
+  g_assert_cmpuint (started_codec, ==, mat);
   g_assert_cmpuint (taken->len, >, 5 * TRUEHD_MAT_SIZE);
   g_assert_cmpuint (taken->len % TRUEHD_MAT_SIZE, ==, 0);
   g_assert_cmpuint (discont, ==, 1);
@@ -500,12 +545,15 @@ main (int argc, char **argv)
     g_print ("ok    TrueHD for LG's decoder: %u frames, the same as FFmpeg's\n", times->len);
   }
   heard_from (0, 0, 4 * times->len);
+  g_assert_cmpuint (heard->len, ==, 4 * times->len);
+  g_assert_cmpuint (raw, ==, 0);
   /* What LG says about the sound: as it is for a decoded Dolby track. */
   const GstStructure *s = gst_caps_get_structure (out_caps, 0);
   guint codec = 0;
   gboolean atmos = FALSE;
-  g_assert_false (gst_structure_has_field (s, "es"));
-  g_assert_false (gst_structure_has_field (s, "codec-str"));
+  for (const gchar *const *field = (const gchar *const[]) { "es", "codec-str", "data-rate",
+          "data-channels", "data-bps", "sample-number", "au-length", NULL }; *field != NULL; field++)
+    g_assert_false (gst_structure_has_field (s, *field));
   g_assert_true (gst_structure_get_uint (s, "codec", &codec) && codec == LG_CODEC_EAC3);
   g_assert_true (gst_structure_get_boolean (s, "atmos", &atmos) && atmos);
 
@@ -518,7 +566,7 @@ main (int argc, char **argv)
     track ("again", TRUEHD);
     play (thd, size, pieces[i]);
     g_assert_cmpuint (started, ==, 2 + i);
-    g_assert_cmpuint (started_codec, ==, LG_CODEC_MAT);
+    g_assert_cmpuint (started_codec, ==, mat);
     g_assert_cmpstr (started_format, !=, format);
     g_assert_cmpuint (taken->len, ==, first->len);
     g_assert_true (!memcmp (taken->data, first->data, first->len));
@@ -562,11 +610,12 @@ main (int argc, char **argv)
   g_assert_cmpuint (started, ==, 7);
   g_assert_cmpuint (started_codec, ==, LG_CODEC_AC3);
   heard_from (0, 0, 1);         /* its own time stamps, not ours */
+  g_assert_cmpuint (raw, ==, 1);
   g_assert_cmpuint (taken->len, ==, 5000);
   g_assert_true (gst_structure_has_field (gst_caps_get_structure (out_caps, 0), "es"));
   track ("two", TRUEHD);
   play (thd, size, 0);
-  g_assert_cmpuint (started_codec, ==, LG_CODEC_MAT);
+  g_assert_cmpuint (started_codec, ==, mat);
   g_assert_cmpuint (taken->len, ==, first->len);
 
   /* A 96 kHz stream behind caps that don't say so: our decoder takes over,
@@ -591,13 +640,26 @@ main (int argc, char **argv)
     g_thread_join (player);
     g_assert_cmpint (early, ==, 0);
     g_assert_cmpuint (started, ==, n + 1);
-    g_assert_cmpuint (started_codec, ==, LG_CODEC_MAT);
+    g_assert_cmpuint (started_codec, ==, mat);
     gst_pad_push_event (upstream, gst_event_new_segment (&segment));
     forget ();
     play (thd, size, 0);
     g_assert_cmpstr (self->decoder_factory, ==, "decproxy");
     g_assert_cmpuint (taken->len, ==, first->len);
   }
+
+  /* With the switch off, a jump in a Dolby track isn't held back. */
+  on (TRUEHD_LG_MARKER, FALSE, NULL);
+  {
+    GThread *player = g_thread_new ("player", jump, NULL);
+    GstCaps *caps = gst_caps_from_string ("audio/x-ac3,rate=48000,channels=6");
+    gst_pad_push_event (upstream, gst_event_new_stream_start ("off"));
+    gst_pad_push_event (upstream, gst_event_new_caps (caps));
+    gst_caps_unref (caps);
+    g_thread_join (player);
+    g_assert_cmpint (early, ==, 1);
+  }
+  on (TRUEHD_LG_MARKER, TRUE, "");
   slow = FALSE;
 
   /* The decoder object isn't what we know: the same. */

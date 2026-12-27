@@ -172,7 +172,7 @@ service.register("status", function (message) {
         base.truehdNativeRequested = kv.TRUEHD_NATIVE === "1";
         base.truehdAtmosRequested = kv.THD_ATMOS === "1";
         base.truehdAtmosAvailable = kv.THD_ATMOS_KNOWN === "1";
-        base.truehdAtmosToSpeakers = base.truehdAtmosRequested && w25ThdAtmosOutput(kv.PT_OUT);
+        base.truehdAtmosOutputOk = base.truehdAtmosRequested && w25ThdAtmosOutput(kv.PT_OUT);
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
         base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
         base.soundStuck = kv.HD_REASON === "sound-stuck";

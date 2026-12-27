@@ -112,7 +112,14 @@ var W25_TRUEHD_NATIVE_FLAG = W25_DEST + "/truehd-native-es";
  * while this exists (gstadecswitch.c). The watcher tells it which output is in use. */
 var W25_THD_ATMOS_FLAG = W25_DEST + "/truehd-atmos";
 /* The build ids of LG's decoder element that adecswitch knows, the same list as its lg_decoders. */
-var W25_THD_ATMOS_DECODERS = ["643a536fb3a24892c4e0cad547492831c3ae243e"];
+var W25_THD_ATMOS_DECODERS = [
+  "643a536fb3a24892c4e0cad547492831c3ae243e",
+  "dc3c58c746aec9887c87cf74ae71641c53172884",
+  "427c751d40eb69b641741eefa7eed51689245e97",
+  "2193f2863f61a63adc3a12f35b1ab97cde1b9546",
+  "20e4527784998a18b8e23385654600188bafa666",
+  "e227dd20e371bba26d5997cd68a7ccd0c6a0ecd5"
+];
 function w25ThdAtmosKnownSh() {
   return 'od -An -v -tx1 -N 1024 /usr/lib/gstreamer-1.0/libgstlgaudiodec.so 2>/dev/null | tr -d " \\n" | grep -qE "040000001400000003000000474e5500(' + W25_THD_ATMOS_DECODERS.join("|") + ')"';
 }
@@ -353,9 +360,9 @@ function w25MultichOutput(out) {
   return /^external_arc (passThrough|auto)$/.test(out || "");
 }
 
-/** Mirrors gst_adecswitch_on_speakers(): the TV's own speakers and nothing else. */
+/** Mirrors gst_adecswitch_lg_output(): the TV's own speakers, alone or with a soundbar, or a receiver on Auto. */
 function w25ThdAtmosOutput(out) {
-  return /^tv_speaker( |$)/.test(out || "");
+  return /^(tv_speaker(_external_arc)?( |$)|external_arc auto$)/.test(out || "");
 }
 
 /** "external_arc auto" -> true: an output dtsdec passes the DTS core through to.

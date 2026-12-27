@@ -180,6 +180,7 @@ struct FelShvc {
   int64_t first_pts, last_pts;
   int buffers;                  /* for layer 1, 0 = the decoder's own choice */
   bool webos26;                 /* the decoder of webOS 26, and of a G4 or G5 */
+  bool full_area;
   uint32_t rate[2];             /* num and denom of the frame rate, num 0 = not set */
   Meta *meta;                   /* of the access unit being read */
   Buffer sets, made_sets, scratch, key, rpu;    /* rpu: the last one for a main picture alone */
@@ -1425,9 +1426,10 @@ parse_curve (FelShvc * s, Reader * r, Curve * curve, int bits)
   return FELSHVC_OK;
 }
 
-/* Copy the display metadata: its blocks start on whole bytes. */
+/* Copy the display metadata: its blocks start on whole bytes. Level 5 is the active area,
+ * four distances from the edges: all 0 is the full frame. */
 static void
-put_display_metadata (Buffer * b, Reader * r)
+put_display_metadata (Buffer * b, Reader * r, bool full_area)
 {
   size_t from = r->pos;
 
@@ -1442,8 +1444,19 @@ put_display_metadata (Buffer * b, Reader * r)
     align (b);
     skip (r, -r->pos % 8);
     from = r->pos;
-    for (; blocks && !r->failed; blocks--)
-      skip (r, 8 + 8 * (uint64_t) get_ue (r));
+    for (; blocks && !r->failed; blocks--) {
+      uint64_t size = 8 * (uint64_t) get_ue (r);
+
+      if (get (r, 8) == 5 && full_area) {
+        put_copy (b, r->data, from, r->pos);
+        skip (r, size);
+        for (; size && !r->failed; size -= 8)
+          put (b, 0, 8);
+        from = r->pos;
+      } else {
+        skip (r, size);
+      }
+    }
     put_copy (b, r->data, from, r->pos);
     from = r->pos;
   } while (!r->failed && r->size - r->pos >= 16);       /* a second group: content mapping 4.0 */
@@ -1454,7 +1467,7 @@ typedef struct {
   Curve curve[3];
   size_t flags, map_at, rest;
   uint32_t coef_bits;
-  bool display_metadata;
+  bool display_metadata, full_area;
 } Rpu;
 
 /* Profile 8.1: without residual, and with identity in place of the curves that the
@@ -1495,7 +1508,7 @@ put_rpu (Buffer * b, const uint8_t * data, size_t bits, const Rpu * rpu, const M
     }
   }
   if (rpu->display_metadata)
-    put_display_metadata (b, &r);
+    put_display_metadata (b, &r, rpu->full_area);
   align (b);
   if (r.failed || b->failed)
     return false;
@@ -1511,7 +1524,7 @@ parse_rpu (FelShvc * s, const Buffer * in, Meta * meta)
   const uint8_t *data = in->data;
   size_t size = in->bits / 8;
   Reader r = { 0 };
-  Rpu rpu = { 0 };
+  Rpu rpu = { .full_area = s->full_area };
   double slope[3] = { 0 };
   const char *no_sum = NULL;
   uint32_t i, k, el_bits;
@@ -2933,6 +2946,12 @@ void
 felshvc_set_webos26 (FelShvc * s, bool webos26)
 {
   s->webos26 = webos26;
+}
+
+void
+felshvc_set_full_area (FelShvc * s, bool full_area)
+{
+  s->full_area = full_area;
 }
 
 FelShvcResult

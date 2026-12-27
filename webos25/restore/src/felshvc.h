@@ -125,6 +125,10 @@ void felshvc_set_buffers (FelShvc * s, int buffers);
  * Before the first push. */
 void felshvc_set_webos26 (FelShvc * s, bool webos26);
 
+/* Full-frame Dolby Vision: the active area in the metadata (level 5) becomes the full
+ * frame, so that the TV darkens nothing. Before the first push. */
+void felshvc_set_full_area (FelShvc * s, bool full_area);
+
 /* One access unit of a track and its time in nanoseconds, negative if unknown.
  * A single-track file is all FELSHVC_BL: the enhancement layer is in there as NAL
  * type 63, the RPU as type 62. Parameter sets that are only in the container can

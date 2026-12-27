@@ -383,9 +383,8 @@
       checked: on,
       text: !on ? "Off"
         : !live ? "On, but the Dolby Vision parser isn't in use on this TV right now"
-        : !staged ? "On. It starts after Apply"
-        : s.dvFelRequested ? "On. Full Dolby Vision (FEL) isn't used while this is on" : "On",
-      cls: on ? (live && staged && !s.dvFelRequested ? "ok" : "warn") : null
+        : staged ? "On" : "On. It starts after Apply",
+      cls: on ? (live && staged ? "ok" : "warn") : null
     };
   }
 
@@ -407,7 +406,7 @@
   }
 
   /** More settings: Full Dolby Vision (FEL). Offered where the service found every prerequisite,
-   * and while it is on so it can be turned off. The other two Dolby Vision switches rule it out.
+   * and while it is on so it can be turned off. Play Dolby Vision MKVs as HDR10 rules it out.
    * A C1 with DTS on also sees why it isn't offered there. */
   function dvFelView(s) {
     var c1 = kind(s) === "c1";
@@ -416,8 +415,7 @@
     // A plugin that was never staged is "missing", which payloadStaleFiles does not list.
     var apply = (s.payloadStaleFiles || []).indexOf("libgstdovifel.so") >= 0 ||
       (!ready && !!(s.payloadStale || s.hookStale));
-    var conflict = s.dvHdr10Requested ? "Play Dolby Vision MKVs as HDR10"
-      : s.dvL5FullRequested ? "Full-frame Dolby Vision" : "";
+    var conflict = s.dvHdr10Requested ? "Play Dolby Vision MKVs as HDR10" : "";
     return lock({
       show: c1 ? !!s.hookInstalled || on : kind(s) === "w25" && (s.dvFelAvailable === true || on),
       checked: on,
@@ -465,7 +463,7 @@
     }, s.active ? "" : TURN_ON_FIRST);
   }
 
-  /** More settings: Dolby Atmos in TrueHD on the TV speakers. Shown where adecswitch knows LG's
+  /** More settings: Dolby Atmos in TrueHD without passthrough. Shown where adecswitch knows LG's
    * Dolby decoder, and while it is on so it can be turned off again. */
   function truehdAtmosView(s) {
     var on = s.truehdAtmosRequested === true;
@@ -474,11 +472,16 @@
     return lock({
       show: kind(s) === "w25" && (known || on),
       checked: on,
+      desc: "LG's Dolby decoder plays TrueHD films, with their Atmos sound, on the TV's own speakers. " +
+        "It also runs for a soundbar or receiver on Auto (Digital Sound Output), not tested yet. " +
+        "The TrueHD settings on the Volume screen don't change it. From the next video. " +
+        (/^OLED\d+C5/.test(s.model || "") && !isWebos26(s) ? "Works on a C5's speakers."
+          : "Not tested on this TV yet. If TrueHD is silent, turn this off."),
       text: !on ? "Off"
         : !known ? "On, but not used: the app doesn't know this TV's Dolby decoder yet"
         : !staged ? "On. It starts after Apply"
-        : s.truehdAtmosToSpeakers ? "On" : "On, used only while the TV speakers play the sound",
-      cls: on ? (known && staged && s.truehdAtmosToSpeakers ? "ok" : "warn") : null
+        : s.truehdAtmosOutputOk ? "On" : "On, used only on the TV speakers, or a receiver with Digital Sound Output on Auto",
+      cls: on ? (known && staged && s.truehdAtmosOutputOk ? "ok" : "warn") : null
     }, s.active ? "" : TURN_ON_FIRST);
   }
 

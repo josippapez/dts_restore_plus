@@ -217,10 +217,11 @@ function renderStatus(s) {
   $("cardThdNative").hidden = !thdNative.show;
   setSwitch("thdNative", thdNative.checked, !thdNative.show || thdNative.disabled);
   setSwitchState("sThdNative", thdNative.text, thdNative.cls, thdNative.note);
-  // Dolby Atmos in TrueHD on the TV speakers: the opt-in marker adecswitch reads when TrueHD starts.
+  // Dolby Atmos in TrueHD without passthrough: the opt-in marker adecswitch reads when TrueHD starts.
   var thdAtmos = V.truehdAtmosView(s);
   $("cardThdAtmos").hidden = !thdAtmos.show;
   setSwitch("thdAtmos", thdAtmos.checked, !thdAtmos.show || thdAtmos.disabled);
+  if (thdAtmos.show) $("sThdAtmosDesc").textContent = thdAtmos.desc;
   setSwitchState("sThdAtmos", thdAtmos.text, thdAtmos.cls, thdAtmos.note);
   // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
   $("cardDtsx").hidden = !s.dtsxAvailable;

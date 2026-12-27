@@ -5,6 +5,10 @@
 
 #define _GNU_SOURCE             /* memmem */
 
+#include <gst/gst.h>
+static gboolean full_frame;     /* the opt-in of Full-frame Dolby Vision, a file on the TV */
+#define g_file_test(path, test) (full_frame)
+
 #include "../gstdovifel.c"
 
 #include <gst/app/gstappsrc.h>
@@ -391,6 +395,16 @@ main (int argc, char **argv)
   player_free (player);
   felshvc_free (shvc);
   shvc = NULL;
+
+  /* The clip has no active area to change: test-felshvc-area.c does that part. */
+  full_frame = TRUE;
+  player = player_new ();
+  player_push (player, film, 0, film->len);
+  player_wait (player);
+  CHECK (player->decoder && !g_strcmp0 (player->decoder->layer, "el") && same (player->decoder, 0, want),
+      "the same with Full-frame Dolby Vision on");
+  player_free (player);
+  full_frame = FALSE;
 
   half = film->len / 2;
   key = next_key (film, half + 3);

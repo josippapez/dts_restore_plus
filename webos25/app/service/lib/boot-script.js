@@ -459,7 +459,7 @@ var W25_COMPAT_SH = [
   "PT_FLAG=$W25_HOME/dts25/passthrough",
   "# 5.1 PCM: adecswitch reads the watcher's file too, with or without passthrough.",
   "MC_FLAG=$W25_HOME/dts25/multich",
-  "# Dolby Atmos in TrueHD: adecswitch does it only while that file says TV speakers.",
+  "# Dolby Atmos in TrueHD: adecswitch does it only on the outputs that gst_adecswitch_lg_output lists.",
   "AT_FLAG=$W25_HOME/dts25/truehd-atmos",
   "w25_pt_wanted() { [ -f \"$PT_FLAG\" ] || [ -f \"$MC_FLAG\" ] || [ -f \"$AT_FLAG\" ]; }",
   "HD_FLAG=$W25_HOME/dts25/passthrough-hd",

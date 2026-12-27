@@ -290,7 +290,7 @@ sync points are kept.
   `Dolby TrueHD + Dolby Atmos` 7.1 MKV yields `audio/x-raw, S32LE, 48000, channels=8`
   (`channel-mask=0x0c3f`) with no substream or downmix warnings. Only the **object layer** is
   dropped, which no open decoder renders. LG's own decoder can, see
-  [below](#dolby-atmos-in-truehd-on-the-tv-speakers-opt-in).
+  [below](#dolby-atmos-in-truehd-without-passthrough-opt-in).
 - **No object audio in software decode.** The decoded DTS or TrueHD bed does not
   produce the Dolby Atmos or DTS:X badge. TrueHD passthrough can instead signal
   Atmos through the MAT carrier caps on the verified sink builds, on the native ES route only. On
@@ -298,18 +298,41 @@ sync points are kept.
   that route; DTS keeps its own. See
   [TrueHD Atmos notification](docs/PASSTHROUGH.md#truehd-atmos-notification).
 
-### Dolby Atmos in TrueHD on the TV speakers (opt-in)
+### Dolby Atmos in TrueHD without passthrough (opt-in)
 
 More settings > **Dolby Atmos in TrueHD** (experimental, off by default) lets LG's own Dolby decoder
 play TrueHD instead of ours. It decodes the Atmos objects, which our decoder can't.
 
-- **When it is used:** TrueHD at 48 kHz, while the TV speakers are the sound output, from the next
-  video. Everything else, 96 and 192 kHz TrueHD included, is decoded as before.
-- **Which TVs:** only firmware whose decoder library `adecswitch` knows. That is 33.31.68 on a C5
-  so far. The switch is hidden on others.
-- **Tested:** on one C5, muted. LG's sound chip reports TrueHD with Atmos, 16 input channels, and
-  playing, pausing, 260 jumps and track changes work. One film has played with the sound on, and the
-  TV showed its Dolby Atmos notice. How it sounds and the lip-sync aren't confirmed yet.
+- **When it is used:** TrueHD at 48 kHz, from the next video, on these sound outputs. Everything else,
+  96 and 192 kHz TrueHD included, is decoded as before.
+  - The TV's own speakers.
+  - A soundbar or receiver on ARC or eARC, with *Digital Sound Output* on **Auto** (not tested yet).
+    LG should then send what its decoder plays as Dolby MAT or Dolby Digital Plus, so Atmos could
+    reach the receiver without the kernel module, for example on a C6. On **Pass Through** the
+    receiver would get stereo from LG's decoder, so ours decodes there.
+  - The TV speakers and a soundbar together, as with WOW Orchestra (not tested yet). What the soundbar
+    gets isn't known, and is stereo at worst, as without the switch.
+
+  The original track to the receiver is still better where it works: **DTS-HD and TrueHD** on the
+  **Sound** screen goes first.
+- **Which TVs:** only firmware whose decoder library `adecswitch` knows. The switch is hidden on
+  others. A newer firmware often has the same library, so it can work there too.
+
+  | TV | webOS 25 | webOS 26 |
+  |---|---|---|
+  | C2 | 33.31.68 | 43.21.94 |
+  | C3 | 33.31.68 | 43.21.96 |
+  | C4 | 33.31.69 | 43.21.96, 43.22.04 |
+  | G4 | 33.31.69 | not checked |
+  | C5 | 33.31.68 (tested), 33.31.69 | 43.21.96, 43.22.04 |
+  | G5 | 33.31.69 | 43.21.96 |
+  | C6 | | 43.21.98, 43.22.38 |
+
+- **Tested:** only on one C5 with 33.31.68, mostly muted. LG's sound chip reports TrueHD with Atmos,
+  16 input channels, and playing, pausing, 260 jumps and track changes work. One film has played with
+  the sound on, and the TV showed its Dolby Atmos notice. How it sounds and the lip-sync aren't
+  confirmed yet. The other rows come from reading LG's library, no TV has run them. If TrueHD is
+  silent there, turn the switch off.
 - **Update to 2.120.1 or later:** in 2.119.0 and 2.120.0 a jump during a track change could crash
   LG's sound chip, and the TV had no sound until it was restarted. Fixed and tested on a C5 with
   about 100 track changes followed by a jump.
@@ -320,20 +343,21 @@ How it works: `adecswitch` packs TrueHD into Dolby MAT frames (`truehd-mat.h`, c
 FFmpeg's packing) and plugs `decproxy` as it does for Dolby Digital Plus. The media server then
 grants LG's `GstLgAudioDecAc3`. Just before that starts, `adecswitch` changes the codec in LG's
 decoder object from E-AC-3 to MAT, which LG's library and sound chip support but no LG app uses. The
-place of that field differs per build, so `lg_decoders[]` lists it by the library's build id, and
-the change is made only if LG's own `lgadec_get_codec_type` agrees before and after. If it doesn't,
-TrueHD is decoded as before. LG's element restarts its decoder for every track. A flush during that
-restart kept the codec at E-AC-3 and crashed the sound chip, so `adecswitch` holds a flush back until
-the restart is over, about 0.1 s. LG's decoder returns no time stamps for MAT, so `adecswitch` counts the
-samples. The marker is `/run/dts25/home/dts25/truehd-atmos`. The sound-output watcher runs for it
-too, because `adecswitch` reads the output from it.
+place of that field and the number of MAT can differ per build, so `lg_decoders[]` lists them by the
+library's build id. The change is made only if LG's own `lgadec_get_codec_name` calls that number
+MAT and `lgadec_get_codec_type` agrees before and after. If they don't, TrueHD is decoded as before.
+LG's element restarts its decoder for every track. A flush during that restart kept the codec at
+E-AC-3 and crashed the sound chip, so with the switch on `adecswitch` holds a flush back until the
+restart is over, about 0.1 s. LG's decoder returns no time stamps for MAT, so `adecswitch` counts the samples. The marker is
+`/run/dts25/home/dts25/truehd-atmos`. The sound-output watcher runs for it too, because `adecswitch`
+reads the output from it.
 
 ### Dolby Vision profile 7 (MKV, MP4 and M2TS)
 
 **Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
 in MKV, MP4 and M2TS. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
-library (`/usr/lib/librpu_m.so`) we have tested. The library of the C6 (43.21.79) and G6
-(43.21.63) is tested on a computer only, not on a TV yet. Everywhere else, and on any TV with the app
+library (`/usr/lib/librpu_m.so`) we have tested. A C6 on 43.21.98 plays it as Dolby Vision (issue
+#124). The G6 (43.21.63) has the same library, but no G6 has run it yet. Everywhere else, and on any TV with the app
 turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
 one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
 added, open an issue with the app's full report, which includes that library's hash.
@@ -409,7 +433,9 @@ and DTS in MKV are unaffected.
   - It needs our profile 7 parser and a video decoder that takes a second layer. The boot script
     checks both, and without them the switch says why it is off.
   - Films with a minimal enhancement layer (MEL), and streams it can't handle, play as before.
-    So does everything while **Full-frame Dolby Vision** is on.
+  - **Full-frame Dolby Vision** works together with it: the plugin writes the full frame into the
+    metadata itself. Tested on a C5: a film test clip kept both layers, also after a jump and a pause.
+    Up to app 2.120.1 a film played without its enhancement layer while that was on.
   - Works on one C5 (33.31.68) with FEL films in MKV, MP4 and M2TS in LG's player: 24 pictures
     a second, skipping, the end of the film, sound.
   - Works on one C2 (OLED65C26LD, webOS 26 43.22.27) since app 2.112.1: its owner played a FEL

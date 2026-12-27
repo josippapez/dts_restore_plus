@@ -689,9 +689,11 @@ The boot-script side is `restore/init_dts25.sh`.
 - **Dolby Atmos in TrueHD (experimental)**: a switch on webOS 25, shown where the status finds a
   build of LG's Dolby decoder that `adecswitch` knows (`THD_ATMOS_KNOWN`, the library's build id),
   and while it is on. It calls `setTruehdAtmos`, which writes or removes the `truehd-atmos` flag and
-  starts the sound-output watcher, or stops it when nothing else needs it. While the TV speakers are
-  the output, `adecswitch` then gives TrueHD to LG's decoder
-  ([how it works](../README.md#dolby-atmos-in-truehd-on-the-tv-speakers-opt-in)). From the next video.
+  starts the sound-output watcher, or stops it when nothing else needs it. On the TV speakers (alone or
+  with a soundbar), and on ARC or eARC with Digital Sound Output on Auto, `adecswitch` then gives
+  TrueHD to LG's decoder. The card says "Not tested on this TV
+  yet" everywhere but on a C5 with webOS 25
+  ([how it works](../README.md#dolby-atmos-in-truehd-without-passthrough-opt-in)). From the next video.
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.
   Every switch and tile follows the same rule: if it has a prerequisite, it is greyed out

@@ -11,6 +11,12 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.120.2", items: [
+      { type: "new", text: "Dolby Atmos in TrueHD, for the TV's own speakers, now also shows on a C2, C3, C4, C6, G4 and G5 with firmware we've checked. Not tested on those TVs yet. If TrueHD is silent, turn it off.", tvs: ["w25"] },
+      { type: "new", text: "Dolby Atmos in TrueHD also runs for a soundbar or receiver when Digital Sound Output is on Auto, and for the TV speakers and a soundbar together. Experimental, not tested on a TV yet.", tvs: ["w25"] },
+      { type: "better", text: "Full Dolby Vision (FEL) and Full-frame Dolby Vision now work together.", tvs: ["w25"] },
+      { type: "fix", text: "With the sound on the TV speakers and the soundbar together, as with WOW Orchestra, the app didn't say why DTS wasn't sent. It now says to pick the soundbar alone.", tvs: ["w25"] }
+    ] },
     { version: "2.120.1", items: [
       { type: "fix", text: "With Dolby Atmos in TrueHD on, the TV could lose all sound until a restart when a film jumped just as its sound track changed.", tvs: ["w25"] }
     ] },

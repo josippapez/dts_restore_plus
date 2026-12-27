@@ -596,6 +596,10 @@ test("Dolby Atmos in TrueHD writes its marker, keeps the watcher running and ask
       assert.ok(!fs.existsSync(marker));
       assert.deepStrictEqual(log(), []);
     });
+    service.W25_THD_ATMOS_DECODERS.forEach(function (id) {
+      fs.writeFileSync(lib, atmosDecoder(id));
+      assert.strictEqual(run(service.w25ThdAtmosKnownSh()).status, 0, id);
+    });
     fs.writeFileSync(lib, atmosDecoder(service.W25_THD_ATMOS_DECODERS[0]));
     var r = run(service.w25ThdAtmosSteps(true));
     assert.strictEqual(r.status, 0, r.stderr);
@@ -654,8 +658,14 @@ test("setTruehdAtmos reports what the TV did, and only on webOS 25", function ()
       assert.strictEqual(res.returnValue, true);
       assert.match(res.summary, /on, from the next video\.$/);
     }),
+    mocked(w25, "THD_ATMOS=1\nPT_OUT=external_arc passThrough\n")("setTruehdAtmos", {enabled: true}).then(function (res) {
+      assert.match(res.summary, /starts on the TV speakers, or on a receiver with Digital Sound Output on Auto\.$/);
+    }),
     mocked(w25, "THD_ATMOS=1\nPT_OUT=external_arc auto\n")("setTruehdAtmos", {enabled: true}).then(function (res) {
-      assert.match(res.summary, /starts once the TV speakers/);
+      assert.match(res.summary, /on, from the next video\.$/);
+    }),
+    mocked(w25, "THD_ATMOS=1\nPT_OUT=tv_speaker_external_arc passThrough\n")("setTruehdAtmos", {enabled: true}).then(function (res) {
+      assert.match(res.summary, /on, from the next video\.$/);
     }),
     mocked(w25, "THD_ATMOS=0\n")("setTruehdAtmos", {enabled: true}).then(function (res) {
       assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
@@ -664,10 +674,10 @@ test("setTruehdAtmos reports what the TV did, and only on webOS 25", function ()
       assert.strictEqual(res.returnValue, false);
     }),
     mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=1\nPT_OUT=tv_speaker passThrough\n")("status").then(function (s) {
-      assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosToSpeakers], [true, true, true]);
+      assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, true, true]);
     }),
     mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=0\nPT_OUT=tv_speaker_optical auto\n")("status").then(function (s) {
-      assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosToSpeakers], [true, false, false]);
+      assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, false, false]);
     })
   ]);
 });

@@ -537,10 +537,6 @@ test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by 
   // Another stale file does not hold it back.
   assert.strictEqual((await render(Object.assign({}, s, { dvL5FullRequested: true, payloadStale: true,
     payloadStaleFiles: ["libgstmatroska.so"] }))).els.sDvFull.textContent, "On");
-  // It keeps the full enhancement layer out, so it says so while both are on (#124).
-  var fel = (await render(Object.assign({}, s, { dvL5FullRequested: true, dvFelRequested: true }))).els;
-  assert.strictEqual(fel.sDvFull.textContent, "On. Full Dolby Vision (FEL) isn't used while this is on");
-  assert.match(fel.sDvFull.className, /val--warn/);
   // On while the parser is not in use: still shown, so it can be turned off.
   var idle = (await render(Object.assign({}, s, { dvL5FullRequested: true, p7DolbyVision: false }))).els;
   assert.strictEqual(idle.cardDvFull.hidden, false);
@@ -565,16 +561,15 @@ test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, s
   assert.strictEqual((await els({ dvFelRequested: true })).sDvFel.textContent, "On, not registered yet. Use Restart TV in More settings.");
   assert.strictEqual((await els({ dvFelRequested: true, payloadStale: true })).sDvFel.textContent, "On. It starts after Apply");
   assert.strictEqual((await els(Object.assign({ payloadStale: true, payloadStaleFiles: ["libgstdovifel.so"] }, on))).sDvFel.textContent, "On. It starts after Apply");
-  for (var [flag, name] of [["dvHdr10Requested", "Play Dolby Vision MKVs as HDR10"], ["dvL5FullRequested", "Full-frame Dolby Vision"]]) {
-    var over = {};
-    over[flag] = true;
-    var off = await els(over);
-    assert.strictEqual(off.dvFel.disabled, true, name);
-    assert.strictEqual(off.sDvFel.textContent, "Turn off " + name + " first.");
-    var both = await els(Object.assign(over, on));
-    assert.strictEqual(both.dvFel.disabled, false, "can still be turned off");
-    assert.strictEqual(both.sDvFel.textContent, "On, not used while " + name + " is on");
-  }
+  var off = await els({ dvHdr10Requested: true });
+  assert.strictEqual(off.dvFel.disabled, true);
+  assert.strictEqual(off.sDvFel.textContent, "Turn off Play Dolby Vision MKVs as HDR10 first.");
+  var both = await els(Object.assign({ dvHdr10Requested: true }, on));
+  assert.strictEqual(both.dvFel.disabled, false, "can still be turned off");
+  assert.strictEqual(both.sDvFel.textContent, "On, not used while Play Dolby Vision MKVs as HDR10 is on");
+  // Full-frame Dolby Vision works together with it (#124).
+  assert.strictEqual((await els({ dvL5FullRequested: true })).dvFel.disabled, false);
+  assert.strictEqual((await els(Object.assign({ dvL5FullRequested: true }, on))).sDvFel.textContent, "On");
   assert.strictEqual((await els({ dvFelAvailable: false })).cardDvFel.hidden, true);
   assert.strictEqual((await els({ dvFelAvailable: false, dvFelRequested: true })).cardDvFel.hidden, false);
   // A C1 shows it greyed out with the reason, and a CX not at all.
@@ -684,16 +679,20 @@ test("Dolby Atmos in TrueHD: shown where the TV's decoder is known, off by defau
   assert.strictEqual(page.els.cardThdAtmos.hidden, false);
   assert.strictEqual(page.els.thdAtmos.attrs["aria-checked"], "false");
   assert.strictEqual(page.els.sThdAtmos.textContent, "Off");
+  var desc = async function (extra) { return (await render(Object.assign({}, s, extra))).els.sThdAtmosDesc.textContent; };
+  assert.match(await desc({ model: "OLED77C51LA.DEUQLJP" }), /Atmos sound, .* Works on a C5's speakers\.$/);
+  assert.match(await desc({ model: "OLED65C44LA" }), /Not tested on this TV yet\. If TrueHD is silent, turn this off\.$/);
+  assert.match(await desc({ model: "OLED77C51LA.DEUQLJP", webosVersion: "11.0.0" }), /Not tested on this TV yet/);
   await click(page, "thdAtmos");
   assert.deepStrictEqual(serviceCalls(page), ['setTruehdAtmos {"enabled":true}']);
   var state = async function (extra) {
-    var els = (await render(Object.assign({}, s, { truehdAtmosRequested: true, truehdAtmosToSpeakers: true }, extra))).els;
+    var els = (await render(Object.assign({}, s, { truehdAtmosRequested: true, truehdAtmosOutputOk: true }, extra))).els;
     assert.strictEqual(els.cardThdAtmos.hidden, false);
     assert.strictEqual(els.thdAtmos.disabled, false, "it can always be turned off");
     return els.sThdAtmos.textContent;
   };
   assert.strictEqual(await state({}), "On");
-  assert.match(await state({ truehdAtmosToSpeakers: false }), /^On, used only while the TV speakers/);
+  assert.match(await state({ truehdAtmosOutputOk: false }), /^On, used only on the TV speakers, or a receiver with Digital Sound Output on Auto$/);
   assert.strictEqual(await state({ payloadStale: true, payloadStaleFiles: ["libgstadecswitch.so"] }), "On. It starts after Apply");
   assert.match(await state({ truehdAtmosAvailable: false }), /^On, but not used/);
   // Hidden on a decoder it doesn't know and on other TVs, greyed out while DTS is off.
