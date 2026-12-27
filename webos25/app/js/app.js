@@ -83,6 +83,7 @@ function init() {
   wireSwitch("dvFel", doDvFel);
   wireSwitch("httpsFast", doHttpsFast);
   wireSwitch("mkvFix", doMkvFix);
+  wireSwitch("c9Films", doC9Films);
   $("btnMkvReport").addEventListener("click", function () { openReport(this); });
   wireSwitch("thdNative", doThdNative);
   wireSwitch("thdAtmos", doThdAtmos);

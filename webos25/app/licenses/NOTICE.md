@@ -46,6 +46,14 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | `payload/c1/libnettle-fast.so` (CLI: `https-out/`) | LGPL-2.1-or-later | GNU Nettle 2.7.1 with the ARMv8 AES-GCM patch by GitHub user altheus (`restore/src/https/nettle-2.7.1-armv8.patch`); built by `restore/build-https.sh` |
 | `payload/c1/libgstsoup.so` (CLI: `https-out/`) | LGPL-2.1-or-later | this project, `restore/src/https/gstsoupfast.c`: loads the library above and hands out LG's own plugin; built by `restore/build-https.sh` |
 
+### OLED C9 (webOS 4)
+
+| Shipped artifact | License | Upstream / how it is built |
+|---|---|---|
+| `payload/c9/libgsttruehddec.so` (CLI: `c9-out/`) | LGPL-2.1-or-later | `payload/cx-truehd/libgsttruehddec.so` built for glibc 2.24; built by `restore/build-c9.sh` |
+| `payload/c9/libgstdovip7.so` (CLI: `c9-out/`) | LGPL-2.1-or-later | `payload/c1/libgstdovip7.so` built for the C9's RPU parser; built by `restore/build-c9.sh` |
+| `payload/c9/libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | the same file as `payload/c1/libgstmatroska.so` |
+
 ### DTS-HD on kernel 4.4 (webOS 5 and 6)
 
 | Shipped artifact | License | Upstream / how it is built |

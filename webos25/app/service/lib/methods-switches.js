@@ -26,6 +26,9 @@ var earcMatSummary = require("./dtsx").earcMatSummary;
 var hd44HbrSteps = require("./hd44").hd44HbrSteps;
 var hd44Steps = require("./hd44").hd44Steps;
 var logActionResult = require("./logging").logActionResult;
+var C9_ERRORS = require("./c9-films").C9_ERRORS;
+var c9Eligible = require("./c9-films").c9Eligible;
+var c9FilmsSteps = require("./c9-films").c9FilmsSteps;
 var MKV_ERRORS = require("./mkv-fix").MKV_ERRORS;
 var mkvEligible = require("./mkv-fix").mkvEligible;
 var mkvSteps = require("./mkv-fix").mkvSteps;
@@ -308,6 +311,34 @@ service.register("setMkvFix", function (message) {
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: kv.WARN_UNMOUNT ? "Off after the TV restarts."
           : want ? "Smoother MKV films on, from the next video." : "Smoother MKV films off, from the next video." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setC9Films: {enabled:boolean}. TrueHD and Dolby Vision in MKV films on a C9; off works on any TV. */
+service.register("setC9Films", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (want && !c9Eligible(d.profile, d.probes || {})) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "This switch is only for a C9, E9 or W9." });
+      return;
+    }
+    return rootExec(c9FilmsSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      var ok = !kv.ERROR && /^OK$/m.test(r.stdout || "");
+      logActionResult("c9-films", d.profile, ok ? (want ? "on" : "off") : "failed", r.stdout + (r.stderr ? "\n" + r.stderr : ""));
+      if (!ok) {
+        message.respond({ returnValue: false, errorText: C9_ERRORS[kv.ERROR] || "The setting could not be changed." });
+        return;
+      }
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: kv.WARN_UNMOUNT ? "Off after the TV restarts."
+          : !want ? "Off, from the next video."
+          : kv.C9_P7 === "1" ? "On, from the next video."
+          : "On, from the next video. Dolby Vision profile 7 films stay HDR10 on this firmware." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

@@ -53,6 +53,8 @@ webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16
                               experimental opt-in, off by default)
 webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14.4 TrueHD/MLP decoder, CX
                               and C2/G2/CS: experimental opt-in, off by default)
+webos25/restore/c9-out/      libgsttruehddec.so, libgstdovip7.so (C9, webOS 4: TrueHD/MLP decoder for glibc 2.24 and
+                              the profile 7 wrapper for its RPU parser: experimental opt-in, off by default)
 webos25/restore/gst118-out/  libgstdtsdec51.so, libgsttruehddec51.so (GStreamer 1.18 decoders with 5.1 PCM output,
                               C2/G2/CS: experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
@@ -142,6 +144,14 @@ switch only after the status probe passes on the TV, and `install.sh --truehd` r
 check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM 2.0 on a Denon
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
+
+**The C9 files are an opt-in no TV has run.** `build-c9.sh` makes both files of `c9-out/` by calling
+`build-gst114.sh` (glibc 2.24: `fcntl64` is pinned as well) and `build-p7-114.sh`, with the C9's
+parser size (17082010) put into a copy of `dovi-rpu-normalize.h`. So a change to
+`gsttruehddec116.c`, `gstdovip7.c`, `dovi-rpu-normalize.h` or either script changes `c9-out/` too.
+The switch pairs them with `p7-114-out/libgstmatroska.so`. They were tried in QEMU with firmware
+05.50.00, through LG's own player libraries: a real profile 7 MKV (2,878 frames, second layer
+removed, marked Dolby Vision), a profile 8.1 MKV and TrueHD.
 
 **The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by two testers.**
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
@@ -422,6 +432,9 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/https-out/libgstsoup.so                             payload/c1/
 mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
+mkdir -p payload/c9
+cp -f  ../restore/c9-out/libgsttruehddec.so ../restore/c9-out/libgstdovip7.so \
+       ../restore/p7-114-out/libgstmatroska.so                        payload/c9/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
        ../restore/kmod-out/earc_route-4.4-cx.ko \

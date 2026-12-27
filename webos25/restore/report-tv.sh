@@ -181,7 +181,8 @@ echo "--- existing state (is something already installed?) ---"
 for h in /var/lib/webosbrew/init.d/restore_dts25 \
          /var/lib/webosbrew/init.d/restore_dts \
          /var/lib/webosbrew/init.d/restore_dts_c2 \
-         /var/lib/webosbrew/init.d/restore_dts_mkv; do
+         /var/lib/webosbrew/init.d/restore_dts_mkv \
+         /var/lib/webosbrew/init.d/restore_dts_c9; do
   [ -e "$h" ] && echo "hook_present=$h" || echo "hook_absent=$h"
   [ -L "$h" ] && echo "hook_target=$(readlink "$h")"
 done
@@ -190,6 +191,9 @@ echo "folders=$(cd /var/lib/webosbrew && ls -d "$APPBASE"/installed/* dts25 true
 echo "running_folder=$(readlink /run/dts25/home 2>/dev/null || echo none)"
 # The "Smoother MKV films" switch: LG's reader above reads as patched while it is on.
 [ -L /var/lib/webosbrew/init.d/restore_dts_mkv ] && echo "optin_mkv-fix=on" || echo "optin_mkv-fix=off"
+# The C9's switch, TrueHD and Dolby Vision in MKV films, and how its last start went.
+[ -L /var/lib/webosbrew/init.d/restore_dts_c9 ] && echo "optin_c9-films=on" || echo "optin_c9-films=off"
+[ -f /run/dts25/c9/state ] && echo "c9-films.state=$(cat /run/dts25/c9/state)"
 [ -f "$APPBASE/installed/mkv/stock" ] && echo "mkv-fix.lg_sha256=$(cat "$APPBASE/installed/mkv/stock")"
 echo "our_mounts=$(grep -c 'gstreamer-1.0\|gst_1_0_registry\|gstcool.conf\|device_codec_capability' /proc/self/mountinfo 2>/dev/null || echo 0)"
 # Mount point, source root and propagation: a CS on the C2 profile needed all three.
@@ -404,6 +408,8 @@ case "$PROFILE" in
     if [ "$HAS_DTS_AUDIODEC" = "yes" ]; then
       if [ "$DCA_RANK" = "0" ]; then PROFILE=native-dts-gated
       else PROFILE=native-dts; fi
+      # A 2019 TV: avdec_dca=0 only says that LG does not use that decoder. Its own dts_audiodec plays DTS.
+      case "$GST_MM:$WEBOS_RELEASE" in 1.14:4.*) PROFILE=native-dts ;; esac
     fi ;;
 esac
 echo "PROFILE=$PROFILE"

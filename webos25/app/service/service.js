@@ -114,6 +114,15 @@
 
 "use strict";
 
+/* webOS 4 (a C9) runs Node 0.12, which has neither of these. Node 4's Buffer.from is Uint8Array's. */
+if (!Buffer.from || Buffer.from === Uint8Array.from) Buffer.from = function (v, encoding) { return new Buffer(v, encoding); };
+if (!Object.assign) {
+  Object.assign = function (to) {
+    for (var i = 1; i < arguments.length; i++) for (var k in arguments[i]) to[k] = arguments[i][k];
+    return to;
+  };
+}
+
 require("./lib/methods-core");
 require("./lib/methods-switches");
 require("./lib/methods-gain");

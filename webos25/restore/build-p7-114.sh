@@ -21,6 +21,7 @@
 # Output: ${OUT:-webos25/restore/p7-114-out}/{libgstdovip7.so,libgstmatroska.so}
 # Usage:  bash build-p7-114.sh [src-cache-dir] [out-dir]
 # Env:    OUT=<dir>, CLEAN=0 to keep the container image for faster re-runs.
+#         build-c9.sh sets DOVI_SRC, the folder with its copy of the wrapper's source.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -234,7 +235,7 @@ RUN chmod +x /build-inside.sh
 EOF
 
 $OCI build --build-arg SNAPSHOT=$SNAPSHOT -t "$IMAGE" "$CTX"
-$OCI run --rm -v "$CTX/src":/src:ro -v "$HERE/src":/dovi:ro -v "$OUT":/out "$IMAGE" /build-inside.sh
+$OCI run --rm -v "$CTX/src":/src:ro -v "${DOVI_SRC:-$HERE/src}":/dovi:ro -v "$OUT":/out "$IMAGE" /build-inside.sh
 
 if [ "$CLEAN" = "1" ]; then
   $OCI rmi -f "$IMAGE" >/dev/null 2>&1 || true

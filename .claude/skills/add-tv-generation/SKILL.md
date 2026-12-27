@@ -141,6 +141,8 @@ or the docs say that it doesn't and why.
 | Dolby Vision profile 7 | MKV, MP4 and M2TS play as Dolby Vision, only while our RPU parser is bound | the same build scripts, `patch-m2ts-p7.py`, `gstdovip7.c` | a profile 7 MKV shows the Dolby Vision badge, an 8.1 one still does |
 | TrueHD and DTS in the readers | tracks that LG hides | `build-demux.sh`, `patch-hdmv-truehd-ac3.py`, `patch-mp4-truehd.py` | the app's self-tests |
 
+- **The C9** has all three for MKV, with its switch on (`app/service/lib/c9-films.js`, no TV has run it). MP4 and
+  M2TS there stay LG's.
 - **A TV that keeps LG's own reader has none of these**, except that the app's **Smoother MKV
   films** switch gives it the silent-track fix, if its file is in the table. Check LG's file with
   `src/test/mkv-gaps/run.py` before you say it's fine.
@@ -223,6 +225,7 @@ need a real assertion in `app/service/test/profile.test.js`; see the self-test-m
   - `constants.js`, `cx-constants.js`: profile, payload folder and accepted firmware
   - `detect.js`: probe, profile selection and verdict
   - `w25-shell.js`, `c2-shell.js`, `cx-shell.js`: staging, apply, detach and cleanup
+  - `c9-films.js`: a TV with LG's own DTS decoder that only needs a switch, all of it in one module
   - `state-probe.js`: the status probe. `methods-core.js`: the `status` and `enable` handlers
   - `self-test.js`: the self-test. `logging.js`: the log fields
 - `app/js/view.js` (what each TV shows) and `app/js/render-status.js`

@@ -33,6 +33,10 @@ var payloadStaleness = require("./detect").payloadStaleness;
 var addDtsxFields = require("./dtsx").addDtsxFields;
 var logActionResult = require("./logging").logActionResult;
 var logDiagnostic = require("./logging").logDiagnostic;
+var addC9Fields = require("./c9-films").addC9Fields;
+var c9Eligible = require("./c9-films").c9Eligible;
+var c9FilmsProbe = require("./c9-films").c9FilmsProbe;
+var c9FilmsSteps = require("./c9-films").c9FilmsSteps;
 var addMkvFields = require("./mkv-fix").addMkvFields;
 var mkvCleanup = require("./mkv-fix").mkvCleanup;
 var mkvEligible = require("./mkv-fix").mkvEligible;
@@ -286,6 +290,12 @@ service.register("status", function (message) {
     base.mechanism = "none";
     base.active = false;
     base.verified = false;
+    // The C9's switch has the MKV fix in it.
+    if (c9Eligible(profile, p)) {
+      return rootExec(c9FilmsProbe()).then(function (r) {
+        message.respond(addC9Fields(base, parseKv(r.stdout)));
+      });
+    }
     if (mkvEligible(profile, p)) {
       return rootExec(mkvStatusProbe()).then(function (r) {
         message.respond(addMkvFields(base, parseKv(r.stdout)));
@@ -454,9 +464,12 @@ function runMechanism(message, action) {
       }
     }
 
-    // Remove is all these TVs have to undo: the MKV reader switch.
-    var mkvRemove = !builder && action === "uninstall" && mkvEligible(profile, d.probes || {});
-    if (mkvRemove) builder = function () { return mkvSteps(false); };
+    // Remove is all these TVs have to undo: the MKV reader switch, or the C9's.
+    if (!builder && action === "uninstall" && c9Eligible(profile, d.probes || {})) {
+      builder = function () { return c9FilmsSteps(false); };
+    } else if (!builder && action === "uninstall" && mkvEligible(profile, d.probes || {})) {
+      builder = function () { return mkvSteps(false); };
+    }
 
     if (!builder) {
       message.respond({

@@ -125,7 +125,7 @@ function renderStatus(s) {
   // Gate the action buttons.
   $("btnEnable").disabled = !supported;
   $("btnDisable").disabled = !supported;
-  $("btnUninstall").disabled = !supported && !s.mkvFixRequested;
+  $("btnUninstall").disabled = !supported && !s.mkvFixRequested && !s.c9FilmsRequested;
   renderVerdict(s, verdict);
   renderHookStale(s);
   renderPayloadStale(s);
@@ -212,6 +212,11 @@ function renderStatus(s) {
   setSwitch("mkvFix", mkv.checked, !mkv.show || mkv.disabled);
   setSwitchState("sMkvFix", mkv.text, mkv.cls, mkv.note);
   $("btnMkvReport").hidden = !mkv.report;
+  // TrueHD and Dolby Vision in MKV films on a C9.
+  var c9 = V.c9FilmsView(s);
+  $("cardC9Films").hidden = !c9.show;
+  setSwitch("c9Films", c9.checked, !c9.show || c9.disabled);
+  setSwitchState("sC9Films", c9.text, c9.cls, c9.note);
   // TrueHD on LG's own route: the opt-in marker truehdmat reads when TrueHD starts (issue #101).
   var thdNative = V.truehdNativeView(s);
   $("cardThdNative").hidden = !thdNative.show;

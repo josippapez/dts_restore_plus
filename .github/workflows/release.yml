@@ -66,6 +66,7 @@ jobs:
                    demux-out/libgstvideoparsersbad.so fel-out/libgstdovifel.so \
                    gst116-out/libgstdtsdec.so gst116-out/libgsttruehddec.so \
                    gst114-out/libgsttruehddec.so \
+                   c9-out/libgsttruehddec.so c9-out/libgstdovip7.so \
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
                    fel-114-out/libgstdovifel.so \
@@ -173,6 +174,13 @@ jobs:
           mkdir -p payload/cx-truehd
           cp -f ../restore/gst114-out/libgsttruehddec.so payload/cx-truehd/
           [ -s "payload/cx-truehd/libgsttruehddec.so" ] || { echo "MISSING CX TrueHD payload"; exit 1; }
+          # The C9's switch (webOS 4), EXPERIMENTAL and off by default. The reader is the C1's.
+          mkdir -p payload/c9
+          cp -f ../restore/c9-out/libgsttruehddec.so ../restore/c9-out/libgstdovip7.so \
+                ../restore/p7-114-out/libgstmatroska.so payload/c9/
+          for f in libgsttruehddec.so libgstdovip7.so libgstmatroska.so; do
+            [ -s "payload/c9/$f" ] || { echo "MISSING C9 payload: $f"; exit 1; }
+          done
           # C2-only TS demuxer (LG 1.14.4). Kept OUT of payload/cx because that
           # directory is shared with the cx-armv7-gst114 profile. Optional at
           # runtime: if it cannot stage or its deps do not resolve, the C2 engine

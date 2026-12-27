@@ -594,7 +594,9 @@
     var supported = !!s.supported;
     var verdict = s.verdict || (supported ? "verified" : "unverified");
     if (verdict === "native") {
-      return { state: "native", title: "This TV plays DTS by itself", text: s.mkvFixShow
+      return { state: "native", title: "This TV plays DTS by itself", text: s.c9FilmsShow
+        ? "There is nothing to turn on for DTS. For Dolby TrueHD sound and more Dolby Vision films, see More settings."
+        : s.mkvFixShow
         ? "There is nothing to turn on for DTS. Do MKV films stutter? See More settings."
         : "There is nothing to turn on." };
     }
@@ -691,6 +693,23 @@
       cls: !on ? null : s.mkvFixActive ? "ok" : "warn",
       note: !on ? reason : "",
       report: !s.mkvFixActive && !s.mkvFixSupported && !s.mkvFixForeign
+    };
+  }
+
+  /** TrueHD and Dolby Vision in MKV films, on a C9 (service/lib/c9-films.js). */
+  function c9FilmsView(s) {
+    s = s || {};
+    var on = s.c9FilmsRequested === true;
+    return {
+      show: s.c9FilmsShow === true,
+      checked: on,
+      disabled: !on && s.c9FilmsForeign === true,
+      text: !on ? "Off" : s.c9FilmsOld ? "The app was updated. Turn it off and on again to use the new version"
+        : s.c9FilmsActive ? (s.c9FilmsProfile7 ? "On" : "On. Profile 7 films stay HDR10 on this firmware")
+        : s.c9FilmsUpdated ? "Paused: the TV's firmware was updated. Turn it off and on again to try it on this one"
+        : "Not applied. Turn it off and on again",
+      cls: !on ? null : s.c9FilmsActive && !s.c9FilmsOld ? "ok" : "warn",
+      note: !on && s.c9FilmsForeign ? "Something else on this TV has already replaced LG's media files." : ""
     };
   }
 
@@ -999,6 +1018,7 @@
     dvFelView: dvFelView,
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
+    c9FilmsView: c9FilmsView,
     truehdNativeView: truehdNativeView,
     truehdAtmosView: truehdAtmosView,
     isWebos26: isWebos26,

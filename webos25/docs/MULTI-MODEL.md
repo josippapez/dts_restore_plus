@@ -184,7 +184,12 @@ there.
   come from CS TVs.
 - **No C3 on webOS 23 firmware has been tried** with a demuxers-only fix.
 - **B2/B3:** the stock Realtek sink path is unverified for local DTS files.
-- **B9/C9:** reuse of the CX libraries is a community *request*, not a confirmed report.
+- **C9 (webOS 4.10.2, GStreamer 1.14.1, glibc 2.24, firmware 05.50.00):** the CX libraries are the wrong
+  fix. LG's `dts_audiodec` is ranked 290 and plays DTS and DTS-HD; `avdec_dca=0` is in the
+  `[sw_decoder]` list. The CX `libgstlibav.so` would replace a working decoder. What the app adds
+  is in [`../app/README.md`](../app/README.md#oled-c9-truehd-and-dolby-vision-in-mkv-films). No C9 has run it.
+  No route for lossless TrueHD to a receiver was found in its sound driver.
+- **B9:** its firmware hasn't been looked at.
 - **Machine/model mapping** (`o22`/`o22n`/`o22n2`/`o24`/`k8hp`/`k8hpp` and the webOS-25
   `o22n3`/`o24n`/`k24n`/`k25lp` with their OTA IDs) comes from the
   external TOH/caniroot data, not LG source in this tree. Firmware extraction confirms the OTA IDs

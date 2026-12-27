@@ -48,6 +48,7 @@ var PAYLOAD_CX_THD  = APP_INSTALL + "/payload/cx-truehd";        // GStreamer 1.
 // C2-only, deliberately NOT in payload/cx: that directory is shared with the
 // cx-armv7-gst114 profile, and adding a TS demuxer there would change CX behaviour.
 var PAYLOAD_C2_TS   = APP_INSTALL + "/payload/c2-ts";            // LG 1.14.4 TS demuxer (C2 only)
+var PAYLOAD_C9      = APP_INSTALL + "/payload/c9";               // truehddec for glibc 2.24, the C9's dovip7 and the C1's MKV reader
 var PAYLOAD_TESTS   = APP_INSTALL + "/payload/testfiles";        // DTS container samples (self-test)
 // Kernel 4.4 (webOS 6) DTS-HD opt-in, EXPERIMENTAL: dtsdec built for GStreamer 1.16,
 // earc_route-4.4.ko and its loader, and init_4.4.sh. Staged only when the user opts in.
@@ -184,6 +185,7 @@ module.exports = {
   READ_SOUND_OUTPUT: READ_SOUND_OUTPUT,
   PAYLOAD_CX_THD: PAYLOAD_CX_THD,
   PAYLOAD_C2_TS: PAYLOAD_C2_TS,
+  PAYLOAD_C9: PAYLOAD_C9,
   PAYLOAD_TESTS: PAYLOAD_TESTS,
   PAYLOAD_44: PAYLOAD_44,
   HD44_DIR: HD44_DIR,

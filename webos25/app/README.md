@@ -55,7 +55,7 @@ webos25-armel-gst124            verified/experimental webOS-25 mechanism
 webos22-o22-gst118              exact-firmware C2/G2/CS opt-in
 cx-armv7-gst114                 inherited CX demuxer override, tested list or opt-in
 webos6-armel-gst116             the same + GStreamer 1.16 dtsdec (C1 class)
-native-dts                      LG's own DTS decoder: nothing to offer
+native-dts                      LG's own DTS decoder: no DTS mechanism (MKV or C9 switch)
 native-dts-gated                DTS switched off by LG, no profile here: nothing to offer
 webos22/23 diagnostic profiles  refuse with family-specific evidence
 unknown / unknown-*             refuse cleanly
@@ -334,6 +334,27 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   The [C2/G2/CS profile](#webos22-o22-gst118-c2-g2-and-cs-opt-in) uses the same file.
 - **Uninstall:** disable, then delete our folders in `installed/` and the old ones under
   `/var/lib/webosbrew`.
+
+### OLED C9: TrueHD and Dolby Vision in MKV films
+
+A C9, E9 or W9 (board W19O, webOS 4, GStreamer 1.14.1) plays DTS and DTS-HD with LG's own
+`dts_audiodec`, so its profile is `native-dts` and nothing about DTS changes. **TrueHD and Dolby
+Vision in MKV films** under **More settings**, off by default, adds what LG left out. **Tried in an
+emulator (QEMU) with firmware 05.50.00 only, on no TV.**
+
+- **What it does.** TrueHD in MKV plays in stereo. Profile 8 MKVs play as Dolby Vision, and so do
+  profile 7 ones, without their second layer. Films with many silent tracks no longer stutter: this
+  TV doesn't get the separate Smoother MKV films switch.
+- **How.** It binds the C1's `libgstmatroska.so` over LG's, a plugin registry that also has
+  `truehddec` and `dovip7parse`, and a copy of `gstcool.conf` with their ranks in `[rank]`. The
+  files are in `payload/c9/`, the mechanism in `service/lib/c9-films.js`.
+- **Checks.** Every plugin LG's registry lists has to be in the new one, and turning it on plays the
+  bundled TrueHD sample through the TV's own GStreamer. If either fails, LG's files are back at once.
+  Profile 7 needs the `librpu_m.so` of 05.50.00. With another one those films stay HDR10.
+- **Files.** `installed/c9/` in the app's folder and the hook
+  `/var/lib/webosbrew/init.d/restore_dts_c9`, a link into it. After a firmware update the hook does
+  nothing until the switch is turned off and on again.
+- **Not there:** Atmos, 5.1, lossless TrueHD to a receiver, and the second layer of profile 7 (FEL).
 
 ### Smoother MKV films (TVs that keep LG's own reader)
 
@@ -634,6 +655,7 @@ service for all root work.
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD, Smoother films over HTTPS on 04.64.00 | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs. Smoother films over HTTPS stopped the stutter on one CX |
 | `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. A G1 is untested |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
+| `native-dts` on a C9, E9 or W9 (webOS 4) | OLED C9 | No DTS: LG's own decoder is there. Experimental: [TrueHD and Dolby Vision in MKV films](#oled-c9-truehd-and-dolby-vision-in-mkv-films) | In an emulator only |
 | `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | DTS refused, can't be forced. The MKV reader switch, if it knows the TV's reader | No |
 | anything else | | DTS refused. The MKV reader switch, if it knows the TV's reader | No |
 
@@ -802,6 +824,8 @@ The boot-script side is `restore/init_dts25.sh`.
   sound itself, so `adecswitch` labels the pipeline Dolby and LG sends Dolby instead of stereo PCM.
   No TV has run that part yet. 7.1 is mixed down to 5.1. A C2, G2 or CS before webOS 25 has
   [its own version](#webos22-o22-gst118-c2-g2-and-cs-opt-in).
+- **TrueHD and Dolby Vision in MKV films** (More settings, C9 only): see
+  [above](#oled-c9-truehd-and-dolby-vision-in-mkv-films).
 - **Smoother MKV films with many tracks** (More settings): see
   [above](#smoother-mkv-films-tvs-that-keep-lgs-own-reader).
 - **Show receiver log**: prints the last 80 lines of `/run/dts25/lgroute.log`, for

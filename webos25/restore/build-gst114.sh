@@ -22,6 +22,7 @@
 #
 # Usage:  bash build-gst114.sh [src-cache-dir] [out-dir]
 # Env:    OUT=<dir>, CLEAN=0 keeps the container image, SKIP_TESTS=1.
+#         build-c9.sh sets GLIBC_CEILING, IMAGE and EXTRA_SYMVER for its own build.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -32,8 +33,8 @@ SNAPSHOT=20250601T000000Z   # last debian snapshot with armel in bullseye/main
 # whose libm exports exp, exp2, log and pow as GLIBC_2.29: a plugin linked
 # against them does not load on a CX. symver.h pins those four to the version
 # every glibc has, in the plugin and in FFmpeg.
-GLIBC_CEILING=2.28
-IMAGE=dts25-gst114-armel
+GLIBC_CEILING=${GLIBC_CEILING:-2.28}
+IMAGE=${IMAGE:-dts25-gst114-armel}
 CLEAN=${CLEAN:-1}
 
 # repository                tag     commit
@@ -88,6 +89,7 @@ __asm__(".symver exp2,exp2@GLIBC_2.4");
 __asm__(".symver log,log@GLIBC_2.4");
 __asm__(".symver pow,pow@GLIBC_2.4");
 EOF
+[ -z "${EXTRA_SYMVER:-}" ] || printf '%s\n' "$EXTRA_SYMVER" >> "$CTX/ffctx/symver.h"   # build-c9.sh
 
 cat > "$CTX/ffctx/cross-armel.txt" <<'EOF'
 [binaries]
