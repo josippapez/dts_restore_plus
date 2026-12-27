@@ -4,7 +4,7 @@ https://github.com/josippapez/dts_restore_plus
 
 Questions, testing and development chat: [Discord](https://discord.gg/bgXKWJuCKm)
 
-If this saved you a headache, you can tip the developer: [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/josippapez)
+Getting this to work on each TV takes a lot of time. If it helps you, you can tip the developer: [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/josippapez)
 
 ## Contents
 
@@ -116,7 +116,8 @@ The speakers fold multichannel audio into the TV's built-in array. A receiver us
 DTS or TrueHD as stereo, because LG sends it a 2-channel copy (measured on a G2 with a Denon
 receiver). One tester reports multichannel PCM on a C3 with webOS 26. For surround, use a
 passthrough option, or **5.1 when the TV decodes** on eARC: a G5 on webOS 26 with a Sonos Beam
-Gen 2 showed multichannel PCM 5.1 for a DTS-HD 7.1 track. A C2, G2 or CS before webOS 25 has the same
+Gen 2 showed multichannel PCM 5.1 for a DTS-HD 7.1 track. With the TV speakers and a soundbar playing
+together (WOW Orchestra) the switch asks LG for Dolby instead, not tested with a soundbar yet. A C2, G2 or CS before webOS 25 has the same
 switch, not tested on a TV yet. On webOS 23 those three can send DTS itself to an eARC receiver
 instead, with **Send DTS to the receiver** (it worked on one CS by script, no TV has run the switch yet).
 

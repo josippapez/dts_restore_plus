@@ -16,6 +16,10 @@
 
 int lgroute_control_unmixed (void);
 int lgroute_control_unmix (void);
+#ifdef LGROUTE_CONTROL_DOLBY
+/* 1 = LG sends eARC as Dolby, 0 = as PCM, -1 = unavailable. */
+int lgroute_control_dolby (void);
+#endif
 /* The same; on -1 why names the control and what was read from it. */
 #define LGROUTE_WHY 128
 int lgroute_control_unmixed_why (char why[LGROUTE_WHY]);

@@ -362,6 +362,11 @@ function w25MultichOutput(out) {
   return /^external_arc (passThrough|auto)$/.test(out || "");
 }
 
+/** Mirrors gst_adecswitch_multich_shared(): the TV speakers and a soundbar together, where LG sends the soundbar Dolby. */
+function w25MultichShared(out) {
+  return /^tv_speaker_external_arc (passThrough|auto)$/.test(out || "");
+}
+
 /** Mirrors gst_adecswitch_lg_output(): the TV's own speakers, alone or with a soundbar, or a receiver on Auto. */
 function w25ThdAtmosOutput(out) {
   return /^(tv_speaker(_external_arc)?( |$)|external_arc auto$)/.test(out || "");
@@ -424,6 +429,7 @@ module.exports = {
   w25TruehdNativeSteps: w25TruehdNativeSteps,
   w25RxPlaysDtshdSteps: w25RxPlaysDtshdSteps,
   w25MultichOutput: w25MultichOutput,
+  w25MultichShared: w25MultichShared,
   w25PtReceiver: w25PtReceiver,
   w25KmodReason: w25KmodReason
 };

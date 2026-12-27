@@ -37,6 +37,7 @@ var w25HdOutput = require("./w25-optin").w25HdOutput;
 var w25HdReason = require("./w25-optin").w25HdReason;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
 var w25MultichOutput = require("./w25-optin").w25MultichOutput;
+var w25MultichShared = require("./w25-optin").w25MultichShared;
 var w25DvL5FullSteps = require("./w25-optin").w25DvL5FullSteps;
 var w25DvHdr10Steps = require("./w25-optin").w25DvHdr10Steps;
 var w25DvFelSteps = require("./w25-optin").w25DvFelSteps;
@@ -279,6 +280,7 @@ service.register("setMultich", function (message) {
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: !want ? "5.1 PCM off: decoded sound reaches the receiver as before, from the next video."
           : w25MultichOutput(kv.PT_OUT) ? "5.1 PCM on, from the next video."
+          : w25MultichShared(kv.PT_OUT) ? "On, from the next video. LG sends the soundbar Dolby while the TV speakers play too."
           : "5.1 PCM on. It starts once the TV sends sound to an eARC receiver with Digital Sound Output on Auto or Pass Through." });
     });
   }).catch(function (e) {

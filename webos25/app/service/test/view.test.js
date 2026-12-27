@@ -437,6 +437,7 @@ test("with DTS off, the webOS 25 choices that send it, the volume and the app sw
   var on = with_(s, { active: true });
   assert.deepStrictEqual([tile(V.receiver(on), "dts").disabled, V.receiver(on).multich.disabled, V.volumeView(on).disabled, V.appDtsView(on).disabled],
     [false, false, false, false]);
+  assert.match(V.receiver(with_(on, { passthroughOutput: "tv_speaker_external_arc passThrough" })).multich.desc, /soundbar gets Dolby\. Not tested on a TV yet\.$/);
   var stuck = V.receiver(with_(s, { multichRequested: true })).multich;
   assert.deepStrictEqual([stuck.checked, stuck.disabled, stuck.note], [true, false, ""]);
 });

@@ -38,6 +38,8 @@ static int fake_dlclose (void *handle) { return handle != &library; }
 #define dlsym fake_dlsym
 #define dlclose fake_dlclose
 #define lgroute_control_unmixed fake_unmixed
+#define LGROUTE_CONTROL_DOLBY
+#define lgroute_control_dolby fake_unmixed
 #define lgroute_control_receiver fake_receiver
 #include "../gstadecswitch.c"
 

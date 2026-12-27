@@ -49,6 +49,7 @@ var w25HdOutput = require("./w25-optin").w25HdOutput;
 var w25HdReason = require("./w25-optin").w25HdReason;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
 var w25MultichOutput = require("./w25-optin").w25MultichOutput;
+var w25MultichShared = require("./w25-optin").w25MultichShared;
 var w25ThdAtmosOutput = require("./w25-optin").w25ThdAtmosOutput;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
 var w25Disable = require("./w25-shell").w25Disable;
@@ -163,7 +164,7 @@ service.register("status", function (message) {
         base.hdmiDtsListed = parseInt(kv.HDMI_DTS_LISTED, 10) > 0;
         // A TV that lists DTS from the factory keeps LG's own list. Unread counts as that.
         base.hdmiDtsAvailable = !!kv.EDID_STOCK && !/dts/i.test(kv.EDID_STOCK);
-        base.multichToReceiver = base.multichRequested && w25MultichOutput(kv.PT_OUT);
+        base.multichToReceiver = base.multichRequested && (w25MultichOutput(kv.PT_OUT) || w25MultichShared(kv.PT_OUT));
         base.dvL5FullRequested = kv.DV_L5_FULL === "1";
         base.dvHdr10Requested = kv.DV_HDR10 === "1";
         base.dvFelRequested = kv.DV_FEL === "1";

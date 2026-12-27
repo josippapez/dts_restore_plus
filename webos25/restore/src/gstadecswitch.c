@@ -648,6 +648,12 @@ gst_adecswitch_check_label (GstAdecSwitch * self, gint serial,
  *
  * LG rewrites its label at track starts, seeks and resumes, and then mixes
  * eARC again, so the label is written whenever eARC reads mixed.
+ *
+ * With the TV speakers and a soundbar together (WOW Orchestra) LG always mixes and
+ * encodes the receiver's sound itself: Dolby for a Dolby or TrueHD label, stereo PCM
+ * for a DTS one. A C6 showed Dolby MAT there with 8-channel sound that wasn't Dolby.
+ * So the label reads "eac3" then, and LG's sink property stays off: it would send
+ * our PCM past LG's encoder. No TV has run this yet.
  * ------------------------------------------------------------------------- */
 #ifndef MULTICH_MARKER
 #define MULTICH_MARKER "/run/dts25/home/dts25/multich"
@@ -723,11 +729,23 @@ gst_adecswitch_set_label (const gchar * pipeline, const gchar * resource,
   return ok;
 }
 
+/* The TV speakers and a soundbar play together, and Digital Sound Output isn't PCM. */
+static gboolean
+gst_adecswitch_multich_shared (void)
+{
+  gchar output[64], mode[64];
+
+  return g_file_test (MULTICH_MARKER, G_FILE_TEST_EXISTS)
+      && gst_adecswitch_output (output, mode)
+      && !strcmp (output, "tv_speaker_external_arc") && mode[0] && strcmp (mode, "pcm");
+}
+
 typedef struct
 {
   GstAdecSwitch *self;
   gint serial;
   guint channels;
+  gboolean shared;
 } MultichLabel;
 
 static gpointer
@@ -736,6 +754,7 @@ gst_adecswitch_multich_thread (gpointer data)
   MultichLabel *label = data;
   GstAdecSwitch *self = label->self;
   gchar pipeline[64], resource[16], codec[32], saved[32] = "", *reply, *text;
+  const gchar *ours = label->shared ? "eac3" : "pcm";
   gboolean known = gst_adecswitch_pipeline_id (pipeline), sent_ok = FALSE, reported = FALSE;
   guint tries = 0;
 
@@ -743,9 +762,13 @@ gst_adecswitch_multich_thread (gpointer data)
     gint unmixed;
 
     g_usleep (LABEL_POLL_US);
-    unmixed = lgroute_control_unmixed ();
+    /* The output changed under a playing film: "eac3" would now promise a track we don't send. */
+    if (label->shared && !gst_adecswitch_multich_shared ())
+      break;
+    unmixed = label->shared ? lgroute_control_dolby () : lgroute_control_unmixed ();
     if (unmixed > 0 && tries > 0 && !reported) {
-      gst_adecswitch_note ("pcm: LG sends multichannel PCM to the receiver");
+      gst_adecswitch_note (label->shared ? "pcm: LG sends Dolby to the soundbar"
+          : "pcm: LG sends multichannel PCM to the receiver");
       reported = TRUE;
     }
     if (unmixed > 0)
@@ -758,27 +781,33 @@ gst_adecswitch_multich_thread (gpointer data)
         && gst_adecswitch_label_codec (reply, pipeline, codec)
         && gst_adecswitch_resource (self, resource)
         && g_atomic_int_get (&self->multich_serial) == label->serial) {
-      if (strcmp (codec, "pcm"))
+      if (strcmp (codec, ours))
         g_strlcpy (saved, codec, sizeof saved);
-      sent_ok = gst_adecswitch_set_label (pipeline, resource, "pcm", label->channels);
+      sent_ok = gst_adecswitch_set_label (pipeline, resource, ours,
+          label->shared ? 0 : label->channels);
       if (tries++ == 0 && !reported) {
-        text = g_strdup_printf ("pcm: described %s (was %s) to LG as %u-channel PCM: %s",
-            resource, codec, label->channels, sent_ok ? "accepted" : "refused");
+        text = label->shared
+            ? g_strdup_printf ("pcm: described %s (was %s) to LG as eac3: %s", resource, codec,
+                sent_ok ? "accepted" : "refused")
+            : g_strdup_printf ("pcm: described %s (was %s) to LG as %u-channel PCM: %s",
+                resource, codec, label->channels, sent_ok ? "accepted" : "refused");
         gst_adecswitch_note (text);
         g_free (text);
       }
       if (tries == MULTICH_TRIES)
-        gst_adecswitch_note ("pcm: LG keeps mixing eARC, the receiver gets stereo");
+        gst_adecswitch_note (label->shared ? "pcm: LG keeps sending PCM, the soundbar gets stereo"
+            : "pcm: LG keeps mixing eARC, the receiver gets stereo");
       g_usleep (MULTICH_SETTLE_US);
     }
     g_free (reply);
   }
 
-  /* The next track's label is LG's to write; only our own is taken back. */
+  /* The next track's label is LG's to write; only our own is taken back. "eac3" can be
+   * LG's own for that track, so it is only taken back while ours still plays. */
   reply = NULL;
-  if (saved[0] && luna_call
-      ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply)
-      && gst_adecswitch_label_codec (reply, pipeline, codec) && !strcmp (codec, "pcm"))
+  if (saved[0] && (!label->shared || g_atomic_int_get (&self->multich_serial) == label->serial)
+      && luna_call ("luna://com.webos.service.audio/tv/getAudioInputProperty", "{}", &reply)
+      && gst_adecswitch_label_codec (reply, pipeline, codec) && !strcmp (codec, ours))
     gst_adecswitch_set_label (pipeline, resource, saved, 0);
   g_free (reply);
   gst_object_unref (self);
@@ -790,6 +819,7 @@ gst_adecswitch_multich_thread (gpointer data)
 static void
 gst_adecswitch_multich_set (GstAdecSwitch * self, GstElement * sink, guint channels, guint fold)
 {
+  gboolean shared = sink != NULL && gst_adecswitch_multich_shared ();
   GstElement *old;
   gint serial;
 
@@ -806,12 +836,14 @@ gst_adecswitch_multich_set (GstAdecSwitch * self, GstElement * sink, guint chann
   if (sink != NULL) {
     MultichLabel *label = g_new (MultichLabel, 1);
 
-    g_object_set (sink, "pcm-multi-ch", TRUE, NULL);
-    gst_adecswitch_note (channels == 8 ? "pcm: 8 channels to the receiver, sides mixed into the rears"
+    g_object_set (sink, "pcm-multi-ch", !shared, NULL);
+    gst_adecswitch_note (shared ? "pcm: decoded sound for the TV speakers and the soundbar"
+        : channels == 8 ? "pcm: 8 channels to the receiver, sides mixed into the rears"
         : "pcm: 6 channels to the receiver");
     label->self = gst_object_ref (self);
     label->serial = serial;
     label->channels = channels;
+    label->shared = shared;
     g_thread_unref (g_thread_new ("adecswitch-pcm", gst_adecswitch_multich_thread, label));
   }
   gst_clear_object (&old);
@@ -822,8 +854,8 @@ gst_adecswitch_multich_receiver (void)
 {
   gchar mode[64];
 
-  return g_file_test (MULTICH_MARKER, G_FILE_TEST_EXISTS)
-      && lgroute_sound_output (mode) && strcmp (mode, "pcm");
+  return gst_adecswitch_multich_shared () || (g_file_test (MULTICH_MARKER, G_FILE_TEST_EXISTS)
+      && lgroute_sound_output (mode) && strcmp (mode, "pcm"));
 }
 
 /* CAPS on our way to LG's sink, which builds its renderer from them, and the

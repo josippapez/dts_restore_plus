@@ -729,6 +729,15 @@ test("setMultich reports what the TV did, and only on webOS 25", function () {
     mocked(w25, "MULTICH=1\nPT_OUT=tv_speaker auto\n")("setMultich", {enabled: true}).then(function (res) {
       assert.match(res.summary, /starts once/);
     }),
+    mocked(w25, "MULTICH=1\nPT_OUT=tv_speaker_external_arc passThrough\n")("setMultich", {enabled: true}).then(function (res) {
+      assert.match(res.summary, /^On, from the next video\. LG sends the soundbar Dolby/);
+    }),
+    mocked(w25, "MULTICH=1\nPT_OUT=tv_speaker_external_arc passThrough\n")("status").then(function (s) {
+      assert.strictEqual(s.multichToReceiver, true);
+    }),
+    mocked(w25, "MULTICH=1\nPT_OUT=tv_speaker_external_arc pcm\n")("status").then(function (s) {
+      assert.strictEqual(s.multichToReceiver, false);
+    }),
     mocked(w25, "MULTICH=0\n")("setMultich", {enabled: true}).then(function (res) {
       assert.strictEqual(res.returnValue, false, "an unwritten marker is not success");
     }),

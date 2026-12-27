@@ -127,6 +127,20 @@ int lgroute_control_unmixed_why (char why[LGROUTE_WHY])
   return ok ? output[4] == 0 : -1;
 }
 
+#ifdef LGROUTE_CONTROL_DOLBY    /* gstadecswitch.c only */
+/* The output word's second number is the codec: 1 is PCM, 7 Dolby MAT. */
+int lgroute_control_dolby (void)
+{
+  char why[LGROUTE_WHY];
+  long output[5];
+  int fd = open ("/dev/snd/controlC0", O_RDONLY | O_CLOEXEC);
+  int ok = fd >= 0 && ready (fd, output, why);
+  if (fd >= 0)
+    close (fd);
+  return ok ? output[1] != 1 : -1;
+}
+#endif
+
 /* Clears the mix word through LG's own setter; earc_route's probe keeps LG from
  * setting it again while the lease is held. 0 on success. */
 int lgroute_control_unmix (void)

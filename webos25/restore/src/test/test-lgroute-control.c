@@ -47,6 +47,7 @@ static int fake_ioctl(int fd, unsigned long command, ...)
 #define LGROUTE_HD LGROUTE_RUN "/passthrough-hd"
 #define ioctl fake_ioctl
 #define open fake_open
+#define LGROUTE_CONTROL_DOLBY
 #include "../lgroute-control.c"
 #undef open
 #undef ioctl
@@ -92,6 +93,8 @@ int main(void)
   assert(!lgroute_control_unmix()&&writes==1);
   assert(!memcmp(output,expected,sizeof output));
   assert(lgroute_control_unmixed_why(why)==1&&writes==1);
+  output[1]=7;assert(lgroute_control_dolby()==1);output[1]=1;assert(!lgroute_control_dolby());
+  open_fails=1;assert(lgroute_control_dolby()<0);open_fails=0;output[1]=6;
   output[4]=1;write_fails=1;
   assert(lgroute_control_unmix()<0&&writes==2&&output[4]==1);write_fails=0;
   missing="Sndout EARC Outputtype";

@@ -545,3 +545,11 @@ lgroute-control rebuilt byte-identically.
   out/libgstdtsdec.so
     size        : 3482720 bytes
     sha256      : fd720206b93ec0ae372157f49cee25cd76a9a78665953dd0d40716053790756f
+
+The next switch-out build labels decoded sound "eac3" while the TV speakers and a soundbar play together
+(tv_speaker_external_arc) with 5.1 when the TV decodes on, so that LG encodes Dolby for the soundbar. On the
+owner's C5 (33.31.68, no soundbar) it plays as before, also with that output pretended. No TV with a soundbar
+has run it. src/lgroute-control.c has a new function that only build-switch.sh compiles in.
+  switch-out/libgstadecswitch.so
+    size        : 55604 bytes
+    sha256      : ca7a58bad0e9033a90a2df24da1c94a58bb57b753be5555a92c93d4391294f7f

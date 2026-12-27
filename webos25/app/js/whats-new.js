@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.121.3", items: [
+      { type: "new", text: "The switch 5.1 when the TV decodes now also covers the TV speakers and a soundbar playing together (WOW Orchestra): DTS films should reach the soundbar as Dolby instead of stereo. Experimental, no TV has run it yet.", tvs: ["w25"] }
+    ] },
     { version: "2.121.2", items: [
       { type: "fix", text: "The Update button also shows when you come back to the app, not only after you close and reopen it." },
       { type: "better", text: "What's new stays on the home screen after you've read it." }

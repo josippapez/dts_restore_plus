@@ -62,6 +62,7 @@ docker run --rm -i \
 
     arm-linux-gnueabi-gcc -shared -fPIC -O2 -Wall -o /out/libgstadecswitch.so \
       gstadecswitch.c lgroute-control.c \
+      -DLGROUTE_CONTROL_DOLBY \
       -DVERSION='"1.24.0-webosdts"' \
       -DPACKAGE='"dts_restore_plus"' \
       -DGST_PACKAGE_NAME='"WebOS DTS restore"' \

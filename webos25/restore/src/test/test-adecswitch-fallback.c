@@ -8,6 +8,8 @@
 static gint mixed_state = -1;
 static gchar luna_path[128];
 static int fake_unmixed (void) { return g_atomic_int_get (&mixed_state); }
+static gint dolby_state = -1;
+static int fake_dolby (void) { return g_atomic_int_get (&dolby_state); }
 static int fake_receiver (void) { return fake_unmixed () >= 0; }
 static gboolean
 fake_contents (const gchar *name, gchar **contents, gsize *length, GError **error)
@@ -74,6 +76,8 @@ fake_call_async (GstElement *element, GstElementCallAsyncFunc func, gpointer dat
 #define dlclose fake_dlclose
 #define MULTICH_SETTLE_US 0
 #define lgroute_control_unmixed fake_unmixed
+#define LGROUTE_CONTROL_DOLBY
+#define lgroute_control_dolby fake_dolby
 #define lgroute_control_receiver fake_receiver
 #define g_file_get_contents fake_contents
 #include "../gstadecswitch.c"
@@ -396,6 +400,45 @@ multichannel (void)
   gst_pad_push_event (src, gst_event_new_caps (six));
   g_assert_false (((TestSink *) sink)->multi);
   g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, output, -1, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_true (((TestSink *) sink)->multi);
+  /* Stereo again, so the next part starts from nothing. */
+  gst_pad_push_event (src, gst_event_new_caps (two));
+
+  /* TV speakers and soundbar together: LG encodes, so the label is Dolby's and the
+   * property stays off. Written only while eARC carries PCM. */
+  g_atomic_int_set (&dolby_state, 0);
+  g_assert_true (g_file_set_contents (reply,
+      "{\"returnValue\":true,\"p\":[{\"codec\":\"dts\",\"pipelineId\":\"_t\"}]}", -1, NULL));
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, "1 tv_speaker_external_arc pcm\n", -1, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_null (self->multich_sink);
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, "1 tv_speaker_external_arc passThrough\n", -1, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_nonnull (self->multich_sink);
+  g_assert_false (((TestSink *) sink)->multi);
+  g_assert_true (luna_waits (log, "\"codec\":\"eac3\",\"immersive\":\"none\"", 1));
+  g_atomic_int_set (&dolby_state, 1);
+  g_usleep (900 * G_TIME_SPAN_MILLISECOND);
+  before = luna_count (log, "\"codec\":\"eac3\"");
+  g_usleep (900 * G_TIME_SPAN_MILLISECOND);
+  g_assert_cmpint (luna_count (log, "\"codec\":\"eac3\""), ==, before);
+  g_atomic_int_set (&dolby_state, 0);
+  g_assert_true (luna_waits (log, "\"codec\":\"eac3\"", before + 1));
+  /* The next track may be Dolby with that label, so it isn't taken back. */
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  g_usleep (900 * G_TIME_SPAN_MILLISECOND);
+  g_assert_cmpint (luna_count (log, "\"codec\":\"dts\""), ==, 0);
+  /* The user moves the sound to the soundbar alone: the label is LG's again. */
+  g_assert_true (g_file_set_contents (reply,
+      "{\"returnValue\":true,\"p\":[{\"codec\":\"dts\",\"pipelineId\":\"_t\"}]}", -1, NULL));
+  before = luna_count (log, "\"codec\":\"eac3\"");
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_true (luna_waits (log, "\"codec\":\"eac3\"", before + 1));
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, output, -1, NULL));
+  g_assert_true (luna_waits (log, "\"codec\":\"dts\"", 1));
   gst_pad_push_event (src, gst_event_new_caps (two));
   gst_pad_push_event (src, gst_event_new_caps (six));
   g_assert_true (((TestSink *) sink)->multi);
