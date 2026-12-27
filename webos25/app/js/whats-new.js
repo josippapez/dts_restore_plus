@@ -12,7 +12,8 @@
 
   var NEWS = [
     { version: "2.121.6", items: [
-      { type: "better", text: "A C2, G2 or CS on a firmware nobody has tested yet now gets Try anyway, if LG's files on it are the same as on a TV the app knows. Before, the app refused it.", tvs: ["c2"] }
+      { type: "better", text: "A C2, G2 or CS on a firmware nobody has tested yet now gets Try anyway, if LG's files on it are the same as on a TV the app knows. Before, the app refused it.", tvs: ["c2"] },
+      { type: "better", text: "A G3 on firmware 43.21.71 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["w25"] }
     ] },
     { version: "2.121.5", items: [
       { type: "new", text: "A C2, G2 or CS on firmware 13.30.85 (webOS 23) can now turn on DTS. It has the same LG files as two CS TVs where DTS plays, but no TV on this firmware has run it yet.", tvs: ["c2"] }
