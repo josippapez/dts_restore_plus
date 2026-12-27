@@ -226,8 +226,7 @@ function renderStatus(s) {
   // DTS:X to an eARC receiver: any TV whose arccontroller reads an env file (issue #51).
   $("cardDtsx").hidden = !s.dtsxAvailable;
   setSwitch("dtsx", s.dtsxRequested === true, V.dtsxView(s).disabled);
-  var dtsx = V.dtsxText(s);
-  setSwitchState("sDtsx", dtsx[0], dtsx[1]);
+  renderDtsxText(s);
   var mat = V.earcMatView(s);
   $("cardEarcMat").hidden = !mat.show;
   setSwitch("earcMat", mat.checked, mat.disabled);
@@ -256,6 +255,11 @@ function setSwitchState(id, text, cls, reason) {
 }
 
 function show(id, on) { $(id).hidden = !on; }
+
+function renderDtsxText(s) {
+  var t = V.dtsxText(s);
+  setSwitchState("sDtsx", t[0], t[1]);
+}
 
 // On a switch, aria-checked is the state: there is no checkbox behind it.
 function setSwitch(id, on, disabled) {

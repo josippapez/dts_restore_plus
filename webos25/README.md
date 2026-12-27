@@ -587,7 +587,8 @@ data from the receiver`. The link persists, so arccontroller has the hook from b
 nothing, which the unit ignores.
 
 It is separate from Enable and shows on any TV whose arccontroller unit reads that env
-file, TVs with LG's own DTS decoder included. Turn off and Uninstall remove the env file
+file, TVs with LG's own DTS decoder included. On a TV that isn't on the tested list it asks for a
+second press. Turn off and Uninstall remove the env file
 only when it is the app's, then restart arccontroller. Verified on a C4 (OLED77C47LA,
 33.31.68 and 43.21.96) with an SN8Y. On a C5 the hook loads and reports `waiting` with
 no receiver attached.

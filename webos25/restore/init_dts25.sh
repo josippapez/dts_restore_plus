@@ -188,7 +188,8 @@ EXPECT_GST=1.24
 #   92 verified set for the C6 OLED77C6HUP on firmware 43.21.98 (issue #124).
 #   93 vc1parse is asked for only where LG's codec parser library has it (issue #124).
 #   94 the sound-output watcher also runs for Dolby Atmos in TrueHD (truehd-atmos).
-W25_GATE_VERSION=94
+#   95 stopping the sound-output watcher takes one look at the process list, not hundreds.
+W25_GATE_VERSION=95
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -401,12 +402,13 @@ w25_pt_stop() {
   P=$(cat "$PT_PID" 2>/dev/null)
   if [ -n "$P" ] && [ -d "/proc/$P" ]; then
     # Children and their children: the receiver follower's luna-send is one level down.
-    for child in /proc/[0-9]*; do
-      [ "$(cut -d' ' -f4 "$child/stat" 2>/dev/null)" = "$P" ] || continue
-      for grand in /proc/[0-9]*; do
-        [ "$(cut -d' ' -f4 "$grand/stat" 2>/dev/null)" = "${child#/proc/}" ] && kill "${grand#/proc/}" 2>/dev/null
+    # One sed for the whole list of "pid parent": a cut per process took 4 to 9 s on a C5.
+    procs=$(sed -n 's/^\([0-9]*\) (.*) [A-Za-z] \([0-9]*\) .*/\1 \2/p' /proc/[0-9]*/stat 2>/dev/null)
+    for child in $(echo "$procs" | sed -n "s/ $P\$//p"); do
+      for grand in $(echo "$procs" | sed -n "s/ $child\$//p"); do
+        kill "$grand" 2>/dev/null
       done
-      kill "${child#/proc/}" 2>/dev/null
+      kill "$child" 2>/dev/null
     done
     kill "$P" 2>/dev/null
     attempts=0

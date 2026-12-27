@@ -889,8 +889,20 @@ test("the DTS:X switch shows on any TV whose arccontroller reads an env file, a 
   assert.strictEqual(off.els.cardDtsx.hidden, false);
   assert.strictEqual(off.els.sDtsx.textContent, "Off");
   assert.strictEqual(off.els.dtsx.attrs["aria-checked"], "false");
+  function sent(page) { return serviceCalls(page).filter(function (c) { return /^setDtsx /.test(c); }); }
+  // Not on the tested list: the first press only asks, and moving away takes it back.
   await click(off, "dtsx");
-  assert.deepStrictEqual(serviceCalls(off).filter(function (c) { return /^setDtsx /.test(c); }), ['setDtsx {"enabled":true}']);
+  assert.match(off.els.sDtsx.textContent, /^Press again to try it/);
+  off.els.dtsx.listeners.blur.forEach(function (fn) { fn.call(off.els.dtsx); });
+  assert.strictEqual(off.els.sDtsx.textContent, "Off");
+  await click(off, "dtsx");
+  assert.deepStrictEqual(sent(off), []);
+  await click(off, "dtsx");
+  assert.deepStrictEqual(sent(off), ['setDtsx {"enabled":true}']);
+
+  var tested = await render(Object.assign({}, fx("w25-c5"), { dtsxAvailable: true, dtsxRequested: false, dtsxActive: false }));
+  await click(tested, "dtsx");
+  assert.deepStrictEqual(sent(tested), ['setDtsx {"enabled":true}'], "a tested TV needs one press");
 
   var on = await render(Object.assign({}, fx("w25-c5"), { dtsxAvailable: true, dtsxRequested: true, dtsxActive: true,
     dtsxState: "dtsx 5f5401->5f5403" }));

@@ -245,6 +245,13 @@ function doThdAtmos(on) {
 }
 
 function doDtsx(on) {
+  var arm = on ? V.dtsxView(lastStatus).arm : "";
+  if (arm && armedChoice !== "dtsx") {
+    armedChoice = "dtsx";
+    setSwitchState("sDtsx", arm, "warn");
+    return;
+  }
+  armedChoice = "";
   toast(on ? "Turning on…" : "Turning off…", "busy");
   callService("setDtsx", { enabled: on }).then(function (res) {
     toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");

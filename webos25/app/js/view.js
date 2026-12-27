@@ -633,9 +633,12 @@
     };
   }
 
-  /** The DTS:X switch: not while another arccontroller.env is in place. dtsxText says why. */
+  /** The DTS:X switch: not while another arccontroller.env is in place. dtsxText says why.
+   * It shows on any TV, DTS on or not, so one that isn't on the tested list asks for a second press. */
   function dtsxView(s) {
-    return { disabled: !s.dtsxAvailable || !!s.dtsxForeign };
+    var tested = s.supported && (s.verdict || "verified") === "verified";
+    return { disabled: !s.dtsxAvailable || !!s.dtsxForeign,
+      arm: tested || s.dtsxRequested ? "" : "Press again to try it. This TV isn't on the tested list" };
   }
 
   /** Dolby Atmos for HDMI devices: the DTS:X hook sets the bit, so it needs that switch on.

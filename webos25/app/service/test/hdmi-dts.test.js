@@ -265,6 +265,20 @@ test("status offers the switch only where the factory list has no DTS", async fu
   assert.strictEqual(spawnSync("sh", ["-n"], {input: probe, encoding: "utf8"}).status, 0);
 });
 
+test("stopping the watcher ends its followers and their luna-send, and nothing else", {skip: process.platform !== "linux" && "needs /proc"}, function (t) {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-pt-stop-"));
+  t.after(function () { fs.rmSync(dir, {recursive: true, force: true}); });
+  var r = sh([initFn("w25_pt_stop").split("/run/dts25").join(dir), "w25_hdmi_dts_set() { :; }",
+    "sleep 61 & OTHER=$!",
+    "sh -c 'echo $$ > " + dir + "/watcher.pid; (sleep 62 & echo $! > " + dir + "/grand; wait) & echo $! > " + dir + "/child; wait' &",
+    "WATCHER=$!", "i=0; while [ ! -s " + dir + "/grand ] || [ ! -s " + dir + "/child ]; do sleep 0.1; done",
+    "GRAND=$(cat " + dir + "/grand); CHILD=$(cat " + dir + "/child)",
+    "w25_pt_stop || echo failed", "wait $WATCHER 2>/dev/null",
+    "for p in $GRAND $CHILD $WATCHER; do [ ! -d /proc/$p ] || [ \"$(cut -d' ' -f3 /proc/$p/stat)\" = Z ] || echo alive; done",
+    "kill $OTHER && echo other"].join("\n"));
+  assert.strictEqual(r.stdout, "other\n", r.stderr);
+});
+
 test("the app's on and off commands run through under set -u, on a stand-in TV", function (t) {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-hdmi-run-"));
   t.after(function () { fs.rmSync(dir, {recursive: true, force: true}); });
@@ -281,17 +295,27 @@ test("the app's on and off commands run through under set -u, on a stand-in TV",
     "[ ! -f " + dest + "/hdmi-dts ] || echo listed > " + run + "/hdmi-dts-core; fi\nexit 0\n");
   function steps(on) {
     fs.rmSync(log, {force: true});
+    fs.rmSync(log + ".waits", {force: true});
+    fs.rmSync(path.join(run, "hdmi-dts-core"), {force: true});
     var s = service.w25HdmiDtsSteps(on).split("$W25_HOME/dts25").join(dest).split("/run/dts25").join(run)
       .replace(/base64 -d <<'B64EOF' \| gzip -dc > (\S+)\n[\s\S]*?\nB64EOF/, "cp " + stub + " $1")
       .replace(/R=\$\(w25_kmod_refusal\)/, "R=");
-    var r = sh("sleep() { :; }; setsid() { \"$@\"; }\n" + s);
+    var r = sh("sleep() { echo . >> " + log + ".waits; }; setsid() { \"$@\"; }\n" + s);
     assert.strictEqual(r.stderr, "");
-    return {status: r.status, out: r.stdout, log: fs.readFileSync(log, "utf8").trim().split("\n")};
+    return {status: r.status, out: r.stdout, log: fs.readFileSync(log, "utf8").trim().split("\n"),
+      waits: fs.existsSync(log + ".waits") ? fs.readFileSync(log + ".waits", "utf8").length / 2 : 0};
   }
   var r = steps(true);
   assert.strictEqual(r.status, 0);
   assert.strictEqual(r.out, "HDMI_DTS=1\nHDMI_DTS_LISTED=1\nPT_OUT=external_optical passThrough\n");
   assert.deepStrictEqual(r.log, ["PT=stop HDMI=", "PT= HDMI=on", "PT=start HDMI="]);
+  // On the TV speakers nothing gets listed, so there is nothing to wait for.
+  var stubText = fs.readFileSync(stub, "utf8");
+  write(stub, stubText.replace("external_optical passThrough", "tv_speaker auto").replace("echo listed", ": echo listed"));
+  r = steps(true);
+  assert.strictEqual(r.out, "HDMI_DTS=1\nHDMI_DTS_LISTED=0\nPT_OUT=tv_speaker auto\n");
+  assert.ok(r.waits <= 1, "no wait for a list on the TV speakers: " + r.waits);
+  write(stub, stubText);
   r = steps(false);
   assert.strictEqual(r.status, 0);
   assert.strictEqual(r.out, "HDMI_DTS=0\nHDMI_DTS_LISTED=\nPT_OUT=external_optical passThrough\n");
