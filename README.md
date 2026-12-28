@@ -533,11 +533,11 @@ The DTS decision, made when each track starts:
 flowchart TD
   start["DTS track starts"] --> q1{{"Passthrough on and<br/>a receiver connected?"}}
   q1 -->|no| dec["Decode to PCM, up to 7.1"]
-  q1 -->|yes| q2{{"Receiver lists no DTS,<br/>or DTS-HD picked and it<br/>lists no DTS-HD?"}}
+  q1 -->|yes| q2{{"Receiver lists<br/>no DTS?"}}
   q2 -->|yes| dec
   q2 -->|no| q3{{"48 kHz DTS core?"}}
   q3 -->|no| dec
-  q3 -->|yes| q4{{"DTS-HD<br/>ready?"}}
+  q3 -->|yes| q4{{"DTS-HD ready, and on<br/>the receiver's list?"}}
   q4 -->|yes| hd["Whole DTS-HD<br/>over eARC"]
   q4 -->|no| q5{{"webOS 26?"}}
   q5 -->|no| core["DTS core 5.1 to<br/>the receiver"]
@@ -576,9 +576,11 @@ What the three modes mean:
   | The `earc_route` kernel module, where the TV needs it | The app loads it while this option is on, and unloads it when you turn this option or the app's DTS off, or remove the app's files. A kernel module is code that runs inside the TV's operating system. See [`webos25/kmod/`](webos25/kmod/README.md) |
 
 - **Receivers without DTS-HD.** With DTS-HD and TrueHD picked, the TV reads the receiver's list of
-  formats. If DTS-HD isn't on it (a Sonos Beam Gen 2 lists only plain DTS), every DTS track is
-  decoded on the TV and TrueHD still goes out as a bitstream. Decoded DTS reaches the receiver as
-  stereo, or as 5.1 with **5.1 when the TV decodes** on.
+  formats. If DTS-HD isn't on it (a Sonos Beam Gen 2 or Arc lists only plain DTS), TrueHD still goes
+  out as a bitstream, and DTS depends on the TV. On webOS 25 every DTS track goes out as plain DTS
+  5.1. No TV has run that part yet. With **5.1 when the TV decodes** on, or if the receiver lists no
+  DTS at all, the TV decodes DTS instead. On webOS 26 the TV always decodes it, because plain DTS is
+  noise there. Decoded DTS reaches the receiver as stereo, or as 5.1 with **5.1 when the TV decodes** on.
   Some receivers play DTS-HD without listing it (a Samsung HW-Q70T), and their list looks the same
   as the Beam's. Turn on **My receiver plays DTS-HD anyway** (shown with DTS-HD and TrueHD picked,
   off by default) and the TV never decodes DTS for that reason: DTS-HD goes to the receiver.

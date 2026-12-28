@@ -79,9 +79,11 @@ var W25_PLAIN_TRY_FLAG = W25_DEST + "/try-plain-dts";
 /* Basic DTS from HDMI devices for a receiver on optical or normal ARC (init_dts25.sh,
  * w25_hdmi_dts_sync). It needs passthrough on, and earc_route like DTS-HD. */
 var W25_HDMI_DTS_FLAG = W25_DEST + "/hdmi-dts";
-/* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. The boot
- * watcher writes it when the eARC receiver lists no DTS-HD (init_dts25.sh, w25_rx_follow). */
+/* dtsdec sends no DTS-HD while this and W25_HD_FLAG exist, only plain DTS on webOS 25 or none;
+ * TrueHD still goes out. The boot watcher writes it when the eARC receiver lists no DTS-HD, and
+ * the second one when it lists no DTS at all (init_dts25.sh, w25_rx_follow). */
 var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
+var W25_RX_NO_DTS_FLAG = W25_DEST + "/rx-no-dts";
 /* "My receiver plays DTS-HD anyway" (issue #71): while this exists the watcher never writes
  * decode-dts and removes it (init_dts25.sh, w25_rx_apply). */
 var W25_RX_PLAYS_DTSHD_FLAG = W25_DEST + "/rx-plays-dtshd";
@@ -405,6 +407,7 @@ module.exports = {
   W25_SINK_TRY_FLAG: W25_SINK_TRY_FLAG,
   W25_PLAIN_TRY_FLAG: W25_PLAIN_TRY_FLAG,
   W25_DECODE_DTS_FLAG: W25_DECODE_DTS_FLAG,
+  W25_RX_NO_DTS_FLAG: W25_RX_NO_DTS_FLAG,
   W25_RX_PLAYS_DTSHD_FLAG: W25_RX_PLAYS_DTSHD_FLAG,
   W25_MULTICH_FLAG: W25_MULTICH_FLAG,
   W25_DV_L5_FULL_FLAG: W25_DV_L5_FULL_FLAG,
