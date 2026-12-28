@@ -590,8 +590,9 @@ function cxOffLines() {
     '  return 1',
     '}',
     'log "=== disable (cx) start ==="',
-    // 4.4 DTS-HD first: its watcher and markers go before the registry bind it relies on.
-    'if [ -f "' + HD44_INIT_SCRIPT + '" ]; then rm -f "' + HD44_DIR + '/enabled" "' + HD44_TRY_FLAG + '"; HD44=stop sh "' + HD44_INIT_SCRIPT + '" </dev/null; log "stopped 4.4 DTS-HD"; fi',
+    // 4.4 DTS-HD first: its watcher goes before the registry bind it relies on. The choice stays for
+    // the next Turn on, as on webOS 25 (#151), but not one tried on LG libraries nobody has tested.
+    'if [ -f "' + HD44_INIT_SCRIPT + '" ]; then [ ! -f "' + HD44_TRY_FLAG + '" ] || rm -f "' + HD44_DIR + '/enabled" "' + HD44_TRY_FLAG + '"; HD44=stop sh "' + HD44_INIT_SCRIPT + '" </dev/null; log "stopped 4.4 DTS-HD"; fi',
     'if [ -e "' + CX_HOOK + '" ] || [ -L "' + CX_HOOK + '" ]; then rm -f "' + CX_HOOK + '" "' + CX_HOOK + '.new" && log "removed boot hook"; else log "boot hook not present"; fi',
     c1WatcherStop()
   ];

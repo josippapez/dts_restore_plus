@@ -63,7 +63,8 @@ After an app update the home card may say one more step is needed. Press **Apply
 the startup script.
 
 **To turn it off:** press **Turn off** (removes the startup script and our overrides) or, under
-**More settings**, **Remove from TV** (Turn off, plus it deletes every file the app put on the TV). A full restart
+**More settings**, **Remove from TV** (Turn off, plus it deletes every file the app put on the TV). Turn off keeps
+your choice on the **Sound** screen for the next **Turn on**. A full restart
 afterwards guarantees a clean state: **Restart TV** under **More settings** does one. With Quick Start+
 on, the remote's power button only puts the TV in standby.
 
