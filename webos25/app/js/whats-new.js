@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.905", items: [
+      { type: "fix", text: "Test build: Dolby Atmos in TrueHD never started on TVs that report the TV speakers and optical as one sound output, seen on a G5. Now it does. No TV has run it yet, so start with the volume low.", tvs: ["w25"] }
+    ] },
     { version: "2.123.3", items: [
       { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
     ] },
