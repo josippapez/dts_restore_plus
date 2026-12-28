@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.121.902", items: [
+      { type: "fix", text: "Test build: with Full-rate DTS-HD on, a Dolby Digital Plus track reached the receiver as PCM when you switched to it from a TrueHD or DTS-HD track. No TV has run this build yet.", tvs: ["c1"] }
+    ] },
     { version: "2.121.6", items: [
       { type: "better", text: "A C2, G2 or CS on a firmware nobody has tested yet now gets Try anyway, if LG's files on it are the same as on a TV the app knows. Before, the app refused it.", tvs: ["c2"] },
       { type: "better", text: "A G3 on firmware 43.21.71 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["w25"] }
