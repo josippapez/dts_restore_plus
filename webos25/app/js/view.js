@@ -131,7 +131,7 @@
     if (k === "c2") {
       return [
         row("DTS on the TV", "warn", "Experimental. Works on a CS and a C2. No G2 owner has reported yet"),
-        s.dtsSendAvailable ? row("DTS to a receiver", "warn", "Experimental, no TV has run it yet. See More settings")
+        s.dtsSendAvailable ? row("DTS to a receiver", "warn", "Experimental. Works on a CS with a Samsung soundbar. See More settings")
           : row("DTS to a receiver", "no", "Not available on this TV yet"),
         row("TrueHD on the TV", "warn", "Not tested on a TV yet"),
         row("5.1 PCM to a receiver", "warn", "Not tested on a TV yet")
