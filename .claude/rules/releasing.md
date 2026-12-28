@@ -14,7 +14,8 @@ it does **not** rebuild from source. Three obligations follow:
      `lgroute-graph.h`, `lgroute-delay.c`, `lgroute-delay.h`, `lgroute-control.c`, `lgroute-control.h`, `gstadecswitch.c`,
      `gstadecswitch.h`, `truehd-mat.h`, `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`, `audio-label.h`, `luna-call.h`,
      `edidaudio.c`, `edidaudio.h`, `earcdtsx.c`, `earcdtsx.h`, `gst116/gstdtsdec116.c` (the C1/G1
-     dtsdec: re-verify it on a C1, not a C5), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
+     dtsdec: re-verify it on a C1, not a C5), `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
+     `gst114-out/`, which includes that one: an off-by-default opt-in, verified on one 55NANO916NA), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
      decoder, an off-by-default experimental opt-in no TV has run: QEMU tests only; its CX build in
      `gst114-out/` comes from the same file and has run on two CX TVs), `gst118/gstpcm51dec.c` (the
      C2/G2/CS 5.1 decoders in `gst118-out/`, an off-by-default opt-in no TV has run),
@@ -39,7 +40,7 @@ it does **not** rebuild from source. Three obligations follow:
    (`out/` holds `libgstdtsdec.so` and `lgroute-control`; `p7-114-out/` holds `libgstdovip7.so`
    and the 1.14.4 `libgstmatroska.so` for C1 Dolby Vision Profile 7; `kmod-out/` holds
    `earc_route-{5.4,6.12,4.4,4.4-cx}.ko`, copied from `webos25/kmod/out/`; `4.4-out/` holds the
-   webOS 6 `libgstdtsdec.so`; `gst114-out/` holds the CX `libgsttruehddec.so`; `gst118-out/` holds the C2/G2/CS
+   webOS 6 `libgstdtsdec.so`; `gst114-out/` holds the CX `libgsttruehddec.so` and the Realtek webOS 5 `libgstdtsdec.so`; `gst118-out/` holds the C2/G2/CS
    `libgstdtsdec51.so` and `libgsttruehddec51.so`; `fel-out/` holds `libgstdovifel.so`, `fel-114-out/` its C1/G1 build; `https-out/` holds the C1/G1 and CX `libnettle-fast.so` and `libgstsoup.so`. The 4.4 pair is for
    the C1, and `earc_route-4.4-cx.ko` has run on one CX. Neither can be checked on the C5: see
    RELEASING.md.)

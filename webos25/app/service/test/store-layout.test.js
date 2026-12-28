@@ -243,6 +243,33 @@ test("an app removed while the TV is on is undone without a restart", async func
   onlyDangling(v, []);
 });
 
+// Seen on a C5: installed again 10 s after the removal, the app said the TV isn't supported.
+test("an app installed again before the clean-up is done says that the TV is cleaning up", async function (t) {
+  var v = tv(t), P = service.DETECT_PROBE, at = P.indexOf("HOOK_PRESENT=0");
+  var probe = "w25_md5() { md5sum \"$1\" | cut -d' ' -f1; }\n" + /^w25_alive\(\).*$/m.exec(P)[0] + "\n" +
+    /^GUARD_PID=.*$/m.exec(P)[0] + "\nW25_GATE_VERSION=1\nINIT_SELF=$W25_HOME/dts25/init_dts25.sh\n" +
+    P.slice(at, P.indexOf('echo "HOOK_GATE_VERSION', at));
+  var cleaning = function () { return /^CLEANING_UP=(.*)$/m.exec(v.app(probe).stdout)[1]; };
+  assert.equal(cleaning(), "0", "never turned on");
+  assert.match(v.app(service.w25Enable(false)).stdout, /^OK$/m);
+  await until(function () { return v.has("run/dts25/guard.pid"); }, "guard");
+  var pid = v.read("run/dts25/guard.pid").trim();
+  v.put("proc/" + pid + "/stat", pid + " (sh) S 1");
+  v.put("proc/" + pid + "/cmdline", "sh\0/x/installed/dts25/init_dts25.sh\0");
+  assert.equal(cleaning(), "0", "on");
+  v.put("installing");
+  v.removeApp();
+  fs.mkdirSync(v.at(APP), {recursive: true});
+  assert.equal(cleaning(), "1");
+  // A leftover number that now belongs to another program must not hide Turn on for good.
+  v.put("proc/" + pid + "/cmdline", "other\0");
+  assert.equal(cleaning(), "0");
+  v.put("proc/" + pid + "/cmdline", "sh\0/x/installed/dts25/init_dts25.sh\0");
+  fs.rmSync(v.at("installing"));
+  await until(function () { return !v.has("run/dts25/guard.pid"); }, "clean-up");
+  assert.equal(cleaning(), "0");
+});
+
 // The review measured the gap: removed, our libav stays bound and can't find its FFmpeg
 // libraries until the guard acts.
 test("the guard looks every 5 s, and waits while the TV is installing", async function (t) {

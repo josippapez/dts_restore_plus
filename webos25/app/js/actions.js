@@ -38,7 +38,8 @@ function refreshStatus(quiet) {
     try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(res)); } catch (e) {}
     renderStatus(res);
     renderNewsButton();
-    if (!quiet) toast("Detected: " + (res.profile || "unknown"), res.supported ? "ok" : "err");
+    if (!quiet && res.cleaningUp) toast("The TV is cleaning up");
+    else if (!quiet) toast("Detected: " + (res.profile || "unknown"), res.supported ? "ok" : "err");
     return res;   // callers poll on this (see doAppDts)
   }).catch(function (err) {
     statusLive = true;

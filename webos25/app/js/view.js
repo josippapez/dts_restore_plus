@@ -55,7 +55,7 @@
       if (s.hd44Requested) return "dtshd";
       return s.passthroughRequested ? "dts" : "off";
     }
-    if (k === "cx") return s.hd44Requested ? "dtshd" : "off";
+    if (k === "cx") return s.hd44Requested ? "dtshd" : s.passthroughAvailable && s.passthroughRequested ? "dts" : "off";
     return "off";
   }
 
@@ -121,7 +121,9 @@
       return [
         row("DTS on the TV", s.verified ? "ok" : "warn",
           s.verified ? "Works on this firmware" : "Not tested on this TV yet"),
-        row("DTS to a receiver", "no", "Not available on this TV yet"),
+        s.passthroughAvailable ? row("DTS to a receiver", s.verified ? "ok" : "warn", s.verified ? "Works on a NANO91 with an Onkyo receiver"
+          : "Experimental, over ARC or eARC. Only a NANO91 has run it")
+          : row("DTS to a receiver", "no", "Not available on this TV yet"),
         row("DTS-HD to a receiver", !s.hd44Available ? "no" : s.hd44Match ? "ok" : "warn",
           !s.hd44Available ? "Not available on this TV yet"
             : s.hd44Match ? "Works on a CX with a Denon receiver"
@@ -222,11 +224,23 @@
     return [off, dts, hd];
   }
 
-  /** A CX: DTS-HD over LG's E-AC-3 passthrough as on a C1. Only Full-rate loads the kernel module. */
+  /** A CX: DTS-HD over LG's E-AC-3 passthrough as on a C1. Only Full-rate loads the kernel module.
+   * A Realtek webOS 5 TV: plain DTS over ARC or eARC instead. */
   function cxTiles(s) {
     var tiles = unavailableTiles();
-    var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC.");
     var ch = choiceOf(s);
+    if (s.passthroughAvailable) {
+      var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over ARC or eARC.");
+      if (!dtsOn(s) && ch !== "dts") {
+        dts.disabled = true; dts.note = TURN_ON_FIRST;
+      } else {
+        dts.note = "Experimental. Keep the receiver turned down at first. Each film can start with up to two seconds of noise or silence.";
+      }
+      dts.noteKind = "warn";
+      tiles[1] = dts;
+    }
+    if (!s.hd44Available) return tiles;
+    var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC.");
     if (!dtsOn(s) && ch !== "dtshd") {
       hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
     } else if (ch === "dtshd" && s.hd44Forced) {
@@ -250,12 +264,13 @@
   function readiness(s, ch, out) {
     var k = kind(s);
     var o = splitOutput(out);
-    var needArc = ch === "dtshd";
+    var cxDts = k === "cx" && ch === "dts";
+    var needArc = ch === "dtshd" || cxDts;
     // Only the webOS 25 dtsdec passes the DTS core through on Auto.
     var autoOk = k === "w25" && ch === "dts";
     var where = !o.where ? { value: "Not known yet. Turn the receiver on and play a video.", ok: null }
-      : o.where === "arc" ? { value: needArc ? "Receiver on HDMI eARC" : "Receiver on HDMI ARC or eARC", ok: true }
-      : o.where === "optical" ? (needArc ? { value: "Optical. This needs HDMI eARC", ok: false } : { value: "Receiver on optical", ok: true })
+      : o.where === "arc" ? { value: ch === "dtshd" ? "Receiver on HDMI eARC" : "Receiver on HDMI ARC or eARC", ok: true }
+      : o.where === "optical" ? (needArc ? { value: "Optical. This needs HDMI " + (cxDts ? "ARC or eARC" : "eARC"), ok: false } : { value: "Receiver on optical", ok: true })
       : { value: "TV speakers or another output. Pick your receiver", ok: false };
     var mode = !o.mode ? { value: "Not known yet", ok: null }
       : o.mode === "passThrough" ? { value: "Pass Through", ok: true }
@@ -321,6 +336,10 @@
     if (k === "c2" && s.dtsSendRequested) {
       return s.dtsSendRunning && outputOf(s) === EARC_PT ? { text: "DTS goes to an eARC receiver that takes it.", cls: "ok" }
         : { text: "The TV decodes DTS. Sending it needs eARC and Pass Through.", cls: "warn" };
+    }
+    if (k === "cx" && ch === "dts") {
+      return s.passthroughToReceiver ? { text: "DTS goes to the receiver.", cls: "ok" }
+        : { text: "Waiting for an ARC or eARC receiver on Pass Through.", cls: "warn" };
     }
     return { text: "The TV decodes DTS.", cls: null };
   }
@@ -588,12 +607,17 @@
     return "DTS " + db(d) + ", TrueHD " + db(t) + ".";
   }
 
-  /** The big card on the home screen. state: on, off, refresh, unsupported or native.
+  /** The big card on the home screen. state: on, off, refresh, unsupported, cleaning or native.
    * canForce and the stale notes are shown by the card itself. */
   function hero(s) {
     s = s || {};
     var supported = !!s.supported;
     var verdict = s.verdict || (supported ? "verified" : "unverified");
+    // Reinstalled right after a removal: the TV can't be recognised until the clean-up is done.
+    if (s.cleaningUp) {
+      return { state: "cleaning", title: "One moment, the TV is cleaning up",
+        text: "DTS Enabler was just removed, so the TV is putting LG's own files back. It takes up to half a minute. After that you can turn DTS on here." };
+    }
     if (verdict === "native") {
       return { state: "native", title: "This TV plays DTS by itself", text: s.mkvFixShow
         ? "There is nothing to turn on for DTS. Do MKV films stutter? See More settings."
@@ -703,7 +727,8 @@
     var ch = choiceOf(s);
     var out = outputOf(s);
     var cxHd = k === "cx" && !!s.hd44Available;
-    var available = k === "w25" || k === "c1" || cxHd;
+    var cxPt = cxHd || (k === "cx" && !!s.passthroughAvailable);
+    var available = k === "w25" || k === "c1" || cxPt;
     var checks = ch === "off" ? [] : readiness(s, ch, out);
     var howTo = checks.some(function (c) { return c.ok === false; }) ? HOW_TO : "";
     var rc = receiverCheck(s, ch);
@@ -716,7 +741,7 @@
       intro: available ? "Pick one. When it works, your receiver shows the format on its display."
         : s.dtsSendAvailable ? "This TV decodes DTS itself. To send DTS to an eARC receiver, use Send DTS to the receiver under More settings."
         : "This TV decodes DTS itself. Sending DTS to a receiver isn't available on it yet.",
-      tiles: k === "w25" ? w25Tiles(s, out) : k === "c1" ? c1Tiles(s) : cxHd ? cxTiles(s) : unavailableTiles(s),
+      tiles: k === "w25" ? w25Tiles(s, out) : k === "c1" ? c1Tiles(s) : cxPt ? cxTiles(s) : unavailableTiles(s),
       checks: checks,
       howTo: howTo,
       listen: listening(s),
@@ -765,6 +790,9 @@
       if (to === "dtshd" && s.hd44Available) {
         return { steps: [{ method: "setHd44Passthrough", params: tryCx ? { enabled: true, tryUntested: true } : { enabled: true } }],
           arm: tryCx ? "Press again to try it on a TV nobody has tested" : "" };
+      }
+      if ((to === "dts" && s.passthroughAvailable) || (to === "off" && ch === "dts")) {
+        return { steps: [{ method: "setPassthrough", params: { enabled: to === "dts" } }], arm: "" };
       }
       return { steps: to === "off" && s.hd44Requested ? [{ method: "setHd44Passthrough", params: { enabled: false } }] : [], arm: "" };
     }
