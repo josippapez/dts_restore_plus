@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.907", items: [
+      { type: "fix", text: "Test build: after you changed DTS from HDMI devices or Show DTS tracks in apps, players on the TV's HDMI inputs only sent stereo to an eARC soundbar or receiver until the TV was restarted. Now they keep multichannel sound. No TV has run it yet.", tvs: ["w25"] }
+    ] },
     { version: "2.123.3", items: [
       { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
     ] },
