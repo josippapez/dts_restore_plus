@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.122.903", items: [
+      { type: "new", text: "On a webOS 5 TV with a Realtek chip, such as the NANO91, the Sound screen can send DTS 5.1 to a receiver over ARC or eARC. Experimental: on one TV, films played from USB came out as noise. This version should stop that, and no TV has run it yet.", tvs: ["cx"] }
+    ] },
     { version: "2.122.0", items: [
       { type: "fix", text: "Switching from a TrueHD or DTS-HD track to a Dolby Digital Plus track sent PCM to the receiver. Now it gets Dolby Digital Plus.", tvs: ["c1"] },
       { type: "better", text: "A C1 on firmware 03.40.87 is now on the tested list, so DTS and DTS-HD turn on without Try anyway.", tvs: ["c1"] }
