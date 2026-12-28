@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.122.901", items: [
+      { type: "new", text: "Test build for the C9: TrueHD in stereo and Dolby Vision for profile 7 and 8 MKV films, as a switch in More settings. It has only run in an emulator so far.", tvs: ["native"] }
+    ] },
     { version: "2.122.0", items: [
       { type: "fix", text: "Switching from a TrueHD or DTS-HD track to a Dolby Digital Plus track sent PCM to the receiver. Now it gets Dolby Digital Plus.", tvs: ["c1"] },
       { type: "better", text: "A C1 on firmware 03.40.87 is now on the tested list, so DTS and DTS-HD turn on without Try anyway.", tvs: ["c1"] }
