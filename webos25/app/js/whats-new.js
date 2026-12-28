@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.1", items: [
+      { type: "fix", text: "If you changed the TV's sound output while the app was open, the app still showed the old one, so DTS-HD could stay greyed out. Now it looks again when you come back from the TV's settings." }
+    ] },
     { version: "2.123.0", items: [
       { type: "new", text: "NanoCell and LCD TVs with webOS 5 and a Realtek chip can now send DTS to an ARC or eARC receiver: pick DTS on the Sound screen. Experimental, it works on a NANO91 with an Onkyo. Keep the receiver turned down at first.", tvs: ["cx"] },
       { type: "better", text: "A NANO91 on firmware 04.63.25 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["cx"] },
