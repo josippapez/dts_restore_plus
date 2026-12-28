@@ -212,7 +212,9 @@ service.register("status", function (message) {
         base.payloadStaged = kv.LIBSTAGED === "1";
         base.passthroughRequested = kv.PT_FLAG === "1";
         base.passthroughOutput = kv.PT_OUT || "";
-        base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT);
+        base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT, profile === PROFILE_CX);
+        // On webOS 5 only a Realtek TV has it: where the probe found it usable, or once it is on (to turn it off).
+        base.passthroughAvailable = profile === PROFILE_C1 || kv.MARS_OK === "1" || kv.MARS_ON === "1";
         base.active = hook && base.overridesMounted && rank === parseInt(CX_DCA_RANK, 10);
         base.verified = c.verdict === "verified";
         base.hd44Available = (profile === PROFILE_C1 && kv.HD44_KERNEL === HD44_C1_KERNEL)
