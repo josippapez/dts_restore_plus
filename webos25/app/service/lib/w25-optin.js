@@ -162,7 +162,7 @@ function w25HdReason(reason, output) {
   if (reason === "missing-helper") return "The eARC helper is missing. Press Apply to install it.";
   if (reason === "earc-unavailable") return "eARC is unavailable or its audio controls could not be verified.";
   if (reason === "no-module") return "The DTS-HD kernel module is not loaded. Open the receiver log.";
-  if (!w25HdOutput(output)) return "Waiting for Digital Sound Output on Pass Through. If you set it already, play a video first.";
+  if (!w25HdOutput(output)) return "Waiting for Digital Sound Output on Pass Through. LG saves it for each input, so set it while a film plays.";
   return reason === "ready" ? "" : "HD readiness could not be verified.";
 }
 

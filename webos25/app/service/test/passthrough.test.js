@@ -1013,7 +1013,7 @@ test("HD readiness distinguishes sink builds, helper and eARC failures", functio
   }
 });
 
-// The mode isn't checked: LG can say Auto until a video plays, and lgroute checks it for each film.
+// The mode isn't checked: LG keeps it per input, and lgroute checks it for each film.
 test("HD can only be turned on with an eARC receiver as the sound output", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd-mode-"));
   try {

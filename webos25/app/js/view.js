@@ -151,8 +151,8 @@
   /* ------------------------------------------------------------------ */
 
   /** The mode name when webOS 25 names another one than Pass Through for an eARC receiver, else "".
-   * LG can say Auto until a video plays, with Pass Through set (#76), so it asks for a second
-   * press and doesn't lock DTS-HD. */
+   * LG keeps the mode per input (audioInput) and answers for the last one used, which can be HDMI
+   * and not the films (#76), so this asks for a second press and doesn't lock DTS-HD. */
   function otherMode(s) {
     var o = splitOutput(outputOf(s) || s.soundOutputNow);
     return o.where !== "arc" || o.mode === "passThrough" ? "" : modeName(o.mode);
@@ -203,7 +203,7 @@
         : s.kmodCanTry ? "Not tested on this TV yet." + TRY_RISK : "";
       var mode = otherMode(s);
       hd.note = (mode ? "The TV says Digital Sound Output is on " + mode + ". " : "")
-        + (untested || (mode ? "If you set it to Pass Through, press twice." : ""));
+        + (untested || (mode ? "LG saves it for each input, so set Pass Through while a film plays. Or press twice." : ""));
       if (hd.note) hd.noteKind = "warn";
     }
     return [off, dts, hd];

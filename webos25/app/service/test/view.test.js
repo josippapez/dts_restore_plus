@@ -176,7 +176,7 @@ test("an untested kernel: the DTS-HD tile itself is the Try anyway, after two pr
   assert.deepStrictEqual(plan.steps.map(function (st) { return !!st.params.tryUnverified; }), [false, true]);
 });
 
-// LG said Auto until a video had played, with Pass Through set (#76, and a G5 on 43.21.77).
+// LG keeps the mode per input, so it can say Auto with Pass Through set for another (#76, and a G5 on 43.21.77).
 test("a mode other than Pass Through doesn't lock DTS-HD, it takes two presses", function () {
   [["external_arc auto", "Auto"], ["external_arc pcm", "PCM"]].forEach(function (c) {
     ["passthroughOutput", "soundOutputNow"].forEach(function (from) {
@@ -184,7 +184,7 @@ test("a mode other than Pass Through doesn't lock DTS-HD, it takes two presses",
       var s = with_(fx("w25-c5"), o);
       var t = tile(V.receiver(s), "dtshd");
       assert.deepStrictEqual([t.disabled, t.note, t.noteKind],
-        [false, "The TV says Digital Sound Output is on " + c[1] + ". If you set it to Pass Through, press twice.", "warn"], from);
+        [false, "The TV says Digital Sound Output is on " + c[1] + ". LG saves it for each input, so set Pass Through while a film plays. Or press twice.", "warn"], from);
       assert.strictEqual(V.planChoice(s, "dtshd").arm, "Press again if it's on Pass Through. Start with the volume low");
     });
   });

@@ -748,7 +748,7 @@ The boot-script side is `restore/init_dts25.sh`.
   `arccontroller.env` and an `edidType` without a DTS form stay greyed. An untested kernel the
   module fits and a TV not on the tested list keep their own Try anyway. On webOS 25 and 26 a
   Digital Sound Output other than Pass Through takes a second press for **DTS-HD and TrueHD**: LG
-  can say Auto until a video plays, with Pass Through set (#76).
+  keeps that setting per input, and answers for the last one used (#76).
   - **DTS** writes the `passthrough` flag and starts the sound-output watcher. While the
     TV's output is ARC/eARC or optical with Digital Sound Out on Pass Through (or Auto on
     webOS 25), `dtsdec` sends the DTS core as IEC 61937 instead of decoding it. Videos only.
