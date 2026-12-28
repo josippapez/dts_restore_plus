@@ -9,7 +9,7 @@
 
 var lastSupported = false;
 var lastStatus = {};
-var bootPendingTimer = null;
+var recheckTimer = null;
 
 // Two-step "Try anyway (experimental)" force-enable arming state. Reset on
 // every status render (re-detect) and on focus leaving the button, so a
@@ -31,6 +31,15 @@ function mechLabel(profile, mech, c2Native) {
 
 // LG's marketing year for a webOS version, as in "webOS 25".
 function webosYear(v) { return { 7: 22, 8: 23, 9: 24, 10: 25, 11: 26 }[parseInt(v, 10)]; }
+
+// The TV is busy with something that ends by itself: look again later.
+function recheckIn(ms, quiet) {
+  if (recheckTimer) return;
+  recheckTimer = setTimeout(function () {
+    recheckTimer = null;
+    refreshStatus(quiet);
+  }, ms);
+}
 
 function renderStatus(s) {
   s = s || {};
@@ -89,7 +98,10 @@ function renderStatus(s) {
   // if an older service build ever omits the field.
   var verdict = s.verdict || (supported ? "verified" : "unverified");
 
-  if (verdict === "drift") {
+  if (s.cleaningUp) {
+    setVal("stActive", "Checking again in a few seconds…", "warn");
+    recheckIn(5000, true);
+  } else if (verdict === "drift") {
     setVal("stActive", "Paused, the firmware changed", "warn");
   } else if (verdict === "gated") {
     // gstcool.conf mentions avdec_dca but the decoder is absent from the firmware on
@@ -112,12 +124,7 @@ function renderStatus(s) {
     // would be false. Re-check until the hook lands (it runs within ~a minute
     // of power-on; opening the app early races it).
     setVal("stActive", "Turning on at boot…", "warn");
-    if (!bootPendingTimer) {
-      bootPendingTimer = setTimeout(function () {
-        bootPendingTimer = null;
-        refreshStatus();
-      }, 15000);
-    }
+    recheckIn(15000);
   } else {
     setVal("stActive", "Off", "off");
   }
@@ -392,7 +399,7 @@ function renderVerdict(s, verdict) {
 
   // The opt-in only ever applies to "unverified" (never drift/refused), and
   // only when the service confirms our dynamic deps resolve on this TV.
-  var canForceNow = verdict === "unverified" && !!s.canForce;
+  var canForceNow = verdict === "unverified" && !!s.canForce && !s.cleaningUp;
   var btn = $("btnForce");
   btn.hidden = !canForceNow;
   btn.disabled = !canForceNow;

@@ -912,3 +912,17 @@ test("the app log carries the C2 mount inspection only where a C2 install applie
     })
   ]);
 });
+
+test("status says when the removed app is still being cleaned up, whatever the TV reads as", function () {
+  var loadService = require("./helpers").loadService;
+  function cleaning(profile, value) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {CLEANING_UP: value}}); },
+      rootExec: function () { return Promise.resolve({stdout: "", stderr: ""}); }
+    });
+    return new Promise(function (resolve) { m.handlers.status({payload: {}, respond: resolve}); })
+      .then(function (s) { return s.cleaningUp; });
+  }
+  return Promise.all([cleaning("webos25-armel-gst124", "1"), cleaning("unknown", "1"), cleaning("webos25-armel-gst124", "0"), cleaning("unknown")])
+    .then(function (seen) { assert.deepEqual(seen, [true, true, false, false]); });
+});

@@ -99,6 +99,7 @@ service.register("status", function (message) {
     addHookFields(base, hookStaleness(profile, p, w25ExpectedInitMd5()));
     addPayloadFields(base, payloadStaleness(profile, p));
     addDtsxFields(base, p);
+    base.cleaningUp = p.CLEANING_UP === "1";
     logDiagnostic("status", base, p);
 
     if (profile === PROFILE_W25 && p.C2_OWNED !== "1") {

@@ -588,12 +588,17 @@
     return "DTS " + db(d) + ", TrueHD " + db(t) + ".";
   }
 
-  /** The big card on the home screen. state: on, off, refresh, unsupported or native.
+  /** The big card on the home screen. state: on, off, refresh, unsupported, cleaning or native.
    * canForce and the stale notes are shown by the card itself. */
   function hero(s) {
     s = s || {};
     var supported = !!s.supported;
     var verdict = s.verdict || (supported ? "verified" : "unverified");
+    // Reinstalled right after a removal: the TV can't be recognised until the clean-up is done.
+    if (s.cleaningUp) {
+      return { state: "cleaning", title: "One moment, the TV is cleaning up",
+        text: "DTS Enabler was just removed, so the TV is putting LG's own files back. It takes up to half a minute. After that you can turn DTS on here." };
+    }
     if (verdict === "native") {
       return { state: "native", title: "This TV plays DTS by itself", text: s.mkvFixShow
         ? "There is nothing to turn on for DTS. Do MKV films stutter? See More settings."
