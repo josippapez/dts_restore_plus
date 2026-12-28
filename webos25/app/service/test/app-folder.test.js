@@ -488,8 +488,13 @@ test("C2: the boot hook is a link into the app's folder, and without the app the
 });
 
 test("C2: the app removed while the TV is on takes its boot hook with it", function (t) {
-  var f = c2(t), out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hook-")));
+  var out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hook-"))), tmp = process.env.TMPDIR;
   t.after(function () { fs.rmSync(out, {recursive: true, force: true}); });
+  // Folders above the app's, as on a TV: without them the guard takes it for a shutdown.
+  process.env.TMPDIR = path.join(out, "usr/apps");
+  fs.mkdirSync(process.env.TMPDIR, {recursive: true});
+  var f = c2(t);
+  if (tmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = tmp;
   // The hook is outside the app's folder, as on a TV.
   f.hook = f.o.hook = path.join(out, "hook");
   // Outside too: the guard still needs it once the app is gone.
