@@ -576,3 +576,11 @@ the soundbar on Dolby Atmos. A TrueHD Atmos film with skips and DTS in MP4 playe
     sha256      : c73b61e311b9d4a21b5ca0883fe4b7a7158aa394067fecef164b1b718ea95a41
     max GLIBC   : GLIBC_2.35
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The next switch-out build also gives TrueHD to LG's decoder when the TV names its sound output
+tv_external_speaker, the TV speakers with optical (issue #154: Dolby Atmos in TrueHD never started on an
+OLED83G54LW, webOS 26, 43.21.96). The owner had it working with the sound-output watcher changed to say
+tv_speaker, and LG's audio service then reported Atmos. No TV has run this file yet.
+  switch-out/libgstadecswitch.so
+    size        : 55604 bytes
+    sha256      : 923cda0b2debeb707af3fc099dfef8c502fd12c88c1aaeb6c756e0b45318c0c6

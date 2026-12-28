@@ -676,6 +676,9 @@ test("setTruehdAtmos reports what the TV did, and only on webOS 25", function ()
     mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=1\nPT_OUT=tv_speaker passThrough\n")("status").then(function (s) {
       assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, true, true]);
     }),
+    mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=1\nPT_OUT=tv_external_speaker auto\n")("status").then(function (s) {
+      assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, true, true], "speakers and optical together (#154)");
+    }),
     mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=0\nPT_OUT=tv_speaker_optical auto\n")("status").then(function (s) {
       assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, false, false]);
     })

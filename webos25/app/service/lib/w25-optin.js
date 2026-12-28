@@ -367,9 +367,9 @@ function w25MultichShared(out) {
   return /^tv_speaker_external_arc (passThrough|auto)$/.test(out || "");
 }
 
-/** Mirrors gst_adecswitch_lg_output(): the TV's own speakers, alone or with a soundbar, or a receiver on Auto. */
+/** Mirrors gst_adecswitch_lg_output(): the TV's own speakers, alone, with optical or with a soundbar, or a receiver on Auto. */
 function w25ThdAtmosOutput(out) {
-  return /^(tv_speaker(_external_arc)?( |$)|external_arc auto$)/.test(out || "");
+  return /^((tv_speaker|tv_external_speaker|tv_speaker_external_arc)( |$)|external_arc auto$)/.test(out || "");
 }
 
 /** "external_arc auto" -> true: an output dtsdec passes the DTS core through to.
