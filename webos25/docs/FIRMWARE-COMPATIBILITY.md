@@ -132,8 +132,8 @@ B5 crosses a real mechanism boundary:
   DTS/DTSH/DTSE in the codec-capability JSON.
 
 Static inspection can show that the injected software decoders fit the userspace
-ABI. It cannot show that their multichannel PCM output is accepted and rendered by
-the Realtek sink/HAL path.
+ABI. What the Realtek sink does with their multichannel PCM is in
+[Multichannel PCM](PASSTHROUGH.md#multichannel-pcm).
 
 ### Realtek tunnel mode silences software decoders
 
@@ -161,6 +161,37 @@ mkdir -p /tmp/h/root && mount -o rbind /home/root /tmp/h/root && touch /tmp/h/no
 ```
 
 A restart undoes it.
+
+### TrueHD to a receiver on Realtek TVs
+
+Read in the B4's 43.22.79 (`W24H`, asked for in issue #148). No TV has run any of it.
+
+- LG's player doesn't send TrueHD. It decodes the track in software, and `rtkalsasink` takes only
+  16-bit 48 kHz PCM.
+- The way out exists. The ALSA control `Sndout EARC Outputtype` has a TrueHD setting that sends the
+  source's own Dolby MAT frames over eARC. Root can set it without a kernel module.
+- It needs a TrueHD track in the audio chip. The chip's plain TrueHD decoder is an empty stub. Its MAT
+  decoder is real, but only the HDMI input uses it, and no library of LG's asks for it with sound from
+  memory. It is also behind Realtek's licence check, which we leave alone.
+
+So the open question is whether the chip accepts MAT from a program.
+[`probe-out/rtk-mat-probe`](../restore/src/rtk-mat-probe.c) asks it: it sends 2 seconds of Dolby Digital as a
+check, then 2 seconds of TrueHD, and plays nothing on the speakers or the receiver. It knows the B4's
+43.22.79 only and stops on other firmware. In QEMU, with LG's own `librpccore.so` and a pretended chip, every
+whole MAT frame arrived intact.
+
+Copy it to the TV, stop any playback, and run as root:
+
+```sh
+chmod +x /tmp/rtk-mat-probe && /tmp/rtk-mat-probe; dmesg | tail -50
+```
+
+| Last line | Meaning |
+|---|---|
+| `YES, the audio chip decodes TrueHD from memory` | The next step can be built: TrueHD from LG's player to the receiver |
+| `NO, the audio chip gave no sound for TrueHD` | Not possible this way on that firmware |
+| `the probe doesn't work on this TV` | Dolby Digital failed too, so it says nothing about TrueHD |
+| `no answer` | The chip hung. Restart the TV if it has no sound |
 
 ## Older generations (webOS 6 / 22 / 23 / 24)
 

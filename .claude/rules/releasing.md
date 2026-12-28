@@ -25,18 +25,19 @@ it does **not** rebuild from source. Three obligations follow:
      makes on webOS 26 is confirmed on one tester's C2: re-verify it there, not on the C5; its C1/G1 build in
      `fel-114-out/` adds `compat-fel-114.h` and two C1s have run an earlier build of it, see RELEASING.md), `https/gstsoupfast.c` and
      `https/nettle-2.7.1-armv8.patch` (the off-by-default https speed-up in `https-out/`, verified on one
-     C1 and one CX: re-verify it there, not on the C5)
+     C1 and one CX: re-verify it there, not on the C5), `rtk-mat-probe.c` with `rtk-probe/` (a test program
+     for Realtek TVs in `probe-out/`, installed by nothing, that no TV has run)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`, and the
      files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mkv-gaps.py` (also in `p7-114-out/`; the CX and C2 have the same change
      in `gst/libgstmatroska.so`, made by `patch-cx-mkv-gaps.py`, which no TV has run yet), `patch-mp4-truehd.py`,
      `patch-mp4-p7.py`, `patch-p7-rpu-state.py`, `patch-vc1-optional.py`, `src/tsdemux-p7.h`,
      `src/qtdemux-p7.h` and `src/qtdemux-truehd-index.h`
-   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
+   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-rtk-probe.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
    - the kernel module: `webos25/kmod/core/`, `platform/`, `target/`, `earc_route_brk.c`,
      `build.sh`, `build.py`
 
    The committed binaries live in
-   `webos25/restore/{out,truehd-out,demux-out,switch-out,edid-out,ts114-out,p7-114-out,gst116-out,gst114-out,gst118-out,fel-out,fel-114-out,https-out,kmod-out,4.4-out}`.
+   `webos25/restore/{out,truehd-out,demux-out,switch-out,edid-out,ts114-out,p7-114-out,gst116-out,gst114-out,gst118-out,fel-out,fel-114-out,https-out,probe-out,kmod-out,4.4-out}`.
    (`out/` holds `libgstdtsdec.so` and `lgroute-control`; `p7-114-out/` holds `libgstdovip7.so`
    and the 1.14.4 `libgstmatroska.so` for C1 Dolby Vision Profile 7; `kmod-out/` holds
    `earc_route-{5.4,6.12,4.4,4.4-cx}.ko`, copied from `webos25/kmod/out/`; `4.4-out/` holds the

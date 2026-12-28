@@ -59,6 +59,8 @@ webos25/restore/gst118-out/  libgstdtsdec51.so, libgsttruehddec51.so (GStreamer 
                               C2/G2/CS: experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
 webos25/restore/4.4-out/     libgstdtsdec.so                     (kernel 4.4 build: webOS 6 C1/G1 and the CX)
+webos25/restore/probe-out/   rtk-mat-probe                       (a test program for Realtek TVs, not installed by
+                              anything: docs/FIRMWARE-COMPATIBILITY.md)
 ```
 
 The app's `webos25/app/payload/**` `.so` are **git-ignored** generated copies. At
@@ -109,6 +111,8 @@ Never edit a generated `payload/**` binary.
   `compat-fel-114.h`, so rebuild it with `build-fel-114.sh` when they change
 - the https files in `https-out/`: `gstsoupfast.c` and `nettle-2.7.1-armv8.patch` in
   `webos25/restore/src/https/`, built by `build-https.sh`
+- the Realtek TrueHD probe in `probe-out/`: `rtk-mat-probe.c`, `rtk-probe/` and `truehd-mat.h` in
+  `webos25/restore/src/`, built by `build-rtk-probe.sh`. No TV has run it
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
   `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`, which `gstadecswitch.c` uses too)

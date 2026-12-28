@@ -17,7 +17,7 @@ def native_files(directory):
         for p in directory.iterdir()
         if p.name.endswith((".so", ".ko"))
         or ".so." in p.name
-        or p.name == "lgroute-control"
+        or p.name in ("lgroute-control", "rtk-mat-probe")
     }
 
 

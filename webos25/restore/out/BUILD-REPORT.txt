@@ -572,3 +572,10 @@ No Realtek TV has run it. Nothing changes with LG's own sink.
   switch-out/libgstadecswitch.so
     size        : 55604 bytes
     sha256      : 4e3ee0c335da3ba930c32d881b08213e7186a94416db1554d51487a33c64550a
+
+The first probe-out build (build-rtk-probe.sh) is a test program for Realtek TVs that nothing installs. It asks
+the audio chip to decode 2 seconds of TrueHD from memory (docs/FIRMWARE-COMPATIBILITY.md). Run in QEMU with the
+B4's own 43.22.79 librpccore.so and a pretended chip, for each of its answers. No TV has run it.
+  probe-out/rtk-mat-probe
+    size        : 546388 bytes
+    sha256      : 8ac358833ae61bd4c3e53baddc90be32c9cca245b2a6758d1a674330a00bf2d5
