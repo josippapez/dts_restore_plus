@@ -117,7 +117,7 @@ typedef struct
   long start[5], seen[5];
   gboolean wrote;
   guint rewrites, lines;
-  gint64 wrote_at, logged_at, stats_at, armed_at, polled_at;
+  gint64 wrote_at, pcm_at, logged_at, stats_at, armed_at, polled_at;
   glong connects[3];            /* earc_route's es_connects, skips and quiet, as last logged */
   gboolean held;                /* "seamless" on LG's sink is ours */
   guint groups, core_only, bad, es, pcm, swapped, zeroed, dropped, overflow, repeated, skipped;
@@ -293,6 +293,8 @@ ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
       self->rewrites++;
     self->wrote = TRUE;
     self->wrote_at = now;
+    if (!set_up && out[1] == 1)
+      self->pcm_at = now;
     accepted = lgroute_control_set_output (ddp_output) == 0;
     if (accepted)
       out[4] = 0;
@@ -305,15 +307,21 @@ ddp_control (GstDtsDdp * self, const gchar * point, gboolean set_up)
   return ok && out[4] == 0;
 }
 
-/* Puts back the word LG had at the start, unless LG has changed it since. */
+/* Puts back the word LG had at the start, unless LG has changed it since. When another track
+ * follows, LG has written that track's word by now, and for E-AC-3 it is the same as ours: the
+ * start's PCM word over it played that track as PCM on a C1 (#146). For a track LG calls PCM,
+ * ddp_control() has just written over its word, so the start's goes back. */
 static void
-ddp_restore (GstDtsDdp * self)
+ddp_restore (GstDtsDdp * self, gboolean next_track)
 {
   long out[5];
 
   g_mutex_lock (&self->lock);
-  if (self->wrote && lgroute_control_get_output (out) == 0
-      && !memcmp (out, ddp_output, sizeof out))
+  if (!self->wrote || lgroute_control_get_output (out) || memcmp (out, ddp_output, sizeof out))
+    ;
+  else if (next_track && g_get_monotonic_time () - self->pcm_at >= G_TIME_SPAN_SECOND)
+    lgroute_log ("ddp: another track follows, eARC output stays");
+  else
     lgroute_log ("ddp: eARC output back to %ld,%ld,%ld,%ld,%ld: %s", self->start[0],
         self->start[1], self->start[2], self->start[3], self->start[4],
         lgroute_control_set_output (self->start) == 0 ? "accepted" : "refused");
@@ -1187,7 +1195,7 @@ ddp_fall_back (GstDtsDdp * self)
   g_mutex_lock (&self->lock);
   self->armed = FALSE;
   g_mutex_unlock (&self->lock);
-  ddp_restore (self);
+  ddp_restore (self, FALSE);
   ddp_release (self);
   gst_element_set_locked_state (self->conv, TRUE);
   gst_element_set_locked_state (self->adec, TRUE);
@@ -1200,14 +1208,14 @@ ddp_fall_back (GstDtsDdp * self)
 
 /* Nothing streams through the DDP chain any more: it never started, or the bin left PAUSED. */
 static void
-ddp_stop (GstDtsDdp * self)
+ddp_stop (GstDtsDdp * self, gboolean next_track)
 {
   if (!self->conv)
     return;
   g_mutex_lock (&self->lock);
   self->armed = FALSE;
   g_mutex_unlock (&self->lock);
-  ddp_restore (self);
+  ddp_restore (self, next_track);
   ddp_release (self);
   if (self->lgpad && self->lgprobe)
     gst_pad_remove_probe (self->lgpad, self->lgprobe);
@@ -1288,7 +1296,7 @@ ddp_start (GstDtsDdp * self)
 
   if (!gst_element_link (conv, adec) || !gst_element_sync_state_with_parent (adec)
       || !gst_element_sync_state_with_parent (conv)) {
-    ddp_stop (self);
+    ddp_stop (self, FALSE);
     return FALSE;
   }
   ddp_target (self, conv, adec);
@@ -1427,12 +1435,13 @@ gst_dtsddp_change_state (GstElement * element, GstStateChange transition)
   ret = GST_ELEMENT_CLASS (g_type_class_peek_parent (G_OBJECT_GET_CLASS (element)))
       ->change_state (element, transition);
   if (transition == GST_STATE_CHANGE_PAUSED_TO_READY) {
-    ddp_stop (self);
+    /* At the end of playback LG's sink stops before this. */
+    ddp_stop (self, self->lgsink && GST_STATE (self->lgsink) >= GST_STATE_PAUSED);
     self->decided = self->lost = self->unpaired_logged = FALSE;
     self->failed = NULL;
     self->waited = 0;
     self->rewrites = self->lines = 0;
-    self->wrote_at = self->logged_at = self->stats_at = 0;
+    self->wrote_at = self->pcm_at = self->logged_at = self->stats_at = 0;
     self->groups = self->core_only = self->bad = self->es = self->pcm = 0;
     self->swapped = self->zeroed = self->dropped = self->overflow = self->repeated = self->skipped = 0;
   }
@@ -1489,7 +1498,7 @@ gst_dtsddp_finalize (GObject * object)
 {
   GstDtsDdp *self = (GstDtsDdp *) object;
 
-  ddp_restore (self);
+  ddp_restore (self, FALSE);
   ddp_release (self);
   ddp_clear (self);
   g_mutex_clear (&self->lock);
