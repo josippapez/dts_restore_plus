@@ -171,6 +171,7 @@ test("a webOS 5 LCD set is refused until Try anyway, and Turn off and Remove nev
 
 test("tested CX, C1 and A1 sets apply directly, and only on the firmware they were tested with", async function () {
   for (var c of [[CX, CX55], [C1, C165], [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED55C1RLA", WEBOS_RELEASE: "6.4.0", WEBOS_MANUFACTURING_VERSION: "03.41.05"})],
+    [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED65C11LB", WEBOS_RELEASE: "6.4.0", WEBOS_MANUFACTURING_VERSION: "03.40.87"})],
     [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED48A16LA", WEBOS_MANUFACTURING_VERSION: "03.53.40"})]]) {
     var v = service.compatVerdict(c[0], c[1]);
     assert.deepEqual([v && v.verdict, v && v.canForce], ["verified", false], c[1].PRODUCT_ID);

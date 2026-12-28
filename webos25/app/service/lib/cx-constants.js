@@ -97,7 +97,7 @@ var CX_OPTED_IN    = "$DTS_HOME/dtsc1/opted-in";
  * that one goes by its webOS version. */
 var CX_TESTED = [
   { model: /^OLED\d\dCX/, firmware: ["04.64.00"], gst: "1.14.4", label: "LG CX (firmware 04.64.00)" },
-  { model: /^OLED\d\dC1/, firmware: ["03.53.45", "03.41.05"], gst: "1.16.2", label: "LG C1 (firmware 03.53.45 or 03.41.05)" },
+  { model: /^OLED\d\dC1/, firmware: ["03.53.45", "03.41.05", "03.40.87"], gst: "1.16.2", label: "LG C1 (firmware 03.53.45, 03.41.05 or 03.40.87)" },
   { model: /^OLED\d\dA1/, webos: ["6.5.3"], gst: "1.16.2", label: "LG A1 (webOS 6.5.3)" }
 ];
 function cxTested(kv) {

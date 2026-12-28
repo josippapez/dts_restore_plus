@@ -296,6 +296,7 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 | OLED CX | 04.64.00 | DTS, DTS-HD and TrueHD play (OLED55CX6LA in #86, an OLED55CXPTA) |
 | OLED C1 | 03.53.45 (webOS 6.5.3) | DTS plays (OLED65C17LB #43, #48, OLED65C1PTB #49, OLED77C1PUB, OLED65C14LB) |
 | OLED C1 | 03.41.05 (webOS 6.4.0) | DTS plays (OLED55C1RLA, #72) |
+| OLED C1 | 03.40.87 (webOS 6.4.0) | DTS, DTS-HD MA, DTS:X and TrueHD reach a Denon (OLED65C11LB, #142) |
 | OLED A1 | webOS 6.5.3, firmware number not reported | DTS plays on the TV speakers (OLED48A16LA, discussion #50) |
 
 Every other webOS 5 or 6 TV is refused until the two presses of **Try anyway (risky)**, LCD sets
@@ -747,7 +748,7 @@ The boot-script side is `restore/init_dts25.sh`.
     second press, which also writes `try-untested-sink`. `w25_pt_start` in
     `restore/init_dts25.sh` then writes `/run/dts25/sink-ok` for the untested build.
     From **Let the TV decode it** the app turns passthrough on first, then HD.
-  - **DTS-HD** (C1, firmware 03.53.45 or webOS 6.4.0's 03.41.05) calls `setHd44Passthrough`. It loads a kernel
+  - **DTS-HD** (C1, firmware 03.53.45 or webOS 6.4.0's 03.41.05 and 03.40.87) calls `setHd44Passthrough`. It loads a kernel
     module that stays until the TV restarts, so it takes a second press. On LG libraries that
     are not the analysed builds that press also writes `4.4/try-untested-libs`, and
     `restore/init_4.4.sh` then writes `sink-ok` and `ddp-ok` for them.

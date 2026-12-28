@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.122.0", items: [
+      { type: "fix", text: "Switching from a TrueHD or DTS-HD track to a Dolby Digital Plus track sent PCM to the receiver. Now it gets Dolby Digital Plus.", tvs: ["c1"] },
+      { type: "better", text: "A C1 on firmware 03.40.87 is now on the tested list, so DTS and DTS-HD turn on without Try anyway.", tvs: ["c1"] }
+    ] },
     { version: "2.121.7", items: [
       { type: "fix", text: "Dolby Vision profile 7 MP4 films with two video tracks didn't start with Full Dolby Vision (FEL) on. Now they play, with both layers.", tvs: ["w25"] },
       { type: "fix", text: "If you remove the app while the TV is on, other apps have their sound back after about 10 seconds. Before, it took about half a minute.", tvs: ["w25"] },
