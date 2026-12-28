@@ -864,9 +864,11 @@ binds are dropped instead and the TV is left on its stock registry.
 **Removing the app without Turn off.** The boot script and all our files go with the app's
 folder, so nothing of ours runs at the next boot. Nothing else on disk names them: the registry
 there is LG's, edidType is not saved, and the hook and the two env files are links that point
-at nothing, which the TV ignores. Until then a small watcher the boot script starts sees that
-the app's folder is gone and undoes the rest within a minute: binds, registry,
-edidType, the links. LG's registry is put on disk before ours is mounted over it. If LG's
+at nothing, which the TV ignores. Until then a small watcher the boot script starts looks
+every 5 seconds, sees that the app's folder is gone and undoes the rest: binds, registry,
+edidType, the links. It waits while an app is being installed, so an update that moves the
+folder aside doesn't set it off. Until it has run, our `libgstlibav.so` stays bound and can't
+find its FFmpeg libraries, so AAC through gst-libav fails for those few seconds. LG's registry is put on disk before ours is mounted over it. If LG's
 can't be rebuilt, the file is emptied and LG's own service scans again at the next boot.
 
 **Self-heal for an install in `/var/lib/webosbrew`.** At boot, finding neither the app's

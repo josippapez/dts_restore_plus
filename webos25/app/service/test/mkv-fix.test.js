@@ -15,7 +15,7 @@ var mkv = require("../lib/mkv-fix");
 var APP = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
 var DIR = APP + "/installed/mkv", LIB = "usr/lib/gstreamer-1.0/libgstmatroska.so";
 var HOOK = "var/lib/webosbrew/init.d/restore_dts_mkv";
-var PATHS = /\/var\/lib\/webosbrew|\/media\/developer|\/usr\/lib\/|\/proc\/|\/tmp\/dtsenabler\.log/g;
+var PATHS = /\/run\/dtsc1|\/var\/lib\/webosbrew|\/media\/developer|\/usr\/lib\/|\/proc\/|\/tmp\/dtsenabler\.log/g;
 
 var TABLE = require("../lib/mkv-readers.json").readers.slice();
 function sha(b) { return crypto.createHash("sha256").update(b).digest("hex"); }
@@ -51,6 +51,9 @@ function tv(t) {
     ': > "' + mounts + '"; rm -f "$t"; mv "' + p("binds") + '/lib" "$t"');
   h.exe(path.join(bin, "sha256sum"), 'exec /usr/bin/shasum -a 256 "$1"');
   h.exe(path.join(bin, "killall"), "exit 0");
+  h.exe(path.join(bin, "pidof"), "exit 1");
+  // The links guard sleeps 60 s. It ends at once unless a test lets it run, fast.
+  h.exe(path.join(bin, "sleep"), 'if [ "$1" = 60 ]; then [ -e "' + p("fast") + '" ] || exit 1; exec /bin/sleep 0.02; fi; exec /bin/sleep "$@"');
   fs.mkdirSync(p("tmp"));
   fs.mkdirSync(p(APP), {recursive: true});
   function map(s) { return s.replace(PATHS, function (x) { return r + x; }); }
@@ -85,6 +88,19 @@ function tv(t) {
   };
   return self;
 }
+
+test("the app removed while the TV is on takes the MKV boot hook with it, after a restart too", function (t) {
+  [false, true].forEach(function (restarted) {
+    var f = tv(t);
+    if (!restarted) h.write(f.p("fast"), "");
+    f.run(mkv.mkvSteps(true));
+    if (restarted) { h.write(f.p("fast"), ""); fs.rmSync(f.p("run"), {recursive: true, force: true}); f.restart(); }
+    fs.rmSync(f.p(APP), {recursive: true});
+    var end = Date.now() + 5000;
+    while (f.linked() && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    assert.equal(f.linked(), false, restarted ? "started by the boot script" : "started by the switch");
+  });
+});
 
 test("on binds a patched copy with LG's mode and time, and off leaves nothing", function (t) {
   var f = tv(t);
