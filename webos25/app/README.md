@@ -52,7 +52,7 @@ Those collapse to a **profile**, and the profile selects the mechanism:
 ```
 PROFILE                         ACTION
 webos25-armel-gst124            verified/experimental webOS-25 mechanism
-webos22-o22-gst118              exact-firmware C2/G2/CS opt-in
+webos22-o22-gst118              C2/G2/CS opt-in, known LG files only
 cx-armv7-gst114                 inherited CX demuxer override, tested list or opt-in
 webos6-armel-gst116             the same + GStreamer 1.16 dtsdec (C1 class)
 native-dts                      LG's own DTS decoder: nothing to offer
