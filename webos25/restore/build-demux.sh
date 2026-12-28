@@ -264,6 +264,9 @@ if grep -n 'profile 7 is not supported' "$QTDEMUX"; then
 fi
 echo "=== DV7 MP4 patch OK (P7 -> Dolby Vision in qtdemux) ==="
 
+# With FEL on, give the parser both layers of a dual-track MP4 together.
+python3 "$(dirname "$0")/patch-mp4-p7.py" "$QTDEMUX"
+
 # Normalize the RPU in the shared HEVC parser after the demuxer has set P7 caps.
 python3 "$(dirname "$0")/patch-p7-rpu-state.py" "$CTX/src"
 
