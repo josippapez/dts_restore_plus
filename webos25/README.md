@@ -637,10 +637,11 @@ receiver on optical or ARC. DTS-HD does not fit either cable. It needs:
 - **DTS** or **DTS-HD and TrueHD** picked on the **Sound** screen;
 - a kernel `earc_route` can load on;
 - a factory edidType without `dts`: a TV that has it already offers DTS on its inputs;
-- the receiver as the only sound output, with Digital Sound Output on Pass Through. LG keeps
-  that setting for each HDMI input, so set it while the device's input is on screen. While
-  the TV's speakers play along with optical, HDMI devices are not offered DTS, because raw
-  DTS could come out of them as noise.
+- Digital Sound Output on Pass Through. LG keeps that setting for each HDMI input, so set it
+  while the device's input is on screen;
+- on optical, the receiver as the only sound output. While the TV's speakers play along with
+  optical, HDMI devices are not offered DTS, because raw DTS could come out of them as noise.
+  On ARC the TV's speakers may play along (WOW Orchestra).
 
 The app writes `/run/dts25/home/dts25/hdmi-dts` and runs the boot script with
 `W25_HDMI_DTS=on|off`. While the sound output fits, the passthrough watcher creates
@@ -661,7 +662,10 @@ that is asleep keeps the old list: unplug its HDMI cable and plug it back in.
 Streamer picked up the new list and sent DTS, also after it had slept, the kernel took it as DTS
 for optical, and the TV's speakers stayed silent. On another C5 (33.31.61) a Vu+ Solo 4K plays DTS
 through a Pioneer receiver on optical, and the receiver shows DTS (issue #110). It had no sound until
-Digital Sound Output was on Pass Through instead of Auto. Nobody has reported it on ARC yet. mihir-io's
+Digital Sound Output was on Pass Through instead of Auto. Nobody has reported it on ARC yet. With
+WOW Orchestra, an Onn 4K Pro set to send DTS-HD played clean on a G5 (33.31.69): an LG S95AR showed
+DTS and the TV's speakers played along (issue #134). Offering DTS there is new and has run on no TV
+yet. mihir-io's
 [LG-C5-DTS-Passthrough](https://github.com/mihir-io/LG-C5-DTS-Passthrough), whose optical rule
 this follows, reports DTS over optical and ARC on another C5.
 

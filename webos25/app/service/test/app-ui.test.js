@@ -647,7 +647,7 @@ test("DTS from HDMI devices: needs passthrough and a module that can load, says 
   e = await els(Object.assign({ hdmiDtsListed: true }, on));
   assert.strictEqual(e.hdmiDts.attrs["aria-checked"], "true");
   assert.strictEqual(e.sHdmiDts.textContent, "On. HDMI devices can send DTS");
-  assert.match((await els(on)).sHdmiDts.textContent, /^On, waiting for an optical or ARC receiver as the only sound output/);
+  assert.match((await els(on)).sHdmiDts.textContent, /^On, waiting for a receiver on ARC, or on optical without the TV speakers/);
   assert.match((await els({ hdmiDtsRequested: true })).sHdmiDts.textContent, /kernel module isn't loaded/);
   assert.strictEqual((await els(Object.assign({ passthroughRequested: false }, on))).hdmiDts.disabled, false, "can still be turned off");
 

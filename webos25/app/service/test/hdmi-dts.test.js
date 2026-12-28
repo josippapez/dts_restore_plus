@@ -44,7 +44,7 @@ function tv(t) {
   };
 }
 
-test("HDMI devices are offered DTS only for optical alone or HDMI ARC on Pass Through", function (t) {
+test("HDMI devices are offered DTS only for optical alone or HDMI ARC on Pass Through, also with WOW Orchestra", function (t) {
   var tvs = tv(t);
   write(tvs.file("optical"), "0\n");
   assert.strictEqual(tvs.sync("external_optical passThrough"), "stock 0", "the switch is off");
@@ -56,11 +56,15 @@ test("HDMI devices are offered DTS only for optical alone or HDMI ARC on Pass Th
   assert.strictEqual(tvs.sync("external_optical auto"), "stock 0");
   assert.strictEqual(tvs.sync("external_arc passThrough"), "listed 0", "ARC needs no optical rule");
   assert.strictEqual(tvs.sync("external_arc pcm"), "stock 0");
+  // The TV's speakers and a soundbar together (WOW Orchestra, #134).
+  assert.strictEqual(tvs.sync("tv_speaker_external_arc passThrough"), "listed 0");
+  assert.strictEqual(tvs.sync("tv_speaker_external_arc auto"), "stock 0");
   tvs.sync("external_optical passThrough");
   assert.strictEqual(tvs.sync(""), "stock 0", "the watcher or its subscription is gone");
   // A receiver that lists no DTS would play it as hiss.
   write(tvs.file("rx-no-dts"), "");
   assert.strictEqual(tvs.sync("external_arc passThrough"), "stock 0");
+  assert.strictEqual(tvs.sync("tv_speaker_external_arc passThrough"), "stock 0");
 });
 
 test("without the module, or with an older one, HDMI devices keep LG's list", function (t) {
@@ -243,7 +247,7 @@ test("setHdmiDts says whether HDMI devices are offered DTS yet, and why it was r
   assert.match(r.summary, /^DTS from HDMI devices on\. .*about 10 seconds after its picture appears/);
   assert.doesNotMatch(r.script, /: > "\$KMOD_DIR\/try-unverified"/);
   r = await set("HDMI_DTS=1\nHDMI_DTS_LISTED=0\n", {enabled: true, tryUnverified: true});
-  assert.match(r.summary, /It starts once an optical or ARC receiver/);
+  assert.match(r.summary, /It starts once the sound goes to a receiver on ARC/);
   assert.match(r.script, /: > "\$KMOD_DIR\/try-unverified"/);
   assert.match((await set("HDMI_DTS=0\nHDMI_DTS_LISTED=0\n", {enabled: false})).summary, /^DTS from HDMI devices off\. .*unplug/);
   assert.strictEqual((await set("HDMI_DTS=0\n")).returnValue, false, "an unwritten marker is not success");
@@ -315,6 +319,10 @@ test("the app's on and off commands run through under set -u, on a stand-in TV",
   r = steps(true);
   assert.strictEqual(r.out, "HDMI_DTS=1\nHDMI_DTS_LISTED=0\nPT_OUT=tv_speaker auto\n");
   assert.ok(r.waits <= 1, "no wait for a list on the TV speakers: " + r.waits);
+  // With WOW Orchestra the list comes, so the switch waits for it.
+  write(stub, stubText.replace("external_optical passThrough", "tv_speaker_external_arc passThrough").replace("echo listed", ": echo listed"));
+  r = steps(true);
+  assert.ok(r.waits >= 15, "waits for the list with WOW Orchestra: " + r.waits);
   write(stub, stubText);
   r = steps(false);
   assert.strictEqual(r.status, 0);

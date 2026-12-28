@@ -437,7 +437,8 @@ test("a receiver that lists no DTS at all gets DTS decoded on the TV", function 
 
 /* #94: a Samsung HW-F450 on HDMI ARC lists DD and PCM, so rx-no-dts was written. Moved
  * to optical, arccontroller sends an empty list, which kept the marker, and DTS stayed
- * decoded with "DTS" on. The list is the ARC receiver's, so it holds on external_arc only. */
+ * decoded with "DTS" on. The list is the ARC receiver's, so it holds on ARC only, with or
+ * without the TV's speakers. */
 test("the ARC receiver's no-DTS marker does not apply on optical", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-rx-optical-"));
   try {
@@ -470,6 +471,12 @@ test("the ARC receiver's no-DTS marker does not apply on optical", function () {
     assert.match(run("w25_rx_output external_arc", F450), /LOG receiver lists no DTS/);
     assert.ok(fs.existsSync(flag));
     assert.ok(fs.existsSync(asked));
+    // WOW Orchestra is that same soundbar plus the TV's speakers.
+    write(outFile, "1 tv_speaker_external_arc passThrough\n");
+    assert.strictEqual(run("w25_rx_output tv_speaker_external_arc", F450), "");
+    assert.ok(fs.existsSync(flag), "the marker stays with WOW Orchestra");
+    fs.rmSync(flag);
+    assert.match(run("w25_rx_output tv_speaker_external_arc", F450), /LOG receiver lists no DTS/);
     // The watcher calls it when the output changes, from the subscription and the re-read.
     assert.match(initFn("w25_pt_reread"), /\[ "\$out" = "\$cur_out" \] \|\| w25_rx_output "\$out"/);
     assert.match(service.w25InitScriptBody(), /\[ "\$out" = "\$rx_last" \] \|\| \{ rx_last=\$out; w25_rx_output "\$out"; \}/);
