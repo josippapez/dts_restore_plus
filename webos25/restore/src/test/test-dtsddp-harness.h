@@ -500,6 +500,14 @@ static void stop (void)
   gst_object_unref (input);
   gst_object_unref (player);
 }
+/* A track switch: the decoder goes, LG's sink plays on. */
+static void end_track (void)
+{
+  gst_element_set_locked_state (GST_ELEMENT (bin), TRUE);
+  g_assert_cmpint (gst_element_set_state (GST_ELEMENT (bin), GST_STATE_NULL), ==, GST_STATE_CHANGE_SUCCESS);
+  g_assert_cmpint (GST_STATE (sink), ==, GST_STATE_PLAYING);
+  g_assert_null (bin->conv);
+}
 static GstFlowReturn push_data (const guint8 *data, gsize size, GstClockTime pts, gboolean discont)
 {
   GstBuffer *buffer = gst_buffer_new_wrapped (g_memdup (data, size), size);

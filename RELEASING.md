@@ -95,6 +95,8 @@ Never edit a generated `payload/**` binary.
   binary of theirs is committed
 - the M2TS Dolby Vision profile 7 patch in `webos25/restore/patch-m2ts-p7.py` and
   `webos25/restore/src/tsdemux-p7.h`
+- the dual-track MP4 Dolby Vision profile 7 patch in `webos25/restore/patch-mp4-p7.py` and
+  `webos25/restore/src/qtdemux-p7.h`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
   `webos25/restore/src/qtdemux-truehd-index.h`
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
@@ -334,12 +336,15 @@ Vision MKVs as HDR10** on, a P7 and a P8.1 MKV must show HDR10 and a P5 MKV must
 Dolby Vision. Its ABI report must
 list `NEEDED libbz2.so.1` (the C5 has no `libbz2.so.1.0`). Only then commit the new `.so`.
 If `libgstisomp4.so` changed, run the
-[MP4 TrueHD QEMU regression tests](webos25/restore/src/test/mp4-truehd/README.md).
+[MP4 TrueHD QEMU regression tests](webos25/restore/src/test/mp4-truehd/README.md) and
+the [dual-track MP4 profile 7 tests](webos25/restore/src/test/mp4-p7/README.md).
 On the TV, stop playback and enable the override. Without rebooting, play a
 long TrueHD/Atmos MP4 and seek to multiple positions. In an MP4 with video,
 AC-3 and TrueHD, switch between the audio tracks and confirm playback continues.
 Play a P7 MP4 (Dolby Vision badge), a P8.1 MP4 (still Dolby Vision), and
-`DTS-in-mp4.mp4` (still has sound).
+`DTS-in-mp4.mp4` (still has sound). With **Full Dolby Vision (FEL)** on, check that a
+dual-track P7 FEL MP4 starts, `/run/dts25/fel.log` says `FEL from` and playback continues
+after a skip. A dual-track MEL file must also start.
 If `libgstvideoparsersbad.so` changed, confirm that P7 FEL plays correctly after a cold
 boot and after P5, P8 and P7 MEL titles. Cover single-layer MKV and dual-layer MP4.
 Play a full-frame P7 title after one with RPU letterbox offsets and confirm that it

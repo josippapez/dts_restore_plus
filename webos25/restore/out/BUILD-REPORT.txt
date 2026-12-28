@@ -553,3 +553,12 @@ has run it. src/lgroute-control.c has a new function that only build-switch.sh c
   switch-out/libgstadecswitch.so
     size        : 55604 bytes
     sha256      : ca7a58bad0e9033a90a2df24da1c94a58bb57b753be5555a92c93d4391294f7f
+
+The next 4.4-out build leaves LG's eARC output word alone when an E-AC-3 track follows TrueHD or DTS-HD
+(issue #146: the E-AC-3 track went out as PCM on an OLED55C11LB, 03.53.45, Denon X2800H). LG's word for
+E-AC-3 is the one dtsddp writes, so the stop took it for its own and put the PCM word from before the
+track back. Only 4.4-out/libgstdtsdec.so changes. Verified on the reporter's TV with test build 2.121.902:
+about nine switches between TrueHD, E-AC-3 and DTS-HD, no PCM. No CX has run it.
+  4.4-out/libgstdtsdec.so
+    size        : 4089088 bytes
+    sha256      : 5ec6e6f3601c98d7d46be350c5206ab5e72f8526efc10adabe6b98e533e4bc4d

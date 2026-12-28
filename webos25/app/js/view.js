@@ -130,8 +130,8 @@
     }
     if (k === "c2") {
       return [
-        row("DTS on the TV", "warn", "Experimental. Works on a CS. No C2 or G2 owner has reported yet"),
-        s.dtsSendAvailable ? row("DTS to a receiver", "warn", "Experimental, no TV has run it yet. See More settings")
+        row("DTS on the TV", "warn", "Experimental. Works on a CS and a C2. No G2 owner has reported yet"),
+        s.dtsSendAvailable ? row("DTS to a receiver", "warn", "Experimental. Works on a CS with a Samsung soundbar. See More settings")
           : row("DTS to a receiver", "no", "Not available on this TV yet"),
         row("TrueHD on the TV", "warn", "Not tested on a TV yet"),
         row("5.1 PCM to a receiver", "warn", "Not tested on a TV yet")
@@ -446,7 +446,7 @@
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
         (c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
-          : /^OLED\d+(C2|G3)/.test(s.model || "") && isWebos26(s) ? "Works on a C2 and a G3 with webOS 26." : "Not tested on this TV yet."),
+          : /^OLED\d+(C2|G3)/.test(s.model || "") ? "Works on a C2 and a G3." : "Not tested on this TV yet."),
       text: !on ? "Off"
         : apply ? "On. It starts after Apply"
         : c1 && s.dvFelRefusal ? "On, not used. " + s.dvFelRefusal

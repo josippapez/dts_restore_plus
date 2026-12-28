@@ -322,7 +322,7 @@ nothing.
 |---|---|---|---|
 | 2020 | CX | removed by a firmware update | the root installer or the app |
 | 2021 | C1 / G1 | absent | the app's webOS 6 profile, or the root installer |
-| 2022 | C2 / G2 / CS | absent on webOS 22 (`04.40.93`). On a CS with webOS 23 (`13.30.50` or `13.30.56`) LG's decoder plays once the demuxers are replaced (issues #37 and #61) | [an opt-in](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in) |
+| 2022 | C2 / G2 / CS | absent on webOS 22 (`04.40.93`). On webOS 23, a CS (`13.30.50` or `13.30.56`) and a C2 (`13.30.85`), LG's decoder plays once the demuxers are replaced (issues #37, #61 and #139) | [an opt-in](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in) |
 | 2023 | C3 / G3 / M3 | restored | nothing on webOS 23 and 24, where the demuxers can still hide DTS |
 | 2024 | C4 / G4 / M4 / T4 | full decode and passthrough | nothing on webOS 24 |
 | 2025 | C5 / G5 and later | dropped again | the webOS 25 profile |

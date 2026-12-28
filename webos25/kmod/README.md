@@ -621,6 +621,7 @@ with a Denon: the receiver showed DTS-HD MSTR on over a dozen DTS-HD MA films, a
 log counted no bad, dropped or lost frames. 96/24 Master Audio tracks played fine too.
 An OLED55C1RLA on firmware 03.41.05 (webOS 6.4.0, kernel built Nov 20 2024) played DTS-HD MA
 and DTS:X at full rate over eARC to a soundbar, switching from and back to AC-3 included (#72).
+An OLED65C11LB on 03.40.87 (webOS 6.4.0) sent DTS-HD MA, DTS:X, TrueHD and Atmos to a Denon at full rate (#142).
 On an OLED65C14LB (03.53.45) a Pioneer SC-LX59, which has no eARC and gets its sound over HDMI from an eARC
 extractor, showed DTS, DTS-ES Discrete, DTS-HD Master Audio for MA 5.1 and 7.1, Dolby TrueHD at 48 and
 96 kHz, Dolby Atmos over TrueHD, and Dolby Digital Plus, with test clips in LG's own player.

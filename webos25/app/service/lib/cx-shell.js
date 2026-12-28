@@ -50,6 +50,9 @@ var CX_OPTED_IN = require("./cx-constants").CX_OPTED_IN;
 var OLD_CX = require("./cx-constants").OLD_CX;
 var OLD_HOME = require("./cx-constants").OLD_HOME;
 var linkHomeLines = require("./cx-constants").linkHomeLines;
+var linksGuardLines = require("./cx-constants").linksGuardLines;
+var C2_HOOK = require("./cx-constants").C2_HOOK;
+var MKV_HOOK = require("./cx-constants").MKV_HOOK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
 var GSTCOOL_TMP = require("./cx-constants").GSTCOOL_TMP;
 var dtsxMoveLines = require("./dtsx").dtsxMoveLines;
@@ -396,13 +399,15 @@ function cxInitScriptBody() {
     '  ) </dev/null >/dev/null 2>&1 &',
     '  log "sound-output watcher started"',
     'fi',
+    "# With the app removed while the TV is on, take our links away."
+  ].concat(linksGuardLines("$DTS_HOME", "/run/dtsc1/links.pid", [CX_HOOK, C2_HOOK, MKV_HOOK]), [
     "# A non-zero webosbrew init script trips the failsafe that disables ALL root",
     "# customisations on the next boot, so always succeed.",
     "# DTS-HD runs last, over this script's binds. It does nothing without its marker, so the",
     "# switch never edits this file. One line, so an older app's DTS-HD switch finds no bare",
     "# exit 0 to add its own run to.",
     '[ -f "' + HD44_INIT_SCRIPT + '" ] && sh "' + HD44_INIT_SCRIPT + '" </dev/null; exit 0'
-  ].join("\n");
+  ]).join("\n");
 }
 
 /** Write the CX boot script from this app version. Its last line runs the 4.4 DTS-HD
