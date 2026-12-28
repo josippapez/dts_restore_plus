@@ -702,9 +702,10 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C3 OLED65C31LA | 43.21.71 | Denon | DTS:X, TrueHD Atmos |
   | C3 OLED55C35LA | 33.31.68 | Denon AVR-X1700H | DTS-HD, TrueHD (issue #68) |
   | G3 OLED77G36LA | 33.31.68 | Marantz | TrueHD Atmos |
-  | G3 OLED65G33LA | 43.21.71 | Sonos Arc | TrueHD Atmos (issue #140) |
+  | G3 OLED65G33LA | 43.21.71 | Sonos Arc | TrueHD Atmos. It takes no DTS-HD, so the TV decodes DTS, as 5.1 PCM with **5.1 when the TV decodes** on (issue #140) |
   | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
+  | G4 OLED77G45LW | 33.23.05 | not given | TrueHD, after **try anyway** (issue #153) |
   | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
   | G5 OLED77G55LW | 43.21.96 | LG S95TR | DTS:X (issue #99) |
   | G5 OLED83G54LW | 33.31.68 | Samsung HW-Q70T | DTS-HD, DTS:X (named on its display) and TrueHD (issues #39 and #71) |
