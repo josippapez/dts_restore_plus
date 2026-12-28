@@ -194,7 +194,9 @@ EXPECT_GST=1.24
 #   98 verified set for the A2 OLED55A29LA on firmware 33.31.75 (issue #144).
 #   99 the guard sees a removed app within 10 s instead of 30, and waits while an
 #      install runs.
-W25_GATE_VERSION=99
+#   102 no-module: DTS-HD and TrueHD without the kernel module on a TV that refuses it,
+#      with the LG audio sink of the C6 and G6 (w25_hd_no_module).
+W25_GATE_VERSION=102
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -426,7 +428,7 @@ w25_pt_stop() {
       return 1
     fi
   fi
-  rm -f "$PT_OUT" "$PT_PID" "$PT_RUN/native-es" "$PT_RUN/sink-ok"
+  rm -f "$PT_OUT" "$PT_PID" "$PT_RUN/native-es" "$PT_RUN/sink-ok" "$PT_RUN/no-module"
   w25_hdmi_dts_set 0 0 now
 }
 # Recovery paths must not stall on a watcher that will not stop.
@@ -1101,6 +1103,15 @@ w25_pt_sink_verified() {
   esac
   return 1
 }
+# DTS-HD and TrueHD without earc_route: a TV that refuses the module (w25_kmod_refusal
+# says signed) with the LG audio sink of the C6 and G6 (HE_DTV_W26O_AFABATAA, 43.21.63 to
+# 43.22.54). LG's own PCM bypass carries the bitstream there: samuelncui's
+# webos-earc-passthrough measured it on a G6 (43.21.98), with the method of Kodi's pull
+# request 30556. No C6 or G6 has run ours yet.
+w25_hd_no_module() {
+  [ "$(cat /sys/module/module/parameters/sig_enforce 2>/dev/null)" = Y ] &&
+    [ "$1" = 883093db3a2b9b518ddf37231eaebb7b62723737dc9417510f091a929906bde5 ]
+}
 # <<< W25-COMPAT-END
 # W25_CHECK=1: read-only preflight used by install.sh and the app's Enable to
 # refuse with a readable reason BEFORE they link the boot hook. Prints only.
@@ -1327,12 +1338,16 @@ w25_pt_start() {
   w25_pt_wanted || return 0
   mkdir -p "$PT_RUN"
   # dtsdec reads this marker instead of hashing LG's sink on every stream.
-  rm -f "$PT_RUN/sink-ok" "$PT_RUN/native-es"
+  rm -f "$PT_RUN/sink-ok" "$PT_RUN/native-es" "$PT_RUN/no-module"
   SINK=/usr/lib/gstreamer-1.0/libgstlgaudiosink.so
   SINK_SHA=$(sha256sum "$SINK" 2>/dev/null || busybox sha256sum "$SINK" 2>/dev/null)
   if w25_pt_sink_verified "${SINK_SHA%% *}"; then
     : > "$PT_RUN/sink-ok"
     if w25_native_es "${SINK_SHA%% *}"; then : > "$PT_RUN/native-es"; fi
+  elif w25_hd_no_module "${SINK_SHA%% *}"; then
+    : > "$PT_RUN/no-module"
+    : > "$PT_RUN/sink-ok"
+    w25_log "HD without the kernel module: this TV refuses it, LG's own bypass carries the bitstream"
   elif [ -n "${SINK_SHA%% *}" ] && [ -f "$PT_SINK_TRY" ]; then
     : > "$PT_RUN/sink-ok"
     w25_log "HD tried anyway: untested LG sink build (${SINK_SHA%% *}), the user pressed Try anyway"

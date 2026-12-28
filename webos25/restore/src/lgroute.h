@@ -23,6 +23,7 @@ typedef struct {
   guint8 pace_restarted;   /* a slow carrier restarted LG's renderer once */
   guint8 switched : 1;     /* LG's sink had another track's caps when the route armed */
   guint8 played : 1;       /* LG's sink has played since the last setup */
+  guint8 no_module : 1;    /* a TV that refuses earc_route: LG's PCM bypass alone, or decoding */
   gint64 next_check, mixed_since, configured_at;
   gint64 restart_after;   /* a track-switch restart waits until LG has settled */
   gint64 restart_since, pending_push;   /* a pending restart: since when buffers have waited, the last one */

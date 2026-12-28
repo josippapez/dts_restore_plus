@@ -533,6 +533,32 @@ test("DTS-HD tried on an untested LG sink says so on the choice, and the report 
   assert.strictEqual(V.reportRows(fx("w25-c5"), {}).what.filter(function (r) { return r[0] === "Tried anyway"; }).length, 0);
 });
 
+test("a C6 or G6 sends DTS-HD without the kernel module: two presses, and what needs the module stays greyed", function () {
+  var refused = "This TV only loads kernel modules signed by LG, so the DTS-HD kernel module cannot run here.";
+  var c6 = with_(fx("w25-c5"), { passthroughRequested: false, kmodRefusal: refused, passthroughSinkOk: false, hdNoModule: true });
+  var t = tile(V.receiver(c6), "dtshd");
+  assert.deepStrictEqual([t.disabled, t.note, t.noteKind], [false, "This TV refuses the app's kernel module, so this goes another way. " +
+    "No C6 or G6 has tried it yet. Press twice to try it at your own risk.", "warn"]);
+  // No opt-in to an untested kernel or sink: the boot script decides by itself.
+  var plan = V.planChoice(c6, "dtshd");
+  assert.deepStrictEqual(plan.steps.map(function (st) { return st.params; }), [{ enabled: true }, { enabled: true, hd: true }]);
+  assert.strictEqual(plan.arm, "Press again to try it on a TV nobody has tested");
+  assert.deepStrictEqual([V.testedRows(c6)[2].state, V.testedRows(c6)[2].note],
+    ["warn", "Not tested on this TV yet. You can try it on the Sound screen"]);
+  // eARC and the switch-on come first here too.
+  assert.strictEqual(tile(V.receiver(with_(c6, { soundOutputNow: "tv_speaker passThrough" })), "dtshd").disabled, true);
+  assert.strictEqual(tile(V.receiver(with_(c6, { active: false })), "dtshd").note, TURN_ON);
+
+  var on = with_(c6, { passthroughRequested: true, passthroughHdRequested: true, passthroughOutput: "external_arc passThrough",
+    passthroughToReceiver: true, passthroughHdReady: true });
+  assert.strictEqual(tile(V.receiver(on), "dtshd").note, "Trying it: not tested on this TV.");
+  assert.deepStrictEqual(V.reportRows(on, {}).what.filter(function (r) { return r[0] === "Tried anyway"; }),
+    [["Tried anyway", "DTS-HD without the kernel module", "warn"]]);
+  assert.strictEqual(V.reportRows(c6, {}).what.filter(function (r) { return r[0] === "Tried anyway"; }).length, 0);
+  var native = V.truehdNativeView(on);
+  assert.deepStrictEqual([native.disabled, native.note], [true, "Needs the kernel module, which this TV refuses."]);
+});
+
 test("the output read while the watcher is off applies to DTS-HD", function () {
   var base = with_(fx("w25-c5"), { passthroughRequested: false });
   [["external_optical passThrough", "Needs eARC. Optical carries only the DTS core."],

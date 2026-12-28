@@ -147,7 +147,7 @@ function w25HdReadinessSteps() {
     '  CKRC=$(cat "$CK" 2>/dev/null); rm -f "$CK"',
     '  if [ -z "$CKRC" ] && grep -qs "(lgroute-control) D" /proc/[0-9]*/stat; then HD_REASON=sound-stuck',
     '  elif [ "$CKRC" != 0 ]; then HD_REASON=earc-unavailable',
-    '  elif [ ! -d /sys/module/earc_route ]; then HD_REASON=no-module; fi',
+    '  elif [ ! -d /sys/module/earc_route ] && [ ! -e ' + W25_PT_RUN + '/no-module ]; then HD_REASON=no-module; fi',
     'fi',
     'echo "HD_REASON=$HD_REASON"',
     'echo "HD_READY=$([ "$HD_REASON" = ready ] && echo 1 || echo 0)"'
@@ -189,14 +189,24 @@ var W25_PT_START = [
   'i=0; while [ "$i" -lt 10 ]; do [ -s ' + W25_PT_RUN + '/sound-output ] && break; sleep 1; i=$((i + 1)); done'
 ].join("\n");
 
+/* The boot script's word that DTS-HD goes out without earc_route on this TV (a C6 or G6). */
+function w25HdNoModuleSh() {
+  var from = W25_COMPAT_SH.indexOf("w25_hd_no_module() {");
+  return W25_COMPAT_SH.slice(from, W25_COMPAT_SH.indexOf("}", from) + 1).concat(
+    'SINK_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null)');
+}
+
 /* Prints KMOD_REFUSED and stops when earc_route can't run here. Turning on what needs
- * it is the user's explicit retry after a crashed load. */
-function w25KmodCheckSteps(tryUnverified) {
+ * it is the user's explicit retry after a crashed load. noModule: DTS-HD itself, which some
+ * TVs send without it. */
+function w25KmodCheckSteps(tryUnverified, noModule) {
   var fn = W25_COMPAT_SH.indexOf("w25_kmod_refusal() {");
   return ['KMOD_DIR=' + W25_KMOD_DEST, 'rm -f "$KMOD_DIR/loading"'].concat(
     tryUnverified ? [': > "$KMOD_DIR/try-unverified"'] : [],
     W25_COMPAT_SH.slice(fn, W25_COMPAT_SH.indexOf("}", fn) + 1),
-    'R=$(w25_kmod_refusal); [ -z "$R" ] || { echo "KMOD_REFUSED=$R"; echo "KMOD_KERNEL=$(uname -r)"; exit 1; }');
+    'R=$(w25_kmod_refusal)',
+    noModule ? w25HdNoModuleSh().concat('[ "$R" != signed ] || ! w25_hd_no_module "${SINK_SHA%% *}" || R=') : [],
+    '[ -z "$R" ] || { echo "KMOD_REFUSED=$R"; echo "KMOD_KERNEL=$(uname -r)"; exit 1; }');
 }
 
 function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink, tryPlainDts) {
@@ -205,7 +215,7 @@ function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink, tryPlainDts
     lines.push('[ -x ' + W25_DEST + '/lgroute-control ] || { echo "ERROR=The eARC helper is not installed. Press Apply to install it."; exit 1; }');
     lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_arc "*) ;; "external_optical "*) echo "ERROR=DTS-HD needs eARC. Optical carries only the DTS core."; exit 1 ;; *) echo "ERROR=DTS-HD needs an eARC receiver as the sound output."; exit 1 ;; esac');
   }
-  if (hd === true) lines = lines.concat(w25KmodCheckSteps(tryUnverified));
+  if (hd === true) lines = lines.concat(w25KmodCheckSteps(tryUnverified, true));
   lines.push(w25InitInstall());
   lines.push('W25_PT=stop sh "' + W25_INIT_SCRIPT + '" </dev/null || exit 1');
   lines.push(on && tryPlainDts ? ': > "' + W25_PLAIN_TRY_FLAG + '"' : 'rm -f "' + W25_PLAIN_TRY_FLAG + '"');
@@ -382,7 +392,7 @@ function w25PtReceiver(out) {
 function w25KmodReason(code, kernel) {
   switch (code) {
     case "unverified": return "The DTS-HD kernel module fits this TV's kernel (" + (kernel || "unknown") + ") but has not been tested on it yet, so it stays off until you try it: on the Sound screen, press DTS-HD and TrueHD twice.";
-    case "signed": return "This TV only loads kernel modules signed by LG, so the DTS-HD kernel module cannot run here. Receivers get the DTS core.";
+    case "signed": return "This TV only loads kernel modules signed by LG, so the DTS-HD kernel module cannot run here.";
     case "kernel": return "The DTS-HD kernel module does not fit this TV's kernel (" + (kernel || "unknown") + ").";
     case "crashed": return "The TV restarted while the DTS-HD kernel module was loading, so it is not loaded again. Turn DTS-HD off and on to retry.";
     case "lg-dts-core": return "lg-dts-core is enabled on this TV. Disable it first: its kernel hooks would collide.";

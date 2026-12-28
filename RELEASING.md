@@ -149,6 +149,12 @@ check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
 
+**DTS-HD and TrueHD on a C6 or G6 is an opt-in that no TV has run.** `out/libgstdtsdec.so` holds it, next to
+the route every other webOS 25 and 26 TV uses. The C5 can't check it: it runs only where the boot script writes
+`/run/dts25/no-module` (`w25_hd_no_module`), and `test-lgroute-nomodule.h` covers it. On the C5, check that
+DTS-HD and TrueHD still arm as before. The app's "No C6 or G6 has tried it yet" stays until one has shown DTS-HD
+and TrueHD on a receiver ([how it works](webos25/docs/PASSTHROUGH.md#without-the-kernel-module-c6-and-g6)).
+
 **The Realtek webOS 5 DTS passthrough is an opt-in that one TV has run** (#129, a 55NANO916NA on 04.63.25). It is offered only
 where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's
 GStreamer loads the decoder. `gst114-out/libgstdtsdec.so` is `gstdtsdec114.c`: the C1's dtsdec behind

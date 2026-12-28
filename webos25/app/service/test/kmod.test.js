@@ -263,6 +263,42 @@ function call(m, method, payload) {
   return new Promise(function (resolve) { m.handlers[method]({payload: payload || {}, respond: resolve}); });
 }
 
+var C6_SINK = "883093db3a2b9b518ddf37231eaebb7b62723737dc9417510f091a929906bde5";
+
+test("DTS-HD without the module: only where the kernel refuses it and LG's sink is the C6's and G6's", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-no-module-"));
+  try {
+    // Runs the check alone: with everything else the toggle writes to the TV.
+    var refusal = function (steps, enforce, sink, code) {
+      fs.writeFileSync(path.join(dir, "enforce"), enforce + "\n");
+      var from = steps.indexOf("w25_kmod_refusal() {"), end = "exit 1; }";
+      var check = steps.slice(from, steps.indexOf(end, steps.indexOf("KMOD_REFUSED=", from)) + end.length)
+        .split("/sys/module/module/parameters/sig_enforce").join(path.join(dir, "enforce"))
+        .replace("R=$(w25_kmod_refusal)", "R=" + code);
+      var r = spawnSync("sh", ["-c", "sha256sum() { echo '" + sink + "  sink'; }\n" + check], {encoding: "utf8"});
+      assert.strictEqual(r.stderr, "");
+      return r.stdout.split("\n")[0];
+    };
+    var hd = service.w25PassthroughSteps(true, true);
+    assert.strictEqual(refusal(hd, "Y", C6_SINK, "signed"), "");
+    assert.strictEqual(refusal(hd, "Y", "0".repeat(64), "signed"), "KMOD_REFUSED=signed");
+    assert.strictEqual(refusal(hd, "N", C6_SINK, "signed"), "KMOD_REFUSED=signed");
+    assert.strictEqual(refusal(hd, "Y", C6_SINK, "kernel"), "KMOD_REFUSED=kernel");
+    // DTS from HDMI devices needs the module itself.
+    assert.doesNotMatch(service.w25HdmiDtsSteps(true), /w25_hd_no_module/);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+  return Promise.all([
+    call(mockedService({KMOD_REFUSAL: "signed"}, "HD_NO_MODULE=1\n"), "status").then(function (s) {
+      assert.strictEqual(s.hdNoModule, true);
+    }),
+    call(mockedService({KMOD_REFUSAL: "signed"}, "HD_NO_MODULE=0\n"), "status").then(function (s) {
+      assert.strictEqual(s.hdNoModule, false);
+    })
+  ]);
+});
+
 test("turning DTS-HD on refuses where the module cannot run; status says whether it is loaded", function () {
   var steps = service.w25PassthroughSteps(true, true);
   assert.strictEqual(spawnSync("sh", ["-n"], {input: steps, encoding: "utf8"}).status, 0);

@@ -209,7 +209,9 @@ The loader refuses, before `insmod`, unless:
   unsigned, and a kernel that enforces signatures (the C6 on 43.21.79 and 43.22.38,
   the G6 on 43.99.98, the B6 on 43.22.31) rejects them with "Key was rejected by service". The C6 kernel
   is built with `CONFIG_MODULE_SIG_FORCE=y`, trusts only LG's built-in key, and runs
-  LG's EKP hypervisor (`/proc/ekp/enabled` is 2), so signing can't be turned off;
+  LG's EKP hypervisor (`/proc/ekp/enabled` is 2), so signing can't be turned off. A C6 or G6 sends
+  DTS-HD and TrueHD [without the module](../docs/PASSTHROUGH.md#without-the-kernel-module-c6-and-g6)
+  instead, which no C6 or G6 has run yet;
 - the kernel has stock modules, at least one has an init, and they all agree on
   layout and on vermagic. Vermagics may differ only in the release's local version: a
   CX on 04.64.00 has `demod_khal.ko` at `4.4.84-219.jcl4tvmr.6 SMP ...` beside modules at

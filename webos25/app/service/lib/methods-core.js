@@ -153,6 +153,8 @@ service.register("status", function (message) {
         base.passthroughOutput = kv.PT_OUT || "";
         base.soundOutputNow = kv.SOUND_OUT || "";
         base.passthroughSinkOk = kv.PT_SINK_OK === "1";
+        // This TV refuses the kernel module, and its DTS-HD goes out without it.
+        base.hdNoModule = kv.HD_NO_MODULE === "1";
         // Try anyway is in effect only where the tested list does not already take the sink.
         base.passthroughSinkForced = kv.PT_SINK_TRY === "1" && !base.passthroughSinkOk;
         base.plainDtsForced = kv.PT_PLAIN_TRY === "1";

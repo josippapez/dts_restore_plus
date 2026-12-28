@@ -987,6 +987,9 @@ test("HD readiness distinguishes sink builds, helper and eARC failures", functio
     exe(path.join(dir, "lgroute-control"), "exit 0");
     assert.match(sh(bounded).stdout, /HD_REASON=no-module\nHD_READY=0/);
     assert.match(service.w25HdReason("no-module", "external_arc passThrough"), /kernel module is not loaded/);
+    write(path.join(dir, "no-module"));
+    assert.match(sh(bounded).stdout, /HD_REASON=ready\nHD_READY=1/, "a TV that sends it without the module");
+    fs.unlinkSync(path.join(dir, "no-module"));
     var loaded = bounded.split("/sys/module/earc_route").join(dir);
     assert.match(sh(loaded).stdout, /HD_REASON=ready\nHD_READY=1/);
     // LG's sound driver hung: the check ignores timeout's signal, and the kernel shows it as D.

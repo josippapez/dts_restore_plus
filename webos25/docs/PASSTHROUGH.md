@@ -31,7 +31,8 @@ plays, as in webos25-2.79, and LG's own label comes back when it stops. Only if 
 keeps the carrier mixed for a second, where 2.79 decoded, does the decoder take `earc_route`'s
 `/dev/earc_route` lease, which forces the bypass: held from the start, it left
 DTS:X silent on a G5 (#39). Native ES takes the lease at once. Without the module
-loaded HD is not offered. The carrier stays silent until eARC is unmixed. While it holds
+loaded HD is not offered, except on a [C6 or G6](#without-the-kernel-module-c6-and-g6).
+The carrier stays silent until eARC is unmixed. While it holds
 the lease, the plugin clears LG's mix word itself. If eARC stays mixed for another second,
 the TV decodes the rest of that track. If HD never arms, DTS goes out as the core on webOS 25
 and is decoded on webOS 26.
@@ -73,6 +74,50 @@ during passthrough. The route log says `LG delays the sound by 95 ms, held at 0`
 HD needs a known LG sink build (`w25_pt_sink_verified` in
 [`init_dts25.sh`](../restore/init_dts25.sh)). An unknown build is refused until the user
 presses **DTS-HD and TrueHD** a second time.
+
+## Without the kernel module (C6 and G6)
+
+**No C6 or G6 has run this yet.** Those TVs load only kernel modules signed by LG, so
+`earc_route` can't run there. The PCM carrier doesn't need it. LG's kernel turns its bypass on
+by itself for a renderer with a PCM bypass input, eARC on, LG's mix word at 0 and normal speed,
+and it asks no decoder. On two G5s with webOS 26 (issues #66 and #99) the module was loaded and
+its counters stayed at 0 while the receivers showed DTS:X and Atmos. The C6's routing code
+(43.21.79) is the same as the G5's (43.21.77) in 175 of 179 functions, and the other four differ
+in a struct offset or a log line. Firmware 43.22.54 has the same kernel and sink.
+
+The method comes from two other projects, and the code here is our own. Kodi's
+[pull request 30556](https://github.com/xbmc/xbmc/pull/30556) plays TrueHD Atmos and DTS-HD MA
+this way in its own pipeline on a C5 without root. samuelncui's
+[webos-earc-passthrough](https://github.com/samuelncui/webos-earc-passthrough) did it in LG's
+player on a G6 (43.21.98): an LG S80TR showed Dolby Atmos, DTS and DTS:X. It has since moved to
+LG's own MAT decoder, because resumes, track switches and about one start in fifty went wrong.
+Here resumes and track switches restart LG's renderer.
+
+Where the kernel enforces signatures and LG's sink is the C6's and G6's build
+(`w25_hd_no_module` in [`init_dts25.sh`](../restore/init_dts25.sh)), the boot script writes
+`/run/dts25/no-module`, and `dtsdec` arms without `/dev/earc_route`. What differs from other TVs:
+
+- **PCM carrier only.** Native ES needs one of LG's own decoders or the module's lease, so
+  **TrueHD on LG's own route** and **DTS from HDMI devices** stay greyed out.
+- **No lease.** If LG keeps the carrier mixed for a second, the TV decodes the rest of that track.
+  Elsewhere the module takes the bypass then. LG mixes when the receiver's list lacks the
+  codec, and a C4 did on the first play after a restart.
+- **Silence until the kernel says `Pass-Through`**, on the first play after a restart too. A status
+  that can't be read counts as mixed. `dtsdec` doesn't write LG's output type here: right after such a
+  write by Kodi, samuelncui's G6 once hung.
+- **The converter is found without LG's module graph.** `dtsdec` has to tell the bypass's converter
+  the carrier's format, and elsewhere finds it in `/proc/aaudio/dot_module_connection`. Printing that
+  file takes LG's locks in the opposite order to LG's own connecting, and on samuelncui's G6 the
+  two locked up the sound driver until a restart. So `dtsdec` lists `/proc/aaudio/instances` before
+  and after LG's sink builds its renderer. LG numbers modules in the order it makes them, and
+  makes the PCM bypass last, as one `rts`, one `srcbin` and one `lipsync`. If exactly one new `rts`
+  is there and the kernel names the newest `lipsync` as this renderer's, the newest `srcbin` is the
+  converter. Anything else decodes, and the route log says `cannot tell this renderer's PCM bypass`.
+
+The route log of a play that works says `armed on ADEC0 without earc_route`, `configured converter`
+and `eARC unmixed, carrier passes; LG output: ... OutputCodec=Pass-Through`.
+
+A B6 has a Realtek chip and another sink, so none of this applies to it.
 
 ## DTS core over optical
 

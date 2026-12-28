@@ -122,6 +122,7 @@ function w25StatusProbe() {
     // The same hash the watcher checks at start, which only runs while passthrough is on.
     'SINK_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null)',
     'echo "PT_SINK_OK=$(w25_pt_sink_verified "${SINK_SHA%% *}" && echo 1 || echo 0)"',
+    'echo "HD_NO_MODULE=$(w25_hd_no_module "${SINK_SHA%% *}" && echo 1 || echo 0)"',
     'echo "PT_SINK_TRY=$([ -f ' + W25_SINK_TRY_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "PT_PLAIN_TRY=$([ -f ' + W25_PLAIN_TRY_FLAG + ' ] && echo 1 || echo 0)"',
     // The boot hook's last apply outcome: "<epoch> <on|skipped|failed> <message>".

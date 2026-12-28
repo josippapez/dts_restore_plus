@@ -7,6 +7,7 @@
 #include "test-lgroute-native-es.h"
 #include "test-lgroute-carrier.h"
 #include "test-lgroute-delay.h"
+#include "test-lgroute-nomodule.h"
 
 int main (int argc, char **argv)
 {
@@ -42,6 +43,7 @@ int main (int argc, char **argv)
   race_tests ();
   native_es_tests ();
   delay_tests ();
+  no_module_tests ();
   g_print ("LG route: PCM/native ES transport, carrier flags, CAPS changes and failure refusal pass\n");
   return 0;
 }

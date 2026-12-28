@@ -722,6 +722,12 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   writes `sink-ok` for any sink build it can hash. That is untested. It lifts only the sink
   list: the kernel module keeps its own refusals. Picking **DTS** or **Let the TV decode it**, or
   **Remove from TV**, deletes it.
+- **C6 and G6: DTS-HD and TrueHD without the kernel module, not tested on a TV yet.** These TVs load only
+  kernel modules signed by LG. LG's own bypass can carry the bitstream without ours, and another
+  project has measured that on a G6, so the choice is there on LG audio sink build
+  `883093db…` (on firmware 43.21.63, 43.21.79, 43.21.98 and 43.22.54) and takes a second press. If LG doesn't pass it on
+  untouched, the TV decodes the track. **TrueHD on LG's own route** and **DTS from HDMI devices** need the module, so
+  they stay greyed out ([how it works](docs/PASSTHROUGH.md#without-the-kernel-module-c6-and-g6)).
 - **AV Sync does nothing during full DTS-HD and TrueHD passthrough.** LG's sound delay crashed the audio
   chip on a tester's C5 at the start of TrueHD films, so it is held at 0 until the film ends
   ([details](docs/PASSTHROUGH.md#full-dts-hd-over-earc)). Set a delay on the receiver instead.
@@ -756,8 +762,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   - On eARC, pick **DTS-HD and TrueHD**. It sends plain DTS tracks too, inside the DTS-HD
     carrier: a C2 on webOS 26 with an LG S95TR showed DTS for a DTS 5.1 track (issue #97).
     The receiver has to list DTS-HD, otherwise the TV decodes DTS.
-  - On optical, or on a TV that can't load the kernel module (C6, G6, B6), nothing gets DTS to
-    the receiver on webOS 26 yet. The TV decodes it.
+  - On optical, or on a B6, nothing gets DTS to the receiver on webOS 26 yet. The TV decodes it.
   - To hear for yourself whether your TV has the noise, turn the receiver down and press **DTS**
     twice, or create `/run/dts25/home/dts25/try-plain-dts` next to `passthrough`. Any other
     choice, or **Remove from TV**, deletes that file.

@@ -576,3 +576,18 @@ the soundbar on Dolby Atmos. A TrueHD Atmos film with skips and DTS in MP4 playe
     sha256      : c73b61e311b9d4a21b5ca0883fe4b7a7158aa394067fecef164b1b718ea95a41
     max GLIBC   : GLIBC_2.35
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The next out build sends DTS-HD and TrueHD without earc_route where the boot script writes
+/run/dts25/no-module: the C6 and G6, which load only LG's own kernel modules. No C6 or G6 has run it. The
+host tests cover it, and each of seven wrong versions of the new code fails them. Without that file nothing
+changes: every new branch tests route->no_module. lgroute-control rebuilt byte-identically.
+  out/libgstdtsdec.so
+    size        : 3483196 bytes
+    sha256      : 4d7d551fb0e9fae6659a3ca880c126a3f3db5af48687f1db4eaf430b16ac441d
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+4.4-out/libgstdtsdec.so was rebuilt because it shares src/lgroute.h. Only the numbers in its local symbol
+names differ (21 bytes, all in .strtab).
+  4.4-out/libgstdtsdec.so
+    size        : 4089088 bytes
+    sha256      : 65708953c7ceab544ecb9f6d4f4341d351676e97b133ade9cf772c4f7121c4c2

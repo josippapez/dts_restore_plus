@@ -96,7 +96,7 @@
     var k = kind(s);
     var w26 = isWebos26(s);
     if (k === "w25") {
-      var hd = s.kmodRefusal && !s.kmodCanTry ? "no" : s.kmodCanTry ? "warn" : "ok";
+      var hd = s.hdNoModule ? "warn" : s.kmodRefusal && !s.kmodCanTry ? "no" : s.kmodCanTry ? "warn" : "ok";
       return [
         row("DTS and TrueHD on the TV", s.verified ? "ok" : "warn",
           s.verified ? "Works on this firmware" : "Not tested on this firmware yet"),
@@ -105,7 +105,7 @@
             : "Loud noise on webOS 26. Use DTS-HD and TrueHD on eARC"),
         row("DTS-HD and TrueHD to a receiver", hd,
           hd === "no" ? "Not possible on this TV"
-            : s.kmodCanTry ? "Not tested on this TV yet. You can try it on the Sound screen"
+            : s.hdNoModule || s.kmodCanTry ? "Not tested on this TV yet. You can try it on the Sound screen"
             : w26 ? "Works on a C2, C3, C4, G3 and G5"
             : "Works on a C2, C3, CS, G2, G3 and G5"),
         row("5.1 PCM to a receiver", "ok", "Works on a G5 with a Sonos")
@@ -185,10 +185,10 @@
       if (!s.passthroughHdReady && s.passthroughHdReason) {
         hd.note = s.passthroughHdReason;
         hd.noteKind = "warn";
-      } else if (s.passthroughSinkForced) {
+      } else if (s.passthroughSinkForced || s.hdNoModule) {
         hd.note = TRYING; hd.noteKind = "warn";
       }
-    } else if (s.kmodRefusal && !s.kmodCanTry) {
+    } else if (s.kmodRefusal && !s.kmodCanTry && !s.hdNoModule) {
       hd.disabled = true; hd.note = s.kmodRefusal; hd.noteKind = "warn";
     } else if (!s.active) {
       hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
@@ -198,7 +198,8 @@
       hd.disabled = true; hd.note = "Needs an eARC receiver as the sound output."; hd.noteKind = "warn";
     } else {
       // The settings above come first: these are blockers the user may accept.
-      var untested = s.passthroughSinkOk === false ? (s.kmodCanTry ? "This TV's kernel and LG audio sink build are not on the tested list."
+      var untested = s.hdNoModule ? "This TV refuses the app's kernel module, so this goes another way. No C6 or G6 has tried it yet." + TRY_RISK
+        : s.passthroughSinkOk === false ? (s.kmodCanTry ? "This TV's kernel and LG audio sink build are not on the tested list."
         : "This TV's LG audio sink build is not on the tested list.") + TRY_RISK
         : s.kmodCanTry ? "Not tested on this TV yet." + TRY_RISK : "";
       var mode = otherMode(s);
@@ -516,7 +517,7 @@
         : !hd ? "On, but DTS-HD and TrueHD is off"
         : staged ? "On" : "On. It starts after Apply",
       cls: on ? (hd && staged ? "ok" : "warn") : null
-    }, s.active ? "" : TURN_ON_FIRST);
+    }, !s.active ? TURN_ON_FIRST : s.hdNoModule ? "Needs the kernel module, which this TV refuses." : "");
   }
 
   /** More settings: Dolby Atmos in TrueHD without passthrough. Shown where adecswitch knows LG's
@@ -789,7 +790,7 @@
       if (to === "dtshd") {
         var hdOn = { method: "setPassthrough", params: { enabled: true, hd: true } };
         if (s.kmodCanTry) hdOn.params.tryUnverified = true;
-        if (s.passthroughSinkOk === false) hdOn.params.tryUntestedSink = true;
+        if (s.passthroughSinkOk === false && !s.hdNoModule) hdOn.params.tryUntestedSink = true;
         // The DTS-HD call reads the sound output, which only the passthrough watcher writes.
         return { steps: s.passthroughRequested ? [hdOn] : [{ method: "setPassthrough", params: { enabled: true } }, hdOn],
           arm: s.kmodCanTry ? "Press again to load it on a TV nobody has tested"
@@ -979,6 +980,7 @@
       ["Sound output", outputLabel(outputOf(s)), null]
     ];
     // Testers' reports must say when DTS-HD runs past a tested list.
+    if (s.hdNoModule && s.passthroughHdRequested) rows.push(["Tried anyway", "DTS-HD without the kernel module", "warn"]);
     if (s.passthroughSinkForced) rows.push(["Tried anyway", "DTS-HD on an untested LG audio sink build", "warn"]);
     if (s.plainDtsForced) rows.push(["Tried anyway", "Plain DTS on webOS 26", "warn"]);
     if (s.hd44Forced) rows.push(["Tried anyway", "DTS-HD on untested LG audio libraries", "warn"]);
