@@ -35,6 +35,8 @@ function init() {
   $("btnRefresh").addEventListener("click", function () { refreshStatus(); checkUpdate(); });
   // The TV keeps the app open in the background, so a new version can come out while it waits.
   document.addEventListener("visibilitychange", function () { if (!document.hidden) checkUpdate(); });
+  // LG's settings open over the app without hiding it, and the sound output can change there.
+  window.addEventListener("focus", function () { if (statusLive) refreshStatus(true); });
   $("btnUpdate").addEventListener("click", doUpdate);
   $("btnNews").addEventListener("click", function () { openNews(this); });
   $("btnDetails").addEventListener("click", function () {

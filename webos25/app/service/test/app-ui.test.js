@@ -46,7 +46,7 @@ async function render(status, homeNav, opts) {
   var calls = [];
   var navEls = [];
   var docClick = [];
-  var docKey = [], docVisible = [];
+  var docKey = [], docVisible = [], winFocus = [];
   var settingsBody = null;
   var document = {
     readyState: "complete", activeElement: null, body: element("body"),
@@ -79,7 +79,8 @@ async function render(status, homeNav, opts) {
     }
   };
   var sandbox = { document: document, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
-    setInterval: function () { return 0; }, clearInterval: function () {}, addEventListener: function () {} };
+    setInterval: function () { return 0; }, clearInterval: function () {},
+    addEventListener: function (type, fn) { if (type === "focus") winFocus.push(fn); } };
   // The page's "look again in 5 s", for the test to run by hand.
   if (opts.later) sandbox.setTimeout = function (fn, ms) { return ms === 5000 ? opts.later.push(fn) : setTimeout(fn, ms); };
   sandbox.window = sandbox;
@@ -124,7 +125,8 @@ async function render(status, homeNav, opts) {
   });
   await settle();
   return { els: els, calls: calls, docClick: docClick, docKey: docKey,
-    visible: function (on) { document.hidden = !on; docVisible.forEach(function (fn) { fn(); }); return settle(); } };
+    visible: function (on) { document.hidden = !on; docVisible.forEach(function (fn) { fn(); }); return settle(); },
+    focus: function () { winFocus.forEach(function (fn) { fn(); }); return settle(); } };
 }
 function settle() { return new Promise(function (r) { setTimeout(r, 50); }); }
 async function click(page, id) {
@@ -987,6 +989,17 @@ test("coming back to the app, and Check again, look for a new version", async fu
   assert.strictEqual(page.els.btnUpdate.hidden, false);
   await click(page, "btnRefresh");
   assert.strictEqual(checks(), 3);
+});
+
+test("coming back from the TV's settings reads the sound output again", async function () {
+  var status = Object.assign({}, fx("w25-c5"), { passthroughOutput: "external_arc auto" });
+  var page = await render(status);
+  assert.strictEqual(page.els["rxTile-dtshd"].disabled, true);
+  assert.strictEqual(page.els["rxNote-dtshd"].textContent, "Needs Digital Sound Output on Pass Through.");
+  // LG's settings only take the focus, the page stays visible under them.
+  status.passthroughOutput = "external_arc passThrough";
+  await page.focus();
+  assert.strictEqual(page.els["rxTile-dtshd"].disabled, false);
 });
 
 test("Update now sends back exactly what the check offered, and a refusal shows on the banner", async function () {
