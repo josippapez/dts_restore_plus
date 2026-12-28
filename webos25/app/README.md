@@ -295,6 +295,7 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 |---|---|---|
 | OLED CX | 04.64.00 | DTS, DTS-HD and TrueHD play (OLED55CX6LA in #86, an OLED55CXPTA) |
 | NanoCell NANO91 | 04.63.25 (webOS 5.6.1) | DTS reaches an Onkyo over eARC and plays on the TV speakers (55NANO916NA, #129) |
+| NanoCell NANO79 | 04.64.00 (webOS 5.6.2) | DTS plays, with a Samsung Blu-ray home cinema on ARC (65NANO79VND, #156). Whether the TV decoded it or sent it on wasn't reported |
 | OLED C1 | 03.53.45 (webOS 6.5.3) | DTS plays (OLED65C17LB #43, #48, OLED65C1PTB #49, OLED77C1PUB, OLED65C14LB) |
 | OLED C1 | 03.41.05 (webOS 6.4.0) | DTS plays (OLED55C1RLA, #72) |
 | OLED C1 | 03.40.87 (webOS 6.4.0) | DTS, DTS-HD MA, DTS:X and TrueHD reach a Denon (OLED65C11LB, #142) |
