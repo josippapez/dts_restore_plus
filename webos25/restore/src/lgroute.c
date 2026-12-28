@@ -648,10 +648,11 @@ static gboolean sink_playing (LgRoute *route)
 
 /* After a resume or a rebuild, have LG's sink restart its renderer the way it
  * does on a track switch, so the next buffer sends a fresh bitstream start.
- * Twice at most; after that the decoder takes over. */
+ * Twice at most; after that the decoder takes over. Native ES restarts only for
+ * a replay, see arm_on_carrier. */
 static gboolean restart_wanted (LgRoute *route, const gchar *why)
 {
-  if (route->native_es || route->restarts >= 2)
+  if ((route->native_es && !route->replay) || route->restarts >= 2)
     return FALSE;
   route->pending_push = 0;   /* the wait counts from the next buffer */
   route->restart_pending = TRUE;
@@ -917,12 +918,14 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
         return GST_PAD_PROBE_DROP;
       }
       /* The restart starts LG's renderer at once, so it waits for playback;
-       * until then the receiver gets silence, typed PCM like any carrier. */
+       * until then the receiver gets silence, typed PCM like any carrier, or ES
+       * as the decoder sends it on native ES. */
       GstBuffer *buffer = gst_buffer_make_writable (GST_PAD_PROBE_INFO_BUFFER (info));
       if (!buffer)
         return GST_PAD_PROBE_DROP;
       GST_PAD_PROBE_INFO_DATA (info) = buffer;
-      GST_BUFFER_FLAG_UNSET (buffer, ES_FLAG);
+      if (!route->native_es)
+        GST_BUFFER_FLAG_UNSET (buffer, ES_FLAG);
       return silence (info);
     }
     if (!restart_renderer (route)) {
@@ -1251,7 +1254,9 @@ static const gchar *not_receiver_why (void)
  * second buffer, once the flag was back on, and set its bypass up for plain
  * 8-channel PCM: a C5 on webOS 26 then played every replayed carrier three
  * times too slowly, noise at the receiver. A renderer restart makes that event
- * the carrier's again, as on the first play. */
+ * the carrier's again, as on the first play. Native ES restarts here too: LG
+ * kept the renderer over the end, and the app's looped TrueHD test then ran
+ * seven times too slowly from its second play on, on a C2 and a C3 (#147, #150). */
 static void arm_on_carrier (LgRoute *route, GstPad *pad)
 {
   route->first = TRUE;
