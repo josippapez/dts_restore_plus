@@ -306,6 +306,10 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   `dtsc1/` (settings), `dts25/4.4/` (DTS-HD) and `log/`. The compiled decoders find it through the
   link `/run/dts25/home`, which the boot script makes. Removing the app removes all of it. Only the boot
   hook link is left. It points nowhere, so after a restart the TV is stock.
+- **The links of a removed app:** the CX, C1, C2 and MKV scripts start a loop that looks every
+  60 seconds. When `installed/` has been gone for two looks and no install is running, it removes
+  our boot hook links and the DTS:X env link, and ends. It touches no mount, so a player that is
+  running goes on. A TV with only the DTS:X switch on has no boot script, so that link stays.
 - **Enable:** stage the rebuilt LG `.so` set → `installed/cx/gst/`;
   bake the GStreamer registry path from the exec session into `env.conf`; write
   `init_dts.sh`; make the boot hook `/var/lib/webosbrew/init.d/restore_dts` a link to it;

@@ -190,7 +190,9 @@ EXPECT_GST=1.24
 #   94 the sound-output watcher also runs for Dolby Atmos in TrueHD (truehd-atmos).
 #   95 stopping the sound-output watcher takes one look at the process list, not hundreds.
 #   96 verified set for the G3 on 43.21.71 (issue #140).
-W25_GATE_VERSION=96
+#   99 the guard sees a removed app within 10 s instead of 30, and waits while an
+#      install runs.
+W25_GATE_VERSION=99
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -1684,12 +1686,14 @@ if w25_unowned; then
 fi
 # The app was removed while the TV is on: our binds still work, but the libraries they load
 # are gone, so other apps would lose their sound until a restart. The applications folder
-# is checked too, because at shutdown the whole partition goes.
+# is checked too, because at shutdown the whole partition goes. An update keeps installed/;
+# the installer check covers one that moves the folder aside for longer than two looks.
 w25_guard() {
   read -r P _ < /proc/self/stat
   echo "$P" > "$GUARD_PID"
-  while sleep 15; do
+  while sleep 5; do
     if [ -e "$INIT_SELF" ] || [ ! -d "${W25_HOME%/*/installed}" ]; then GUARD_GONE=0; continue; fi
+    ! pidof ApplicationInstallerUtility opkg >/dev/null 2>&1 || continue
     GUARD_GONE=$((GUARD_GONE + 1))
     [ "$GUARD_GONE" -ge 2 ] || continue
     HEAL_WHY="the DTS Enabler app was removed"

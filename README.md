@@ -69,7 +69,7 @@ on, the remote's power button only puts the TV in standby.
 
 **If you remove the app without turning it off first** on a webOS 5, 6 or 22 to 24 TV, restart the
 TV. The app's files, settings and log are in its own folder, so they're gone with it, and the TV
-starts as LG made it. If you updated from 2.113 or older, press **Apply** once first: until then the
+starts as LG made it. A TV left on for two minutes also removes the boot links that pointed there. If you updated from 2.113 or older, press **Apply** once first: until then the
 files are still outside the app's folder and stay on the TV.
 
 #### Prefer SSH? The command line

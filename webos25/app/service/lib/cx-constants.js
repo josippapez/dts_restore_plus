@@ -3,6 +3,7 @@
 "use strict";
 
 var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
+var ARC_ENV = require("./constants").ARC_ENV;
 
 /* =======================================================================
  * Where the files live. Everything is in the app's own folder, so removing the app removes it.
@@ -31,6 +32,33 @@ function linkHomeLines(home, link) {
     '  mkdir -p "$(dirname "' + link + '")"; rm -f "' + link + '.new"; ln -s "' + home + '" "' + link + '.new"',
     '  # The C1\'s mv has no -T, and would move the new link into the folder the old one names.',
     '  mv -fT "' + link + '.new" "' + link + '" 2>/dev/null || { ln -sfn "' + home + '" "' + link + '"; rm -f "' + link + '.new"; }',
+    'fi'
+  ];
+}
+
+/* webOS 5 to 24: removing the app breaks nothing that runs (the binds keep their files), but
+ * our boot hooks and the DTS:X env link stay, pointing nowhere. The scripts that make them
+ * start this loop, one per boot, which takes those links away while the TV is still on. It
+ * waits while an app is being installed, and removes only links into installed/ (home). */
+function linksGuardLines(home, pidFile, hooks) {
+  return [
+    'LINKS_HOME="' + home + '"; LINKS_PID="' + pidFile + '"',
+    'P=$(cat "$LINKS_PID" 2>/dev/null)',
+    'if [ -z "$P" ] || ! kill -0 "$P" 2>/dev/null; then',
+    '  (',
+    '    trap "" HUP; n=0',
+    '    while sleep 60; do',
+    '      if [ -d "$LINKS_HOME" ]; then n=0; continue; fi',
+    '      [ -d "${LINKS_HOME%/*/*}" ] || break   # the whole partition goes at shutdown',
+    '      ! pidof ApplicationInstallerUtility opkg >/dev/null 2>&1 || continue',
+    '      n=$((n + 1)); [ "$n" -ge 2 ] || continue',
+    '      for l in ' + hooks.concat(ARC_ENV).join(" ") + '; do',
+    '        case $(readlink "$l" 2>/dev/null) in "$LINKS_HOME"/*) [ -e "$l" ] || rm -f "$l" ;; esac',
+    '      done',
+    '      break',
+    '    done',
+    '  ) </dev/null >/dev/null 2>&1 &',
+    '  mkdir -p "${LINKS_PID%/*}" && echo "$!" > "$LINKS_PID"',
     'fi'
   ];
 }
@@ -145,6 +173,7 @@ var C2_MC_FLAG     = C2_STATE + "/multich.on";
 var C2_DTS_FLAG    = C2_STATE + "/dts-send.on";   // Send DTS to the receiver
 var C2_RUN         = "/run/dtsc2";   // where the 5.1 decoders write 51.log, and the DTS watcher's pid and log
 var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
+var MKV_HOOK       = "/var/lib/webosbrew/init.d/restore_dts_mkv";
 /* Accepted C2/G2 stock artifact SETS. Each entry is one exact firmware -- the gate
  * stays exact-match; this is a list of known sets, NOT a loosened check.
  *
@@ -206,6 +235,7 @@ module.exports = {
   CX_DIRS_NOW: CX_DIRS_NOW,
   DTS_HOME_LINK: DTS_HOME_LINK,
   linkHomeLines: linkHomeLines,
+  linksGuardLines: linksGuardLines,
   CX_OPTED_IN: CX_OPTED_IN,
   cxTested: cxTested,
   C2_OLD_STATE: C2_OLD_STATE,
@@ -259,6 +289,7 @@ module.exports = {
   C2_DTS_FLAG: C2_DTS_FLAG,
   C2_RUN: C2_RUN,
   C2_HOOK: C2_HOOK,
+  MKV_HOOK: MKV_HOOK,
   C2_EXPECTED_SETS: C2_EXPECTED_SETS,
   C2_NATIVE_SETS: C2_NATIVE_SETS,
   c2MatchSet: c2MatchSet,

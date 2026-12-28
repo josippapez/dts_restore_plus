@@ -68,7 +68,7 @@ function tv(t) {
     Object.keys(MD5).map(function (k) { return "lg-" + k + ") h=" + MD5[k] + ";;"; }).join(" ") + ' *) h=$(cksum < "$1" | tr -d " ");; esac; echo "$h  $1"');
   exe(path.join(bin, "nyx-cmd"), 'case "$*" in *product_id) echo OLED77C51LA ;; *) echo 10.3.1 ;; esac');
   exe(path.join(bin, "timeout"), 'shift; exec "$@"');
-  exe(path.join(bin, "sleep"), "exec /bin/sleep 0.02");
+  exe(path.join(bin, "sleep"), 'echo "$PPID $1" >> "' + at("tmp/sleeps") + '"; exec /bin/sleep 0.02');
   exe(path.join(bin, "luna-send"), 'case "$*" in *getActivePipelines*) echo "[]" ;; esac');
   // configd behind script(1): the live value, and the file it reads at boot.
   exe(path.join(bin, "script"), 'case "$4" in *getConfigs*) echo "{\\"tv.model.edidType\\":\\"$(cat ' + at("edid") + ')\\"}" ;;\n' +
@@ -77,7 +77,7 @@ function tv(t) {
   // A service maps what its env file preloads, and keeps it until it restarts.
   exe(path.join(bin, "systemctl"), 'load() { p=1; [ "$1" = eim ] || p=2; mkdir -p "' + at("proc") + '/$p"; sed -n "s/^LD_PRELOAD=//p" "' + at(ENVS) + '/$1.env" > "' + at("proc") + '/$p/maps" 2>/dev/null; }\n' +
     'case "$1 $2" in "show -p") echo "EnvironmentFiles=' + at(ENVS) + '/arccontroller.env" ;; "restart eim") load eim; load arccontroller; mkdir -p ' + at("run/dts25") + '; [ ! -s "' + at("proc/1/maps") + '" ] || echo remap > ' + at("run/dts25/edidaudio") + ' ;; "restart arccontroller") load arccontroller ;; esac; exit 0');
-  exe(path.join(bin, "pidof"), "case $1 in eim) echo 1 ;; arccontroller) echo 2 ;; *) exit 1 ;; esac");
+  exe(path.join(bin, "pidof"), 'case $1 in eim) echo 1 ;; arccontroller) echo 2 ;; ApplicationInstallerUtility) [ -e "' + at("installing") + '" ] && echo 3 ;; *) exit 1 ;; esac');
   ["killall", "rmmod", "systemd-run", "setsid", "ls-control"].forEach(function (c) { exe(path.join(bin, c), "exit 0"); });
 
   var place = function (s) {
@@ -241,6 +241,33 @@ test("an app removed while the TV is on is undone without a restart", async func
   assert.equal(v.bindCount(), 0);
   assert.equal(v.live(), LG_REG);
   onlyDangling(v, []);
+});
+
+// The review measured the gap: removed, our libav stays bound and can't find its FFmpeg
+// libraries until the guard acts.
+test("the guard looks every 5 s, and waits while the TV is installing", async function (t) {
+  var v = tv(t);
+  assert.match(v.app(service.w25Enable(false)).stdout, /^OK$/m);
+  await until(function () { return v.has("run/dts25/guard.pid"); }, "guard");
+  var pid = v.read("run/dts25/guard.pid").trim();
+  var slept = function () { return (v.read("tmp/sleeps") || "").split("\n").filter(function (l) { return l.indexOf(pid + " ") === 0; }); };
+  await until(function () { return slept().length > 2; }, "the guard sleeping");
+  assert.deepEqual(Array.from(new Set(slept())), [pid + " 5"]);
+  // An installer at work: the app's folder may only be on its way.
+  var binds = v.bindCount(), from = slept().length;
+  v.put("installing");
+  fs.renameSync(v.at(NEW), v.at("tmp/aside"));
+  await until(function () { return slept().length > from + 5; }, "several looks");
+  assert.equal(v.bindCount(), binds, "nothing is undone during an install");
+  fs.renameSync(v.at("tmp/aside"), v.at(NEW));
+  fs.rmSync(v.at("installing"));
+  from = slept().length;
+  await until(function () { return slept().length > from + 5; }, "several looks after it");
+  assert.equal(v.bindCount(), binds);
+  assert.ok(v.has(HOOK), "and nothing after it");
+  v.removeApp();
+  await until(function () { return !v.has("run/dts25/guard.pid") && !v.link(HOOK); }, "clean-up");
+  assert.equal(v.bindCount(), 0);
 });
 
 test("Apply moves an older install with every setting, and the old folders go", function (t) {
