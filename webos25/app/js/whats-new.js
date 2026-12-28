@@ -11,6 +11,12 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.121.7", items: [
+      { type: "fix", text: "Dolby Vision profile 7 MP4 films with two video tracks didn't start with Full Dolby Vision (FEL) on. Now they play, with both layers.", tvs: ["w25"] },
+      { type: "fix", text: "If you remove the app while the TV is on, other apps have their sound back after about 10 seconds. Before, it took about half a minute.", tvs: ["w25"] },
+      { type: "fix", text: "Removing the app while the TV is on no longer leaves its startup link behind. No TV has tried this yet.", tvs: ["c1", "cx", "c2", "native"] },
+      { type: "better", text: "An A2 on firmware 33.31.75 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["w25"] }
+    ] },
     { version: "2.121.6", items: [
       { type: "better", text: "A C2, G2 or CS on a firmware nobody has tested yet now gets Try anyway, if LG's files on it are the same as on a TV the app knows. Before, the app refused it.", tvs: ["c2"] },
       { type: "better", text: "A G3 on firmware 43.21.71 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["w25"] }
