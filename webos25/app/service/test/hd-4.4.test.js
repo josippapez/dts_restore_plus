@@ -681,7 +681,7 @@ test("init_4.4.sh on a CX: dtsddp with Try anyway, its own kernel module only wi
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
-test("C1 DTS-HD's second press writes the libraries marker after the kernel check; off, Disable and Remove drop it", function () {
+test("C1 DTS-HD's second press writes the libraries marker after the kernel check; off and Remove drop it", function () {
   var MARKER = "$DTS_HOME/dts25/4.4/try-untested-libs";
   var tried = service.hd44Steps(true, true), plain = service.hd44Steps(true);
   assert.strictEqual(spawnSync("sh", ["-n"], { input: tried, encoding: "utf8" }).status, 0);
@@ -689,7 +689,6 @@ test("C1 DTS-HD's second press writes the libraries marker after the kernel chec
   assert.ok(write_ > tried.indexOf('case "$(uname -r)" in'), "after the kernel check");
   assert.ok(write_ < tried.lastIndexOf('sh "' + HD44_INIT + '"'), "before init_4.4.sh reads it");
   assert.ok(plain.includes('rm -f "' + MARKER + '"') && !plain.includes(': > "' + MARKER + '"'), "a press without Try anyway drops it");
-  assert.ok(service.cxDisable().includes('rm -f "$DTS_HOME/dts25/4.4/enabled" "' + MARKER + '"'), "Disable turns DTS-HD off");
   assert.ok(service.cxUninstall().includes('"${DTS_HOME:?}/dts25/4.4"'), "Remove");
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-try-off-")));
   var dir = path.join(r, INSTALLED, "dts25/4.4");
@@ -697,6 +696,26 @@ test("C1 DTS-HD's second press writes the libraries marker after the kernel chec
     ["enabled", "try-untested-libs"].forEach(function (f) { write(path.join(dir, f), ""); });
     assert.strictEqual(sh(underRoot(service.hd44Steps(false), r)).status, 0);
     assert.strictEqual(fs.existsSync(path.join(dir, "try-untested-libs")), false, "DTS-HD off");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
+// A C1 tester pressed Turn off and then Apply, and DTS-HD stayed off until they picked it again (#151).
+test("Turn off stops DTS-HD but keeps the choice for the next Turn on, except a tried one", function () {
+  var line = service.cxDisable().split("\n").filter(function (l) { return l.indexOf("HD44=stop") >= 0; });
+  assert.strictEqual(line.length, 1);
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-keep-"))), dir = path.join(r, INSTALLED, "dts25/4.4");
+  var turnOff = function () {
+    fs.rmSync(path.join(r, "stopped"), {force: true});
+    assert.strictEqual(sh('log() { :; }\nDTS_HOME="' + path.join(r, INSTALLED) + '"\n' + line[0]).status, 0);
+    assert.strictEqual(fs.readFileSync(path.join(r, "stopped"), "utf8"), "stop\n");
+    return ["enabled", "hbr", "try-untested-libs"].filter(function (f) { return fs.existsSync(path.join(dir, f)); });
+  };
+  try {
+    ["enabled", "hbr"].forEach(function (f) { write(path.join(dir, f), ""); });
+    write(path.join(dir, "init_4.4.sh"), 'echo "$HD44" > "' + r + '/stopped"\n');
+    assert.deepStrictEqual(turnOff(), ["enabled", "hbr"]);
+    write(path.join(dir, "try-untested-libs"), "");
+    assert.deepStrictEqual(turnOff().filter(function (f) { return f !== "hbr"; }), []);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
