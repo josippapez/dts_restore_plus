@@ -317,6 +317,10 @@ var DETECT_PROBE = [
   "fi",
   "echo \"APP_GATE_VERSION=$W25_GATE_VERSION\"",
   "echo \"HOOK_SCRIPT_PRESENT=$HOOK_PRESENT\"",
+  // The app was removed and installed again, and the guard of the removed one (w25_guard) has
+  // not put LG's files back yet. Until then LG's own files can't be read.
+  "GP=$(cat \"$GUARD_PID\" 2>/dev/null)",
+  "if [ \"$HOOK_PRESENT\" = 0 ] && w25_alive \"$GP\" && grep -q dts25 \"/proc/$GP/cmdline\" 2>/dev/null; then echo \"CLEANING_UP=1\"; else echo \"CLEANING_UP=0\"; fi",
   "echo \"HOOK_GATE_VERSION=$HOOK_VER\"",
   "echo \"HOOK_SCRIPT_MD5=$HOOK_MD5\"",
   "if [ -e \"$HOOK\" ]; then echo \"HOOK_LINKED=1\"; else echo \"HOOK_LINKED=0\"; fi",

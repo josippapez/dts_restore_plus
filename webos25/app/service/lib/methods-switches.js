@@ -193,8 +193,9 @@ service.register("setPassthrough", function (message) {
   var tryUntestedSink = !!(message.payload && message.payload.tryUntestedSink);
   var tryPlainDts = !!(message.payload && message.payload.tryPlainDts);
   detectProfile().then(function (d) {
-    if (d.profile === PROFILE_C1) {
-      return rootExec(c1PassthroughSteps(want)).then(function (r) {
+    if (d.profile === PROFILE_C1 || d.profile === PROFILE_CX) {
+      var cx = d.profile === PROFILE_CX;
+      return rootExec(c1PassthroughSteps(want, cx)).then(function (r) {
         var kv = parseKv(r.stdout);
         var out = kv.PT_OUT || "";
         if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
@@ -207,10 +208,10 @@ service.register("setPassthrough", function (message) {
           profile: d.profile,
           enabled: want,
           soundOutput: out,
-          receiver: c1PtReceiver(out),
+          receiver: c1PtReceiver(out, cx),
           summary: !want ? "Passthrough off: DTS is decoded again."
-            : c1PtReceiver(out) ? "Passthrough on: DTS goes to your receiver from the next video."
-            : "Passthrough on. It starts once the TV sends sound to an optical or ARC receiver with Digital Sound Output on Pass Through."
+            : c1PtReceiver(out, cx) ? "Passthrough on: DTS goes to your receiver from the next video."
+            : "Passthrough on. It starts once the TV sends sound to an " + (cx ? "ARC or eARC" : "optical or ARC") + " receiver with Digital Sound Output on Pass Through."
         });
       });
     }

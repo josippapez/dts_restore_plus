@@ -125,10 +125,10 @@ pre code { background: none; padding: 0; }
 .hero__icon .ic { display: none; }
 .hero[data-state="on"] .ic-on, .hero[data-state="native"] .ic-on { display: block; }
 .hero[data-state="off"] .ic-off { display: block; }
-.hero[data-state="refresh"] .ic-refresh { display: block; }
+.hero[data-state="refresh"] .ic-refresh, .hero[data-state="cleaning"] .ic-refresh { display: block; }
 .hero[data-state="unsupported"] .ic-unsupported { display: block; }
 .hero[data-state="on"] .hero__icon, .hero[data-state="native"] .hero__icon { background: rgba(52,211,153,.14); color: var(--ok); }
-.hero[data-state="refresh"] .hero__icon, .hero[data-state="unsupported"] .hero__icon { background: rgba(251,191,36,.14); color: var(--warn); }
+.hero[data-state="refresh"] .hero__icon, .hero[data-state="cleaning"] .hero__icon, .hero[data-state="unsupported"] .hero__icon { background: rgba(251,191,36,.14); color: var(--warn); }
 .hero__body { flex: 1; min-width: 0; }
 .hero__body > * + * { margin-top: 16px; }
 .hero h2 { font-size: 60px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; }

@@ -347,6 +347,9 @@ test("the home card's state comes from the status", function () {
   assert.strictEqual(V.hero(with_(s, { supported: false, verdict: "unverified" })).state, "unsupported");
   assert.match(V.hero(with_(s, { supported: false, verdict: "drift" })).title, /paused/);
   assert.strictEqual(V.hero(fx("native")).state, "native");
+  ["unverified", "native", "verified"].forEach(function (verdict) {
+    assert.strictEqual(V.hero(with_(s, { supported: false, verdict: verdict, cleaningUp: true })).state, "cleaning", verdict);
+  });
   // A stale note on a TV the app refuses is not something Apply can fix.
   assert.strictEqual(V.hero(with_(s, { supported: false, verdict: "refused", hookStale: true })).state, "unsupported");
 });
