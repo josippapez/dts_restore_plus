@@ -1,4 +1,4 @@
-/* Harness for test-lgroute.c: fakes for LG's control files, mixer graph and luna-send,
+/* Harness for test-lgroute.c: fakes for LG's control files, module list and luna-send,
  * a stand-in LG sink, the lgroute.c under test (#included with its I/O redirected) and
  * the helpers every area uses. Included by test-lgroute.c only. */
 #define _GNU_SOURCE
@@ -26,8 +26,9 @@
 #define DELAY_POLL (10 * G_TIME_SPAN_MILLISECOND)
 #include "../lgroute.h"
 #include "../lgroute-delay.h"
-#include "../lgroute-graph.h"
 
+/* What LG has built, as its module graph prints it. The route sees it only as the
+ * links in LGROUTE_INSTANCES (show_modules). */
 static const char *graph;
 static gboolean graph_ok = TRUE, receiver = TRUE, writes_ok = TRUE, short_write;
 static int unmixed_result = 1, checks, formats, graph_reads;
@@ -36,16 +37,62 @@ static int last_lease = -1, lease_writes, lease_open;
 /* earc_route loaded: its app_route parameter can be opened. */
 static gboolean module_loaded = TRUE;
 
-static gboolean
-read_graph (const gchar *filename, gchar **contents, gsize *length, GError **error)
+/* One module as the kernel lists it: instances/<uid> -> ../processors/dsp2/<kind>/<uid>/. */
+static void module (const gchar *kind, const gchar *uid, gboolean there)
 {
-  (void) error;
-  g_assert_cmpstr (filename, ==, "/proc/aaudio/dot_module_connection");
-  graph_reads++;
-  if (!graph_ok) return FALSE;
-  *contents = g_strdup (graph);
-  if (length) *length = strlen (graph);
-  return TRUE;
+  gchar *link = g_strdup_printf (LGROUTE_INSTANCES "/%s", uid);
+  gchar *target = g_strdup_printf ("../processors/dsp2/%s/%s/", kind, uid);
+  gchar *folder = g_strdup_printf (LGROUTE_RUN "/processors/dsp2/%s/%s", kind, uid);
+  g_unlink (link);
+  if (there) {
+    g_assert_cmpint (g_mkdir_with_parents (folder, 0700), ==, 0);
+    g_assert_cmpint (symlink (target, link), ==, 0);
+  }
+  g_free (link); g_free (target); g_free (folder);
+}
+
+/* LG gives each module it makes a new number, so a renderer it builds again has other
+ * ones than the graph text. Not LG's own (up to 9) nor another app's (from f0). */
+static guint32 renderers;
+static guint32 built (guint32 uid)
+{
+  return graph_ok && (uid & 0xffff) > 9 && (uid & 0xffff) < 0xf0 ? uid + 0x10 * renderers : uid;
+}
+
+/* A test that sets graph_ok to FALSE makes its own links. */
+static void show_modules (void)
+{
+  static gchar shown[64][9];
+  static guint n;
+  if (!graph_ok) return;
+  while (n) module ("", shown[--n], FALSE);
+  gchar **words = g_strsplit_set (graph, " \n;", -1);
+  for (guint i = 0; words[i]; i++) {
+    gchar *id = strstr (words[i], "_0"), kind[32], uid[9];
+    if (!id || strlen (id) < 10 || (gsize) (id - words[i]) >= sizeof kind) continue;
+    g_strlcpy (kind, words[i], id - words[i] + 1);
+    g_snprintf (uid, sizeof uid, "%08x", built (strtoul (id + 1, NULL, 16)));
+    guint seen = 0;
+    while (seen < n && strcmp (shown[seen], uid)) seen++;
+    if (seen < n) continue;
+    g_assert_cmpuint (n, <, G_N_ELEMENTS (shown));
+    module (kind, uid, TRUE);
+    g_strlcpy (shown[n++], uid, 9);
+  }
+  g_strfreev (words);
+}
+
+/* LG's sink closes its renderer and builds another. */
+static void build_renderer (void)
+{
+  renderers++;
+  show_modules ();
+}
+
+static DIR *open_folder (const char *name)
+{
+  if (!strcmp (name, LGROUTE_INSTANCES)) show_modules ();
+  return opendir (name);
 }
 
 static int
@@ -72,7 +119,9 @@ write_property (int fd, const void *buffer, size_t size)
   }
   g_assert_cmpint (fd, ==, 123);
   if (!writes_ok) return -1;
-  g_assert_cmpstr (destination, ==, LGROUTE_INSTANCES "/04260026/cmd");
+  gchar *converter = g_strdup_printf (LGROUTE_INSTANCES "/%08x/cmd", built (0x04260026));
+  g_assert_cmpstr (destination, ==, converter);
+  g_free (converter);
   static const char expected[] = "0x50020020 192000 8 16 0 0 192000 8 16\n";
   g_assert_cmpmem (buffer, size, expected, sizeof expected - 1);
   if (short_write) return size - 1;
@@ -134,7 +183,7 @@ int lgroute_control_unmix (void)
   return 0;
 }
 static gboolean
-read_or_graph (const gchar *filename, gchar **contents, gsize *length, GError **error)
+read_file (const gchar *filename, gchar **contents, gsize *length, GError **error)
 {
   if (!strcmp (filename, "/proc/self/cmdline")) {
     static const char args[] = "starfish-media-pipeline\0pipeline_process\0-scom.webos.pipeline._p1\0";
@@ -143,9 +192,12 @@ read_or_graph (const gchar *filename, gchar **contents, gsize *length, GError **
     *length = sizeof args - 1;
     return TRUE;
   }
-  if (strcmp (filename, "/proc/aaudio/dot_module_connection"))
-    return g_file_get_contents (filename, contents, length, error);
-  return read_graph (filename, contents, length, error);
+  /* Printing LG's module graph can lock its driver for good, so no route may read it. */
+  if (!strcmp (filename, "/proc/aaudio/dot_module_connection")) {
+    graph_reads++;
+    return FALSE;
+  }
+  return g_file_get_contents (filename, contents, length, error);
 }
 /* AREN_GET_BYPASS_TAIL_UID; 0 fails like a kernel without it. */
 static guint32 aren_tail;
@@ -160,17 +212,19 @@ aren_ioctl (int fd, unsigned long request, ...)
   guint32 *tail = va_arg (args, guint32 *);
   va_end (args);
   if (!aren_tail) { errno = ENOTTY; return -1; }
-  *tail = aren_tail;
+  *tail = built (aren_tail);
   return 0;
 }
 #define ioctl aren_ioctl
-#define g_file_get_contents read_or_graph
+#define g_file_get_contents read_file
+#define opendir open_folder
 #define open open_property
 #define write write_property
 #define close close_property
 #include "../lgroute.c"
 #undef ioctl
 #undef g_file_get_contents
+#undef opendir
 #undef open
 #undef write
 #undef close
@@ -224,6 +278,27 @@ static const char after[] =
   "lipsync_04230034_000000005b58d631_out0 -> gain_041b0021_00000000658bf012_in0;\n"
   "lipsync_04230003_00000000e762b497_out0 -> gain_041b0006_00000000b582ed71_in0;\n}\n";
 
+/* The same for native ES: LG's ES bypass. */
+static const char native_graph[] =
+    "digraph {\nqueue_04180027_0000000000000001_out0 -> lipsync_04230029_0000000000000002_in0;\n}\n";
+
+/* LG's sink builds a renderer for new caps and for a new stream id, once the probe
+ * has let the event through. */
+static void lg_sink_event (GstEvent *event, GstEvent *last)
+{
+  if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
+    GstCaps *caps, *had = NULL;
+    gst_event_parse_caps (event, &caps);
+    if (last) gst_event_parse_caps (last, &had);
+    if (!had || !gst_caps_is_equal (caps, had)) build_renderer ();
+  } else if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START && last) {
+    const gchar *id, *had;
+    gst_event_parse_stream_start (event, &id);
+    gst_event_parse_stream_start (last, &had);
+    if (strcmp (id, had)) build_renderer ();
+  }
+}
+
 static GstPadProbeReturn
 caps_event (LgRoute *route)
 {
@@ -232,7 +307,9 @@ caps_event (LgRoute *route)
   gst_caps_unref (caps);
   GstPadProbeInfo info = {0};
   info.type = GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM; info.data = event;
+  gboolean first = !route->configured;
   GstPadProbeReturn result = event_probe (NULL, &info, route);
+  if (first) lg_sink_event (event, NULL);
   gst_event_unref (event);
   return result;
 }
@@ -282,14 +359,20 @@ send_event (LgRoute *route, GstEvent *event)
 {
   GstPadProbeInfo info = {0};
   info.type = GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM; info.data = event;
+  GstEvent *last = GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START ? gst_event_new_stream_start (route->stream_id) : NULL;
   GstPadProbeReturn result = event_probe (NULL, &info, route);
+  lg_sink_event (event, last);
+  if (last) gst_event_unref (last);
   gst_event_unref (event);
   return result;
 }
 
 static gboolean accept_event (GstPad *pad, GstObject *parent, GstEvent *event)
 {
-  (void) pad; (void) parent;
+  (void) parent;
+  GstEvent *last = GST_EVENT_IS_STICKY (event) ? gst_pad_get_sticky_event (pad, GST_EVENT_TYPE (event), 0) : NULL;
+  lg_sink_event (event, last);
+  if (last) gst_event_unref (last);
   gst_event_unref (event);
   return TRUE;
 }

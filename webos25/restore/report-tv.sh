@@ -570,12 +570,21 @@ arc_state() {
     | grep -o -E '"(arcActivation|audioDeviceType|earcMatProfile|earcATMOS)":[^,}]*|"(earcCapability|advancedEarcCapability)":\[[^]]*\]'
 }
 bounded arc_state
-echo "bypass chains:"
-bypass_chains() { grep -o -E "(rts|srcbin)_[0-9a-f]+_[0-9a-f]+_out0 -> (srcbin|lipsync)_[0-9a-f]+" /proc/aaudio/dot_module_connection 2>/dev/null; }
-bounded bypass_chains
+# LG makes its PCM bypass last, as one rts, one srcbin and one lipsync. Names only: printing
+# LG's graph of who feeds whom (dot_module_connection) can lock its sound driver until a
+# restart, see webos25/docs/PASSTHROUGH.md.
+bypass_modules() {
+  for kind in rts srcbin queue lipsync; do
+    for d in /proc/aaudio/processors/*/"$kind"/*; do
+      [ -d "$d" ] && printf '%s_%s ' "$kind" "${d##*/}"
+    done
+  done
+  echo
+}
+echo "bypass modules: $(bounded bypass_modules)"
 # LG's lip-sync parts skip or repeat sound to keep it with the picture. In TrueHD or DTS-HD sent
-# as PCM that is a crackle, and no underflow counts it (#113). The one that feeds eARC is at the
-# end of the chains above, and only a count that moves during the play means anything.
+# as PCM that is a crackle, and no underflow counts it (#113). The one that feeds eARC is the
+# newest above (the highest number), and only a count that moves during the play means anything.
 lipsync_counts() {
   for d in /proc/aaudio/processors/*/lipsync/*; do
     [ -e "$d/lstatus" ] || continue
@@ -594,8 +603,8 @@ lipsync_state() {
   lipsync_counts first; sleep 2; lipsync_counts second
 }
 bounded lipsync_state
-# On a CX or C1 (kernel 4.4) the chains above never match, and the graph leaves out the
-# modules that feed eARC (a CX tester's reports, #86), so only LG's output state is printed.
+# On a CX or C1 (kernel 4.4) LG's module list leaves out the modules that feed eARC (a CX
+# tester's reports, #86), so LG's output state is printed as well.
 output_state() {
   case "$(uname -r)" in 4.4.*) ;; *) return 0 ;; esac
   echo "LG's output state:"

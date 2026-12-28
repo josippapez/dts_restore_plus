@@ -4,9 +4,6 @@
  * Not compiled on its own. */
 
 #ifdef __linux__
-static const char native_graph[] =
-    "digraph {\nqueue_04180027_0000000000000001_out0 -> lipsync_04230029_0000000000000002_in0;\n}\n";
-
 /* A resume onto a saved track: the default track configures, the seek flushes
  * twice and the saved track's stream follows within half a second. */
 static void native_es_resume (LgRoute *route, GstPad **pad, GstPad **source)
@@ -184,12 +181,11 @@ static void native_es_tests (void)
   int device = open (LGROUTE_AREN, O_RDWR | O_CREAT, 0600);
   g_assert_cmpint (device, >=, 0);
   LgRoute route;
-  g_assert_cmpint (g_mkdir_with_parents (LGROUTE_INSTANCES "/04230029", 0700), ==, 0);
   reset (&route);
   route.native_es = TRUE;
   caps_event (&route);
   g_assert_false (((TestSink *) route.sink)->pcm);
-  graph = "digraph {\nqueue_04180027_0000000000000001_out0 -> lipsync_04230029_0000000000000002_in0;\n}\n";
+  graph = native_graph;
   aren_tail = 0x04230029;
   int formats_before = formats;
   carrier_native = FALSE;
@@ -225,7 +221,7 @@ static void native_es_tests (void)
   reset (&route);
   route.native_es = TRUE;
   caps_event (&route);
-  graph = "digraph {\nqueue_04180027_0000000000000001_out0 -> lipsync_04230029_0000000000000002_in0;\n}\n";
+  graph = native_graph;
   aren_tail = 0x04230029;
   g_unlink (ROUTE_LOG);
   int first_unmixes = unmixes;
@@ -249,7 +245,7 @@ static void native_es_tests (void)
   reset (&route);
   route.native_es = TRUE;
   caps_event (&route);
-  graph = "digraph {\nqueue_04180027_0000000000000001_out0 -> lipsync_04230029_0000000000000002_in0;\n}\n";
+  graph = native_graph;
   aren_tail = 0;
   g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_DROP);
   g_assert_false (lease_open);
@@ -269,9 +265,21 @@ static void native_es_tests (void)
   g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_DROP);
   g_assert_cmpint (formats, ==, formats_before);
   lgroute_disarm (&route);
+  /* Another app's PCM bypass, there before the start, is not in the way. */
+  static const char theirs[] = "digraph {\n" THEIRS;
+  gchar *both = replace_text (native_graph, "}\n", THEIRS);
+  reset (&route);
+  route.native_es = TRUE;
+  graph = theirs;
+  caps_event (&route);
+  graph = both;
+  aren_tail = 0x04230029;
+  g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
+  assert_converter (&route, 0x04230029);
+  lgroute_disarm (&route);
+  g_free (both);
   native_es_resume_tests ();
   native_es_replay_tests ();
-  g_rmdir (LGROUTE_INSTANCES "/04230029");
   close (device);
 #endif
 }

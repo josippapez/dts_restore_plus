@@ -576,3 +576,16 @@ the soundbar on Dolby Atmos. A TrueHD Atmos film with skips and DTS in MP4 playe
     sha256      : c73b61e311b9d4a21b5ca0883fe4b7a7158aa394067fecef164b1b718ea95a41
     max GLIBC   : GLIBC_2.35
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The next out build no longer reads LG's module graph (/proc/aaudio/dot_module_connection) when a DTS-HD or
+TrueHD route starts. Printing it takes LG's module list lock before each module's own, and LG's connecting takes
+them the other way round, so the two can lock LG's sound driver until a restart (read in LG's kernels, and seen on
+a G6 by samuelncui). The converter now comes from the names in /proc/aaudio/instances before and after LG's sink
+builds its renderer. No TV has run this file, only the host tests. Rebuilding 4ff5c98 (main) reproduced
+out/libgstdtsdec.so byte for byte, so the change comes from the source alone. lgroute-control rebuilt
+byte-identically.
+  out/libgstdtsdec.so
+    size        : 3483004 bytes
+    sha256      : fd0b819d2611732aafc06266505448fbe171041e4c43a76aa075f95606e88064
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols

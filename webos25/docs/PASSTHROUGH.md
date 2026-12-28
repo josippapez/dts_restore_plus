@@ -70,6 +70,22 @@ crashed the TV's audio DSP within 6 ms of applying it, one until a TV restart. W
 route puts it back a second after the carrier is gone. An AV Sync adjustment therefore does nothing
 during passthrough. The route log says `LG delays the sound by 95 ms, held at 0`.
 
+The PCM bypass has a converter that `dtsdec` must tell the carrier's format. It finds that converter by
+listing `/proc/aaudio/instances` before and after LG's sink builds its renderer. LG numbers sound
+modules in the order it makes them, and makes the bypass last. So exactly one new `rts` means there is a
+PCM bypass, and if the kernel names the newest `lipsync` as this renderer's, the newest `srcbin` is the
+converter. Native ES needs only that `lipsync`, with no new `rts`. If that doesn't add up, the TV decodes
+the track, and the route log says `cannot tell this renderer's PCM bypass`.
+
+**Don't read `/proc/aaudio/dot_module_connection`,** the graph that shows which module feeds which. `dtsdec`
+read it at every start until this was changed. Printing it holds LG's module list lock while it takes each
+module's own lock (`ml_show`). LG's connecting holds two modules' locks, and takes the list lock when they
+run on different audio processors, as the bypass and the eARC output do (`aud_modlist_connect_inst`). If
+the two meet, both wait forever, and the TV has no sound until a restart. samuelncui's
+[webos-earc-passthrough](https://github.com/samuelncui/webos-earc-passthrough) (`FINDINGS.md`) did that
+to a G6 at a bitstream start. The lock order is the same in all 13 webOS 25 and 26 kernels of the C2, G2,
+C3, G3, C5 and G5 that we could read.
+
 HD needs a known LG sink build (`w25_pt_sink_verified` in
 [`init_dts25.sh`](../restore/init_dts25.sh)). An unknown build is refused until the user
 presses **DTS-HD and TrueHD** a second time.

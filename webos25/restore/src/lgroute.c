@@ -4,7 +4,6 @@
 #define _GNU_SOURCE
 #include "lgroute.h"
 #include "lgroute-delay.h"
-#include "lgroute-graph.h"
 #include "luna-call.h"
 #include <dirent.h>
 #include <fcntl.h>
@@ -14,7 +13,6 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-#define MODULE_GRAPH "/proc/aaudio/dot_module_connection"
 #ifndef LGROUTE_INSTANCES
 #define LGROUTE_INSTANCES "/proc/aaudio/instances"
 #endif
@@ -352,53 +350,151 @@ static gboolean own_bypass_tail (gchar uid[9])
   return TRUE;
 }
 
-static gboolean configure_converter (LgRoute *route)
+/* What /proc/aaudio/instances says about the modules LG builds its bypass from:
+ * links named by uid, each to ../processors/<dsp>/<module>/<uid>/. */
+enum { RTS, SRCBIN, LIPSYNC, KINDS };
+typedef struct {
+  guint32 uid[KINDS][64];
+  guint n[KINDS];
+  gboolean complete;
+} Modules;
+
+static void list_modules (Modules *modules)
 {
-  static const char cmd[] = "0x50020020 192000 8 16 0 0 192000 8 16\n";
-  gchar *graph = NULL, *uid = route->converter, tail[9];
-  uid[0] = 0;
-  if (!g_file_get_contents (MODULE_GRAPH, &graph, NULL, NULL))
-    return FALSE;
-  /* Another loaded pipeline can hold a PCM bypass chain of its own (the app's
-   * sample player left one, and a movie in another app then found two). The
-   * kernel names ours by its lipsync. Once it has, and the graph shows that
-   * lipsync, a chain ending anywhere else belongs to someone else: without a
-   * converter on ours, LG did not build our PCM bypass, and the only chain in
-   * the graph must not be taken for it. Where the kernel cannot say, the one
-   * chain in the graph is ours, as before. */
-  gchar *node = own_bypass_tail (tail) ? g_strdup_printf ("lipsync_%s_", tail) : NULL;
-  gboolean own = node && strstr (graph, node);
-  gboolean ok = FALSE;
-  gchar **lines = g_strsplit (graph, "\n", -1);
-  for (guint index = 0; route->native_es && own && lines[index]; index++) {
-    gchar source[96], target[96], source_impl[32], target_impl[32], source_uid[9], target_uid[9];
-    if (sscanf (lines[index], " %95s -> %95[^; ]", source, target) == 2
-        && lgroute_graph_node (source, source_impl, source_uid)
-        && lgroute_graph_node (target, target_impl, target_uid)
-        && !strcmp (source_impl, "queue") && !strcmp (target_impl, "lipsync")
-        && !strcmp (target_uid, tail)) {
-      g_strlcpy (uid, tail, sizeof route->converter);
-      ok = TRUE;
-      break;
+  static const gchar *const kinds[KINDS] = { "/rts/", "/srcbin/", "/lipsync/" };
+  DIR *dir = opendir (LGROUTE_INSTANCES);
+  memset (modules, 0, sizeof *modules);
+  modules->complete = dir != NULL;
+  for (struct dirent *entry; dir && (entry = readdir (dir));) {
+    gchar target[128], *end;
+    guint32 uid = (guint32) g_ascii_strtoull (entry->d_name, &end, 16);
+    ssize_t n = end - entry->d_name == 8 && !*end
+        ? readlinkat (dirfd (dir), entry->d_name, target, sizeof target - 1) : -1;
+    if (n <= 0)
+      continue;
+    target[n] = 0;
+    for (guint kind = 0; kind < KINDS; kind++) {
+      if (!strstr (target, kinds[kind]))
+        continue;
+      if (modules->n[kind] < G_N_ELEMENTS (modules->uid[kind]))
+        modules->uid[kind][modules->n[kind]++] = uid;
+      else
+        modules->complete = FALSE;
     }
   }
-  g_strfreev (lines);
-  if (!route->native_es) {
-    ok = lgroute_bypass_converter (graph, own ? tail : NULL, uid);
-    if (own && !ok)
-      lgroute_log ("this renderer's bypass (lipsync %s) has no PCM converter", tail);
+  if (dir) closedir (dir);
+}
+
+static gboolean has_module (const Modules *modules, guint kind, guint32 uid)
+{
+  for (guint i = 0; i < modules->n[kind]; i++)
+    if (modules->uid[kind][i] == uid)
+      return TRUE;
+  return FALSE;
+}
+
+/* The modules of one kind that before does not have: how many, and the lowest and
+ * highest of them. */
+static guint new_modules (const Modules *now, const Modules *before, guint kind,
+    guint32 *low, guint32 *high)
+{
+  guint count = 0;
+  *low = *high = 0;
+  for (guint i = 0; i < now->n[kind]; i++) {
+    guint32 uid = now->uid[kind][i];
+    if (has_module (before, kind, uid))
+      continue;
+    *low = count ? MIN (*low, uid) : uid;
+    *high = MAX (*high, uid);
+    count++;
   }
-  route->own = own;
-  g_free (node);
-  g_free (graph);
-  if (!ok || route->native_es)
-    return ok;
+  return count;
+}
+
+/* Taken as LG's sink is about to build its renderer, on the sink's streaming thread
+ * like the reader below. A process has one renderer (own_bypass_tail). */
+static Modules modules_before;
+static guint32 found_tail, found_converter;
+
+static void before_renderer (void)
+{
+  gchar uid[9];
+  guint32 tail = own_bypass_tail (uid) ? (guint32) g_ascii_strtoull (uid, NULL, 16) : 0;
+  /* LG's sink rebuilds its renderer at a new track's STREAM_START, which can pass
+   * before the route is on its pad, and not again at the same caps. The renderer
+   * there now is then the one to look at, and the last list is from before it. */
+  if (modules_before.complete && tail && tail != found_tail && !has_module (&modules_before, LIPSYNC, tail))
+    return;
+  list_modules (&modules_before);
+}
+
+/* The converter of this renderer's PCM bypass, or for native ES the tail of its ES
+ * bypass, which has no converter. Never read LG's module graph for it
+ * (/proc/aaudio/dot_module_connection): printing it takes LG's module list lock before
+ * each module's, LG's connecting takes them the other way round (ml_show,
+ * aud_modlist_connect_inst), and samuelncui's G6 lost its sound until a restart when
+ * the two met. Listing the links takes neither.
+ * LG numbers modules in the order it makes them, builds the renderer's own chain
+ * first, then its bypass (renderer_create_bypass_pipeline): one rts, one srcbin and
+ * one lipsync for PCM, a queue and a lipsync for ES. So once a new rts says there is
+ * a PCM bypass, and the kernel's answer for our renderer is the newest lipsync, the
+ * newest srcbin is its converter. Another loaded pipeline can hold a bypass of its
+ * own (the app's sample player left one, and a movie in another app then found two):
+ * that one is in the list from before. Where the kernel cannot say, the only PCM
+ * bypass on this TV is ours if it is new. Anything else decodes. */
+static gboolean find_converter (LgRoute *route, gchar uid[9])
+{
+  Modules now;
+  gchar tail_uid[9];
+  guint32 tail = own_bypass_tail (tail_uid) ? (guint32) g_ascii_strtoull (tail_uid, NULL, 16) : 0;
+  guint32 low, high, first, converter;
+  list_modules (&now);
+  route->own = tail && has_module (&now, LIPSYNC, tail);
+  if (route->own && tail == found_tail
+      && (route->native_es ? !found_converter : has_module (&now, SRCBIN, found_converter))) {
+    converter = found_converter;   /* LG kept the renderer, as at a replay */
+  } else {
+    guint n_rts = new_modules (&now, &modules_before, RTS, &low, &high);
+    guint n_lipsync = new_modules (&now, &modules_before, LIPSYNC, &low, &high);
+    guint n_srcbin = new_modules (&now, &modules_before, SRCBIN, &first, &converter);
+    gboolean ok = now.complete && modules_before.complete && n_lipsync
+        && (route->own ? high == tail : !route->native_es && now.n[RTS] == 1);
+    /* The numbers start over after 0xefff, where the newest is no longer the highest. */
+    if (route->native_es)
+      ok = ok && !n_rts;
+    else
+      ok = ok && n_rts == 1 && n_srcbin && converter - first < 0x1000 && converter >> 24 == high >> 24;
+    if (!ok) {
+      lgroute_log ("cannot tell this renderer's %s bypass: lipsync %08x, new since the start: "
+          "%u rts, %u lipsync up to %08x, %u srcbin %08x-%08x%s", route->native_es ? "ES" : "PCM",
+          tail, n_rts, n_lipsync, high, n_srcbin, first, converter,
+          now.complete && modules_before.complete ? "" : ", list incomplete");
+      return FALSE;
+    }
+    found_tail = route->own ? tail : 0;
+    found_converter = route->native_es ? 0 : converter;
+  }
+  g_snprintf (uid, 9, "%08x", route->native_es ? tail : converter);
+  return TRUE;
+}
+
+/* The converter takes the carrier's format on both sides, so it changes nothing. */
+static gboolean set_converter (const gchar *uid)
+{
+  static const char cmd[] = "0x50020020 192000 8 16 0 0 192000 8 16\n";
   gchar *path = g_strdup_printf (LGROUTE_INSTANCES "/%s/cmd", uid);
   int fd = open (path, O_WRONLY | O_CLOEXEC);
   g_free (path);
-  ok = fd >= 0 && write (fd, cmd, sizeof cmd - 1) == (ssize_t) (sizeof cmd - 1);
+  gboolean ok = fd >= 0 && write (fd, cmd, sizeof cmd - 1) == (ssize_t) (sizeof cmd - 1);
   if (fd >= 0) close (fd);
   return ok;
+}
+
+static gboolean configure_converter (LgRoute *route)
+{
+  route->converter[0] = 0;
+  return find_converter (route, route->converter)
+      && (route->native_es || set_converter (route->converter));
 }
 
 /* The sink is read under the lock but driven outside it, so a disarm on another
@@ -823,6 +919,7 @@ static GstPadProbeReturn event_probe (GstPad *pad, GstPadProbeInfo *info, gpoint
       route->configured = route->first = route->feeding = route->unmixed = FALSE;
       route->next_check = route->mixed_since = 0;
       restart_pace (route);
+      before_renderer ();
       /* Sticky caps outlive STREAM_START and identical caps are never sent
        * again, so after a track switch the carrier already on the pad is this
        * stream's caps. The flag must be set before LG's sink reopens. */
@@ -874,6 +971,8 @@ static GstPadProbeReturn event_probe (GstPad *pad, GstPadProbeInfo *info, gpoint
       return GST_PAD_PROBE_OK;
     }
     GST_INFO_OBJECT (route->element, "lgroute: carrier CAPS, renderer setup pending");
+    if (!route->first)
+      before_renderer ();
     route->first = TRUE;
     route->feeding = FALSE;
     restart_pace (route);

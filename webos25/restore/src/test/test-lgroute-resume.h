@@ -488,9 +488,8 @@ static void restart_tests (void)
   gst_element_set_state (route.sink, GST_STATE_PLAYING);
   push_carrier (source);
   for (int rebuild = 1; rebuild <= 3; rebuild++) {
-    g_assert_cmpint (g_rmdir (LGROUTE_INSTANCES "/04260026"), ==, 0);
+    build_renderer ();
     push_carrier (source);
-    g_assert_cmpint (g_mkdir (LGROUTE_INSTANCES "/04260026", 0700), ==, 0);
     if (rebuild < 3) {
       g_assert_false (route.failed); g_assert_true (route.configured);
       g_assert_cmpuint (route.restarts, ==, rebuild);
@@ -529,7 +528,6 @@ static GstFlowReturn slow_buffer (GstPad *pad, GstObject *parent, GstBuffer *buf
 static gboolean slow_event (GstPad *pad, GstObject *parent, GstEvent *event)
 {
   const gchar *id = NULL;
-  (void) pad; (void) parent;
   if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START) {
     gst_event_parse_stream_start (event, &id);
     if (strstr (id, "/lgroute-restart")) {
@@ -537,8 +535,7 @@ static gboolean slow_event (GstPad *pad, GstObject *parent, GstEvent *event)
       if (restart_cures) g_atomic_int_set (&lg_slow, FALSE);
     }
   }
-  gst_event_unref (event);
-  return TRUE;
+  return accept_event (pad, parent, event);
 }
 
 /* 15. A carrier that LG plays four times too slowly from its start (a C2 with a

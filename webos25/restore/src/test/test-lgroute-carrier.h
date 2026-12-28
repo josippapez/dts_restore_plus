@@ -18,7 +18,7 @@ static void carrier_tests (void)
   graph = after;
   g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
   g_assert_true (route.configured); g_assert_false (((TestSink *) route.sink)->pcm);
-  g_assert_cmpint (graph_reads, ==, 1);
+  g_assert_cmpint (graph_reads, ==, 0);
   g_assert_cmpint (formats, ==, 1);
   g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
   g_assert_true (((TestSink *) route.sink)->pcm);
@@ -39,7 +39,7 @@ static void carrier_tests (void)
 
   reset (&route); caps_event (&route);
     gchar *ambiguous = replace_text (after, "}\n",
-      "rts_0425000a_000000001891f88e_out0 -> srcbin_04260027_00000000ad31c67e_in0;\n"
+      "rts_0425000b_000000001891f88e_out0 -> srcbin_04260027_00000000ad31c67e_in0;\n"
       "srcbin_04260027_00000000ad31c67e_out0 -> lipsync_04230036_00000000b582ed71_in0;\n}\n");
   graph = ambiguous;
   int old_formats = formats;
@@ -141,10 +141,13 @@ static void mix_state_tests (void)
   g_assert_cmpstr (route.reason, ==, "eARC Pass Through unavailable (sound output is not a receiver)");
   lgroute_disarm (&route);
 
-  reset (&route); graph_ok = FALSE;
+  /* No list of modules at all: decode. */
+  reset (&route); graph = after; graph_ok = FALSE;
+  g_assert_cmpint (g_rename (LGROUTE_INSTANCES, LGROUTE_INSTANCES "-gone"), ==, 0);
   g_assert_cmpint (caps_event (&route), ==, GST_PAD_PROBE_OK);
   g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_DROP);
   g_assert_true (route.failed); lgroute_disarm (&route);
+  g_assert_cmpint (g_rename (LGROUTE_INSTANCES "-gone", LGROUTE_INSTANCES), ==, 0);
 }
 
 static void arm_tests (void)

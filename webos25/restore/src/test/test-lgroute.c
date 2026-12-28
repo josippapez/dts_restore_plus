@@ -11,7 +11,7 @@
 int main (int argc, char **argv)
 {
   gst_init (&argc, &argv);
-  g_assert_cmpint (g_mkdir_with_parents (LGROUTE_INSTANCES "/04260026", 0700), ==, 0);
+  g_assert_cmpint (g_mkdir_with_parents (LGROUTE_INSTANCES, 0700), ==, 0);
   g_assert_true (g_file_set_contents (LGROUTE_LEASE, "", -1, NULL));
   g_unlink (ROUTE_LOG);
   g_assert_nonnull (g_mkdtemp (luna_dir));
@@ -27,7 +27,6 @@ int main (int argc, char **argv)
   g_assert_true (g_file_set_contents (luna_send, script, -1, NULL));
   g_free (script);
   g_assert_cmpint (g_chmod (luna_send, 0700), ==, 0);
-  graph_tests ();
   carrier_tests ();
   resume_tests ();
   restart_tests ();
