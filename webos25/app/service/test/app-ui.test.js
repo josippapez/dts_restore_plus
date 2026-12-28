@@ -783,6 +783,20 @@ test("TrueHD decoding is an experimental switch on a C1, and hidden elsewhere", 
   assert.strictEqual((await render(fx("w25-c5"))).els.rxTrueHdRow.hidden, true);
 });
 
+test("DTS as Dolby Digital Plus is an experimental switch on webOS 5, and hidden elsewhere", async function () {
+  var s = Object.assign(fx("cx"), { hookInstalled: true, dtsEac3Available: true });
+  var page = await render(s);
+  assert.strictEqual(page.els.rxEac3Row.hidden, false);
+  assert.strictEqual(page.els.cardExtras.hidden, false);
+  assert.strictEqual(page.els.dtsEac3.attrs["aria-checked"], "false");
+  assert.strictEqual(page.els.sDtsEac3.textContent, "Off");
+  await click(page, "dtsEac3");
+  assert.deepStrictEqual(serviceCalls(page), ['setDtsEac3 {"enabled":true}']);
+  assert.strictEqual((await render(fx("cx"))).els.rxEac3Row.hidden, true);
+  assert.strictEqual((await render(Object.assign(fx("c1-03.53.45-hd44"), { hookInstalled: true, dtsEac3Available: true }))).els.rxEac3Row.hidden, true);
+  assert.strictEqual((await render(fx("w25-c5"))).els.rxEac3Row.hidden, true);
+});
+
 test("a CX or C1 with Decode TrueHD registered plays the TrueHD sample, and no other clip", async function () {
   var s = Object.assign(fx("cx"), { hookInstalled: true, c1TrueHdAvailable: true, c1TrueHdRequested: true, c1TrueHdReady: true });
   var page = await render(s);

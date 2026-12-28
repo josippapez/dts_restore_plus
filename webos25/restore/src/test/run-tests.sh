@@ -585,5 +585,14 @@ else
 fi
 
 echo
+echo "=== 21. DTS to Dolby Digital Plus 5.1: dtseac3parse (Linux, GStreamer, FFmpeg) ==="
+if [ "$(uname -s)" = Linux ] && command -v ffmpeg >/dev/null \
+    && pkg-config --exists gstreamer-1.0 libavcodec libavutil libswresample 2>/dev/null; then
+  sh "$HERE/run-dtseac3.sh"
+else
+  echo "skip  Linux, GStreamer, ffmpeg and FFmpeg development files required"
+fi
+
+echo
 echo "=== ALL CHECKS PASSED ==="
 exit 0

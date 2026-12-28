@@ -1,0 +1,415 @@
+/* Host test of ../gst114/gstdtseac3.c. run-dtseac3.sh makes the files and runs it:
+ *   test-dtseac3 NOISE.dts STEREO.dts
+ * NOISE.dts has 5.1 with a different noise on every channel. What the element sends is decoded
+ * again, put at its time in the film and compared with FFmpeg's own decode of the DTS. */
+#include "../gst114/gstdtseac3.c"
+
+#include <math.h>
+#include <stdio.h>
+
+#define RATE 48000
+#define SECONDS 60
+#define LENGTH (SECONDS * RATE)
+#define WINDOW 4096
+#define MAX_LAG 1200            /* 25 ms */
+/* FFmpeg's own E-AC-3 encoder at 960 kbit/s keeps 0.95 of six unrelated noises. */
+#define ALIKE 0.93
+#define OK_LAG (960 + 256)      /* SYNC_TOLERANCE, and what every E-AC-3 decoder adds */
+
+typedef struct { guint8 *data; int size; } Frame;
+typedef struct
+{
+  guint8 *file;
+  Frame *frames;
+  int n, samples, rate;         /* samples in a frame */
+} Track;
+
+static float *want[6], *got[6];
+static GstPad *src, *sink;
+static GstElement *element;
+static AVCodecContext *eac3;
+static GstFlowReturn answer = GST_FLOW_OK;
+static int buffers, wrong_size, failures;
+static GstClockTime first, end;
+
+static void
+check (gboolean ok, const char *what)
+{
+  printf ("%s  %s\n", ok ? "ok  " : "FAIL", what);
+  failures += !ok;
+}
+
+static void
+place (float *const *to, const AVFrame * f, gint64 at)
+{
+  for (int c = 0; c < 6; c++)
+    for (int i = 0; i < f->nb_samples; i++)
+      if (at + i >= 0 && at + i < LENGTH)
+        to[c][at + i] = c < f->channels ? ((float *) f->extended_data[c])[i] : 0;
+}
+
+static AVCodecContext *
+decoder (enum AVCodecID id)
+{
+  const AVCodec *codec = avcodec_find_decoder (id);
+  AVCodecContext *ctx = avcodec_alloc_context3 (codec);
+
+  g_assert (codec != NULL && avcodec_open2 (ctx, codec, NULL) == 0);
+  return ctx;
+}
+
+static void
+decode_to (AVCodecContext * ctx, guint8 * data, int size, float *const *to, gint64 at)
+{
+  AVPacket *pkt = av_packet_alloc ();
+  AVFrame *f = av_frame_alloc ();
+
+  g_assert (av_new_packet (pkt, size) == 0);
+  memcpy (pkt->data, data, size);
+  g_assert (avcodec_send_packet (ctx, pkt) == 0);
+  while (avcodec_receive_frame (ctx, f) == 0) {
+    g_assert (f->format == AV_SAMPLE_FMT_FLTP);
+    place (to, f, at);
+  }
+  av_frame_free (&f);
+  av_packet_free (&pkt);
+}
+
+/* Splits the file in frames, with FFmpeg's decode of each in `want`. */
+static Track
+load (const char *path)
+{
+  Track t = { 0 };
+  gsize length;
+  AVCodecContext *dca = decoder (AV_CODEC_ID_DTS);
+  AVCodecParserContext *parser = av_parser_init (AV_CODEC_ID_DTS);
+  GArray *frames = g_array_new (FALSE, FALSE, sizeof (Frame));
+
+  g_assert (g_file_get_contents (path, (gchar **) & t.file, &length, NULL));
+  for (gsize at = 0; at <= length;) {
+    Frame f;
+    uint8_t *data;
+    int used = av_parser_parse2 (parser, dca, &data, &f.size, t.file + at, length - at,
+        AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
+
+    if (f.size > 0) {
+      f.data = g_malloc (f.size);
+      memcpy (f.data, data, f.size);
+      g_array_append_val (frames, f);
+    } else if (at == length)
+      break;
+    at += used;
+  }
+  t.n = frames->len;
+  t.frames = (Frame *) g_array_free (frames, FALSE);
+  g_assert (t.n > 0);
+  for (int c = 0; c < 6; c++)
+    memset (want[c], 0, LENGTH * sizeof (float));
+  decode_to (dca, t.frames[0].data, t.frames[0].size, want, 0);
+  t.rate = dca->sample_rate;
+  t.samples = 512;
+  for (int i = 1; i < t.n; i++)
+    decode_to (dca, t.frames[i].data, t.frames[i].size, want, (gint64) i * t.samples);
+  avcodec_free_context (&dca);
+  av_parser_close (parser);
+  return t;
+}
+
+static GstFlowReturn
+receive (GstPad * pad, GstObject * parent, GstBuffer * buf)
+{
+  GstMapInfo map;
+
+  buffers++;
+  if (!GST_CLOCK_TIME_IS_VALID (first))
+    first = GST_BUFFER_PTS (buf);
+  end = GST_BUFFER_PTS (buf) + GST_BUFFER_DURATION (buf);
+  gst_buffer_map (buf, &map, GST_MAP_READ);
+  wrong_size += map.size != 3840;     /* 960 kbit/s */
+  decode_to (eac3, map.data, map.size, got,
+      gst_util_uint64_scale_round (GST_BUFFER_PTS (buf), RATE, GST_SECOND));
+  gst_buffer_unmap (buf, &map);
+  gst_buffer_unref (buf);
+  return answer;
+}
+
+static void
+segment (void)
+{
+  GstSegment seg;
+
+  gst_segment_init (&seg, GST_FORMAT_TIME);
+  gst_pad_push_event (src, gst_event_new_segment (&seg));
+}
+
+static void
+forget (void)
+{
+  for (int c = 0; c < 6; c++)
+    memset (got[c], 0, LENGTH * sizeof (float));
+  buffers = wrong_size = 0;
+  first = end = GST_CLOCK_TIME_NONE;
+  avcodec_free_context (&eac3);
+  eac3 = decoder (AV_CODEC_ID_EAC3);
+}
+
+static void
+start (const char *caps)
+{
+  GstCaps *c = gst_caps_from_string (caps);
+
+  element = gst_element_factory_make ("dtseac3parse", NULL);
+  g_assert (element != NULL);
+  src = gst_pad_new ("src", GST_PAD_SRC);
+  sink = gst_pad_new ("sink", GST_PAD_SINK);
+  gst_pad_set_chain_function (sink, receive);
+  GstPad *in = gst_element_get_static_pad (element, "sink");
+  GstPad *out = gst_element_get_static_pad (element, "src");
+  g_assert (gst_pad_link (src, in) == GST_PAD_LINK_OK && gst_pad_link (out, sink) == GST_PAD_LINK_OK);
+  gst_object_unref (in);
+  gst_object_unref (out);
+  gst_pad_set_active (src, TRUE);
+  gst_pad_set_active (sink, TRUE);
+  g_assert (gst_element_set_state (element, GST_STATE_PLAYING) == GST_STATE_CHANGE_SUCCESS);
+  forget ();
+  gst_pad_push_event (src, gst_event_new_stream_start ("test"));
+  gst_pad_push_event (src, gst_event_new_caps (c));
+  gst_caps_unref (c);
+  segment ();
+}
+
+static void
+stop (void)
+{
+  gst_element_set_state (element, GST_STATE_NULL);
+  gst_pad_set_active (src, FALSE);
+  gst_pad_set_active (sink, FALSE);
+  gst_object_unref (element);
+  gst_object_unref (src);
+  gst_object_unref (sink);
+}
+
+/* Matroska's times: rounded to the millisecond. */
+static GstClockTime
+film_time (const Track * t, int i)
+{
+  return gst_util_uint64_scale_round ((guint64) i * t->samples, 1000, t->rate) * GST_MSECOND;
+}
+
+static GstFlowReturn
+feed_one (const Track * t, int i, gboolean damaged)
+{
+  GstBuffer *buf = gst_buffer_new_allocate (NULL, t->frames[i].size, NULL);
+
+  gst_buffer_fill (buf, 0, t->frames[i].data, t->frames[i].size);
+  if (damaged)
+    gst_buffer_memset (buf, 4, 0xff, t->frames[i].size - 4);
+  GST_BUFFER_PTS (buf) = film_time (t, i);
+  return gst_pad_push (src, buf);
+}
+
+static void
+feed (const Track * t, int from, int to)
+{
+  for (int i = from; i < to; i++)
+    if (feed_one (t, i, FALSE) != GST_FLOW_OK)
+      failures++;
+}
+
+static double
+likeness (const float *a, const float *b)
+{
+  double ab = 0, aa = 1e-12, bb = 1e-12;
+
+  for (int i = 0; i < WINDOW; i++) {
+    ab += a[i] * b[i];
+    aa += a[i] * a[i];
+    bb += b[i] * b[i];
+  }
+  return ab / sqrt (aa * bb);
+}
+
+/* Between the two times, every half second: each channel is the film's own, and on time. */
+static void
+compare (const char *what, double from, double to)
+{
+  int worst = 0, windows = 0;
+  double least = 1;
+  char line[160];
+
+  for (double s = from; s + 0.2 < to; s += 0.5, windows++) {
+    int at = (int) (s * RATE) + MAX_LAG, lag = 0;
+    double best = -1;
+
+    for (int l = -MAX_LAG; l <= MAX_LAG; l++) {
+      double v = likeness (want[0] + at, got[0] + at + l);
+      if (v > best) {
+        best = v;
+        lag = l;
+      }
+    }
+    for (int c = 0; c < 6; c++)
+      least = MIN (least, likeness (want[c] + at, got[c] + at + lag));
+    if (abs (lag) > abs (worst))
+      worst = lag;
+  }
+  snprintf (line, sizeof line, "%s: %d places, off by %d samples at most, likeness %.3f",
+      what, windows, worst, least);
+  check (windows > 0 && abs (worst) <= OK_LAG && least > ALIKE, line);
+}
+
+/* A DTS decoder of a higher rank, as avdec_dca is once gstcool.conf raises it. */
+typedef GstElement Rival;
+typedef GstElementClass RivalClass;
+GType rival_get_type (void);
+G_DEFINE_TYPE (Rival, rival, GST_TYPE_ELEMENT);
+static GstStaticPadTemplate rival_sink = GST_STATIC_PAD_TEMPLATE ("sink", GST_PAD_SINK,
+    GST_PAD_ALWAYS, GST_STATIC_CAPS ("audio/x-dts"));
+static GstStaticPadTemplate rival_src = GST_STATIC_PAD_TEMPLATE ("src", GST_PAD_SRC,
+    GST_PAD_ALWAYS, GST_STATIC_CAPS ("audio/x-raw"));
+
+static void
+rival_class_init (RivalClass * klass)
+{
+  gst_element_class_add_static_pad_template (klass, &rival_sink);
+  gst_element_class_add_static_pad_template (klass, &rival_src);
+  gst_element_class_set_static_metadata (klass, "Rival", "Codec/Decoder/Audio", "Rival", "test");
+}
+
+static void
+rival_init (Rival * self)
+{
+  gst_element_add_pad (self, gst_pad_new_from_static_template (&rival_sink, "sink"));
+  gst_element_add_pad (self, gst_pad_new_from_static_template (&rival_src, "src"));
+}
+
+static void
+pad_added (GstElement * bin, GstPad * pad, gpointer data)
+{
+  GstCaps *caps = gst_pad_get_current_caps (pad);
+  GstElement *fake = gst_element_factory_make ("fakesink", NULL);
+  GstPad *in = gst_element_get_static_pad (fake, "sink");
+
+  if (caps != NULL)
+    *(gboolean *) data = gst_structure_has_name (gst_caps_get_structure (caps, 0), "audio/x-eac3");
+  if (caps != NULL)
+    gst_caps_unref (caps);
+  gst_bin_add (GST_BIN (GST_OBJECT_PARENT (bin)), fake);
+  gst_element_sync_state_with_parent (fake);
+  gst_pad_link (pad, in);
+  gst_object_unref (in);
+}
+
+static void
+autoplug (const char *path)
+{
+  gboolean dolby = FALSE;
+  GstElement *pipe, *bin;
+  gchar *line;
+  GstBus *bus;
+  GstMessage *msg;
+
+  gst_element_register (NULL, "rivaldts", 1000, rival_get_type ());
+  /* LG's TVs have no dcaparse, which would come before it here and change nothing. */
+  line = g_strdup_printf ("filesrc location=%s ! audio/x-dts ! decodebin name=d caps=audio/x-eac3", path);
+  pipe = gst_parse_launch (line, NULL);
+  g_free (line);
+  bin = gst_bin_get_by_name (GST_BIN (pipe), "d");
+  g_signal_connect (bin, "pad-added", G_CALLBACK (pad_added), &dolby);
+  gst_element_set_state (pipe, GST_STATE_PLAYING);
+  bus = gst_element_get_bus (pipe);
+  msg = gst_bus_timed_pop_filtered (bus, 60 * GST_SECOND, GST_MESSAGE_EOS | GST_MESSAGE_ERROR);
+  check (dolby && msg != NULL && GST_MESSAGE_TYPE (msg) == GST_MESSAGE_EOS,
+      "decodebin picks it before a DTS decoder of a higher rank, and gets Dolby Digital Plus");
+  if (msg != NULL)
+    gst_message_unref (msg);
+  gst_element_set_state (pipe, GST_STATE_NULL);
+  gst_object_unref (bus);
+  gst_object_unref (bin);
+  gst_object_unref (pipe);
+}
+
+int
+main (int argc, char **argv)
+{
+  Track noise, stereo;
+  double length;
+  int second, not_linked = 0;
+
+  gst_init (NULL, NULL);
+  g_assert (argc == 3);
+  g_assert (gst_plugin_register_static (GST_VERSION_MAJOR, GST_VERSION_MINOR, "dtseac3", "test",
+          plugin_init, "1", "LGPL", "test", "test", "test"));
+  for (int c = 0; c < 6; c++) {
+    want[c] = g_new0 (float, LENGTH);
+    got[c] = g_new0 (float, LENGTH);
+  }
+
+  noise = load (argv[1]);
+  length = (double) noise.n * noise.samples / noise.rate;
+  second = noise.rate / noise.samples;
+  g_assert (length > 25 && length < SECONDS - 1);
+
+  start ("audio/x-dts");
+  feed (&noise, 0, noise.n);
+  gst_pad_push_event (src, gst_event_new_eos ());
+  compare ("a whole track", 0.5, length);
+  check (first == 0 && fabs (end / 1e9 - length) < 0.040, "it starts and ends with the track");
+  check (wrong_size == 0, "every frame is 960 kbit/s");
+  /* A seek back after the end. */
+  gst_pad_push_event (src, gst_event_new_flush_start ());
+  gst_pad_push_event (src, gst_event_new_flush_stop (TRUE));
+  forget ();
+  segment ();
+  feed (&noise, 5 * second, 9 * second);
+  check (first == film_time (&noise, 5 * second), "after a seek the time is the film's");
+  compare ("a seek back after the end", 5.5, 8.5);
+  stop ();
+
+  start ("audio/x-unknown, codec-id=(string)A_DTS");
+  feed (&noise, 0, 5 * second);
+  feed (&noise, 5 * second + 30, 12 * second);  /* 320 ms missing */
+  for (int i = 12 * second; i < 12 * second + 30; i++)
+    feed_one (&noise, i, TRUE);
+  feed (&noise, 12 * second + 30, 16 * second);
+  feed (&noise, 19 * second, 24 * second);      /* 3 s missing */
+  compare ("before the first gap", 0.5, 4.5);
+  compare ("after a short gap", 6, 11);
+  compare ("after damaged frames", 13, 15);
+  compare ("after a long gap", 20, 23);
+  stop ();
+
+  start ("audio/x-dts");
+  answer = GST_FLOW_NOT_LINKED;
+  for (int i = 0; i < 6 * second; i++)
+    not_linked += feed_one (&noise, i, FALSE) == GST_FLOW_NOT_LINKED;
+  check (not_linked > 0, "it says so when nobody plays the track");
+  compare ("and loses nothing of it", 0.5, 5.5);
+  answer = GST_FLOW_OK;
+  forget ();
+  feed (&noise, 6 * second, 12 * second);
+  compare ("a track picked half way", 6.5, 11);
+  stop ();
+
+  autoplug (argv[1]);
+
+  stereo = load (argv[2]);
+  g_assert (stereo.rate == 44100);
+  start ("audio/x-dts");
+  feed (&stereo, 0, stereo.n);
+  gst_pad_push_event (src, gst_event_new_eos ());
+  check (fabs (end / 1e9 - (double) stereo.n * stereo.samples / stereo.rate) < 0.040,
+      "44.1 kHz stereo keeps its length at 48 kHz");
+  {
+    double level[6] = { 0 };
+    for (int c = 0; c < 6; c++)
+      for (int i = RATE; i < 3 * RATE; i++)
+        level[c] += fabs (got[c][i]) / (2 * RATE);
+    check (level[0] > 0.01 && level[1] > 0.01 && level[2] + level[3] + level[4] + level[5] < 1e-3,
+        "stereo stays in the front two channels");
+  }
+  stop ();
+
+  printf (failures ? "%d FAILED\n" : "all passed\n", failures);
+  return failures != 0;
+}

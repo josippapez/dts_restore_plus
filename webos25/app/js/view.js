@@ -261,7 +261,7 @@
   /** A CX: DTS-HD over LG's E-AC-3 passthrough as on a C1. Only Full-rate loads the kernel module.
    * A Realtek webOS 5 TV: plain DTS over ARC or eARC instead. */
   function cxTiles(s) {
-    var tiles = unavailableTiles();
+    var tiles = unavailableTiles(s);
     var ch = choiceOf(s);
     if (s.passthroughAvailable) {
       var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over ARC or eARC.");
@@ -291,7 +291,8 @@
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC.");
     dts.disabled = hd.disabled = true;
     dts.note = hd.note = s && s.dtsSendAvailable ? "Use Send DTS to the receiver under More settings." : "Not available on this TV yet.";
-    return [tile("off", "Let the TV decode it", "The TV decodes DTS. A receiver gets stereo."), dts, hd];
+    return [tile("off", "Let the TV decode it", "The TV decodes DTS. A receiver gets " +
+      (eac3InUse(s) ? "Dolby Digital Plus 5.1." : "stereo.")), dts, hd];
   }
 
   /** The two TV settings a choice needs. ok is true, false, or null when not known yet. */
@@ -380,6 +381,7 @@
       return s.passthroughToReceiver ? { text: "DTS goes to the receiver.", cls: "ok" }
         : { text: "Waiting for an ARC or eARC receiver on Pass Through.", cls: "warn" };
     }
+    if (eac3InUse(s)) return { text: "The TV turns DTS into Dolby Digital Plus 5.1.", cls: "ok" };
     return { text: "The TV decodes DTS.", cls: null };
   }
 
@@ -606,6 +608,26 @@
     };
   }
 
+  /** webOS 5: LG's player finds the DTS to Dolby Digital Plus converter. */
+  function eac3InUse(s) {
+    return !!s && kind(s) === "cx" && s.dtsEac3Requested === true && s.dtsEac3Ready === true && choiceOf(s) === "off";
+  }
+
+  /** DTS as Dolby Digital Plus 5.1 on webOS 5, with DTS enabled. DTS or DTS-HD to the receiver takes its place. */
+  function dtsEac3View(s) {
+    if (kind(s) !== "cx" || !s.dtsEac3Available || !s.hookInstalled) return { show: false };
+    var on = s.dtsEac3Requested === true;
+    var ch = choiceOf(s);
+    return lock({
+      show: true,
+      checked: on,
+      text: !on ? "Off"
+        : ch !== "off" ? "On, not used while " + (ch === "dts" ? "DTS" : "DTS-HD") + " goes to the receiver"
+        : !s.dtsEac3Ready ? "On, not registered yet. Use Restart TV in More settings." : "On",
+      cls: on ? (eac3InUse(s) ? "ok" : "warn") : null
+    }, ch !== "off" ? "Pick Let the TV decode it first." : "");
+  }
+
   /** Details rows for Show details: [label, value, cls]. */
   function detailRows(s) {
     var k = kind(s);
@@ -636,7 +658,7 @@
     var where = splitOutput(outputOf(s)).where;
     if (where === "arc" || where === "optical") return "rx";
     if (where === "other") return "tv";
-    return choiceOf(s) === "off" ? "tv" : "rx";
+    return choiceOf(s) === "off" && !eac3InUse(s) ? "tv" : "rx";
   }
 
   /** The one-line summary on the Sound tile of the home screen. */
@@ -822,6 +844,7 @@
       hdmiDts: hdmiDtsView(s),
       hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },
       c1TrueHd: c1TrueHdView(s),
+      dtsEac3: dtsEac3View(s),
       routeLog: k === "w25",
       details: detailRows(s),
       // The test plays DTS and TrueHD clips, which nothing of ours decodes or sends while it is off.

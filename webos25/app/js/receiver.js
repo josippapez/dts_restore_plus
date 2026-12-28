@@ -53,7 +53,7 @@ function renderReceiver(s) {
   armedChoice = "";
   $("cardReceiver").hidden = $("rxPanel").hidden = true;
   if (!r.show) {
-    ["rxMultichRow", "rxDtsSendRow", "rxHdmiDtsRow", "rxPlaysDtshdRow", "rxHbrRow", "rxTrueHdRow"].forEach(function (id) { $(id).hidden = true; });
+    ["rxMultichRow", "rxDtsSendRow", "rxHdmiDtsRow", "rxPlaysDtshdRow", "rxHbrRow", "rxEac3Row", "rxTrueHdRow"].forEach(function (id) { $(id).hidden = true; });
     renderExtras();
     return;
   }
@@ -124,6 +124,11 @@ function renderReceiver(s) {
     $("sHbrDesc").textContent = r.hbr.desc;
     setSwitchState("sHbr", r.hbr.text, r.hbr.cls, r.hbr.note);
   }
+  $("rxEac3Row").hidden = !r.dtsEac3.show;
+  if (r.dtsEac3.show) {
+    setSwitch("dtsEac3", r.dtsEac3.checked, r.dtsEac3.disabled || receiverBusy);
+    setSwitchState("sDtsEac3", r.dtsEac3.text, r.dtsEac3.cls, r.dtsEac3.note);
+  }
   $("rxTrueHdRow").hidden = !r.c1TrueHd.show;
   if (r.c1TrueHd.show) {
     setSwitch("c1TrueHd", r.c1TrueHd.checked, receiverBusy);
@@ -148,7 +153,7 @@ function layoutSettings() {
 }
 
 function renderExtras() {
-  var any = ["rxMultichRow", "rxDtsSendRow", "rxHdmiDtsRow", "cardDtsx", "rxHbrRow", "rxTrueHdRow"].some(function (id) { return !$(id).hidden; });
+  var any = ["rxMultichRow", "rxDtsSendRow", "rxHdmiDtsRow", "cardDtsx", "rxHbrRow", "rxEac3Row", "rxTrueHdRow"].some(function (id) { return !$(id).hidden; });
   $("cardExtras").hidden = !any;
   layoutSettings();
 }

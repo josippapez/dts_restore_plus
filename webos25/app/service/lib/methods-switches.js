@@ -15,6 +15,7 @@ var c1PtReceiver = require("./cx-shell").c1PtReceiver;
 var c1DvFelSteps = require("./cx-shell").c1DvFelSteps;
 var c1HttpsSteps = require("./cx-shell").c1HttpsSteps;
 var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
+var cxEac3Steps = require("./cx-shell").cxEac3Steps;
 var compatVerdict = require("./detect").compatVerdict;
 var detectProfile = require("./detect").detectProfile;
 var isCxPayloadProfile = require("./detect").isCxPayloadProfile;
@@ -151,6 +152,32 @@ function trueHdAnswer(message, d, want, r) {
       : kv.THD_REG === "1" ? "TrueHD decoding on (experimental). Restart the TV, then play a TrueHD video."
       : "TrueHD decoding is on, but " + (kv.THD_SKIP || "the decoder did not register") + ". Restart the TV and check again." });
 }
+
+/* setDtsEac3: {enabled:boolean}. DTS as Dolby Digital Plus 5.1 on webOS 5, experimental. */
+service.register("setDtsEac3", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_CX) {
+      message.respond({ returnValue: false, profile: d.profile,
+        errorText: "DTS as Dolby Digital Plus is only available on webOS 5 (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(cxEac3Steps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "DTS as Dolby Digital Plus could not be changed." });
+        return;
+      }
+      logActionResult("cx-eac3", d.profile, want ? "on" : "off", "registry=" + (kv.EAC3_REG || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "DTS as Dolby Digital Plus is off. Restart the TV to finish."
+          : kv.EAC3_REG === "1" ? "DTS as Dolby Digital Plus is on (experimental). Restart the TV, then play a DTS video."
+          : "DTS as Dolby Digital Plus is on, but the converter did not register. Restart the TV and check again." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
 
 /* Decode TrueHD, 5.1 PCM and Send DTS to the receiver on a C2, G2 or CS. Each refreshes the whole
  * install, so it needs the same go-ahead as Enable: a refresh on changed firmware would take DTS off. */

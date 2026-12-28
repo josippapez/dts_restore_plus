@@ -1,0 +1,140 @@
+"use strict";
+/* DTS as Dolby Digital Plus 5.1 on a CX or BX (webOS 5): the switch, the boot script and the screens. */
+var test = require("node:test");
+var assert = require("node:assert/strict");
+var path = require("node:path");
+var {service, exe, INSTALLED} = require("./helpers");
+var {CX, C1, call, c1App} = require("./c1-tv");
+var V = require("../../js/view.js");
+
+var FLAG = INSTALLED + "/dtsc1/eac3", SO = INSTALLED + "/cx/eac3/libgstdtseac3.so";
+
+function cxTv(t, opts) {
+  var tv = c1App(t, CX);
+  if (!(opts || {}).noPayload) tv.write(tv.app + "/cx-eac3/libgstdtseac3.so", "dtseac3");
+  // The TV's GStreamer refuses the file: wrong ABI, a missing symbol.
+  if ((opts || {}).cannotLoad) exe(path.join(tv.r, "bin/gst-inspect-1.0"), "exit 1");
+  tv.set = function (on) { return tv.steps(service.cxEac3Steps(on)); };
+  tv.listed = function () { return /\/eac3\/libgstdtseac3\.so/.test(tv.read("lg/registry.bin")); };
+  tv.state = function () { return {flag: tv.has(FLAG), staged: tv.has(SO), listed: tv.listed()}; };
+  tv.reboot = function () { tv.write("proc/mounts", ""); tv.write("lg/registry.bin", "stock"); return tv.steps(tv.read(INSTALLED + "/cx/init_dts.sh")); };
+  return tv;
+}
+var OFF = {flag: false, staged: false, listed: false}, ON = {flag: true, staged: true, listed: true};
+
+test("DTS as Dolby Digital Plus is off by default, and needs DTS on first", function (t) {
+  var tv = cxTv(t);
+  assert.match(tv.set(true), /^ERROR=Turn on DTS first\.$/m);
+  assert.match(tv.steps(service.cxEnable(false)), /^OK$/m);
+  assert.deepEqual(tv.state(), OFF);
+});
+
+test("on puts the converter in LG's registry, and it survives a restart and Enable", function (t) {
+  var tv = cxTv(t);
+  tv.steps(service.cxEnable(false));
+  assert.match(tv.set(true), /^EAC3_REG=1\nOK$/m);
+  assert.deepEqual(tv.state(), ON);
+  // A parser goes before decoders whatever its rank: nothing of it in gstcool.conf.
+  assert.doesNotMatch(tv.read("tmp/gstcool.conf"), /eac3/);
+  tv.reboot();
+  assert.deepEqual(tv.state(), ON);
+  // An app update brings a new file, and Enable stages it.
+  tv.write(tv.app + "/cx-eac3/libgstdtseac3.so", "dtseac3 2");
+  assert.match(tv.steps(service.cxEnable(false)), /^OK$/m);
+  assert.deepEqual(tv.state(), ON);
+  assert.equal(tv.read(SO), "dtseac3 2");
+});
+
+test("off, Turn off and Remove leave nothing of it in use", function (t) {
+  var tv = cxTv(t);
+  tv.steps(service.cxEnable(false));
+  var before = tv.read("lg/registry.bin");
+  tv.set(true);
+  assert.match(tv.set(false), /^EAC3_REG=0\nOK$/m);
+  assert.deepEqual(tv.state(), OFF);
+  assert.equal(tv.read("lg/registry.bin"), before);
+  tv.set(true);
+  tv.steps(service.cxUninstall());
+  assert.equal(tv.has(FLAG), false);
+  assert.equal(tv.has(SO), false);
+});
+
+test("where the TV cannot load it, the switch refuses and changes nothing", function (t) {
+  [{cannotLoad: true}, {noPayload: true}].forEach(function (opts) {
+    var tv = cxTv(t, opts);
+    tv.steps(service.cxEnable(false));
+    assert.match(tv.set(true), /^ERROR=This TV can't turn DTS into Dolby Digital Plus\.$/m);
+    assert.deepEqual(tv.state(), OFF);
+    assert.match(tv.steps(service.cxStatusProbe(true)), /^EAC3_OK=0$/m);
+  });
+});
+
+test("the check scans from a private folder, never a fixed path in /tmp", function () {
+  assert.match(service.cxStatusProbe(true), /THD_PROBE=\$\(mktemp -d[^\n]*\n[^\n]*\n[^\n]*cx-eac3/);
+});
+
+test("the TrueHD decoder and the converter work side by side", function (t) {
+  var tv = cxTv(t);
+  tv.write(tv.app + "/cx-truehd/libgsttruehddec.so", "truehddec");
+  tv.write(tv.app + "/cx/libgstmatroska.so", "audio/x-true-hd");
+  tv.steps(service.cxEnable(false));
+  tv.set(true);
+  assert.match(tv.steps(service.c1TrueHdSteps(true, true)), /^OK$/m);
+  assert.deepEqual(tv.state(), ON);
+  tv.set(false);
+  assert.match(tv.read("lg/registry.bin"), /truehd116\/libgsttruehddec\.so/);
+  assert.deepEqual(tv.state(), OFF);
+});
+
+test("the status offers it on webOS 5 only, where the check passed or while it is on", async function () {
+  async function status(profile, out) {
+    var r = await call(profile, out, "status");
+    return [r.dtsEac3Available, r.dtsEac3Requested, r.dtsEac3Ready];
+  }
+  assert.deepEqual(await status(CX, "HOOK=1\nEAC3_OK=1\n"), [true, false, false]);
+  assert.deepEqual(await status(CX, "HOOK=1\nEAC3_OK=0\n"), [false, false, false]);
+  assert.deepEqual(await status(CX, "HOOK=1\nEAC3_OK=0\nEAC3_FLAG=1\nEAC3_REG=1\n"), [true, true, true]);
+  assert.deepEqual(await status(C1, "HOOK=1\nEAC3_OK=1\n"), [false, false, false]);
+});
+
+test("setDtsEac3 answers with what happened, and only on webOS 5", async function () {
+  var on = await call(CX, "EAC3_REG=1\nOK\n", "setDtsEac3", {enabled: true});
+  assert.equal(on.returnValue, true);
+  assert.match(on.summary, /Restart the TV, then play a DTS video\.$/);
+  assert.match((await call(CX, "EAC3_REG=0\nOK\n", "setDtsEac3", {enabled: true})).summary, /did not register/);
+  assert.match((await call(CX, "EAC3_REG=0\nOK\n", "setDtsEac3", {enabled: false})).summary, /off/);
+  var refused = await call(CX, "ERROR=Turn on DTS first.\n", "setDtsEac3", {enabled: true});
+  assert.deepEqual([refused.returnValue, refused.errorText], [false, "Turn on DTS first."]);
+  assert.equal((await call(C1, "OK\n", "setDtsEac3", {enabled: true})).returnValue, false);
+});
+
+function screen(over) {
+  return V.receiver(Object.assign({}, require("./fixtures/cx.json"), {hookInstalled: true, payloadStaged: true, active: true, dtsEac3Available: true}, over || {}));
+}
+
+test("the screen: hidden where it can't work, and it says what the receiver gets", function () {
+  assert.equal(screen({dtsEac3Available: false}).dtsEac3.show, false);
+  assert.equal(screen({hookInstalled: false}).dtsEac3.show, false);
+  var off = screen();
+  assert.deepEqual([off.dtsEac3.show, off.dtsEac3.checked, off.dtsEac3.text, off.dtsEac3.disabled], [true, false, "Off", false]);
+  assert.match(off.tiles[0].desc, /A receiver gets stereo\.$/);
+  var on = screen({dtsEac3Requested: true, dtsEac3Ready: true});
+  assert.deepEqual([on.dtsEac3.checked, on.dtsEac3.text, on.dtsEac3.cls], [true, "On", "ok"]);
+  assert.match(on.tiles[0].desc, /A receiver gets Dolby Digital Plus 5\.1\.$/);
+  assert.match(on.now.text, /Dolby Digital Plus 5\.1/);
+  // Nobody turns it on to listen to the TV's own speakers.
+  assert.deepEqual([off.listen, on.listen], ["tv", "rx"]);
+  var waiting = screen({dtsEac3Requested: true});
+  assert.match(waiting.dtsEac3.text, /Restart TV/);
+  assert.match(waiting.tiles[0].desc, /stereo/);
+});
+
+test("DTS or DTS-HD to the receiver takes its place: it can't be turned on, only off", function () {
+  [["DTS-HD", {hd44Available: true, hd44Requested: true}], ["DTS", {passthroughAvailable: true, passthroughRequested: true}]].forEach(function (c) {
+    var off = screen(c[1]).dtsEac3;
+    assert.deepEqual([off.disabled, off.note], [true, "Pick Let the TV decode it first."]);
+    var r = screen(Object.assign({dtsEac3Requested: true, dtsEac3Ready: true}, c[1])), on = r.dtsEac3;
+    assert.deepEqual([on.disabled, on.cls, on.text], [false, "warn", "On, not used while " + c[0] + " goes to the receiver"]);
+    assert.doesNotMatch(r.now.text, /Dolby/);
+  });
+});

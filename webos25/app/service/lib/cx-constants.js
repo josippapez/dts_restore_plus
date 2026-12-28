@@ -125,6 +125,11 @@ var C1_GAINS        = C1_GST + "/gains";
 var C1_THD          = CX_STATE + "/truehd116";
 var C1_THD_RANK     = "300";
 var C1_THD_FLAG     = "$DTS_HOME/dtsc1/truehd";
+/* webOS 5 only, an experimental opt-in: dtseac3parse turns DTS into Dolby Digital Plus 5.1
+ * ahead of LG's Dolby decoder. Staged only while the marker is there. init_4.4.sh doesn't
+ * scan its directory, so DTS-HD to the receiver takes its place. */
+var CX_EAC3         = CX_STATE + "/eac3";
+var CX_EAC3_FLAG    = "$DTS_HOME/dtsc1/eac3";
 var C1_PT_FLAG      = "$DTS_HOME/dtsc1/passthrough";
 /* webOS 6 TVs with the LM21U chip (a B1, #130, and a QNED91): DTS packed as PCM is noise at the receiver
  * there. They get a dtsdec of their own, which hands LG's sink DTS frames, or with the second marker
@@ -270,6 +275,8 @@ module.exports = {
   C1_THD: C1_THD,
   C1_THD_RANK: C1_THD_RANK,
   C1_THD_FLAG: C1_THD_FLAG,
+  CX_EAC3: CX_EAC3,
+  CX_EAC3_FLAG: CX_EAC3_FLAG,
   C1_PT_FLAG: C1_PT_FLAG,
   C1_PT_DD_FLAG: C1_PT_DD_FLAG,
   LM21U_SH: LM21U_SH,
