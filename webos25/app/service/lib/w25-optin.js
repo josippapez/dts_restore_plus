@@ -162,7 +162,7 @@ function w25HdReason(reason, output) {
   if (reason === "missing-helper") return "The eARC helper is missing. Press Apply to install it.";
   if (reason === "earc-unavailable") return "eARC is unavailable or its audio controls could not be verified.";
   if (reason === "no-module") return "The DTS-HD kernel module is not loaded. Open the receiver log.";
-  if (!w25HdOutput(output)) return "Set Sound > Advanced Settings > Digital Sound Output to Pass Through.";
+  if (!w25HdOutput(output)) return "Waiting for Digital Sound Output on Pass Through. If you set it already, play a video first.";
   return reason === "ready" ? "" : "HD readiness could not be verified.";
 }
 
@@ -203,7 +203,7 @@ function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink, tryPlainDts
   var lines = ["set -u", 'FLAG=' + W25_PT_FLAG];
   if (hd === true) {
     lines.push('[ -x ' + W25_DEST + '/lgroute-control ] || { echo "ERROR=The eARC helper is not installed. Press Apply to install it."; exit 1; }');
-    lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_arc passThrough") ;; "external_optical "*) echo "ERROR=DTS-HD needs eARC. Optical carries only the DTS core."; exit 1 ;; *) echo "ERROR=Turn passthrough on and set Sound > Advanced Settings > Digital Sound Output to Pass Through first."; exit 1 ;; esac');
+    lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_arc "*) ;; "external_optical "*) echo "ERROR=DTS-HD needs eARC. Optical carries only the DTS core."; exit 1 ;; *) echo "ERROR=DTS-HD needs an eARC receiver as the sound output."; exit 1 ;; esac');
   }
   if (hd === true) lines = lines.concat(w25KmodCheckSteps(tryUnverified));
   lines.push(w25InitInstall());

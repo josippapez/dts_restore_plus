@@ -153,7 +153,6 @@ test("DTS-HD is greyed out with the reason when it cannot work", function () {
   var base = with_(fx("w25-c5"), { passthroughRequested: true });
   var cases = [
     [{ passthroughOutput: "external_optical passThrough" }, "Needs eARC. Optical carries only the DTS core."],
-    [{ passthroughOutput: "external_arc auto" }, "Needs Digital Sound Output on Pass Through."],
     [{ passthroughOutput: "tv_speaker passThrough" }, "Needs an eARC receiver as the sound output."],
     [{ kmodRefusal: "This TV only loads kernel modules signed by LG." }, "This TV only loads kernel modules signed by LG."]
   ];
@@ -177,10 +176,25 @@ test("an untested kernel: the DTS-HD tile itself is the Try anyway, after two pr
   assert.deepStrictEqual(plan.steps.map(function (st) { return !!st.params.tryUnverified; }), [false, true]);
 });
 
-test("an untested kernel: a TV setting that blocks DTS-HD is named before the kernel", function () {
+// LG said Auto until a video had played, with Pass Through set (#76, and a G5 on 43.21.77).
+test("a mode other than Pass Through doesn't lock DTS-HD, it takes two presses", function () {
+  [["external_arc auto", "Auto"], ["external_arc pcm", "PCM"]].forEach(function (c) {
+    ["passthroughOutput", "soundOutputNow"].forEach(function (from) {
+      var o = {}; o[from] = c[0];
+      var s = with_(fx("w25-c5"), o);
+      var t = tile(V.receiver(s), "dtshd");
+      assert.deepStrictEqual([t.disabled, t.note, t.noteKind],
+        [false, "The TV says Digital Sound Output is on " + c[1] + ". If you set it to Pass Through, press twice.", "warn"], from);
+      assert.strictEqual(V.planChoice(s, "dtshd").arm, "Press again if it's on Pass Through. Start with the volume low");
+    });
+  });
+  assert.strictEqual(V.planChoice(with_(fx("w25-c5"), { soundOutputNow: "external_arc passThrough" }), "dtshd").arm, "");
+});
+
+test("an untested kernel: the note names the mode too", function () {
   var s = with_(fx("w25-kmod-untested"), { passthroughOutput: "external_arc auto" });
   assert.deepStrictEqual([tile(V.receiver(s), "dtshd").disabled, tile(V.receiver(s), "dtshd").note],
-    [true, "Needs Digital Sound Output on Pass Through."]);
+    [false, "The TV says Digital Sound Output is on Auto. Not tested on this TV yet. Press twice to try it at your own risk."]);
 });
 
 test("a tested kernel loads DTS-HD on one press, with no opt-in", function () {
@@ -490,7 +504,6 @@ test("an untested LG sink build: DTS-HD takes two presses and says why, after th
   assert.deepStrictEqual(V.planChoice(base, "dtshd").steps[1].params, { enabled: true, hd: true }, "a tested sink: no opt-in");
   // A TV setting or DTS being off is named first: those are not the user's to accept.
   [[{ soundOutputNow: "external_optical passThrough" }, "Needs eARC. Optical carries only the DTS core."],
-   [{ soundOutputNow: "external_arc auto" }, "Needs Digital Sound Output on Pass Through."],
    [{ active: false }, TURN_ON]].forEach(function (c) {
     var t = tile(V.receiver(with_(untested, c[0])), "dtshd");
     assert.deepStrictEqual([t.disabled, t.note], [true, c[1]], JSON.stringify(c[0]));
@@ -523,7 +536,6 @@ test("DTS-HD tried on an untested LG sink says so on the choice, and the report 
 test("the output read while the watcher is off applies to DTS-HD", function () {
   var base = with_(fx("w25-c5"), { passthroughRequested: false });
   [["external_optical passThrough", "Needs eARC. Optical carries only the DTS core."],
-   ["external_arc auto", "Needs Digital Sound Output on Pass Through."],
    ["tv_speaker passThrough", "Needs an eARC receiver as the sound output."]].forEach(function (c) {
     var t = tile(V.receiver(with_(base, { soundOutputNow: c[0] })), "dtshd");
     assert.deepStrictEqual([t.disabled, t.note], [true, c[1]], c[0]);

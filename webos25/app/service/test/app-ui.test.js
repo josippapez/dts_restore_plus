@@ -994,12 +994,11 @@ test("coming back to the app, and Check again, look for a new version", async fu
 test("coming back from the TV's settings reads the sound output again", async function () {
   var status = Object.assign({}, fx("w25-c5"), { passthroughOutput: "external_arc auto" });
   var page = await render(status);
-  assert.strictEqual(page.els["rxTile-dtshd"].disabled, true);
-  assert.strictEqual(page.els["rxNote-dtshd"].textContent, "Needs Digital Sound Output on Pass Through.");
+  assert.match(page.els["rxNote-dtshd"].textContent, /^The TV says Digital Sound Output is on Auto\./);
   // LG's settings only take the focus, the page stays visible under them.
   status.passthroughOutput = "external_arc passThrough";
   await page.focus();
-  assert.strictEqual(page.els["rxTile-dtshd"].disabled, false);
+  assert.strictEqual(page.els["rxNote-dtshd"].textContent, "");
 });
 
 test("Update now sends back exactly what the check offered, and a refusal shows on the banner", async function () {
