@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.906", items: [
+      { type: "new", text: "Test build: a C6 or G6 can try to send the original DTS-HD, DTS:X and TrueHD track to an eARC receiver. Press DTS-HD and TrueHD twice on the Sound screen. No C6 or G6 has run it yet, so turn the volume down first.", tvs: ["w25"] }
+    ] },
     { version: "2.123.3", items: [
       { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
     ] },
