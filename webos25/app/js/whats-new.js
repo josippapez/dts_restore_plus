@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.908", items: [
+      { type: "new", text: "Test build: with DTS-HD and TrueHD picked, a receiver that takes DTS but no DTS-HD, such as a Sonos Arc, now gets DTS films as plain DTS 5.1 on webOS 25. Before, the TV decoded them. Turn 5.1 when the TV decodes off for it. No TV has sent DTS to a receiver with it yet.", tvs: ["w25"] }
+    ] },
     { version: "2.123.3", items: [
       { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
     ] },
