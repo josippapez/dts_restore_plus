@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.122.902", items: [
+      { type: "new", text: "Test build: DTS from HDMI devices now also works while the TV speakers and a soundbar play together (WOW Orchestra). HDMI devices are offered basic DTS there. No TV has run it yet, so start with the volume low.", tvs: ["w25"] }
+    ] },
     { version: "2.122.0", items: [
       { type: "fix", text: "Switching from a TrueHD or DTS-HD track to a Dolby Digital Plus track sent PCM to the receiver. Now it gets Dolby Digital Plus.", tvs: ["c1"] },
       { type: "better", text: "A C1 on firmware 03.40.87 is now on the tested list, so DTS and DTS-HD turn on without Try anyway.", tvs: ["c1"] }
