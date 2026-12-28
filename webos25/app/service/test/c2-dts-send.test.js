@@ -29,7 +29,9 @@ function box(opts) {
   // -i: one event, then the subscription stays open.
   exe(f.command("luna-send"), 'case "$*" in "-i "*) cat "' + f.state_ + '"; exec /bin/sleep 30;; *getARCState*) cat "' + f.state_ + '";; *setSettings*) for a; do v=$a; done; echo "$v" >> "' + f.sent + '"; echo \'{"returnValue":true,"category":"external_arc"}\';; esac');
   exe(f.command("amixer"), 'echo "  : values=${EARC:-1}"');
-  exe(f.command("sleep"), "exit 0");
+  // The wait before the watcher subscribes again stays real: without it a watcher that is being
+  // stopped starts another round, and that one sends after the stop.
+  exe(f.command("sleep"), '[ "$1" = 5 ] && exec /bin/sleep 5; exit 0');
   f.sends = function () { return fs.existsSync(f.sent) ? fs.readFileSync(f.sent, "utf8").trim().split("\n") : []; };
   f.send = function (on) { return run(f, service.c2Enable(false, f.o, {dtssend: on})); };
   f.complete = function (env) { fs.rmSync(f.sent, {force: true}); ok(run(f, service.c2StatusProbe(f.o) + "\nc2_dts_complete", env), "complete"); return f.sends(); };

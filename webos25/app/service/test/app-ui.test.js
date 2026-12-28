@@ -80,6 +80,8 @@ async function render(status, homeNav, opts) {
   };
   var sandbox = { document: document, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
     setInterval: function () { return 0; }, clearInterval: function () {}, addEventListener: function () {} };
+  // The page's "look again in 5 s", for the test to run by hand.
+  if (opts.later) sandbox.setTimeout = function (fn, ms) { return ms === 5000 ? opts.later.push(fn) : setTimeout(fn, ms); };
   sandbox.window = sandbox;
   if (opts.screen) {
     // The screen that shows, with its scroll place and size. resized() is the browser saying it changed.
@@ -557,6 +559,8 @@ test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, s
   assert.deepStrictEqual(serviceCalls(page), ['setDvFel {"enabled":true}']);
   async function els(over) { return (await render(Object.assign({}, s, over))).els; }
   assert.match((await els({ model: "OLED65G54LW" })).sDvFelDesc.textContent, /Not tested on this TV yet\.$/);
+  assert.match((await els({ model: "OLED65G33LA", webosVersion: "11.2.0" })).sDvFelDesc.textContent, /Works on a C2 and a G3\.$/);
+  assert.match((await els({ model: "OLED55C2PSA", webosVersion: "10.3.1" })).sDvFelDesc.textContent, /Works on a C2 and a G3\.$/);
   var on = { dvFelRequested: true, dvFelReady: true };
   assert.strictEqual((await els(on)).sDvFel.textContent, "On");
   assert.strictEqual((await els({ dvFelRequested: true })).sDvFel.textContent, "On, not registered yet. Use Restart TV in More settings.");
@@ -1061,6 +1065,25 @@ test("the home card maps the status: on, off, refresh, unsupported", async funct
   assert.deepStrictEqual(serviceCalls(untested), ['enable {"force":true}']);
   var refused = await render(Object.assign({}, base, { supported: false, active: false, verdict: "refused", canForce: false }));
   assert.deepStrictEqual(heroOf(refused).buttons, ["btnVerdict"]);
+
+  // Installed again while the TV still cleans up: no button, and no report to send.
+  var later = [];
+  var wait = Object.assign({}, base, { supported: false, verified: false, active: false, hookInstalled: false, verdict: "unverified", canForce: true, cleaningUp: true });
+  var cleaning = await render([wait, wait, Object.assign({}, base, { active: false, hookInstalled: false })], [], { later: later });
+  assert.deepStrictEqual(heroOf(cleaning), { state: "cleaning", title: "One moment, the TV is cleaning up", buttons: [] });
+  assert.strictEqual(cleaning.els.forceWarning.hidden, true);
+  assert.match(cleaning.els.stActive.textContent, /Checking again/);
+  assert.strictEqual(cleaning.els.toast.textContent, "The TV is cleaning up");
+  // It looks again by itself until the TV is done.
+  assert.strictEqual(later.length, 1);
+  later[0]();
+  await sleep(50);
+  assert.strictEqual(heroOf(cleaning).state, "cleaning");
+  assert.strictEqual(later.length, 2);
+  later[1]();
+  await sleep(50);
+  assert.deepStrictEqual(heroOf(cleaning), { state: "off", title: "DTS and TrueHD sound is off", buttons: ["btnEnable"] });
+  assert.strictEqual(later.length, 2);
 });
 
 test("the home tiles open their screens, and Back puts the focus on the tile that opened it", async function () {

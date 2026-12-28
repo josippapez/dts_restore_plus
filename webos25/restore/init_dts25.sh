@@ -189,7 +189,12 @@ EXPECT_GST=1.24
 #   93 vc1parse is asked for only where LG's codec parser library has it (issue #124).
 #   94 the sound-output watcher also runs for Dolby Atmos in TrueHD (truehd-atmos).
 #   95 stopping the sound-output watcher takes one look at the process list, not hundreds.
-W25_GATE_VERSION=95
+#   96 verified set for the G3 on 43.21.71 (issue #140).
+#   97 with FEL on, the MP4 reader joins the two video tracks of a profile 7 file.
+#   98 verified set for the A2 OLED55A29LA on firmware 33.31.75 (issue #144).
+#   99 the guard sees a removed app within 10 s instead of 30, and waits while an
+#      install runs.
+W25_GATE_VERSION=99
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -838,6 +843,9 @@ w25_verdict() {
 # OLED55B33LA passed the self-tests after opting in, played DTS-HD and TrueHD, and sent DTS
 # to a receiver over optical (#85).
 1.24|73e01f3d1ed9d9feb95f1260bfdda2f9|cf4d9bb9e3c3ad83f1a75a399d2f0b93|772fb3b29e224423035eec9e93615b23|OLED*B3*|LG B3 OLED55B33LA (webOS 10.3.2, GStreamer 1.24.0)
+# A2 on webOS 10.3.2 (firmware 33.31.75): the same stock plugins again. An OLED55A29LA played
+# DTS and sent it to a receiver after opting in (#144).
+1.24|73e01f3d1ed9d9feb95f1260bfdda2f9|cf4d9bb9e3c3ad83f1a75a399d2f0b93|772fb3b29e224423035eec9e93615b23|OLED*A2*|LG A2 OLED55A29LA (webOS 10.3.2, GStreamer 1.24.0)
 # C3 on firmware 33.31.68: the same stock plugins as the C2/G2/G3 rows. An OLED55C35LA sent
 # DTS-HD and TrueHD to a Denon AVR-X1700H after opting in (#68).
 1.24|0fd6d65ac9e3a78b393a615eaff8ac0b|cf4d9bb9e3c3ad83f1a75a399d2f0b93|772fb3b29e224423035eec9e93615b23|OLED*C3*|LG C3 OLED55C35LA (webOS 10.3.1, GStreamer 1.24.0)
@@ -845,6 +853,9 @@ w25_verdict() {
 # OLED65C39LC's report, #109). An OLED65C31LA on this firmware sent DTS:X and TrueHD Atmos to a
 # Denon after opting in.
 1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*C3*|LG C3 OLED65C31LA (webOS 11.2.0, GStreamer 1.24.10)
+# G3 on webOS 11.2 (43.21.71): the same stock plugins again. An OLED65G33LA sent TrueHD Atmos
+# to a Sonos Arc and played a profile 7 FEL film after opting in (#140).
+1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*G3*|LG G3 OLED65G33LA (webOS 11.2.0, GStreamer 1.24.10)
 W25_SETS
   [ "$VERDICT" = verified ] && return 0
   # A hash match on an untested model leaves VERDICT=unverified + CANFORCE=1 and must
@@ -1680,12 +1691,14 @@ if w25_unowned; then
 fi
 # The app was removed while the TV is on: our binds still work, but the libraries they load
 # are gone, so other apps would lose their sound until a restart. The applications folder
-# is checked too, because at shutdown the whole partition goes.
+# is checked too, because at shutdown the whole partition goes. An update keeps installed/;
+# the installer check covers one that moves the folder aside for longer than two looks.
 w25_guard() {
   read -r P _ < /proc/self/stat
   echo "$P" > "$GUARD_PID"
-  while sleep 15; do
+  while sleep 5; do
     if [ -e "$INIT_SELF" ] || [ ! -d "${W25_HOME%/*/installed}" ]; then GUARD_GONE=0; continue; fi
+    ! pidof ApplicationInstallerUtility opkg >/dev/null 2>&1 || continue
     GUARD_GONE=$((GUARD_GONE + 1))
     [ "$GUARD_GONE" -ge 2 ] || continue
     HEAL_WHY="the DTS Enabler app was removed"

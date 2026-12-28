@@ -74,7 +74,7 @@ test("native DTS detection preserves the webOS 25 and C2 profiles", function () 
   // profile rather than silently claiming native DTS.
   assert.strictEqual(profileFor({
     gst: "1.18.5", hw: "HE_DTV_W22O_AFABATPU", pid: "OLED55CS6LA",
-    fw: "99.99.99", audiodec: "no", rank: "0"
+    board: "unknown", audiodec: "no", rank: "0"
   }), "webos22-o22-c2-diagnostic");
 
   // ...and it must survive the override too: the diagnostic profile is the only one
@@ -82,7 +82,7 @@ test("native DTS detection preserves the webOS 25 and C2 profiles", function () 
   // that need it.
   assert.strictEqual(profileFor({
     gst: "1.18.5", hw: "HE_DTV_W22O_AFABATPU", pid: "OLED55CS6LA",
-    fw: "99.99.99", audiodec: "yes", rank: "0"
+    board: "unknown", audiodec: "yes", rank: "0"
   }), "webos22-o22-c2-diagnostic",
     "a near-miss C2 must keep its diagnostic profile, not become native-dts-gated");
 });
@@ -911,4 +911,18 @@ test("the app log carries the C2 mount inspection only where a C2 install applie
       assert.ok(fields.some(function (f) { return /^mountDebug=LIBAV\[foreign/.test(f); }));
     })
   ]);
+});
+
+test("status says when the removed app is still being cleaned up, whatever the TV reads as", function () {
+  var loadService = require("./helpers").loadService;
+  function cleaning(profile, value) {
+    var m = loadService({
+      detectProfile: function () { return Promise.resolve({profile: profile, probes: {CLEANING_UP: value}}); },
+      rootExec: function () { return Promise.resolve({stdout: "", stderr: ""}); }
+    });
+    return new Promise(function (resolve) { m.handlers.status({payload: {}, respond: resolve}); })
+      .then(function (s) { return s.cleaningUp; });
+  }
+  return Promise.all([cleaning("webos25-armel-gst124", "1"), cleaning("unknown", "1"), cleaning("webos25-armel-gst124", "0"), cleaning("unknown")])
+    .then(function (seen) { assert.deepEqual(seen, [true, true, false, false]); });
 });

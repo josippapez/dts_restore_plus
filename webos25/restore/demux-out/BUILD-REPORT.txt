@@ -547,3 +547,34 @@ LG's C6 plugin, and the same 11 as before with it. No C6 has run it yet.
 On a C5 (33.31.68), bound over LG's file: the same 11 elements, and h264parse and h265parse give
 byte-identical output to the previous file for H.264 and for a profile 7 clip, raw and from MKV.
 vc1parse refuses a raw VC-1 clip there, with LG's own file too, so VC-1 playback is not tested.
+
+Dolby Vision profile 7 MP4 with two video tracks (libgstisomp4.so, 2026-12-27)
+----------------------------------------------------------------------------
+With Full Dolby Vision (FEL) on, patch-mp4-p7.py and src/qtdemux-p7.h pair the
+two tracks by decoding time before the FEL parser sees them. The previous reader
+gave out two tracks and playback could stall before the first picture.
+Only libgstisomp4.so changed. The other four files rebuilt byte for byte.
+
+  sha256   : a29d34c6936614a4f0d0215509b6257290384684c886023ea69c419bb403a319
+  size     : 635632 bytes
+  ABI      : ELF32 ARM EABI5 soft-float, e_flags 0x05000200, max GLIBC_2.7
+
+src/test/mp4-p7/run-qemu.py and src/test/mp4-truehd/run-qemu.py pass with this file.
+
+On a G3 (OLED77G36LA, webOS 25), with this file bound over the live reader:
+  - A 25 s hvc1 + dvh1 excerpt with VPS, SPS and PPS only in hvcC. The TV
+    showed Dolby Vision with FEL on and off. In both runs playback continued
+    past 15 s after a skip from 4 s to 11 s. Screen captures confirmed the
+    picture before and after the skip. The player mapped this binary both times.
+  - With FEL on, the parser logged "FEL from 0:00:00.125125000" and the decoder
+    reported two layers. With FEL off, the playback registry excluded the FEL
+    plugin and the player did not load it.
+
+Earlier checks on the same G3 with the previous test build (06bb735af26f):
+  - Two dual-track MP4 excerpts through parsebin to fakesink. Both reached EOS.
+    The FEL parser logged "FEL from 0:00:00.125125000" for one and identified the
+    other as MEL. The previous reader gave no video buffers with FEL on.
+  - Synthetic P7 with a gap and a short enhancement track. After a seek to 2 s
+    and back to 1 s, all 56 remaining pictures and timestamps matched the QEMU run.
+  - A synthetic single-track P8.1 kept profile 8 and its original video bytes.
+    The DTS payload of DTS-in-mp4.mp4 matched ffmpeg's byte for byte.

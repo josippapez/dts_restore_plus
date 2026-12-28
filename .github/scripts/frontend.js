@@ -84,7 +84,7 @@ server.listen(0, "127.0.0.1", async () => {
   browser.on("exit", () => {
     if (!browser.killed) process.exitCode = 1;
     server.close();
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 });
   });
   process.exitCode = 1;
   try {

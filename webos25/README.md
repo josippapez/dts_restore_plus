@@ -413,6 +413,17 @@ and DTS in MKV are unaffected.
   `libgstisomp4.so`. It reads the DOVI config only from the `dvcC`/`dvvC` box, so the MKV
   `hvcE` fix has no MP4 counterpart. Verified with P7 MEL/FEL MP4s (DV badge, sound), a P8.1
   MP4 (still DV) and DTS in MP4 (still decodes).
+- **MP4 with two video tracks:** with **Full Dolby Vision (FEL)** on, playback could
+  stall before the first picture. LG combines the tracks after parsing, but the FEL
+  parser needs both to start. Our MP4 reader (`patch-mp4-p7.py`, `src/qtdemux-p7.h`)
+  pairs pictures by decoding time and gives the parser one track with both layers
+  and the original RPU. This applies to unencrypted, non-fragmented profile 7 files
+  with one `hev1` or `hvc1` base track, one `dvhe` or `dvh1` enhancement track and
+  four-byte NAL lengths. For `dvh1`, the reader puts the parameter sets from `hvcC`
+  before the first enhancement picture at startup and after a skip. With FEL off,
+  LG still combines the tracks. After a skip in such a file the picture goes on from the
+  next keyframe, up to a second later, with FEL on or off. Played on a C5 (33.31.68) with
+  `hvc1` + `dvh1` and `hev1` + `dvhe` files, skips included.
 - **M2TS with two video tracks:** a UHD Blu-ray stream has the main video on one PID (0x1011)
   and the enhancement layer with the RPU on another (0x1015). LG's `tsdemux` gives them out as
   two unrelated videos and plays the first as HDR10. Ours (`patch-m2ts-p7.py`,
@@ -468,8 +479,13 @@ and DTS in MKV are unaffected.
     test clip and skipped in it without a broken picture (issue #111). webOS 26 has a new video
     decoder, so our stream has a form of its own there. Apps 2.111.0 and 2.112.0 break the picture
     on webOS 26. A second C2 (OLED48C24LA, same firmware) played it together with **Full-frame
-    Dolby Vision** and skipped fine. No other TV with webOS 25 or 26 has been tested. A C1 with webOS 6
-    has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
+    Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
+    FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
+    A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
+    fills with `ves_cpb_update_rptr` warnings. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
+  - On a G3 with webOS 25, a dual-track `hvc1` + `dvh1` MP4 played in Dolby Vision
+    with FEL on and off, also after a skip. With FEL on, the decoder reported two
+    layers. See the [build report](restore/demux-out/BUILD-REPORT.txt).
   - The G4 and G5 have that new decoder on webOS 25 too. Up to app 2.112.2 they got the old
     decoder's form there, which breaks the picture, so update the app before you turn this on. The
     plugin now looks for the decoder's own name (`vx_codec` in `/lib/firmware/vdec.bin`) instead of
@@ -686,6 +702,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C3 OLED65C31LA | 43.21.71 | Denon | DTS:X, TrueHD Atmos |
   | C3 OLED55C35LA | 33.31.68 | Denon AVR-X1700H | DTS-HD, TrueHD (issue #68) |
   | G3 OLED77G36LA | 33.31.68 | Marantz | TrueHD Atmos |
+  | G3 OLED65G33LA | 43.21.71 | Sonos Arc | TrueHD Atmos (issue #140) |
   | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
   | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
@@ -806,9 +823,9 @@ GStreamer major.minor version:
 | LG B6 OLED55B62LA (firmware 43.22.31) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C6 OLED77C6HUP (firmware 43.21.98) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C4 OLED77C47LA (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
-| LG B3 OLED55B33LA (webOS 10.3.2, firmware 33.31.75) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
+| LG B3 OLED55B33LA, A2 OLED55A29LA (webOS 10.3.2, firmware 33.31.75) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG C3 OLED55C35LA (webOS 10.3.1, firmware 33.31.68) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
-| LG C3 OLED65C31LA (webOS 11.2.0, firmware 43.21.71) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
+| LG C3 OLED65C31LA, G3 OLED65G33LA (webOS 11.2.0, firmware 43.21.71) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
 
 A TV whose stock hashes are **not** in the table is refused by default — Enable/the boot
 hook show the probed values so they can be reported for a future entry — with an explicit
@@ -847,10 +864,13 @@ binds are dropped instead and the TV is left on its stock registry.
 **Removing the app without Turn off.** The boot script and all our files go with the app's
 folder, so nothing of ours runs at the next boot. Nothing else on disk names them: the registry
 there is LG's, edidType is not saved, and the hook and the two env files are links that point
-at nothing, which the TV ignores. Until then a small watcher the boot script starts sees that
-the app's folder is gone and undoes the rest within a minute: binds, registry,
-edidType, the links. LG's registry is put on disk before ours is mounted over it. If LG's
-can't be rebuilt, the file is emptied and LG's own service scans again at the next boot.
+at nothing, which the TV ignores. Until then a small watcher the boot script starts looks
+every 5 seconds, sees that the app's folder is gone and undoes the rest: binds, registry,
+edidType, the links. It waits while an app is being installed, so an update that moves the
+folder aside doesn't set it off. Until it has run, our `libgstlibav.so` stays bound and can't
+find its FFmpeg libraries, so AAC through gst-libav fails: for 10 seconds when measured on a C5.
+LG's registry is put on disk before ours is mounted over it. If LG's can't be rebuilt, the file is
+emptied and LG's own service scans again at the next boot.
 
 **Self-heal for an install in `/var/lib/webosbrew`.** At boot, finding neither the app's
 folder nor `/var/lib/webosbrew/dts25/.cli-install`, the hook does the same clean-up, removes

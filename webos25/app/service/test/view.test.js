@@ -200,6 +200,10 @@ test("C2, CX and native TVs: no receiver options, and the tested list says so", 
   assert.strictEqual(V.receiver(fx("native")).show, false);
   assert.deepStrictEqual(V.testedRows(fx("native")).map(function (r) { return r.state; }), ["ok"]);
   assert.strictEqual(V.receiver({ profile: "webos23-w23h-diagnostic", verdict: "refused" }).show, false);
+  // A C2 with LG files the app doesn't know (#139). One it offers Try anyway keeps both.
+  assert.strictEqual(V.receiver({ profile: "webos22-o22-gst118", verdict: "refused", c2Native: false }).show, false);
+  assert.deepStrictEqual(V.testedRows({ profile: "webos22-o22-gst118", verdict: "refused", c2Native: false }), []);
+  assert.strictEqual(V.receiver({ profile: "webos22-o22-gst118", verdict: "unverified", c2Native: true }).show, true);
   assert.deepStrictEqual(V.testedRows({ profile: "webos23-w23h-diagnostic", verdict: "refused" }), []);
 });
 
@@ -343,6 +347,9 @@ test("the home card's state comes from the status", function () {
   assert.strictEqual(V.hero(with_(s, { supported: false, verdict: "unverified" })).state, "unsupported");
   assert.match(V.hero(with_(s, { supported: false, verdict: "drift" })).title, /paused/);
   assert.strictEqual(V.hero(fx("native")).state, "native");
+  ["unverified", "native", "verified"].forEach(function (verdict) {
+    assert.strictEqual(V.hero(with_(s, { supported: false, verdict: verdict, cleaningUp: true })).state, "cleaning", verdict);
+  });
   // A stale note on a TV the app refuses is not something Apply can fix.
   assert.strictEqual(V.hero(with_(s, { supported: false, verdict: "refused", hookStale: true })).state, "unsupported");
 });

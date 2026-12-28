@@ -52,6 +52,9 @@ var CX_OPTED_IN = require("./cx-constants").CX_OPTED_IN;
 var OLD_CX = require("./cx-constants").OLD_CX;
 var OLD_HOME = require("./cx-constants").OLD_HOME;
 var linkHomeLines = require("./cx-constants").linkHomeLines;
+var linksGuardLines = require("./cx-constants").linksGuardLines;
+var C2_HOOK = require("./cx-constants").C2_HOOK;
+var MKV_HOOK = require("./cx-constants").MKV_HOOK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
 var GSTCOOL_TMP = require("./cx-constants").GSTCOOL_TMP;
 var dtsxMoveLines = require("./dtsx").dtsxMoveLines;
@@ -395,6 +398,8 @@ function cxInitScriptBody() {
     '  ) </dev/null >/dev/null 2>&1 &',
     '  log "sound-output watcher started"',
     'fi',
+    "# With the app removed while the TV is on, take our links away."
+  ], linksGuardLines("$DTS_HOME", "/run/dtsc1/links.pid", [CX_HOOK, C2_HOOK, MKV_HOOK]), [
     "# A non-zero webosbrew init script trips the failsafe that disables ALL root",
     "# customisations on the next boot, so always succeed.",
     "# DTS-HD runs last, over this script's binds. It does nothing without its marker, so the",
@@ -414,6 +419,9 @@ function marsGuardLines() {
     "    # go to 0 dB here, as root, and once they stayed there for five looks (a second) the",
     "    # stream's name goes into gains-ok, and dtsdec sends the bitstream. LG may set them again",
     "    # mid-film, so they are looked at all the time. LG's values go back once the stream ends.",
+    "    # With LG's own player and a film from USB, a tester's dtsdec left no word in last-decision and",
+    "    # DTS went out with LG's gains. So a player that has dtsdec loaded counts too, once a second,",
+    "    # unless its own word is there.",
     '    if [ -n "$GAINS" ]; then',
     "      # The player can't create files here, so it gets this one to write to.",
     '      : >> "$PT_RUN/last-decision"; chmod 666 "$PT_RUN/last-decision"',
@@ -421,7 +429,16 @@ function marsGuardLines() {
     "        if timeout -t 1 true; then T='timeout -t 2'; else T='timeout 2'; fi",
     '        GI="iface=MIXER,name=\'Gain Input\'" GO="iface=MIXER,name=\'Gain Output\'" U=8388608',
     '        read -r ME _ < /proc/self/stat',
-    '        id= end= good=0 bad=0 last= old0= old1= olda=',
+    '        id= end= good=0 bad=0 last= old0= old1= olda= quiet= n=0',
+    '        arc() { read -r _ o m < "$PT_RUN/sound-output"; } 2>/dev/null',
+    '        quiet_player() {',
+    '          o= m=; arc; [ "$o $m" = "external_arc passThrough" ] || return 1',
+    '          for p in $(pidof starfish-media-pipeline); do',
+    '            case "$last" in *"#$p."*) continue ;; esac',
+    '            grep -q libgstdtsdec "/proc/$p/maps" && return 0',
+    '          done',
+    '          return 1',
+    '        }',
     '        vals() { $T amixer -c 0 cget "$1" | sed -n \'s/^ *: values=//p\'; }',
     '        put() { $T amixer -q -c 0 cset "$1" "$2"; }',
     "        # g0 and g1: the two decoder inputs, ga: ARC. By place, so any other layout is refused.",
@@ -453,7 +470,7 @@ function marsGuardLines() {
     '            [ -z "$olda" ] || [ "$ga" != "$U" ] || put "$GO" "32,$olda,0"',
     '            gains; log "LG gains back to $g0 $g1 $ga"',
     '          fi',
-    '          id= end= old0= old1= olda=',
+    '          id= end= old0= old1= olda= quiet=',
     '        }',
     '        # On Turn off: dtsdec may pass DTS through for up to a second more.',
     '        trap \'rm -f "$PT_RUN/gains-ok"; [ -z "$id" ] || { sleep 2; restore; }\' EXIT',
@@ -466,10 +483,18 @@ function marsGuardLines() {
     '          if [ -n "$line" ] && [ "$line" != "$last" ]; then',
     '            last=$line',
     '            rm -f "$PT_RUN/gains-ok"',
-    '            case "$line" in',
-    '              *" passthrough "*"#"*) id=${line##*#} end= good=0 bad=0 ;;',
+    '            case "${line#* }" in',
+    '              "passthrough "*"#"*) id=${line##*#} end= good=0 bad=0 quiet= ;;',
     '              *) end=10 ;;   # what the sound buffer still holds plays for a moment',
     '            esac',
+    '          fi',
+    '          n=$((n + 1))',
+    '          if [ "$n" -ge 5 ]; then',
+    '            n=0',
+    '            if [ -n "$quiet" ]; then quiet_player || end=0',
+    '            elif [ -z "$id" ] && quiet_player; then',
+    '              id=$p.0 quiet=1 end= good=0 bad=0; log "player $p has dtsdec loaded and left no word: holding LG gains"',
+    '            fi',
     '          fi',
     '          if [ -n "$id" ]; then',
     '            [ -d "/proc/${id%%.*}" ] || end=0',

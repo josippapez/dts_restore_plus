@@ -71,7 +71,7 @@ test("the native CS9 set matches itself, rejects chimeras, and stays a two-step 
   assert.equal(cv.canForce, true, "offered only through the explicit opt-in");
   assert.match(cv.verdictReason, /LG's own DTS decoder/);
 
-  // The probe accepts exactly 13.30.56 / 8.3.0 / 1.18.5 and nothing near it.
+  // The probe takes any firmware number with webOS 8 and 1.18.5; the hashes decide (#139).
   var probe = service.DETECT_PROBE;
   var block = probe.slice(probe.indexOf("# --- PROFILE SELECTION ---"), probe.indexOf('echo "PROFILE=$PROFILE"'));
   function profileFor(fw, webos, gst) {
@@ -83,13 +83,8 @@ test("the native CS9 set matches itself, rejects chimeras, and stays a two-step 
     return r.stdout.trim().split("\n").pop().trim();
   }
   assert.equal(profileFor("13.30.56", "8.3.0", "1.18.5"), C.C2);
-  // Issue #61: an OLED77CSPSA on 13.30.50 carries the same three plugin hashes.
-  assert.equal(profileFor("13.30.50", "8.3.0", "1.18.5"), C.C2);
-  // The boot hook checks the firmware again on its own.
-  assert.match(require("./helpers").serviceSource(),
-    /\[ "\$FW" = 13\.30\.56 \] \|\| \[ "\$FW" = 13\.30\.50 \]/);
-  assert.equal(profileFor("13.30.56.01", "8.3.0", "1.18.5"), "webos22-o22-c2-diagnostic");
-  assert.equal(profileFor("13.30.56", "8.3.1", "1.18.5"), "webos22-o22-c2-diagnostic");
+  assert.equal(profileFor("13.30.99", "8.3.1", "1.18.5"), C.C2);
+  assert.equal(profileFor("13.30.56", "7.4.0", "1.18.5"), "webos22-o22-c2-diagnostic");
   assert.equal(profileFor("13.30.56", "8.3.0", "1.18.2"), "webos22-o22-c2-diagnostic");
 });
 

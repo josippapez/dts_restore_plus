@@ -32,6 +32,9 @@ and 26, plus the C1/G1 (webOS 6), CX (webOS 5) and C2-family profiles in the sam
    `git tag webos25-<X.Y.Z> && git push origin webos25-<X.Y.Z>` → the **Release (webOS 25)**
    Action packages the CLI tarball + builds the `.ipk` and publishes. Agents: use the
    `release-webos25` skill. Don't let the release drift behind the committed binaries.
+   `main` is always ready to release: a change that a tester has to prove waits on its own branch
+   and goes out as a test build. See [`.claude/rules/branches.md`](.claude/rules/branches.md) and
+   the `test-build` skill.
 3. **Keep the app mechanism in sync with `install.sh`.** `webos25/app/service/` (`service.js` and `lib/`)
    mirrors `webos25/restore/install.sh` + `init_dts25.sh`. Change both together.
 4. **Homebrew Channel exec bridge:** its `/exec` returns `stdoutString`/`stderrString`

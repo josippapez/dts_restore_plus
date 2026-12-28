@@ -17,6 +17,8 @@ var C2_EXPECTED_SETS = require("./cx-constants").C2_EXPECTED_SETS;
 var C2_GST = require("./cx-constants").C2_GST;
 var C2_GSTCOOL_SRC = require("./cx-constants").C2_GSTCOOL_SRC;
 var C2_HOOK = require("./cx-constants").C2_HOOK;
+var MKV_HOOK = require("./cx-constants").MKV_HOOK;
+var linksGuardLines = require("./cx-constants").linksGuardLines;
 var C2_HOOK_SOURCE = require("./cx-constants").C2_HOOK_SOURCE;
 var C2_INIT_SCRIPT = require("./cx-constants").C2_INIT_SCRIPT;
 var C2_MC_FLAG = require("./cx-constants").C2_MC_FLAG;
@@ -199,7 +201,7 @@ function c2EngineLines(c) {
     'c2_refuse() { echo "REFUSED=$1"; echo "REASON=$2"; exit 0; }',
     'c2_hash() { h=$(sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ -n "$h" ] || h=$(busybox sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ "${#h}" -eq 64 ] && case "$h" in *[!0-9a-f]*) return 1;; *) printf "%s" "$h";; esac; }',
     'c2_value() { nyx-cmd "$1" query "$2" 2>/dev/null | head -n1; }',
-    'c2_identity() { HW=$(c2_value DeviceInfo hardware_id); PID=$(c2_value DeviceInfo product_id); BT=$(c2_value DeviceInfo board_type); FW=$(c2_value OSInfo webos_manufacturing_version); WOS=$(c2_value OSInfo webos_release); GST=$(GST_REGISTRY_FORK=no "$C2_INSPECT" --version 2>/dev/null | grep -i GStreamer | head -n1 | awk \'{print $2}\'); { [ "$HW" = HE_DTV_W22O_AFABATAA ] || [ "$HW" = HE_DTV_W22O_AFABATPU ] || [ "$HW" = HE_DTV_W23M_AFADATAA ]; } || return 1; case "$PID" in OLED*C2*|OLED*G2*|OLED*CS*|[0-9][0-9]UR91*) :;; *) return 1;; esac; C2_FWOK=0; { [ "$FW" = 04.40.93 ] || [ "$FW" = 04.40.93.01 ]; } && [ "$WOS" = 7.4.0 ] && [ "$GST" = 1.18.2 ] && C2_FWOK=1; { [ "$FW" = 23.25.55 ] || [ "$FW" = 23.25.55.01 ]; } && [ "$WOS" = 9.2.2 ] && [ "$GST" = 1.18.5 ] && C2_FWOK=1; { [ "$FW" = 13.30.56 ] || [ "$FW" = 13.30.50 ]; } && [ "$WOS" = 8.3.0 ] && [ "$GST" = 1.18.5 ] && C2_FWOK=1; [ -n "$BT" ] && [ "$BT" != unknown ] && [ "$C2_FWOK" = 1 ] && [ -x "$C2_LOADER" ] || return 1; bytes=$(od -An -t x1 -j 36 -N 4 "$C2_CORE" 2>/dev/null | tr -d " \\n"); [ "${#bytes}" -eq 8 ] || return 1; b0=$(printf "%s" "$bytes"|cut -c1-2); b1=$(printf "%s" "$bytes"|cut -c3-4); b2=$(printf "%s" "$bytes"|cut -c5-6); b3=$(printf "%s" "$bytes"|cut -c7-8); val=$(printf "%d" "0x$b3$b2$b1$b0" 2>/dev/null || echo 0); [ "$((val & 0x200))" -ne 0 ] && [ "$((val & 0x400))" -eq 0 ]; }',
+    'c2_identity() { HW=$(c2_value DeviceInfo hardware_id); PID=$(c2_value DeviceInfo product_id); BT=$(c2_value DeviceInfo board_type); FW=$(c2_value OSInfo webos_manufacturing_version); WOS=$(c2_value OSInfo webos_release); GST=$(GST_REGISTRY_FORK=no "$C2_INSPECT" --version 2>/dev/null | grep -i GStreamer | head -n1 | awk \'{print $2}\'); { [ "$HW" = HE_DTV_W22O_AFABATAA ] || [ "$HW" = HE_DTV_W22O_AFABATPU ] || [ "$HW" = HE_DTV_W23M_AFADATAA ]; } || return 1; case "$PID" in OLED*C2*|OLED*G2*|OLED*CS*|[0-9][0-9]UR91*) :;; *) return 1;; esac; case "$WOS:$GST" in 7.*:1.18.2|8.*:1.18.5|9.*:1.18.5) :;; *) return 1;; esac; [ -n "$FW" ] && [ -n "$BT" ] && [ "$BT" != unknown ] && [ -x "$C2_LOADER" ] || return 1; bytes=$(od -An -t x1 -j 36 -N 4 "$C2_CORE" 2>/dev/null | tr -d " \\n"); [ "${#bytes}" -eq 8 ] || return 1; b0=$(printf "%s" "$bytes"|cut -c1-2); b1=$(printf "%s" "$bytes"|cut -c3-4); b2=$(printf "%s" "$bytes"|cut -c5-6); b3=$(printf "%s" "$bytes"|cut -c7-8); val=$(printf "%d" "0x$b3$b2$b1$b0" 2>/dev/null || echo 0); [ "$((val & 0x200))" -ne 0 ] && [ "$((val & 0x400))" -eq 0 ]; }',
     'c2_stock_hashes() { H_LIBAV=$(c2_hash "$C2_GSTTARGET/libgstlibav.so") && H_ISO=$(c2_hash "$C2_GSTTARGET/libgstisomp4.so") && H_MKV=$(c2_hash "$C2_GSTTARGET/libgstmatroska.so") && H_GC=$(c2_hash "$C2_GSTCOOL"); }',
     // One clause per accepted set; still an exact triple match, just more than one
     // known firmware. Generated from C2_EXPECTED_SETS so the JS and shell sides
@@ -259,6 +261,10 @@ function c2HookScriptBody(testOverrides, initHash) {
   ].join("\n") + "\n";
 }
 
+function c2LinksGuard(c) {
+  return linksGuardLines("${C2_NEWSTATE%/*}", c.run + "/links.pid", [c.hook, CX_HOOK, MKV_HOOK]);
+}
+
 function c2InitScriptBody(testOverrides) {
   var c = c2Config(testOverrides);
   return ['#!/bin/sh', 'set -u'].concat(c2EngineLines(c), [
@@ -273,8 +279,8 @@ function c2InitScriptBody(testOverrides) {
     'c2_identity && c2_stock_hashes && c2_baseline_matches || c2_recovery_fail "persisted identity or hashes drifted"',
     'C2_NATIVE=0; c2_baseline_native && C2_NATIVE=1',
     'c2_payload || c2_recovery_fail "payload or dynamic-loader trace failed: ${C2_PAYLOAD_FAIL:-no detail}"',
-    'c2_link_home', 'c2_apply', 'exit 0'
-  ]).join("\n") + "\n";
+    'c2_link_home', 'c2_apply'
+  ], c2LinksGuard(c), ['exit 0']).join("\n") + "\n";
 }
 
 /** switches: {truehd}, {multich} or {dtssend}, true or false, turns Decode TrueHD, 5.1 PCM or Send
@@ -330,8 +336,8 @@ function c2Enable(firstForce, testOverrides, switches) {
     '"$C2_RM" -f "$C2_HOOK.new" && "$C2_LN" -s "$C2_HOOKSOURCE" "$C2_HOOK.new" && "$C2_MV" -f "$C2_HOOK.new" "$C2_HOOK" || { "$C2_RM" -f "$C2_HOOK.new"; c2_recovery_fail "cannot link the boot hook"; }',
     'C2_MOVING=0; [ "$(c2_hook_kind)" = exact ] || c2_recovery_fail "the boot hook is not exact"',
     'true > "$C2_RECOVERY" || c2_recovery_fail "cannot write recovery marker"',
-    'c2_link_home', 'c2_apply', 'c2_drop_old', dtsxMoveLines().join("\n"), 'killall starfish-media-pipeline 2>/dev/null || :', 'exit 0'
-  ]).join("\n");
+    'c2_link_home', 'c2_apply', 'c2_drop_old', dtsxMoveLines().join("\n")
+  ], c2LinksGuard(c), ['killall starfish-media-pipeline 2>/dev/null || :', 'exit 0']).join("\n");
 }
 
 function c2Disable(removeState, testOverrides) {

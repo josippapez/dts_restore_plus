@@ -165,12 +165,13 @@ or the docs say that it doesn't and why.
 Copy the C2 posture (`C2_EXPECTED_SETS` in `app/service/lib/cx-constants.js`). A gate is a **list of known
 images**, not a loosened range:
 
-- accept explicit firmware + webOS + GStreamer **triples**, so a mixed pair never matches;
+- accept known webOS + GStreamer **pairs**, so a mixed pair never matches. Don't list firmware
+  numbers: LG ships the same plugins under several, and a C2 was refused for that alone (#139);
 - match the three stock plugin hashes as a **set**, never field-by-field across sets, or
   a chimera of two firmwares passes;
 - name the failing gate in the refusal. "One of seven gates mismatched" is unactionable
   and cost several round-trips before it was fixed;
-- adding a firmware to the list does **not** promote the profile. Hardware verification
+- adding a set to the list does **not** promote the profile. Hardware verification
   is separate.
 
 ## 6. Never regress a working profile

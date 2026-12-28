@@ -78,7 +78,7 @@ test("Turn on alone stages no passthrough decoder, and a CX refuses the switch b
   // A marker the SSH installer or a C1 left behind changes nothing there either.
   cx.write(FLAG, "");
   cx.steps(service.cxEnable(false));
-  assert.equal(cx.has(cx.gst116) || cx.has("run/dtsc1"), false);
+  assert.equal(cx.has(cx.gst116) || cx.has("run/dtsc1/watcher.pid"), false);
 });
 
 test("the switch needs DTS on, survives Turn on again, and off takes all of it out", async function (t) {
@@ -92,7 +92,7 @@ test("the switch needs DTS on, survives Turn on again, and off takes all of it o
   assert.deepEqual(staged(), ["dtsdec-114", true, true, true, true], "after an app update");
   assert.equal((await tv.status()).passthroughRequested, true);
   assert.match(tv.press(false), /^OK$/m);
-  assert.equal(tv.has(FLAG) || tv.has(tv.gst116) || tv.has("run/dtsc1"), false);
+  assert.equal(tv.has(FLAG) || tv.has(tv.gst116) || tv.has("run/dtsc1/watcher.pid") || tv.has("run/dtsc1/sound-output"), false);
   // A registry that names a deleted decoder would leave DTS films without sound.
   assert.doesNotMatch(tv.read("lg/registry.bin"), /gst116/);
 });
@@ -173,6 +173,34 @@ test("when dtsdec turns to decoding, or LG set the next film's gains, only LG's 
   tv.write("bin/usleep", "#!/bin/sh\n[ ! -d '" + tv.path("proc/4243") + "' ] || { rm -r '" + tv.path("proc/4243") + "'; printf 7000000 > '" + tv.path("mixer/in0") + "'; }\nexec sleep 0.02\n", 0o755);
   tv.until("ARC did not come back", function () { return tv.gains().split(" ")[2] === LG_ARC; });
   assert.equal(tv.gains(), ["7000000", U, LG_ARC].join(" "), "LG's newer gain was overwritten");
+});
+
+// A tester's USB film after a restart: dtsdec loaded in the player, last-decision empty, LG's gains on (#129).
+test("a player with dtsdec loaded that leaves no word gets 0 dB too, on ARC only and until it closes", function (t) {
+  var tv = realtek(t), lg = [LG_IN, U, LG_ARC].join(" "), unity = [U, U, U].join(" ");
+  var player = function (pid, maps) { tv.write("proc/" + pid + "/maps", maps); tv.write("player", String(pid)); };
+  tv.write("bin/pidof", "#!/bin/sh\n[ \"$1\" = starfish-media-pipeline ] && cat '" + tv.path("player") + "' 2>/dev/null\n", 0o755);
+  tv.on();
+  tv.gains(LG_IN, U, LG_ARC);
+  player(4242, "/usr/lib/gstreamer-1.0/libgstmatroska.so\n");
+  sh("sleep 1");
+  assert.equal(tv.gains(), lg, "a film without DTS");
+  player(4242, "/x/gst116/libgstdtsdec.so\n");
+  tv.until("not held", function () { return tv.gains() === unity; });
+  tv.gains(LG_IN, U, LG_ARC);
+  tv.until("not put back to 0 dB mid-film", function () { return tv.gains() === unity; });
+  tv.close(4242);
+  tv.until("LG's gains did not come back", function () { return tv.gains() === lg; });
+  // dtsdec's own word wins: this one decodes.
+  tv.decide("decode passthrough not enabled #4243.1");
+  player(4243, "/x/gst116/libgstdtsdec.so\n");
+  sh("sleep 1");
+  assert.equal(tv.gains(), lg, "a decoding player");
+  // The sound goes to the TV speakers mid-film.
+  player(4244, "/x/gst116/libgstdtsdec.so\n");
+  tv.until("not held", function () { return tv.gains() === unity; });
+  tv.write("run/dtsc1/sound-output", "999999 tv_speaker passThrough\n");
+  tv.until("held on the TV speakers", function () { return tv.gains() === lg; });
 });
 
 test("Turn off mid-film puts LG's gains back", function (t) {
