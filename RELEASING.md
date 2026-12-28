@@ -149,14 +149,14 @@ check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
 
-**The Realtek webOS 5 DTS passthrough is an opt-in that hasn't worked on a TV yet** (#129). It is offered only
+**The Realtek webOS 5 DTS passthrough is an opt-in that one TV has run** (#129, a 55NANO916NA on 04.63.25). It is offered only
 where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's
 GStreamer loads the decoder. `gst114-out/libgstdtsdec.so` is `gstdtsdec114.c`: the C1's dtsdec behind
 a gate that sends silence until the boot script's watcher has put LG's gains at 0 dB, because any
 other gain turns the bitstream into loud noise. The two talk through `/run/dtsc1/last-decision` and
 `/run/dtsc1/gains-ok`, so change both together. `build-gst114.sh` tests the plugin's side and
-`realtek.test.js` the watcher's. Before the label goes, a Realtek TV has to play a film from its
-start, after a seek, a pause and a second film, and sound right on its own speakers afterwards.
+`realtek.test.js` the watcher's. After a change, have a Realtek TV play a film from its start, after a seek,
+a pause and a second film, and check that its own speakers sound right afterwards.
 
 **The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by two testers.**
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB

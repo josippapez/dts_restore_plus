@@ -121,7 +121,8 @@
       return [
         row("DTS on the TV", s.verified ? "ok" : "warn",
           s.verified ? "Works on this firmware" : "Not tested on this TV yet"),
-        s.passthroughAvailable ? row("DTS to a receiver", "warn", "Experimental, over ARC or eARC. Not tested on a TV yet")
+        s.passthroughAvailable ? row("DTS to a receiver", s.verified ? "ok" : "warn", s.verified ? "Works on a NANO91 with an Onkyo receiver"
+          : "Experimental, over ARC or eARC. Only a NANO91 has run it")
           : row("DTS to a receiver", "no", "Not available on this TV yet"),
         row("DTS-HD to a receiver", !s.hd44Available ? "no" : s.hd44Match ? "ok" : "warn",
           !s.hd44Available ? "Not available on this TV yet"
@@ -233,7 +234,7 @@
       if (!dtsOn(s) && ch !== "dts") {
         dts.disabled = true; dts.note = TURN_ON_FIRST;
       } else {
-        dts.note = "Experimental. Keep the receiver turned down at first. Each film starts with about two seconds of silence.";
+        dts.note = "Experimental. Keep the receiver turned down at first. Each film can start with up to two seconds of noise or silence.";
       }
       dts.noteKind = "warn";
       tiles[1] = dts;

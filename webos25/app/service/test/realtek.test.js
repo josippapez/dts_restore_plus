@@ -241,6 +241,7 @@ test("the Sound screen offers DTS on a Realtek TV and nothing new on a CX", func
   assert.equal(V.choiceOf(Object.assign({}, cx, {passthroughRequested: true})), "off", "a stray marker on a CX");
   var tv = Object.assign({}, cx, {passthroughAvailable: true}), r = V.receiver(tv);
   assert.equal(r.tiles[1].disabled, false);
+  assert.deepEqual([true, false].map(function (v) { return V.testedRows(Object.assign({}, tv, {verified: v}))[1].state; }), ["ok", "warn"]);
   assert.equal(r.tiles[2].disabled, true, "no DTS-HD");
   assert.deepEqual(V.planChoice(tv, "dts").steps, [{method: "setPassthrough", params: {enabled: true}}]);
   assert.equal(V.receiver(Object.assign({}, tv, {active: false})).tiles[1].disabled, true, "DTS off");
