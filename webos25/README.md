@@ -707,6 +707,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
   | G4 OLED77G45LW | 33.23.05 | not given | TrueHD, after **try anyway** (issue #153) |
   | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
+  | G5 OLED65G53LS | 43.21.77 | Denon AVR-X4400H | DTS-HD MA and TrueHD, also after skipping. Atmos and plain DTS play, but the receiver calls both TrueHD (Discord) |
   | G5 OLED77G55LW | 43.21.96 | LG S95TR | DTS:X (issue #99) |
   | G5 OLED83G54LW | 33.31.68 | Samsung HW-Q70T | DTS-HD, DTS:X (named on its display) and TrueHD (issues #39 and #71) |
 
