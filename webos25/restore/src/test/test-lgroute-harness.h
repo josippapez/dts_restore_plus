@@ -339,10 +339,12 @@ static void unwire (LgRoute *route, GstPad *pad, GstPad *source)
 
 /* The pushed buffer's first byte as LG's sink would get it (0 = silence). */
 static guint8 pushed_byte;
+static gboolean pushed_es;
 static GstPadProbeReturn after_route (GstPad *pad, GstPadProbeInfo *info, gpointer data)
 {
   (void) pad; (void) data;
   gst_buffer_extract (GST_PAD_PROBE_INFO_BUFFER (info), 0, &pushed_byte, 1);
+  pushed_es = GST_BUFFER_FLAG_IS_SET (GST_PAD_PROBE_INFO_BUFFER (info), ES_FLAG);
   return GST_PAD_PROBE_OK;
 }
 

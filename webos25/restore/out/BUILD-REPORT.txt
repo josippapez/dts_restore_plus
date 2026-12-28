@@ -562,3 +562,17 @@ about nine switches between TrueHD, E-AC-3 and DTS-HD, no PCM. No CX has run it.
   4.4-out/libgstdtsdec.so
     size        : 4089088 bytes
     sha256      : 5ec6e6f3601c98d7d46be350c5206ab5e72f8526efc10adabe6b98e533e4bc4d
+
+The next out build restarts LG's renderer on native ES when a stream plays again after its end (issues #147,
+#150). LG kept its renderer over the end, so with TrueHD on LG's own route the app's looped TrueHD test ran
+seven times too slowly from its second play on. Rebuilding 8b9e10c (2.123.0) reproduced out/libgstdtsdec.so
+byte for byte, so the change comes from the source alone. lgroute-control rebuilt byte-identically.
+On an OLED48C24LA (webOS 26, 43.22.27, eARC to an LG S95TR) the file before this one gave up on the second
+play and decoded: 260 ms of audio took 1787, 2069 and 899 ms. This file played eight replays and three jumps
+of the same test on native ES without a slow window, and nine replays of a 12-second TrueHD Atmos clip with
+the soundbar on Dolby Atmos. A TrueHD Atmos film with skips and DTS in MP4 played as before.
+  out/libgstdtsdec.so
+    size        : 3482720 bytes
+    sha256      : c73b61e311b9d4a21b5ca0883fe4b7a7158aa394067fecef164b1b718ea95a41
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols

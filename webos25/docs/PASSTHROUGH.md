@@ -13,7 +13,9 @@ or no DTS-HD, are in
 ## Full DTS-HD over eARC
 
 One C2 build (`w25_native_es`) uses LG's native ES bypass without synthetic renderer
-restarts. Other profiles use the PCM bypass. At a track switch, TVs whose own
+restarts, except when a stream plays again after its end: LG keeps its renderer over the
+end, and the app's looped TrueHD test then ran seven times too slowly on a C2 and a C3
+(#147, #150). Other profiles use the PCM bypass. At a track switch, TVs whose own
 kernel already takes DTS-HD (C3/G3, C4/G4) switch to native ES, where LG kept the
 PCM carrier at the old track's pace. The rest keep the PCM carrier and restart
 LG's renderer, as in webos25-2.79: native ES there left DTS:X silent on a G5.
