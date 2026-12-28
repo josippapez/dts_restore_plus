@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.901", items: [
+      { type: "fix", text: "Test build: a Blu-ray style Dolby Digital Plus track (7.1 or Atmos) in an MKV film reached the receiver as plain Dolby Digital. It should now go out as Dolby Digital Plus. No TV has run it yet.", tvs: ["c1"] }
+    ] },
     { version: "2.123.0", items: [
       { type: "new", text: "NanoCell and LCD TVs with webOS 5 and a Realtek chip can now send DTS to an ARC or eARC receiver: pick DTS on the Sound screen. Experimental, it works on a NANO91 with an Onkyo. Keep the receiver turned down at first.", tvs: ["cx"] },
       { type: "better", text: "A NANO91 on firmware 04.63.25 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["cx"] },
