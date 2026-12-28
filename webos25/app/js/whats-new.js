@@ -11,6 +11,12 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.0", items: [
+      { type: "new", text: "NanoCell and LCD TVs with webOS 5 and a Realtek chip can now send DTS to an ARC or eARC receiver: pick DTS on the Sound screen. Experimental, it works on a NANO91 with an Onkyo. Keep the receiver turned down at first.", tvs: ["cx"] },
+      { type: "better", text: "A NANO91 on firmware 04.63.25 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["cx"] },
+      { type: "fix", text: "Turn off forgot that you picked DTS-HD. Now it's still picked when you turn DTS on again.", tvs: ["c1", "cx"] },
+      { type: "fix", text: "Installing the app again right after removing it could say that your TV isn't on the supported list. Now the app says that the TV is still cleaning up, and goes on by itself.", tvs: ["w25"] }
+    ] },
     { version: "2.122.0", items: [
       { type: "fix", text: "Switching from a TrueHD or DTS-HD track to a Dolby Digital Plus track sent PCM to the receiver. Now it gets Dolby Digital Plus.", tvs: ["c1"] },
       { type: "better", text: "A C1 on firmware 03.40.87 is now on the tested list, so DTS and DTS-HD turn on without Try anyway.", tvs: ["c1"] }

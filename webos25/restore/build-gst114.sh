@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 #
 # build-gst114.sh -- Reproducible cross-build of the TrueHD decoder for LG OLED
-# CX (webOS 5, GStreamer 1.14.4) and test it under qemu on a 1.14.4 core.
+# CX, and of the DTS decoder for Realtek TVs (webOS 5, GStreamer 1.14.4), and test
+# them under qemu on a 1.14.4 core.
 #
-# It is the same plugin as the C1/G1 one: src/gst116/gsttruehddec116.c, compiled
-# against GStreamer 1.14.4 headers instead of 1.16.2. gst_plugin_check_version
-# rejects a plugin whose GST_PLUGIN_DEFINE minor is newer than the core's (see
-# build-ts114.sh), so the 1.16 build in gst116-out/ cannot load on a CX.
+# truehddec is the same plugin as the C1/G1 one: src/gst116/gsttruehddec116.c,
+# compiled against GStreamer 1.14.4 headers instead of 1.16.2.
+# gst_plugin_check_version rejects a plugin whose GST_PLUGIN_DEFINE minor is newer
+# than the core's (see build-ts114.sh), so the 1.16 build in gst116-out/ cannot
+# load on a CX. dtsdec is the C1/G1 one behind a gate that waits for LG's gains:
+# see src/gst116/gstdtsdec114.c.
 #
 # Target ABI (OLED55CX6LA, firmware 04.64.00, from LG's own audio libraries):
 #   ELF32 ARM, EABI5 soft-float (e_flags 0x05000200), glibc 2.28, GStreamer 1.14.4.
@@ -14,10 +17,12 @@
 # Toolchain and sources, all pinned: debian:11-slim from a dated snapshot
 # (arm-linux-gnueabi gcc 10, meson 0.56.2), LG's public GStreamer 1.14.4 trees
 # at the commits build-p7-114.sh uses, and FFmpeg n4.4.4 with the truehd and mlp
-# decoders only (static, --exclude-libs: no exported av_* symbols).
+# decoders only, and once more with the dca decoder only (static, --exclude-libs:
+# no exported av_* symbols).
 #
 # Output in webos25/restore/gst114-out/:
 #   libgsttruehddec.so  Dolby TrueHD and MLP decoded to stereo PCM
+#   libgstdtsdec.so     DTS to an ARC receiver on a Realtek TV, or stereo decode
 #   BUILD-REPORT.txt    ELF header, NEEDED, max GLIBC, exports, qemu results
 #
 # Usage:  bash build-gst114.sh [src-cache-dir] [out-dir]
@@ -79,8 +84,10 @@ done
 rsync -a --exclude .git "$SRCDIR/FFmpeg" "$CTX/ffctx/src/"
 
 # LG's gst/meson.build lists isomp4_1_8, which needs LG's out-of-tree
-# gstreamer-subtitle-1.0 library. The test only needs gst/matroska.
+# gstreamer-subtitle-1.0 library. The tests only need gst/matroska and gst/isomp4.
 perl -0pi -e "s/^subdir\('isomp4_1_8'\)\n//m" "$CTX/src/gst-plugins-good/gst/meson.build"
+# And its isomp4 does not link libm, which qtdemux.c's ceil() needs on this toolchain.
+perl -0pi -e 's/gstpbutils_dep, zlib_dep\]/gstpbutils_dep, zlib_dep, libm]/ or die' "$CTX/src/gst-plugins-good/gst/isomp4/meson.build"
 
 cat > "$CTX/ffctx/symver.h" <<'EOF'
 __asm__(".symver exp,exp@GLIBC_2.4");
@@ -130,13 +137,13 @@ q ninja -C "$WORK/core" install
 q meson setup "$WORK/base" "$SRC/gst-plugins-base" $COMMON
 q ninja -C "$WORK/base" install
 q meson setup "$WORK/good" "$SRC/gst-plugins-good" $COMMON
-q ninja -C "$WORK/good" gst/matroska/libgstmatroska.so
-mkdir -p /opt/gstplugins && cp "$WORK/good/gst/matroska/libgstmatroska.so" /opt/gstplugins/
+q ninja -C "$WORK/good" gst/matroska/libgstmatroska.so gst/isomp4/libgstisomp4.so
+mkdir -p /opt/gstplugins && cp "$WORK/good/gst/matroska/libgstmatroska.so" "$WORK/good/gst/isomp4/libgstisomp4.so" /opt/gstplugins/
 
 exec > >(tee "$R") 2>&1
 TEE=$!
 trap 'exec >&- 2>&-; wait $TEE' EXIT
-echo "=== webOS 5 CX (GStreamer 1.14.4) truehddec build ==="
+echo "=== webOS 5 (GStreamer 1.14.4) truehddec and dtsdec build ==="
 echo "toolchain: $(arm-linux-gnueabi-gcc --version | head -1)"
 echo "gstreamer headers: $(pkg-config --modversion gstreamer-1.0) / base $(pkg-config --modversion gstreamer-audio-1.0)"
 echo "glib headers: $(pkg-config --modversion glib-2.0)"
@@ -157,7 +164,26 @@ arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -shared -fPIC -O2 \
   -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed
 arm-linux-gnueabi-strip --strip-unneeded /out/libgsttruehddec.so
 
-so=/out/libgsttruehddec.so
+# dtsdec: the same flags, against the dca FFmpeg.
+arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -shared -fPIC -O2 \
+  -Wall -Wextra -Wno-unused-parameter -Werror \
+  -ffile-prefix-map=/plugin=. -include /symver.h \
+  -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_40 \
+  -DGLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_2_40 -DGST_DISABLE_DEPRECATED \
+  -DVERSION='"1.14.4-webos5dts"' -DPACKAGE='"gst-plugins-bad"' \
+  -DGST_PACKAGE_NAME='"WebOS DTS restore (webOS 5)"' \
+  -DGST_PACKAGE_ORIGIN='"https://github.com/josippapez/dts_restore_plus"' \
+  -I/opt/ffdca/include $CF \
+  -o /out/libgstdtsdec.so /plugin/gstdtsdec114.c \
+  /opt/ffdca/lib/libavcodec.a /opt/ffdca/lib/libavutil.a $LB -lm \
+  -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed
+arm-linux-gnueabi-strip --strip-unneeded /out/libgstdtsdec.so
+
+# report NAME: the ABI checks of /out/libgstNAME.so.
+report() {
+name=$1
+so=/out/libgst$name.so
+echo; echo "===== libgst$name.so ====="
 echo; echo "=== ELF header (must be ARM, 0x5000200 soft-float) ==="
 arm-linux-gnueabi-readelf -h $so | grep -E "Class|Machine|Flags"
 flags=$(arm-linux-gnueabi-readelf -h $so | sed -n 's/.*Flags: *\(0x[0-9a-f]*\).*/\1/p')
@@ -175,11 +201,14 @@ echo; echo "=== exported symbols (plugin entry points only; 0 FFmpeg) ==="
 arm-linux-gnueabi-nm -D --defined-only $so | awk '{print $3}' | sort
 n=$(arm-linux-gnueabi-nm -D --defined-only $so | grep -cE " (av|ff|avpriv|avcodec|swr)_" || true)
 [ "$n" = 0 ] || { echo "ERROR: $n FFmpeg symbols exported"; exit 1; }
-arm-linux-gnueabi-nm -D --defined-only $so | grep -q " gst_plugin_truehddec_get_desc$" \
-  || { echo "ERROR: gst_plugin_truehddec_get_desc not exported"; exit 1; }
+arm-linux-gnueabi-nm -D --defined-only $so | grep -q " gst_plugin_${name}_get_desc$" \
+  || { echo "ERROR: gst_plugin_${name}_get_desc not exported"; exit 1; }
 echo; echo "=== GStreamer/glib imports ==="
 arm-linux-gnueabi-nm -D --undefined-only $so | awk '{print $2}' | grep -E "^(gst|g)_" | sort | tr '\n' ' '; echo
 echo; sha256sum $so; ls -l $so
+}
+report truehddec
+report dtsdec
 
 [ -z "${SKIP_TESTS:-}" ] || exit 0
 
@@ -241,6 +270,109 @@ GL filesrc location=$MKV ! decodebin ! filesink location=/tmp/thd3.raw
 [ "$(sha256sum /tmp/thd3.raw | cut -d' ' -f1)" = "$THD_REF" ] || fail "decodebin did not use truehddec"
 echo "identical"
 
+MP4=/testfiles/DTS-in-mp4.mp4
+# FFmpeg n4.4.4 `-c copy -f spdif` output of the same track, as in build-gst116.sh:
+# 348 bursts of 2048 bytes, 3.7 s.
+PT_REF=5cdce24f2e4ca0cc72253786e40094e7cd9d5f23b6f6b2c42658d006bf4c3c33
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+# The track in an MKV, the container these TVs play DTS from. LG's 1.14.4 qtdemux raises a
+# gst_mini_object_unref CRITICAL of its own, also into a fakesink, so it runs once, outside GL.
+DTS=/tmp/dts.mkv
+G_DEBUG= qemu-arm $PREFIX/bin/gst-launch-1.0 -q filesrc location=$MP4 ! qtdemux name=d d.audio_0 \
+  ! matroskamux ! filesink location=$DTS >/dev/null 2>&1 || fail "could not make the DTS MKV"
+
+echo "--- 5. dtsdec loads in the 1.14.4 core"
+INSP dtsdec > /tmp/inspect.txt || fail "gst-inspect could not load the plugin"
+grep -E "Version|Rank|Long-name|Klass" /tmp/inspect.txt
+grep -q "audio/x-dts" /tmp/inspect.txt || fail "sink caps"
+
+echo "--- 6. matroskademux (1.14.4) -> dtsdec output=passthrough: bit-exact against FFmpeg spdif"
+GL filesrc location=$DTS ! matroskademux ! dtsdec output=passthrough \
+  ! "audio/x-raw,format=S16LE,rate=48000,channels=2" ! filesink location=/tmp/pt.raw
+got=$(sha /tmp/pt.raw); echo "$(stat -c%s /tmp/pt.raw) bytes $got"
+[ "$got" = "$PT_REF" ] || fail "passthrough output differs from FFmpeg's spdif muxer"
+
+echo "--- 7. decode fallback: stereo S16LE, full length, not silent"
+GL filesrc location=$DTS ! matroskademux ! dtsdec output=decode \
+  ! "audio/x-raw,format=S16LE,channels=2" ! filesink location=/tmp/dec.raw
+[ "$(stat -c%s /tmp/dec.raw)" = "$(stat -c%s /tmp/pt.raw)" ] || fail "decoded length != stream length"
+od -An -v -td2 -w2 /tmp/dec.raw | awk '{v=$1<0?-$1:$1; if(v>m)m=v} END{print "peak", m; exit !(m>1000)}' \
+  || fail "decoded output is silent"
+
+echo "--- 8. auto mode decodes without the opt-in, a live watcher or an ARC receiver on Pass Through"
+R=/run/dtsc1
+mkdir -p /run/dts25/home/dtsc1 $R; touch /run/dts25/home/dtsc1/passthrough
+last() { cut -d' ' -f2- $R/last-decision; }
+decide() { rm -f $R/last-decision
+  GL filesrc location=$DTS ! matroskademux ! dtsdec ! filesink location=/tmp/auto.raw >&2 || return 1
+  [ "$(sha /tmp/auto.raw)" = "$(sha /tmp/dec.raw)" ] || { echo "FAIL: not the stereo decode" >&2; return 1; }
+  last; }
+sleep 3600 & W=$!
+rm -f $R/sound-output
+d=$(decide); echo "no watcher     -> $d"; case $d in "decode no sound-output watcher #"*) ;; *) fail "$d";; esac
+echo "$W tv_speaker passThrough" > $R/sound-output
+d=$(decide); echo "tv speakers    -> $d"; case $d in "decode sound output is tv_speaker #"*) ;; *) fail "$d";; esac
+echo "$W external_arc auto" > $R/sound-output
+d=$(decide); echo "ARC+Auto       -> $d"; case $d in "decode Digital Sound Output is auto #"*) ;; *) fail "$d";; esac
+echo "$W external_optical passThrough" > $R/sound-output
+d=$(decide); echo "optical+PT     -> $d"; case $d in "decode only ARC and eARC"*) ;; *) fail "$d";; esac
+rm -f /run/dts25/home/dtsc1/passthrough; echo "$W external_arc passThrough" > $R/sound-output
+d=$(decide); echo "no opt-in      -> $d"; case $d in "decode passthrough not enabled #"*) ;; *) fail "$d";; esac
+touch /run/dts25/home/dtsc1/passthrough
+
+# play SLEEP: the clip through dtsdec into /tmp/gate.raw, SLEEP us a frame, in the background.
+play() { rm -f $R/last-decision $R/gains-ok /tmp/gate.raw
+  qemu-arm $PREFIX/bin/gst-launch-1.0 -q filesrc location=$DTS ! matroskademux \
+    ! identity sleep-time=$1 ! dtsdec ! filesink location=/tmp/gate.raw buffer-mode=unbuffered >/dev/null 2>&1 & P=$!; }
+started() { i=0; until grep -q " passthrough .*#" $R/last-decision 2>/dev/null; do
+  i=$((i + 1)); [ $i -lt 300 ] || fail "no passthrough decision"; sleep 0.1; done; id=$(sed 's/.*#//' $R/last-decision); }
+# How many bursts at the start of /tmp/gate.raw are silence.
+silent() { od -An -v -tx1 -w2048 /tmp/gate.raw | awk '/[1-9a-f]/{d=1} !d{n++} END{print n+0}'; }
+
+echo "--- 9. the bitstream waits for the watcher's answer, then goes out bit-exact"
+play 10667; started; echo "$W $id" > $R/gains-ok; wait $P || fail "pipeline"
+n=$(silent); echo "$n silent bursts, then the bitstream: $(last)"
+[ "$(stat -c%s /tmp/gate.raw)" = "$(stat -c%s /tmp/pt.raw)" ] || fail "length"
+[ "$n" -ge 141 ] && [ "$n" -le 200 ] || fail "expected at least 1.5 s (141 bursts) of silence"
+cmp <(tail -c +$((n * 2048 + 1)) /tmp/gate.raw) <(tail -c +$((n * 2048 + 1)) /tmp/pt.raw) || fail "not bit-exact after the silence"
+
+echo "--- 10. an answer for another film does not open it, and without an answer it decodes"
+play 10667; started; echo "$W 1.1" > $R/gains-ok; wait $P || fail "pipeline"
+n=$(silent); echo "$n silent bursts of 348: $(last)"
+[ "$n" = 348 ] || fail "something went out unasked"
+# The clip three times over, as an elementary stream: 11 s.
+GL filesrc location=$DTS ! matroskademux ! filesink location=/tmp/es.dts
+cat /tmp/es.dts /tmp/es.dts /tmp/es.dts > /tmp/es3.dts
+rm -f $R/last-decision $R/gains-ok
+qemu-arm $PREFIX/bin/gst-launch-1.0 -q filesrc location=/tmp/es3.dts blocksize=1000 ! "audio/x-dts" \
+  ! identity sleep-time=5000 ! dtsdec ! filesink location=/tmp/gate.raw >/dev/null 2>&1 || fail "pipeline"
+n=$(silent); echo "no answer: $n silent bursts, then $(last)"
+case $(last) in "decode LG's gains were not confirmed"*) ;; *) fail "$(last)";; esac
+[ "$n" -ge 375 ] && [ "$n" -lt 1000 ] || fail "expected at least 4 s (375 bursts) of silence, then sound"
+[ "$(od -An -v -tx1 -w2048 /tmp/gate.raw | grep -c "^ 72 f8 1f 4e" || true)" = 0 ] || fail "a DTS burst went out"
+
+echo "--- 11. a withdrawn answer, a dead watcher and a move to optical each stop it within about a second"
+for why in withdrawn dead optical; do
+  sleep 3600 & G=$!
+  play 30000; started; echo "$G $id" > $R/gains-ok
+  # The size first: the file grows while it is read.
+  i=0; until n=$(stat -c%s /tmp/gate.raw 2>/dev/null) && [ "$(silent)" -lt $((n / 2048)) ]; do
+    i=$((i + 1)); [ $i -lt 200 ] || fail "never opened"; sleep 0.1; done
+  case $why in
+    withdrawn) rm -f $R/gains-ok ;;
+    dead) kill $G; wait $G 2>/dev/null || true ;;
+    optical) echo "$W external_optical passThrough" > $R/sound-output ;;
+  esac
+  sleep 2.5; d=$(last); echo "$why -> $d"
+  kill $P $G 2>/dev/null || true; wait $P $G 2>/dev/null || true
+  case $why:$d in
+    optical:"decode only ARC and eARC"*|withdrawn:"decode LG's gains are no longer held"*|dead:"decode LG's gains are no longer held"*) ;;
+    *) fail "$d" ;;
+  esac
+  echo "$W external_arc passThrough" > $R/sound-output
+done
+kill $W; wait $W 2>/dev/null || true
+
 echo; echo "ALL QEMU TESTS PASSED"
 EOF
 chmod +x "$CTX/ffctx/build-inside.sh"
@@ -275,6 +407,22 @@ RUN cd /src/FFmpeg && ./configure --cross-prefix=arm-linux-gnueabi- \\
       --enable-static --disable-shared --enable-pic >/dev/null \\
  && { grep -q "CONFIG_TRUEHD_DECODER 1" config.h && grep -q "CONFIG_MLP_DECODER 1" config.h \\
       || { echo "ERROR: FFmpeg configured without the truehd and mlp decoders"; exit 1; }; } \\
+ && make -j"\$(nproc)" install >/dev/null \\
+ && rm -rf /src/FFmpeg
+# A second one for dtsdec: the dca decoder only, in its own prefix and layer, so the
+# build above stays what it was.
+COPY src/FFmpeg /src/FFmpeg
+RUN cd /src/FFmpeg && ./configure --cross-prefix=arm-linux-gnueabi- \\
+      --enable-cross-compile --arch=arm --cpu=armv7-a --target-os=linux \\
+      --prefix=/opt/ffdca --extra-cflags="-mfloat-abi=soft -include /symver.h" \\
+      --disable-everything --enable-decoder=dca \\
+      --disable-avformat --disable-avfilter --disable-swresample --disable-swscale \\
+      --disable-avdevice --disable-postproc --disable-network \\
+      --disable-programs --disable-doc --disable-autodetect \\
+      --disable-pthreads --disable-asm \\
+      --enable-static --disable-shared --enable-pic >/dev/null \\
+ && { grep -q "CONFIG_DCA_DECODER 1" config.h \\
+      || { echo "ERROR: FFmpeg configured without the dca decoder"; exit 1; }; } \\
  && make -j"\$(nproc)" install >/dev/null \\
  && rm -rf /src/FFmpeg
 COPY cross-armel.txt /cross-armel.txt

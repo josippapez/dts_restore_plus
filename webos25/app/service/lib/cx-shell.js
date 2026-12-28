@@ -10,6 +10,7 @@ var LOG = require("./constants").LOG;
 var PAYLOAD_44 = require("./constants").PAYLOAD_44;
 var PAYLOAD_C1 = require("./constants").PAYLOAD_C1;
 var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
+var PAYLOAD_CX_DTS = require("./constants").PAYLOAD_CX_DTS;
 var PAYLOAD_CX_THD = require("./constants").PAYLOAD_CX_THD;
 var W25_FEL_LIVE = require("./constants").W25_FEL_LIVE;
 var W25_P7_DV = require("./constants").W25_P7_DV;
@@ -26,6 +27,7 @@ var C1_HTTPS_LIVE = require("./cx-constants").C1_HTTPS_LIVE;
 var C1_NETTLE = require("./cx-constants").C1_NETTLE;
 var C1_NETTLE_SHA256 = require("./cx-constants").C1_NETTLE_SHA256;
 var CX_NETTLE_SHA256 = require("./cx-constants").CX_NETTLE_SHA256;
+var C1_GAINS = require("./cx-constants").C1_GAINS;
 var C1_GST = require("./cx-constants").C1_GST;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
@@ -122,10 +124,12 @@ function cxInitScriptBody() {
     linkHomeLines("$DTS_HOME").join("\n"),
     "BAKED_GST_REGISTRY=\"\"",
     '[ -f "' + CX_ENV_CONF + '" ] && . "' + CX_ENV_CONF + '"',
-    "# C1/G1 (GStreamer 1.16): Enable stages a dtsdec there and nowhere else. It",
-    "# decodes DTS, or passes it to an optical/ARC receiver when passthrough is on.",
-    'GST116=""',
+    "# C1/G1 (GStreamer 1.16): Enable stages a dtsdec there. It decodes DTS, or passes",
+    "# it to an optical/ARC receiver when passthrough is on. A Realtek webOS 5 TV has a",
+    "# 1.14 build there only while passthrough is on, with a marker: see GAINS in step 4.",
+    'GST116="" GAINS=""',
     '[ -f "' + C1_GST + '/libgstdtsdec.so" ] && GST116="' + C1_GST + '"',
+    '[ -n "$GST116" ] && [ -f "' + C1_GAINS + '" ] && GAINS=1',
     'PT_FLAG=' + C1_PT_FLAG,
     'PT_RUN=' + C1_PT_RUN,
     "# webOS 6 has no TrueHD decoder: the app stages one while its switch is on",
@@ -173,9 +177,8 @@ function cxInitScriptBody() {
     "# 1) Override the GStreamer plugins LG nerfed (guarded against double-mount).",
     libLoop,
     "# 2) Refresh the GStreamer registry (regenerated in /tmp, bound over the real path).",
-    "#    A registry bound by an install without dtsdec is rebuilt, and so is one that",
-    "#    lists truehddec, dovip7, dovifel or our libgstsoup when it is not staged now, or the",
-    "#    other way round.",
+    "#    A bound registry is rebuilt when it lists dtsdec, truehddec, dovip7, dovifel or our",
+    "#    libgstsoup and it is not staged now, or the other way round.",
     'REG="${GST_REGISTRY_1_0:-$BAKED_GST_REGISTRY}"',
     'REBOUND=""',
     'if [ -n "$REG" ] && [ -f "$REG" ]; then',
@@ -187,7 +190,8 @@ function cxInitScriptBody() {
     '  grep -q "/fel/libgstdovifel.so" "$REG" && FEL_REG=1',
     '  HTTPS_REG=""',
     '  grep -q "$HTTPS_RUN/libgstsoup.so" "$REG" && HTTPS_REG=1',
-    '  if grep -q " $REG " /proc/mounts 2>/dev/null && { [ -z "$GST116" ] || grep -q "$GST116/libgstdtsdec.so" "$REG"; } &&',
+    '  if grep -q " $REG " /proc/mounts 2>/dev/null &&',
+    '     { if [ -n "$GST116" ]; then grep -q "$GST116/libgstdtsdec.so" "$REG"; else ! grep -q "/gst116/libgstdtsdec.so" "$REG"; fi; } &&',
     '     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ] && [ "$FEL_REG" = "${FEL:+1}" ] && [ "$HTTPS_REG" = "${HTTPS:+1}" ]; then log "registry already overridden";',
     '  else',
     '    log "refreshing GStreamer registry"',
@@ -322,6 +326,7 @@ function cxInitScriptBody() {
     '    echo "$MY" > "$PT_RUN/watcher.pid"',
     '    trap \'rm -f "$PT_RUN/sound-output" "$PT_RUN/watcher.pid"\' EXIT',
     "    trap 'exit 0' INT TERM HUP",
+  ].concat(marsGuardLines(), [
     '    # LG\'s PCM renderer scales the samples while its metadata type is above 1, and',
     '    # Dolby MAT leaves it at 3: the bitstream turns into noise. Set it to 0 when',
     '    # dtsdec starts to pass DTS through, and put the old value back once dtsdec\'s',
@@ -394,7 +399,7 @@ function cxInitScriptBody() {
     '  log "sound-output watcher started"',
     'fi',
     "# With the app removed while the TV is on, take our links away."
-  ].concat(linksGuardLines("$DTS_HOME", "/run/dtsc1/links.pid", [CX_HOOK, C2_HOOK, MKV_HOOK]), [
+  ], linksGuardLines("$DTS_HOME", "/run/dtsc1/links.pid", [CX_HOOK, C2_HOOK, MKV_HOOK]), [
     "# A non-zero webosbrew init script trips the failsafe that disables ALL root",
     "# customisations on the next boot, so always succeed.",
     "# DTS-HD runs last, over this script's binds. It does nothing without its marker, so the",
@@ -402,6 +407,115 @@ function cxInitScriptBody() {
     "# exit 0 to add its own run to.",
     '[ -f "' + HD44_INIT_SCRIPT + '" ] && sh "' + HD44_INIT_SCRIPT + '" </dev/null; exit 0'
   ]).join("\n");
+}
+
+/** The boot script's part that holds LG's gains at 0 dB on a Realtek webOS 5 TV (#129), run by the
+ *  sound-output watcher. gstdtsdec114.c has the other side. */
+function marsGuardLines() {
+  return [
+    "    # Realtek (sound card Mars): on each film LG's audio service sets a gain on the decoder",
+    "    # input and on the ARC output (-3 dB and +3 dB on a 55NANO916NA), and the bitstream turns",
+    "    # into loud noise. dtsdec names each stream that may go out and sends silence. Both gains",
+    "    # go to 0 dB here, as root, and once they stayed there for five looks (a second) the",
+    "    # stream's name goes into gains-ok, and dtsdec sends the bitstream. LG may set them again",
+    "    # mid-film, so they are looked at all the time. LG's values go back once the stream ends.",
+    "    # With a film from USB on a 55NANO916NA, the player has dtsdec loaded and DTS goes out, but its",
+    "    # word never gets into last-decision. Nobody knows why. So a player that has dtsdec loaded",
+    "    # counts too, once a second, unless its own word is there.",
+    '    if [ -n "$GAINS" ]; then',
+    "      # The player can't create files here, so it gets this one to write to.",
+    '      : >> "$PT_RUN/last-decision"; chmod 666 "$PT_RUN/last-decision"',
+    '      (',
+    "        if timeout -t 1 true; then T='timeout -t 2'; else T='timeout 2'; fi",
+    '        GI="iface=MIXER,name=\'Gain Input\'" GO="iface=MIXER,name=\'Gain Output\'" U=8388608',
+    '        read -r ME _ < /proc/self/stat',
+    '        id= end= good=0 bad=0 last= old0= old1= olda= quiet= n=0',
+    '        arc() { read -r _ o m < "$PT_RUN/sound-output"; } 2>/dev/null',
+    '        quiet_player() {',
+    '          o= m=; arc; [ "$o $m" = "external_arc passThrough" ] || return 1',
+    '          for p in $(pidof starfish-media-pipeline); do',
+    '            case "$last" in *"#$p."*) continue ;; esac',
+    '            grep -q libgstdtsdec "/proc/$p/maps" && return 0',
+    '          done',
+    '          return 1',
+    '        }',
+    '        vals() { $T amixer -c 0 cget "$1" | sed -n \'s/^ *: values=//p\'; }',
+    '        put() { $T amixer -q -c 0 cset "$1" "$2"; }',
+    "        # g0 and g1: the two decoder inputs, ga: ARC. By place, so any other layout is refused.",
+    '        gains() {',
+    '          i=$(vals "$GI") o=$(vals "$GO")',
+    '          IFS=,; set -- $i $o; unset IFS',
+    '          [ "$#" = 33 ] && [ "$1" = 0 ] && [ "$3" = 1 ] || return 1',
+    '          g0=$2 g1=$4 ga=${30}',
+    '        }',
+    "        # 0 is mute: silence, and LG's to lift.",
+    '        off() { [ "$1" != "$U" ] && [ "$1" != 0 ]; }',
+    '        level() { ! off "$g0" && ! off "$g1" && ! off "$ga"; }',
+    '        # 0: at 0 dB already, 1: put there now, 2: it did not work.',
+    '        hold() {',
+    '          gains || return 2',
+    '          level && return 0',
+    '          was="$g0 $g1 $ga"',
+    '          if off "$g0"; then old0=$g0; put "$GI" "1,0,$U"; fi',
+    '          if off "$g1"; then old1=$g1; put "$GI" "1,1,$U"; fi',
+    '          if off "$ga"; then olda=$ga; put "$GO" "32,$U,0"; fi',
+    '          gains && level || return 2',
+    '          log "LG gains $was -> 0 dB"; return 1',
+    '        }',
+    "        # Only a gain that is still at 0 dB: LG may have set the next film's already.",
+    '        restore() {',
+    '          if [ -n "$old0$old1$olda" ] && gains; then',
+    '            [ -z "$old0" ] || [ "$g0" != "$U" ] || put "$GI" "1,0,$old0"',
+    '            [ -z "$old1" ] || [ "$g1" != "$U" ] || put "$GI" "1,1,$old1"',
+    '            [ -z "$olda" ] || [ "$ga" != "$U" ] || put "$GO" "32,$olda,0"',
+    '            gains; log "LG gains back to $g0 $g1 $ga"',
+    '          fi',
+    '          id= end= old0= old1= olda= quiet=',
+    '        }',
+    '        # On Turn off: dtsdec may pass DTS through for up to a second more.',
+    '        trap \'rm -f "$PT_RUN/gains-ok"; [ -z "$id" ] || { sleep 2; restore; }\' EXIT',
+    "        trap 'exit 0' INT TERM HUP",
+    '        rm -f "$PT_RUN/gains-ok"',
+    '        read -r last < "$PT_RUN/last-decision"',
+    '        while w= && read -r w < "$PT_RUN/watcher.pid" && [ "$w" = "$MY" ]; do',
+    '          line=',
+    '          read -r line < "$PT_RUN/last-decision"',
+    '          if [ -n "$line" ] && [ "$line" != "$last" ]; then',
+    '            last=$line',
+    '            rm -f "$PT_RUN/gains-ok"',
+    '            case "${line#* }" in',
+    '              "passthrough "*"#"*) id=${line##*#} end= good=0 bad=0 quiet= ;;',
+    '              *) end=10 ;;   # what the sound buffer still holds plays for a moment',
+    '            esac',
+    '          fi',
+    '          n=$((n + 1))',
+    '          if [ "$n" -ge 5 ]; then',
+    '            n=0',
+    '            if [ -n "$quiet" ]; then quiet_player || end=0',
+    '            elif [ -z "$id" ] && quiet_player; then',
+    '              id=$p.0 quiet=1 end= good=0 bad=0; log "player $p has dtsdec loaded and left no word: holding the LG gains"',
+    '            fi',
+    '          fi',
+    '          if [ -n "$id" ]; then',
+    '            [ -d "/proc/${id%%.*}" ] || end=0',
+    '            if [ "$end" = 0 ]; then rm -f "$PT_RUN/gains-ok"; restore',
+    '            else',
+    '              hold',
+    '              case $? in',
+    '                0) good=$((good + 1)) bad=0 ;;',
+    '                1) good=0 bad=0 ;;',
+    '                *) good=0 bad=$((bad + 1))',
+    '                   [ "$bad" != 3 ] || { rm -f "$PT_RUN/gains-ok"; log "WARN: LG gains stay at ${g0-?} ${g1-?} ${ga-?}, so DTS is decoded"; } ;;',
+    '              esac',
+    '              [ "$good" != 5 ] || [ -n "$end" ] || { echo "$ME $id" > "$PT_RUN/gains-ok.tmp" && mv -f "$PT_RUN/gains-ok.tmp" "$PT_RUN/gains-ok"; }',
+    '              [ -z "$end" ] || end=$((end - 1))',
+    '            fi',
+    '          fi',
+    '          usleep 200000 || sleep 1',
+    '        done',
+    '      ) &',
+    '    fi'
+  ];
 }
 
 /** Write the CX boot script from this app version. Its last line runs the 4.4 DTS-HD
@@ -492,7 +606,13 @@ function cxEnable(c1, forced) {
     'else rm -rf "' + C1_DOVIP7 + '"; fi',
     // Only with the experimental Full Dolby Vision switch on. The boot script checks the TV.
     'if [ -f "' + C1_FEL_FLAG + '" ]; then ' + c1FelStage() + ' || log "WARN: Full Dolby Vision plugin not staged"; fi',
-  ] : []).concat([
+  ] : [
+    // A Realtek TV with the passthrough switch on. Checked again: a firmware update may have come in between.
+    'if [ -f "' + C1_PT_FLAG + '" ]; then',
+    marsPrereq(),
+    '  [ "$MARS_OK" != 1 ] || ' + marsStage() + ' || log "WARN: the DTS decoder was not staged; DTS is decoded"',
+    'fi'
+  ]).concat([
     // Only with the experimental faster HTTPS switch on. The boot script checks the TV.
     'if [ -f "' + C1_HTTPS_FLAG + '" ]; then ' + c1HttpsStage() + ' || log "WARN: faster HTTPS not staged"; fi',
     // Only with the experimental TrueHD switch on. Without it TrueHD is silent, as on a stock TV.
@@ -788,11 +908,38 @@ function cxTrueHdPrereq() {
     'if [ -f "' + PAYLOAD_CX_THD + '/libgsttruehddec.so" ] && [ -f "' + PAYLOAD_CX + '/libgstmatroska.so" ] &&',
     '   grep -q "audio/x-true-hd" "' + PAYLOAD_CX + '/libgstmatroska.so" && grep -q "^avdec_dca=" "' + GSTCOOL + '" 2>/dev/null &&',
     '   THD_PROBE=$(mktemp -d 2>/dev/null) && [ -d "$THD_PROBE" ]; then',
-    '  if GST_REGISTRY_1_0="$THD_PROBE/registry.bin" GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes GST_PLUGIN_SYSTEM_PATH_1_0="$THD_PROBE" \\',
-    '     GST_PLUGIN_SYSTEM_PATH="$THD_PROBE" GST_PLUGIN_PATH_1_0="' + PAYLOAD_CX_THD + '" /usr/bin/gst-inspect-1.0 truehddec >/dev/null 2>&1; then CXTHD_OK=1; fi',
+    privateScan(PAYLOAD_CX_THD, "truehddec") + '; then CXTHD_OK=1; fi',
     '  rm -rf "$THD_PROBE"',
     'fi'
   ].join("\n");
+}
+
+function privateScan(dir, factory) {
+  return '  if GST_REGISTRY_1_0="$THD_PROBE/registry.bin" GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes GST_PLUGIN_SYSTEM_PATH_1_0="$THD_PROBE" \\\n' +
+    '     GST_PLUGIN_SYSTEM_PATH="$THD_PROBE" GST_PLUGIN_PATH_1_0="' + dir + '" /usr/bin/gst-inspect-1.0 ' + factory + ' >/dev/null 2>&1';
+}
+
+/** Sets MARS_OK=1 on a Realtek webOS 5 TV where DTS passthrough can work: LG's sound card is Mars, it has
+ *  both gains with the layout the boot script knows, the rank file has the line the decoder is ranked
+ *  after, and the TV's GStreamer loads the decoder (as for TrueHD on a CX). Needs $APPBASE. */
+function marsPrereq() {
+  return [
+    'MARS_OK=0',
+    "if grep -q '^ *0 \\[.*Mars' /proc/asound/cards 2>/dev/null && grep -q \"^avdec_dca=\" \"" + GSTCOOL + '" 2>/dev/null; then',
+    "  if timeout -t 1 true 2>/dev/null; then T='timeout -t 3'; else T='timeout 3'; fi",
+    '  mars_values() { $T amixer -c 0 cget "iface=MIXER,name=\'$1\'" 2>/dev/null </dev/null | sed -n \'s/^ *: values=//p\' | tr , \'\\n\' | grep -c .; }',
+    '  if [ "$(mars_values "Gain Input")" = 24 ] && [ "$(mars_values "Gain Output")" = 9 ] &&',
+    '     THD_PROBE=$(mktemp -d 2>/dev/null) && [ -d "$THD_PROBE" ]; then',
+    privateScan(PAYLOAD_CX_DTS, "dtsdec") + '; then MARS_OK=1; fi',
+    '  rm -rf "$THD_PROBE"',
+    '  fi',
+    'fi'
+  ].join("\n");
+}
+
+/** Stage the 1.14 dtsdec as a new file: a player may still map the old one. */
+function marsStage() {
+  return '{ rm -rf "' + C1_GST + '"; mkdir -p "' + C1_GST + '" && cp -f "' + PAYLOAD_CX_DTS + '/libgstdtsdec.so" "' + C1_GST + '/" && : > "' + C1_GAINS + '" && log "staged the GStreamer 1.14 dtsdec" || { rm -rf "' + C1_GST + '"; false; }; }';
 }
 
 /** THD_REG: 1 when the registry LG's player reads lists truehddec. */
@@ -800,9 +947,10 @@ function c1TrueHdProbe() {
   return 'echo "THD_REG=$(. "' + CX_ENV_CONF + '" 2>/dev/null; grep -q "/truehd116/libgsttruehddec.so" "${BAKED_GST_REGISTRY:-/nonexistent}" 2>/dev/null && echo 1 || echo 0)"';
 }
 
-/** The C1 dtsdec passes DTS through only to these outputs (gstdtsdec116.c). */
-function c1PtReceiver(out) {
-  return /^external_(arc|optical) passThrough$/.test(out || "");
+/** The C1 dtsdec passes DTS through only to these outputs (gstdtsdec116.c), the Realtek one (cx) only
+ *  over ARC or eARC (gstdtsdec114.c). */
+function c1PtReceiver(out, cx) {
+  return (cx ? /^external_arc passThrough$/ : /^external_(arc|optical) passThrough$/).test(out || "");
 }
 
 /** Stop the C1 sound-output watcher: the subshell, then its luna-send and reader. */
@@ -810,9 +958,21 @@ function c1WatcherStop() {
   return 'W=$(cat ' + C1_PT_RUN + '/watcher.pid 2>/dev/null); if [ -n "$W" ]; then kill "$W" 2>/dev/null; pkill -P "$W" 2>/dev/null; fi; rm -rf ' + C1_PT_RUN;
 }
 
-/** C1 passthrough on/off. On re-runs the boot script, which starts the watcher. */
-function c1PassthroughSteps(on) {
-  var lines = ["set -u", cxMoveFirst(true)];
+/** C1 passthrough on/off. On re-runs the boot script, which starts the watcher. On a Realtek webOS 5 TV
+ *  (cx) the decoder is there only while this is on, so both ways stage it or take it out first. */
+function c1PassthroughSteps(on, cx) {
+  var lines = ["set -u", cxMoveFirst(!cx)];
+  if (cx) {
+    lines.push('LOG=' + LOG);
+    lines.push('log() { echo "[dts_restore-cx-passthrough $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }');
+  }
+  if (on && cx) {
+    lines.push(marsPrereq());
+    lines.push('[ "$MARS_OK" = 1 ] || { echo "ERROR=Sending DTS to a receiver is not available on this TV."; exit 1; }');
+    lines.push('[ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first."; exit 1; }');
+    lines.push(marsStage() + ' || { echo "ERROR=The DTS decoder could not be copied."; exit 1; }');
+    lines = lines.concat(cxInitScriptWrite());
+  }
   if (on) {
     lines.push('[ -f "' + C1_GST + '/libgstdtsdec.so" ] && [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first."; exit 1; }');
     lines.push('mkdir -p "$(dirname "' + C1_PT_FLAG + '")" && : > "' + C1_PT_FLAG + '"');
@@ -821,6 +981,13 @@ function c1PassthroughSteps(on) {
   } else {
     lines.push('rm -f "' + C1_PT_FLAG + '"');
     lines.push(c1WatcherStop());
+    if (cx) {
+      lines.push('rm -rf "' + C1_GST + '"');
+      lines.push('if [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ]; then');
+      lines = lines.concat(cxInitScriptWrite());
+      lines.push('  sh "' + CX_INIT_SCRIPT + '" </dev/null >/dev/null 2>&1');
+      lines.push('fi');
+    }
   }
   lines.push('echo "PT_OUT=$(cut -d" " -f2- ' + C1_PT_RUN + '/sound-output 2>/dev/null)"');
   lines.push('echo OK');
@@ -843,6 +1010,7 @@ module.exports = {
   c1HttpsProbe: c1HttpsProbe,
   c1HttpsPrereq: c1HttpsPrereq,
   cxTrueHdPrereq: cxTrueHdPrereq,
+  marsPrereq: marsPrereq,
   c1PtReceiver: c1PtReceiver,
   c1PassthroughSteps: c1PassthroughSteps
 };
