@@ -87,6 +87,8 @@ var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
 var W25_RX_PLAYS_DTSHD_FLAG = W25_DEST + "/rx-plays-dtshd";
 /* adecswitch sends decoded 5.1/7.1 to an ARC/eARC receiver as multichannel PCM while this exists. */
 var W25_MULTICH_FLAG = W25_DEST + "/multich";
+/* Realtek's sink, which adecswitch treats differently (gst_adecswitch_is_rtk_sink). */
+var W25_RTK_SINK_ECHO = 'echo "RTK_SINK=$([ -e /usr/lib/gstreamer-1.0/libgstrtkalsa.so ] && echo 1 || echo 0)"';
 /* The Dolby Vision parser rewrites every L5 active area to the full frame, and also takes
  * profile 8, for streams that start while this exists (dovi-rpu-normalize.h). */
 var W25_DV_L5_FULL_FLAG = W25_DEST + "/dv-l5-full";
@@ -279,6 +281,7 @@ function w25MultichSteps(on) {
     on ? ': > ' + W25_MULTICH_FLAG + '\n' + W25_PT_START
       : 'rm -f ' + W25_MULTICH_FLAG + '\n' + W25_PT_STOP_UNWANTED,
     'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
+    W25_RTK_SINK_ECHO,
     'echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"',
     "exit 0"
   ].join("\n");
@@ -367,6 +370,11 @@ function w25MultichShared(out) {
   return /^tv_speaker_external_arc (passThrough|auto)$/.test(out || "");
 }
 
+/** Realtek: mirrors gst_adecswitch_multich_rtk_output(). On Auto LG encodes the receiver's sound itself. */
+function w25MultichRtkOutput(out) {
+  return out === "external_arc passThrough";
+}
+
 /** Mirrors gst_adecswitch_lg_output(): the TV's own speakers, alone or with a soundbar, or a receiver on Auto. */
 function w25ThdAtmosOutput(out) {
   return /^(tv_speaker(_external_arc)?( |$)|external_arc auto$)/.test(out || "");
@@ -407,6 +415,7 @@ module.exports = {
   W25_DECODE_DTS_FLAG: W25_DECODE_DTS_FLAG,
   W25_RX_PLAYS_DTSHD_FLAG: W25_RX_PLAYS_DTSHD_FLAG,
   W25_MULTICH_FLAG: W25_MULTICH_FLAG,
+  W25_RTK_SINK_ECHO: W25_RTK_SINK_ECHO,
   W25_DV_L5_FULL_FLAG: W25_DV_L5_FULL_FLAG,
   W25_DV_HDR10_FLAG: W25_DV_HDR10_FLAG,
   W25_DV_FEL_FLAG: W25_DV_FEL_FLAG,
@@ -430,6 +439,7 @@ module.exports = {
   w25RxPlaysDtshdSteps: w25RxPlaysDtshdSteps,
   w25MultichOutput: w25MultichOutput,
   w25MultichShared: w25MultichShared,
+  w25MultichRtkOutput: w25MultichRtkOutput,
   w25PtReceiver: w25PtReceiver,
   w25KmodReason: w25KmodReason
 };

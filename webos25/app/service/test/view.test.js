@@ -131,6 +131,14 @@ test("a receiver without DTS-HD: DTS-HD stays picked and the card says DTS is de
   assert.deepStrictEqual([r.multich.show, r.multich.checked, r.multich.text], [true, true, "On"]);
 });
 
+test("a Realtek TV sends 5.1 PCM only on Pass Through, and says nobody has tested it", function () {
+  var on = with_(fx("w25-c5"), { realtekSink: true, multichRequested: true });
+  var m = V.receiver(on).multich;
+  assert.strictEqual(m.desc, "Needs eARC and Digital Sound Output on Pass Through. Not tested on a TV with this chip yet.");
+  assert.strictEqual(m.text, "On, waiting for an eARC receiver with Digital Sound Output on Pass Through");
+  assert.strictEqual(V.receiver(with_(on, { multichToReceiver: true })).multich.text, "On");
+});
+
 test("a C2 shows Decode TrueHD and 5.1 only where the service offers them", function () {
   var s = with_(fx("c2"), { active: true, hookInstalled: true, soundOutputNow: "external_arc auto" });
   assert.deepStrictEqual([V.receiver(s).c1TrueHd.show, V.receiver(s).multich.show, V.canPlayThd(s)], [false, false, false]);

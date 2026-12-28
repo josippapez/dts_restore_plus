@@ -354,15 +354,17 @@
   function multichView(s) {
     var c2 = kind(s) === "c2";
     if (c2 ? !s.multichAvailable : kind(s) !== "w25") return { show: false };
+    var rtk = !c2 && s.realtekSink === true;
     return lock({
       show: true,
       checked: s.multichRequested === true,
-      desc: "Needs eARC. 7.1 is mixed down to 5.1." + (c2 ? " Not tested on a TV yet."
+      desc: rtk ? "Needs eARC and Digital Sound Output on Pass Through. Not tested on a TV with this chip yet."
+        : "Needs eARC. 7.1 is mixed down to 5.1." + (c2 ? " Not tested on a TV yet."
         : /^tv_speaker_external_arc/.test(outputOf(s)) ? " With the TV speakers and a soundbar together, the soundbar gets Dolby. Not tested on a TV yet." : ""),
       text: !s.multichRequested ? "Off"
         : c2 && !s.multichReady ? "On, not registered yet. Use Restart TV in More settings."
         : s.multichToReceiver ? "On"
-        : "On, waiting for an eARC receiver with Digital Sound Output on Auto or Pass Through",
+        : "On, waiting for an eARC receiver with Digital Sound Output on " + (rtk ? "Pass Through" : "Auto or Pass Through"),
       cls: s.multichRequested ? (s.multichToReceiver ? "ok" : "warn") : null
     }, !s.active ? TURN_ON_FIRST : c2 && s.dtsSendRequested ? "Turn off Send DTS to the receiver first." : "");
   }

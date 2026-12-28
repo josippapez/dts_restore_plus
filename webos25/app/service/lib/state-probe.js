@@ -44,6 +44,7 @@ var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
 var W25_DECODE_DTS_FLAG = require("./w25-optin").W25_DECODE_DTS_FLAG;
 var W25_HD_FLAG = require("./w25-optin").W25_HD_FLAG;
 var W25_MULTICH_FLAG = require("./w25-optin").W25_MULTICH_FLAG;
+var W25_RTK_SINK_ECHO = require("./w25-optin").W25_RTK_SINK_ECHO;
 var W25_DV_L5_FULL_FLAG = require("./w25-optin").W25_DV_L5_FULL_FLAG;
 var W25_DV_HDR10_FLAG = require("./w25-optin").W25_DV_HDR10_FLAG;
 var W25_TRUEHD_NATIVE_FLAG = require("./w25-optin").W25_TRUEHD_NATIVE_FLAG;
@@ -97,6 +98,7 @@ function w25StatusProbe() {
     'echo "HD_FLAG=$([ -f ' + W25_HD_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
+    W25_RTK_SINK_ECHO,
     'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',
     w25HdmiDtsState(),
     w25EdidStockSh(),

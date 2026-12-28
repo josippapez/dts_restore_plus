@@ -562,3 +562,13 @@ about nine switches between TrueHD, E-AC-3 and DTS-HD, no PCM. No CX has run it.
   4.4-out/libgstdtsdec.so
     size        : 4089088 bytes
     sha256      : 5ec6e6f3601c98d7d46be350c5206ab5e72f8526efc10adabe6b98e533e4bc4d
+
+The next switch-out build makes 5.1 when the TV decodes work with Realtek's sink (rtkalsasink), where it did
+nothing: LG hears that the track is PCM with 6 or 8 channels, the side surrounds of 5.1 are called rear, the
+only 5.1 that sink takes, and the pairs of 7.1 change places. Run in QEMU with the B4's own 43.22.79 player,
+sink and libraries, a pretended sound chip and a pretended audio service: a TrueHD 5.1 track arrived as 6
+channels, each sample within 1 step of 16 bits. Without the switch, on Auto and on PCM it is stereo as before.
+No Realtek TV has run it. Nothing changes with LG's own sink.
+  switch-out/libgstadecswitch.so
+    size        : 55604 bytes
+    sha256      : 4e3ee0c335da3ba930c32d881b08213e7186a94416db1554d51487a33c64550a

@@ -99,6 +99,23 @@ what the app's **DTS** choice sends undecoded.
 LG plays 8 channels as 5.1. On the CS, every speaker played with a 5.1 track, but the side
 surrounds were silent with 7.1. `adecswitch` therefore folds the sides into the rears.
 
+A TV with a Realtek chip (webOS 25 and 26) has another sink, `rtkalsasink`, and the switch did
+nothing there. Its audio firmware takes 6 or 8 channels as they come, but two things made stereo of them:
+
+- The sink takes 5.1 only with the surrounds called rear. Decoders call them side, and GStreamer
+  then mixes the track down to 2 channels. `adecswitch` calls them rear. The order is the same.
+- LG labels the track by its source, `true-hd`. LG's output rules don't know that word and ask for
+  stereo (`Sndout EARC Outputtype` 2,1,0,0,1 in issue #148). With `pcm` and the channel count it is
+  2,1,6,0,0.
+
+This works only with Digital Sound Output on Pass Through, because on Auto LG encodes the receiver's
+sound itself. 7.1 keeps all its channels. `adecswitch` swaps the sides and rears, because the firmware
+sends the channels on in the order they come and HDMI has the sides first. The sink takes 48 kHz
+16-bit only, so a 24-bit track is not bit for bit the same.
+
+This was read in the B4's 43.22.79 (`libumi`, the kernel and the audio firmware) and run in QEMU with
+that TV's own player and sink and a pretended sound chip. No Realtek TV has run it yet.
+
 A C2, G2 or CS before webOS 25 needs the same two things, with the LFE before the centre:
 [how our decoders do it there](DESIGN-C2-MULTICHANNEL.md).
 

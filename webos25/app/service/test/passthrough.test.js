@@ -751,6 +751,19 @@ test("setMultich reports what the TV did, and only on webOS 25", function () {
     mocked(w25, "MULTICH=1\nPT_OUT=external_arc pcm\n")("status").then(function (s) {
       assert.strictEqual(s.multichToReceiver, false);
     }),
+    // Realtek: on Auto LG encodes the receiver's sound itself.
+    mocked(w25, "MULTICH=1\nRTK_SINK=1\nPT_OUT=external_arc auto\n")("setMultich", {enabled: true}).then(function (res) {
+      assert.match(res.summary, /starts once .* on Pass Through\.$/);
+    }),
+    mocked(w25, "MULTICH=1\nRTK_SINK=1\nPT_OUT=external_arc passThrough\n")("setMultich", {enabled: true}).then(function (res) {
+      assert.match(res.summary, /^5\.1 PCM on, from the next video\.$/);
+    }),
+    mocked(w25, "MULTICH=1\nRTK_SINK=1\nPT_OUT=external_arc auto\n")("status").then(function (s) {
+      assert.deepStrictEqual([s.realtekSink, s.multichToReceiver], [true, false]);
+    }),
+    mocked(w25, "MULTICH=1\nRTK_SINK=1\nPT_OUT=external_arc passThrough\n")("status").then(function (s) {
+      assert.strictEqual(s.multichToReceiver, true);
+    }),
     mocked(w25, "MULTICH=0\nPT_OUT=external_arc auto\n")("status").then(function (s) {
       assert.strictEqual(s.multichRequested, false);
       assert.strictEqual(s.multichToReceiver, false);

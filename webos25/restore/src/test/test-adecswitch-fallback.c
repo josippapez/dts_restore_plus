@@ -248,9 +248,15 @@ out_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
   return GST_FLOW_OK;
 }
 
+static guint64 out_mask;
 static gboolean out_event (GstPad *pad, GstObject *parent, GstEvent *event)
 {
   (void) pad; (void) parent;
+  if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
+    GstCaps *caps;
+    gst_event_parse_caps (event, &caps);
+    gst_structure_get (gst_caps_get_structure (caps, 0), "channel-mask", GST_TYPE_BITMASK, &out_mask, NULL);
+  }
   gst_event_unref (event);
   return TRUE;
 }
@@ -874,6 +880,114 @@ ddp_label (void)
   g_print ("Blu-ray style DD+ without Atmos: relabelled by its frames, plain AC-3 left alone\n");
 }
 
+/* Realtek's sink: none of LG's properties. */
+typedef struct { GstElement parent; } RtkSink;
+typedef struct { GstElementClass parent; } RtkSinkClass;
+G_DEFINE_TYPE (RtkSink, rtk_sink, GST_TYPE_ELEMENT)
+static void rtk_sink_init (RtkSink *self) { (void) self; }
+static void
+rtk_sink_class_init (RtkSinkClass *klass)
+{
+  gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "Realtek sink", "Sink/Audio", "Test", "test");
+}
+
+/* Decoded sound on a Realtek TV with a receiver (GitHub #148): only LG's label is
+ * missing, and its service has no resource there. Runs after multichannel (), whose
+ * luna-send it uses. */
+static void
+realtek_multichannel (void)
+{
+  static GstStaticPadTemplate out = GST_STATIC_PAD_TEMPLATE ("out", GST_PAD_SINK, GST_PAD_ALWAYS, GST_STATIC_CAPS ("audio/x-raw"));
+  gchar *log = g_build_filename (LGROUTE_RUN, "luna.log", NULL), *reply = g_build_filename (LGROUTE_RUN, "label", NULL);
+  gchar *pass = g_strdup_printf ("%d external_arc passThrough\n", (int) getpid ());
+  gchar *automatic = g_strdup_printf ("%d external_arc auto\n", (int) getpid ()), resource[16];
+  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstAdecSwitch *self = g_object_new (GST_TYPE_ADECSWITCH, NULL);
+  GstCaps *input = gst_caps_from_string ("audio/x-true-hd,rate=44100");
+  GstCaps *six = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=6,channel-mask=(bitmask)0xc0f");
+  GstCaps *eight = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=8,channel-mask=(bitmask)0xc3f");
+  GstCaps *two = gst_caps_from_string ("audio/x-raw,format=S16LE,rate=48000,channels=2,channel-mask=(bitmask)0x3");
+  GstPad *peer = gst_pad_new_from_static_template (&out, "out"), *src;
+  GstSegment segment;
+  static const gchar named[] = "{\"returnValue\":true,\"p\":[{\"codec\":\"true-hd\",\"pipelineId\":\"_t\"}]}";
+
+  g_assert_true (gst_element_register (NULL, "rtkalsasink", GST_RANK_NONE, rtk_sink_get_type ()));
+  g_unlink (log);
+  g_assert_true (g_file_set_contents (reply, named, -1, NULL));
+  g_assert_true (g_file_set_contents (MULTICH_MARKER, "", 0, NULL));
+  gst_bin_add_many (GST_BIN (pipeline), GST_ELEMENT (self), gst_element_factory_make ("rtkalsasink", NULL), NULL);
+  gst_element_set_state (pipeline, GST_STATE_PAUSED);
+  g_assert_cmpint (gst_adecswitch_plug (self, "avdec_truehd", input), ==, GST_PAD_PROBE_OK);
+  src = gst_element_get_static_pad (self->decoder, "src");
+  gst_pad_set_chain_function (peer, out_chain);
+  gst_pad_set_event_function (peer, out_event);
+  gst_pad_set_active (peer, TRUE);
+  g_assert_cmpint (gst_pad_link (self->srcpad, peer), ==, GST_PAD_LINK_OK);
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  gst_pad_push_event (src, gst_event_new_stream_start ("t"));
+  /* LG's own correction for DD+ stays off, as before. */
+  g_assert_false (gst_adecswitch_resource (self, resource));
+
+  /* On Auto LG encodes the receiver's sound itself: nothing changes. */
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, automatic, -1, NULL));
+  g_atomic_int_set (&mixed_state, 0);
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  gst_pad_push_event (src, gst_event_new_segment (&segment));
+  g_assert_null (self->multich_sink);
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, "1 tv_speaker_external_arc passThrough\n", -1, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_null (self->multich_sink);
+  g_assert_cmphex (out_mask, ==, 0xc0f);
+  g_assert_cmpint (luna_count (log, "setAudioInputInfo"), ==, 0);
+
+  /* On Pass Through 5.1 is described as PCM, without a resource, and its side surrounds
+   * are called rear, the only 5.1 this sink takes. */
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, pass, -1, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_nonnull (self->multich_sink);
+  g_assert_cmphex (out_mask, ==, 0x3f);
+  g_assert_true (luna_waits (log, "\"pipelineInfo\":{\"pipelineId\":\"_t\",\"sourceType\":\"MEDIA\"},"
+          "\"categoryInfo\":{\"codec\":\"pcm\",\"channel\":\"6\"", 1));
+  g_assert_cmpint (luna_count (log, "resource"), ==, 0);
+  g_atomic_int_set (&dolby_state, 0);
+  g_atomic_int_set (&mixed_state, 1);
+  g_usleep (900 * G_TIME_SPAN_MILLISECOND);
+  int before = luna_count (log, "\"codec\":\"pcm\"");
+  /* LG passes the track through after a seek: unmixed, but not PCM, so described again. */
+  g_atomic_int_set (&dolby_state, 1);
+  g_assert_true (luna_waits (log, "\"codec\":\"pcm\"", before + 1));
+  g_atomic_int_set (&dolby_state, 0);
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  g_assert_true (luna_waits (log, "\"codec\":\"true-hd\"", 1));
+
+  /* 7.1 keeps all its channels: the sides and the rears change places. */
+  gst_pad_push_event (src, gst_event_new_caps (eight));
+  g_assert_cmphex (out_mask, ==, 0xc3f);
+  gint32 *frame = g_new (gint32, 16), got[16];
+  for (gint i = 0; i < 16; i++) frame[i] = i;
+  g_assert_cmpint (gst_pad_push (src, gst_buffer_new_wrapped (frame, 64)), ==, GST_FLOW_OK);
+  g_assert_cmpuint (gst_buffer_extract (out_buffer, 0, got, 64), ==, 64);
+  for (gint i = 0; i < 16; i++)
+    g_assert_cmpint (got[i], ==, i % 8 < 4 ? i : i % 8 < 6 ? i + 2 : i - 2);
+  gint16 narrow[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
+  gst_adecswitch_swap_sides ((guint8 *) narrow, sizeof narrow, 2);
+  g_assert_cmpint (narrow[4], ==, 6); g_assert_cmpint (narrow[7], ==, 5);
+
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  g_atomic_int_set (&mixed_state, -1);
+  gst_pad_unlink (self->srcpad, peer);
+  gst_pad_set_active (peer, FALSE);
+  gst_object_unref (peer);
+  gst_object_unref (src);
+  gst_object_unref (pipeline);
+  gst_buffer_replace (&out_buffer, NULL);
+  gst_caps_unref (input); gst_caps_unref (six); gst_caps_unref (eight); gst_caps_unref (two);
+  g_free (log); g_free (reply); g_free (pass); g_free (automatic);
+  g_print ("Multichannel PCM on a Realtek TV: label without a resource, all 7.1 channels, Pass Through only\n");
+}
+
 int
 main (int argc, char **argv)
 {
@@ -975,5 +1089,6 @@ main (int argc, char **argv)
   close_after_switch ();
   jump_while_replaced ();
   ddp_label ();
+  realtek_multichannel ();
   return 0;
 }
