@@ -149,7 +149,8 @@ Common cases:
   to try it anyway, use **Try anyway (risky)** and press **Turn off** if playback breaks. A restart
   does not undo it.
 - **DTS or TrueHD plays but there is no sound on a receiver.** Check that *Settings > Sound >
-  Advanced Settings > Digital Sound Output* is **Pass Through**. It is only listed while the
+  Advanced Settings > Digital Sound Output* is **Pass Through**. LG saves it for each input, so set
+  it while a film plays, not on HDMI or live TV. It is only listed while the
   receiver is the sound output. Use **Show receiver log** in the app to see why HD was refused.
 - **Loud noise on a receiver with DTS picked, on webOS 26.** Update the app and press **Apply**.
   The TV then decodes DTS instead. On eARC, **DTS-HD and TrueHD** sends DTS too

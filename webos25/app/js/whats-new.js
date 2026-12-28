@@ -11,6 +11,12 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.3", items: [
+      { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
+    ] },
+    { version: "2.123.2", items: [
+      { type: "fix", text: "With TrueHD on LG's own route on, the TrueHD test slowed down or went silent when the clip started again. The same could happen to a film played again after its end. Now both keep playing. Tried on a C2.", tvs: ["w25"] }
+    ] },
     { version: "2.123.1", items: [
       { type: "fix", text: "If you changed the TV's sound output while the app was open, the app still showed the old one, so DTS-HD could stay greyed out. Now it looks again when you come back from the TV's settings." }
     ] },

@@ -73,12 +73,15 @@
     return { where: where, mode: m[2] };
   }
 
+  function modeName(mode) {
+    return mode === "passThrough" ? "Pass Through" : mode === "auto" ? "Auto" : mode === "pcm" ? "PCM" : mode;
+  }
+
   function outputLabel(out) {
     var o = splitOutput(out);
     if (!o.where) return "Not known yet";
     var where = /^tv_speaker_external_/.test(out) ? "TV speakers and soundbar together" : o.where === "arc" ? "HDMI ARC or eARC" : o.where === "optical" ? "Optical" : "TV speakers or another output";
-    var mode = o.mode === "passThrough" ? "Pass Through" : o.mode === "auto" ? "Auto" : o.mode === "pcm" ? "PCM" : o.mode;
-    return where + ", " + mode;
+    return where + ", " + modeName(o.mode);
   }
 
   /* ------------------------------------------------------------------ */
@@ -147,6 +150,14 @@
   /* Sound to your receiver                                              */
   /* ------------------------------------------------------------------ */
 
+  /** The mode name when webOS 25 names another one than Pass Through for an eARC receiver, else "".
+   * LG keeps the mode per input (audioInput) and answers for the last one used, which can be HDMI
+   * and not the films (#76), so this asks for a second press and doesn't lock DTS-HD. */
+  function otherMode(s) {
+    var o = splitOutput(outputOf(s) || s.soundOutputNow);
+    return o.where !== "arc" || o.mode === "passThrough" ? "" : modeName(o.mode);
+  }
+
   function tile(id, title, desc) {
     return { id: id, title: title, desc: desc, disabled: false, note: "", noteKind: "muted", badge: "" };
   }
@@ -185,15 +196,15 @@
       hd.disabled = true; hd.note = "Needs eARC. Optical carries only the DTS core."; hd.noteKind = "warn";
     } else if (o.where === "other") {
       hd.disabled = true; hd.note = "Needs an eARC receiver as the sound output."; hd.noteKind = "warn";
-    } else if (o.where === "arc" && o.mode !== "passThrough") {
-      hd.disabled = true; hd.note = "Needs Digital Sound Output on Pass Through."; hd.noteKind = "warn";
-    } else if (s.passthroughSinkOk === false) {
-      // The settings above come first: an untested kernel or LG sink build is a blocker the user may accept.
-      hd.note = (s.kmodCanTry ? "This TV's kernel and LG audio sink build are not on the tested list."
-        : "This TV's LG audio sink build is not on the tested list.") + TRY_RISK;
-      hd.noteKind = "warn";
-    } else if (s.kmodCanTry) {
-      hd.note = "Not tested on this TV yet." + TRY_RISK; hd.noteKind = "warn";
+    } else {
+      // The settings above come first: these are blockers the user may accept.
+      var untested = s.passthroughSinkOk === false ? (s.kmodCanTry ? "This TV's kernel and LG audio sink build are not on the tested list."
+        : "This TV's LG audio sink build is not on the tested list.") + TRY_RISK
+        : s.kmodCanTry ? "Not tested on this TV yet." + TRY_RISK : "";
+      var mode = otherMode(s);
+      hd.note = (mode ? "The TV says Digital Sound Output is on " + mode + ". " : "")
+        + (untested || (mode ? "LG saves it for each input, so set Pass Through while a film plays. Or press twice." : ""));
+      if (hd.note) hd.noteKind = "warn";
     }
     return [off, dts, hd];
   }
@@ -784,7 +795,8 @@
         // The DTS-HD call reads the sound output, which only the passthrough watcher writes.
         return { steps: s.passthroughRequested ? [hdOn] : [{ method: "setPassthrough", params: { enabled: true } }, hdOn],
           arm: s.kmodCanTry ? "Press again to load it on a TV nobody has tested"
-            : s.passthroughSinkOk === false ? "Press again to try it on a TV nobody has tested" : "" };
+            : s.passthroughSinkOk === false ? "Press again to try it on a TV nobody has tested"
+            : otherMode(s) ? "Press again if it's on Pass Through. Start with the volume low" : "" };
       }
     }
     if (k === "cx") {

@@ -84,7 +84,13 @@ server.listen(0, "127.0.0.1", async () => {
   browser.on("exit", () => {
     if (!browser.killed) process.exitCode = 1;
     server.close();
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 });
+    // Chromium's helper processes can still write here. rmSync's maxRetries doesn't delete what they add, so start over.
+    for (let tries = 20; tries--;) {
+      try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch (error) {
+        if (!tries) console.warn("Could not remove " + profile + ": " + error.message);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      }
+    }
   });
   process.exitCode = 1;
   try {
