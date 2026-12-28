@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.904", items: [
+      { type: "fix", text: "Test build: 5.1 when the TV decodes did nothing on TVs with a Realtek chip, like the B4. Now it sends 5.1 PCM to an eARC receiver with Digital Sound Output on Pass Through. No TV has run it yet, so start with the volume low.", tvs: ["w25"] }
+    ] },
     { version: "2.123.3", items: [
       { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
     ] },
