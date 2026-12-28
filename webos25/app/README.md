@@ -340,8 +340,9 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   output for each film, which turns the bitstream into loud noise. So the boot script's watcher holds
   both at 0 dB while DTS goes out and puts LG's values back after it, and the decoder sends silence
   until they have held for a second. ARC and eARC only. If they can't be held, the TV decodes DTS.
-  The decoder tells the watcher that DTS starts. With a film from USB no word came on that TV, so the
-  watcher also looks once a second for a player that has the decoder loaded.
+  The decoder tells the watcher that DTS starts. With a film from USB, LG's player on that TV seems to
+  send DTS by itself, past the decoder. So the watcher also looks once a second for a player that has
+  the decoder loaded. The noise can then be heard for about a second at the start.
 - **Decode TrueHD** (experimental) stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
   Once it is registered, Check it works offers the bundled TrueHD sample and nothing else.
