@@ -868,8 +868,9 @@ at nothing, which the TV ignores. Until then a small watcher the boot script sta
 every 5 seconds, sees that the app's folder is gone and undoes the rest: binds, registry,
 edidType, the links. It waits while an app is being installed, so an update that moves the
 folder aside doesn't set it off. Until it has run, our `libgstlibav.so` stays bound and can't
-find its FFmpeg libraries, so AAC through gst-libav fails for those few seconds. LG's registry is put on disk before ours is mounted over it. If LG's
-can't be rebuilt, the file is emptied and LG's own service scans again at the next boot.
+find its FFmpeg libraries, so AAC through gst-libav fails: for 10 seconds when measured on a C5.
+LG's registry is put on disk before ours is mounted over it. If LG's can't be rebuilt, the file is
+emptied and LG's own service scans again at the next boot.
 
 **Self-heal for an install in `/var/lib/webosbrew`.** At boot, finding neither the app's
 folder nor `/var/lib/webosbrew/dts25/.cli-install`, the hook does the same clean-up, removes
