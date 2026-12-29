@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=20"
+echo "report_version=21"
 
 echo
 echo "--- loader / ABI ---"
@@ -518,13 +518,6 @@ echo "--- HDMI input link events (uptime, last 30) ---"
 grep -a -E "Set_RestartHPD|__HDMI21_HAL_Rx_Set_HPD|Set_EDID|SCDC TMDS Config Change|ResetLink" /var/log/legacy-log 2>/dev/null |
   sed 's/^[^[]*\(\[[0-9.]*\]\).*hdmi20 */\1 /' | cut -c1-160 | tail -n 30
 
-# MS12 scales the samples while this is above 1, which turns a DTS core carrier
-# into noise (a C1 after a Dolby Atmos source, #48). Newer TVs have no such file.
-echo
-echo "--- PCM renderer ---"
-pcm_renderer() { grep -E "metadata type" /proc/aaudio/module/PCMREN_P0/status 2>/dev/null; }
-echo "$(bounded pcm_renderer)"
-
 echo
 echo "--- audio DSP crashes ---"
 { zcat /var/log/audio_dspdump_dmesg0.gz 2>/dev/null; cat /var/log/legacy-log 2>/dev/null; } \
@@ -574,32 +567,21 @@ arc_state() {
     | grep -o -E '"(arcActivation|audioDeviceType|earcMatProfile|earcATMOS)":[^,}]*|"(earcCapability|advancedEarcCapability)":\[[^]]*\]'
 }
 bounded arc_state
-echo "bypass chains:"
-bypass_chains() { grep -o -E "(rts|srcbin)_[0-9a-f]+_[0-9a-f]+_out0 -> (srcbin|lipsync)_[0-9a-f]+" /proc/aaudio/dot_module_connection 2>/dev/null; }
-bounded bypass_chains
-# LG's lip-sync parts skip or repeat sound to keep it with the picture. In TrueHD or DTS-HD sent
-# as PCM that is a crackle, and no underflow counts it (#113). The one that feeds eARC is at the
-# end of the chains above, and only a count that moves during the play means anything.
-lipsync_counts() {
-  for d in /proc/aaudio/processors/*/lipsync/*; do
-    [ -e "$d/lstatus" ] || continue
-    echo "$1 lipsync_${d##*/}: $(grep -E '^(= inbyte/outbyte|skip|repeat|discontinuity|freerun)' "$d/lstatus" 2>/dev/null | tr -d ' =' | tr '\n' ' ')"
+# LG makes its PCM bypass last, as one rts, one srcbin and one lipsync. Names only. Reading a
+# module's status, lstatus or prop under /proc/aaudio makes LG's driver send the audio DSP a
+# print command, which during a play has crashed a C5's DSP and hung a G1's report, with no
+# sound until a restart. Printing LG's graph (dot_module_connection) can lock its sound driver.
+bypass_modules() {
+  for kind in rts srcbin queue lipsync; do
+    for d in /proc/aaudio/processors/*/"$kind"/*; do
+      [ -d "$d" ] && printf '%s_%s ' "$kind" "${d##*/}"
+    done
   done
-  echo "$1 [EARC] $(sed -n '/^\[EARC\]/,/^$/p' /proc/lgtv-driver/audio/sndout 2>/dev/null | grep Underflow)"
+  echo
 }
-lipsync_state() {
-  set -- /proc/aaudio/processors/*/lipsync/*/prop
-  [ -e "$1" ] || return 0
-  echo "LG's lip-sync, counts read twice 2 s apart:"
-  for f in "$@"; do
-    d=${f%/prop}
-    echo "lipsync_${d##*/}: $(grep -E '^(LipsyncOnOff|lowerbound|upperbound|count_transition|ConstantOffset|clockType|BaseCT|BaseST|dataType|state|drop-output-data)=' "$f" 2>/dev/null | sed 's/=([a-z0-9]*)/=/' | tr '\n' ' ')"
-  done
-  lipsync_counts first; sleep 2; lipsync_counts second
-}
-bounded lipsync_state
-# On a CX or C1 (kernel 4.4) the chains above never match, and the graph leaves out the
-# modules that feed eARC (a CX tester's reports, #86), so only LG's output state is printed.
+echo "bypass modules: $(bounded bypass_modules)"
+# On a CX or C1 (kernel 4.4) LG's module list leaves out the modules that feed eARC (a CX
+# tester's reports, #86), so LG's output state is printed as well.
 output_state() {
   case "$(uname -r)" in 4.4.*) ;; *) return 0 ;; esac
   echo "LG's output state:"

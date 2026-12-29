@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.2", items: [
+      { type: "fix", text: "Making the full report while something was playing could leave the TV without sound until a restart. The part of the report that could do that is gone." }
+    ] },
     { version: "2.124.1", items: [
       { type: "new", text: "More settings has a new experimental switch, Fix slow Wi-Fi. It's for Wi-Fi that sometimes gets very slow until the TV reconnects: the app measures the speed every 10 minutes and reconnects when it's very slow. Tried on a C5, where a film played on through a reconnect. It hasn't met a real slow spell yet." }
     ] },
