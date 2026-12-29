@@ -105,10 +105,9 @@ All 8 channels do leave the TV. Only the description that goes with them says 5.
 
 - LG's sink (`libgstlgaudiosink.so`) writes `acmod` 7, which means 3/2, into both start events of
   every stream of more than 2 channels while `pcm-multi-ch` is on: the one for LG's mixer and the one
-  for the path past it. It is the same in the sinks of webOS 23 (C2/G2/CS 13.30.50), 24 (C2 23.25.55)
-  and 26 (C6 43.21.79). The one of webOS 25 (C2/C5 33.31.69) reads the same in
-  [webos25-audio-decomp](https://github.com/maxdewald/webos25-audio-decomp), and a C5 logs
-  `pcm_bypass/pcm_multi_ch acmod = 7` for 8 channels.
+  for the path past it. It is the same in the sinks of webOS 23 (C2/G2/CS 13.30.50), 24 (C2 23.25.55),
+  25 (C5 33.31.69) and 26 (C6 43.21.79), and a C5 logs `pcm_bypass/pcm_multi_ch acmod = 7` for 8
+  channels.
 - The kernel's `audio_hal_earc_set_channel` announces 6 channels and channel allocation `0x0B` for
   `acmod` 7, and 8 channels and `0x13` for anything above that. Checked in the C2, G2, C3, G3, C5, G5
   and C6 kernels we have. The CS logged `ARC pcm 8 ch 7 acmod` for a 7.1 track.
@@ -132,7 +131,7 @@ sent its start events: the first moment of a play, and about a second after a ch
 A 96 kHz track leaves as 48 kHz, as 5.1 does: LG's converter past the mixer outputs 48 kHz.
 
 **No TV has run the 7.1 part yet.** In qemu-arm, a pipeline of our built `adecswitch`, a queue and each
-of the three sinks above sends 21 in both start events of a 7.1 track and hands over the sides first,
+of the four sinks above sends 21 in both start events of a 7.1 track and hands over the sides first,
 also after a jump, a pause and a 5.1 track in between. It sends 7 for 5.1, and for 7.1 when the receiver
 doesn't list 8-channel PCM. On a TV, `grep "ARC pcm" /var/log/legacy-log` should end with
 `ARC pcm 8 ch 21 acmod 48000 Hz` instead of `8 ch 7 acmod`, and the route log should say

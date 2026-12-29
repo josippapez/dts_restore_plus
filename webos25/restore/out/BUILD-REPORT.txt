@@ -607,7 +607,7 @@ The next switch-out build keeps a decoded 7.1 track as 7.1 PCM for an eARC recei
 instead of mixing its sides into the rears (with "5.1 when the TV decodes" on). LG's sink called every such
 stream 5.1; one number in its start events now says 7.1 (docs/PASSTHROUGH.md, "7.1"). Rebuilding main's source
 reproduced the file before this one (923cda0b) byte for byte, so the change comes from the source alone.
-NOT verified on a real TV. Under qemu-arm, in one pipeline with LG's own sink of webOS 23, 24 and 26, both start
+NOT verified on a real TV. Under qemu-arm, in one pipeline with LG's own sink of webOS 23 to 26, both start
 events of a 7.1 track say 7.1 and the sides come first. 5.1 tracks, and 7.1 for other receivers, are as before.
   switch-out/libgstadecswitch.so
     size        : 59724 bytes
