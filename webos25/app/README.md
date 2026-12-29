@@ -480,9 +480,9 @@ from `tv.model.edidType`, a configd value that reads `TrueHD` on a C5. The switc
 to `TrueHD+dts`, or to `ac3+dts` on sets that report `ac3`. Turn on / Turn off write a
 marker file and then run the boot script with `W25_APPDTS=on|off`, which sets the value
 live through configd's `setConfigs` and, on TVs whose factory value has no `dts`, hooks
-the HDMI EDID by restarting `eim` once. Stremio sees it
-right away, Plex after a TV restart. configd saves it, and Off, Remove and the boot script's
-watcher take it out again.
+the HDMI EDID by restarting `eim` once; the inputs then get an eARC receiver's sound list
+back. Stremio sees it right away, Plex after a TV restart. configd saves it, and Off, Remove
+and the boot script's watcher take it out again.
 Kept out of Enable because the same value feeds the TV's eARC EDID.
 Full mechanism, measurements and dead ends: `../README.md` § "Show DTS tracks in apps".
 
@@ -505,8 +505,10 @@ DTS:X off removes the file. Issue #104.
 ### DTS from HDMI devices (separate opt-in, webOS 25 only)
 
 For a receiver on optical or ARC without eARC: the TV's HDMI inputs offer basic DTS and the
-receiver gets it. The switch calls `setHdmiDts`, which writes `hdmi-dts`, turns on the HDMI
-EDID hook that Turn on or Apply installed, and loads `earc_route`, also while DTS-HD is off. It is hidden on a TV whose factory
+receiver gets it. The switch turns on **Show DTS tracks in apps** first (`setAppDts`), because LG's
+HDMI service plays DTS only while `edidType` has it. It then calls `setHdmiDts`, which writes `hdmi-dts`, turns on the HDMI
+EDID hook that Turn on or Apply installed, and loads `earc_route`, also while DTS-HD is off. Turning
+the hook on or off restarts `eim`, after which the inputs get an eARC receiver's sound list back. It is hidden on a TV whose factory
 `edidType` has `dts`, greyed out until DTS or DTS-HD is picked on **Sound**, and takes a second
 press on a kernel nobody has tested. Turning passthrough off, Turn off and Remove turn it off.
 Details and status: `../README.md` § "DTS from HDMI devices".

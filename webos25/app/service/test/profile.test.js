@@ -202,7 +202,7 @@ function appDtsShell(stock, live, extra) {
         "}",
         oneLine("w25_luna"), initFn("w25_edid_get"), initFn("w25_edid_set"), oneLine("w25_edid_stock"),
         initFn("w25_edid_saved"), initFn("w25_edid_save"), initFn("w25_edid_write"), initFn("w25_edid_unsave"), initFn("w25_env_on"), initFn("w25_env_ours"), initFn("w25_eim_env"),
-        initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), assignment("HDMI_NOTE"),
+        initFn("w25_eim_restart"), initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), assignment("HDMI_NOTE"),
         initFn("w25_appdts_report"), initFn("w25_appdts_target"), initFn("w25_appdts_apply"), initFn("w25_appdts_off"), initFn("w25_appdts_off_report"),
         extra || "", cmd, "cat " + path.join(dir, "last") + " 2>/dev/null; exit 0"
       ].join("\n"));
