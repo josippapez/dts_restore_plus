@@ -311,7 +311,7 @@ play TrueHD instead of ours. It decodes the Atmos objects, which our decoder can
 
 - **When it is used:** TrueHD at 48 kHz, from the next video, on these sound outputs. Everything else,
   96 and 192 kHz TrueHD included, is decoded as before.
-  - The TV's own speakers.
+  - The TV's own speakers, also with the optical output on at the same time.
   - A soundbar or receiver on ARC or eARC, with *Digital Sound Output* on **Auto**. On a C6 the TV
     then shows Dolby Atmos, what the soundbar got isn't known yet. LG should send what its decoder
     plays as Dolby MAT or Dolby Digital Plus, so Atmos could reach the receiver without the kernel
@@ -331,14 +331,16 @@ play TrueHD instead of ours. It decodes the Atmos objects, which our decoder can
   | C4 | 33.31.69 | 43.21.96, 43.22.04 |
   | G4 | 33.31.69 | not checked |
   | C5 | 33.31.68 (tested), 33.31.69 | 43.21.96, 43.22.04 |
-  | G5 | 33.31.69 | 43.21.96 |
+  | G5 | 33.31.69 | 43.21.96 (tested) |
   | C6 | | 43.21.98 (tested), 43.22.38 |
+  | G6 | | 43.22.54 (tested) |
 
 - **Tested:** on one C6 with 43.21.98 (issue #124): the TV reports Atmos for a TrueHD film and shows
   its notice, and the film has sound. On one C5 with 33.31.68 LG's sound chip reports TrueHD with
   Atmos, 16 input channels, and playing, pausing, 260 jumps and track changes work, mostly tested
   muted. One film has played there with the sound on, and the TV showed its Dolby Atmos notice. How it sounds and the lip-sync aren't
-  confirmed yet. The other rows come from reading LG's library, no TV has run them. If TrueHD is
+  confirmed yet. A G5 with 43.21.96 and a G6 with 43.22.54 show the notice too (issue #154). The
+  other rows come from reading LG's library, no TV has run them. If TrueHD is
   silent there, turn the switch off.
 - **Update to 2.120.1 or later:** in 2.119.0 and 2.120.0 a jump during a track change could crash
   LG's sound chip, and the TV had no sound until it was restarted. Fixed and tested on a C5 with
@@ -482,7 +484,8 @@ and DTS in MKV are unaffected.
     Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
     FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
-    fills with `ves_cpb_update_rptr` warnings. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
+    fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
+    test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
   - On a G3 with webOS 25, a dual-track `hvc1` + `dvh1` MP4 played in Dolby Vision
     with FEL on and off, also after a skip. With FEL on, the decoder reported two
     layers. See the [build report](restore/demux-out/BUILD-REPORT.txt).
@@ -556,7 +559,8 @@ is there from boot. The hook only remaps when it finds LG's own edidType table i
 `libhdmi-conn-protocol` and leaves any other build alone; the app then says HDMI devices
 are still told about DTS. Turning the opt-in on or off restarts `eim` once (LG's
 `arccontroller` restarts with it). A device that was already plugged in sees the change
-after a replug or a TV restart.
+after a replug or a TV restart. With an eARC receiver the inputs get its list back after that
+restart (gate 105, see [DTS from HDMI devices](#dts-from-hdmi-devices-opt-in)).
 
 **How it is set (gate 47, app 2.7.65).** As root, through configd's own `setConfigs`
 — the same way the [LG G5 DTS project](https://github.com/dakenf/lg-g5-dts) sets it.
@@ -566,11 +570,17 @@ call `setConfigs` (`configd.internal`), so the app runs it through the boot scri
 `W25_APPDTS=on|off` mode on the Homebrew exec bridge. `luna-send` prints its reply only
 to a terminal, so the script wraps it in `script(1)`.
 
-configd saves the value in `/var/preferences/configd_factory_db.json` and would apply it at
-every boot, also with the app gone. So the script takes it out of that file again (gate 90)
-and the live value stays. The boot hook sets it at each boot while the marker
-`/run/dts25/home/dts25/appdts.enabled` exists. **Turn off** and **uninstall** set the
-factory value back (read from `/tmp/var/run/tvconfig/lls/factorydb.json`).
+configd saves the value in `/var/preferences/configd_factory_db.json` and applies it at every
+boot, and it stays saved while the switch is on (gate 108). LG's web app manager reads it only
+once, as it starts, and hands it to each web app's engine. Plex asks that engine, so with
+gates 90 to 104, which set the value later in the boot, it saw no DTS until the web app manager
+was restarted (a C5 on webOS 26, issue #134). With the value saved, Plex offers DTS there
+after a cold start (OLED42C52LA, 43.22.04), and web pages on a C5 with webOS 25 (33.31.68) are
+told about DTS too. Stremio asks configd itself. After the switch is
+turned on, Plex needs a TV restart. The boot hook checks the value at each boot while the marker
+`/run/dts25/home/dts25/appdts.enabled` exists. **Turn off**, **Remove** and **uninstall** set the
+factory value back (read from `/tmp/var/run/tvconfig/lls/factorydb.json`). So does a start that
+applies nothing, for instance after a firmware update, until the next one that does.
 
 **Every attempt reports its outcome.** A toast says whether DTS tracks turned on or
 failed and why. The same line goes to `/run/dts25/home/dts25/appdts.last` (shown in
@@ -637,6 +647,9 @@ receiver on optical or ARC. DTS-HD does not fit either cable. It needs:
 - **DTS** or **DTS-HD and TrueHD** picked on the **Sound** screen;
 - a kernel `earc_route` can load on;
 - a factory edidType without `dts`: a TV that has it already offers DTS on its inputs;
+- **Show DTS tracks in apps**, which the switch turns on as well. LG's HDMI service checks the
+  edidType too and otherwise says "Audio is not supported". Kodi 22 can't play DTS while it is on.
+  Turning **DTS from HDMI devices** off leaves it on;
 - the receiver as the only sound output, with Digital Sound Output on Pass Through. LG keeps
   that setting for each HDMI input, so set it while the device's input is on screen. While
   the TV's speakers play along with optical, HDMI devices are not offered DTS, because raw
@@ -657,11 +670,31 @@ input with a device only once that device's picture was the same for 5 s, read f
 The screen goes black for about 2 s then. Turning the switch off tells devices at once, so one
 that is asleep keeps the old list: unplug its HDMI cable and plug it back in.
 
+The list changes only when two looks 5 s apart agree (gate 107). On a G5 (43.21.77) with a Denon
+X4400H the sound output dropped from eARC to the TV's speakers for about 1.5 s, and gate 105 and
+older took DTS off the list and put it back each time. Every change is a hotplug, so a PC lost
+its picture and sound about once a minute (`HDMI devices are offered basic DTS: no`, then `yes`
+in the boot hook log). On a C5 (33.31.68) with sound on optical, five changes to the TV's speakers of
+1.5 to 4 s left the list and the HDMI picture alone, and a longer one took DTS off the list after
+about 6 s. Nobody has tried it with an eARC receiver yet.
+
+**With an eARC receiver** LG offers the receiver's own list on the inputs, and restarting `eim` to
+load or drop the hook lost it: devices were offered stereo PCM until the TV restarted (seen on a
+C5 on 33.31.68). The list comes from LG's HDMI service (`extinput-integration`), which skips a list
+it has already sent and doesn't notice that `eim` is a new one. So after each `eim` restart the
+boot script asks that service what it gave each input (`getProperties` with `edidInfo`) and
+repeats its `updateEdid` call for the inputs with an eARC receiver's list (`ctrlType` 2), as soon
+as `eim` answers (gate 105). Read in the C5's 33.31.68 and the C6's 43.21.79. A tester's C5
+(33.31.68) with a Samsung HW-Q900F keeps its multichannel sound with it. A receiver with Dolby Atmos on ARC without eARC loses its Atmos entry the same way until the
+TV restarts; nobody has reported that.
+
 **Status.** On a C5 (33.31.68) with sound on optical and no receiver connected, a Google TV
 Streamer picked up the new list and sent DTS, also after it had slept, the kernel took it as DTS
 for optical, and the TV's speakers stayed silent. On another C5 (33.31.61) a Vu+ Solo 4K plays DTS
 through a Pioneer receiver on optical, and the receiver shows DTS (issue #110). It had no sound until
-Digital Sound Output was on Pass Through instead of Auto. Nobody has reported it on ARC yet. mihir-io's
+Digital Sound Output was on Pass Through instead of Auto. On a third C5 (33.31.68) a Dune HD Pro Vision 4K
+on Passthrough sends DTS-HD MA to a Samsung HW-Q900F over eARC, and the soundbar shows DTS-HD. Nobody has
+reported it on ARC without eARC yet. mihir-io's
 [LG-C5-DTS-Passthrough](https://github.com/mihir-io/LG-C5-DTS-Passthrough), whose optical rule
 this follows, reports DTS over optical and ARC on another C5.
 
@@ -692,6 +725,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   |---|---|---|---|
   | C5 OLED77C5PUA | not given | Denon AVR-X4800H | DTS, DTS-HD, DTS:X, TrueHD Atmos. A film started on its TrueHD track was noise (issue #57, open) |
   | C5 OLED55C57LA | 33.31.68 | Sonos Arc | TrueHD 5.1 (issue #67) |
+  | C5 | webOS 25 | Sonos Arc or Arc Ultra | TrueHD 5.1 and Atmos, plus plain DTS 5.1 for DTS and DTS-HD MA (discussion #155) |
   | C2 | not given | Samsung Q995GF | DTS-HD, TrueHD |
   | C2 OLED65C24LA | 33.31.68 | Denon AVR-X2800H | DTS-HD, TrueHD Atmos (issue #103) |
   | C2 OLED48C24LA | 43.22.27 | LG S95TR | DTS:X, TrueHD Atmos (issue #97) |
@@ -702,10 +736,13 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C3 OLED65C31LA | 43.21.71 | Denon | DTS:X, TrueHD Atmos |
   | C3 OLED55C35LA | 33.31.68 | Denon AVR-X1700H | DTS-HD, TrueHD (issue #68) |
   | G3 OLED77G36LA | 33.31.68 | Marantz | TrueHD Atmos |
-  | G3 OLED65G33LA | 43.21.71 | Sonos Arc | TrueHD Atmos (issue #140) |
+  | G3 OLED65G33LA | 43.21.71 | Sonos Arc | TrueHD Atmos. It takes no DTS-HD, so the TV decodes DTS, as 5.1 PCM with **5.1 when the TV decodes** on (issue #140) |
   | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
+  | G4 OLED77G45LW | 33.23.05 | not given | TrueHD, after **try anyway** (issue #153) |
+  | G4 OLED77G45LW | 43.21.96 | Denon AVR-X6700H | TrueHD (issue #157) |
   | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
+  | G5 OLED65G53LS | 43.21.77 | Denon AVR-X4400H | DTS-HD MA and TrueHD, also after skipping. Atmos and plain DTS play, but the receiver calls both TrueHD (Discord) |
   | G5 OLED77G55LW | 43.21.96 | LG S95TR | DTS:X (issue #99) |
   | G5 OLED83G54LW | 33.31.68 | Samsung HW-Q70T | DTS-HD, DTS:X (named on its display) and TrueHD (issues #39 and #71) |
 
@@ -728,9 +765,13 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   writes the marker `/run/dts25/home/dts25/decode-dts` when the receiver's audio
   descriptors have no DTS-HD (format code 11), and removes it when they do. An empty list
   (no receiver, eARC not up yet) keeps the last decision. With **DTS-HD and TrueHD** picked,
-  the marker makes `dtsdec` decode every DTS track while TrueHD still goes out as a
-  bitstream. It is read when a DTS track starts, so it applies from the next video.
-  Without it, the marker does nothing and the DTS core passes through.
+  the marker keeps `dtsdec` from sending DTS-HD while TrueHD still goes out as a bitstream.
+  On webOS 25, with Digital Sound Output on Pass Through, it sends the DTS core instead if the
+  receiver lists DTS (a Sonos Arc). Tested on one C5 with a Sonos soundbar. It decodes every DTS track on
+  webOS 26, where the core is noise, for a receiver without any DTS, and while **5.1 when the TV
+  decodes** is on, because that is lossless and the core isn't. The marker is read when a DTS
+  track starts, so it applies from the next video. With only **DTS** picked it does nothing and
+  the DTS core passes through.
   Some receivers play DTS-HD without listing it (a Samsung HW-Q70T plays DTS:X and lists
   none, issue #71) and their list cannot be told from a Sonos Beam Gen 2's. The app's
   **My receiver plays DTS-HD anyway** switch (off by default, shown with DTS-HD on) writes
@@ -754,7 +795,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   put the new decoder on it.
   - On eARC, pick **DTS-HD and TrueHD**. It sends plain DTS tracks too, inside the DTS-HD
     carrier: a C2 on webOS 26 with an LG S95TR showed DTS for a DTS 5.1 track (issue #97).
-    The receiver has to list DTS-HD, otherwise the TV decodes DTS.
+    The receiver has to list DTS-HD, otherwise the TV decodes DTS on webOS 26.
   - On optical, or on a TV that can't load the kernel module (C6, G6, B6), nothing gets DTS to
     the receiver on webOS 26 yet. The TV decodes it.
   - To hear for yourself whether your TV has the noise, turn the receiver down and press **DTS**
@@ -863,10 +904,12 @@ binds are dropped instead and the TV is left on its stock registry.
 
 **Removing the app without Turn off.** The boot script and all our files go with the app's
 folder, so nothing of ours runs at the next boot. Nothing else on disk names them: the registry
-there is LG's, edidType is not saved, and the hook and the two env files are links that point
+there is LG's, and the hook and the two env files are links that point
 at nothing, which the TV ignores. Until then a small watcher the boot script starts looks
 every 5 seconds, sees that the app's folder is gone and undoes the rest: binds, registry,
-edidType, the links. It waits while an app is being installed, so an update that moves the
+edidType, the links. If the TV loses power in those seconds with **Show DTS tracks in apps** on,
+edidType stays at `TrueHD+dts`: installing the app again and turning the switch on and off puts it
+back. It waits while an app is being installed, so an update that moves the
 folder aside doesn't set it off. Until it has run, our `libgstlibav.so` stays bound and can't
 find its FFmpeg libraries, so AAC through gst-libav fails: for 10 seconds when measured on a C5.
 LG's registry is put on disk before ours is mounted over it. If LG's can't be rebuilt, the file is

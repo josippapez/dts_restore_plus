@@ -11,6 +11,27 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.0", items: [
+      { type: "new", text: "More settings, This TV now has Test versions: fixes and features for your TV that somebody still has to try. Pick one and the app installs it like an update." },
+      { type: "fix", text: "Plex offered no DTS after the TV started, although Show DTS tracks in apps was on. Now it does. After you turn that switch on, restart the TV once.", tvs: ["w25"] },
+      { type: "fix", text: "With DTS from HDMI devices on, a PC or player on HDMI could lose its picture and sound for a moment, again and again, when the TV dropped the receiver's sound for a second. Now the app ignores such short drops. Tried on a C5 over optical, not with an eARC receiver yet.", tvs: ["w25"] },
+      { type: "fix", text: "With DTS from HDMI devices on, the TV could stay silent and say that the audio isn't supported, because it also needs Show DTS tracks in apps. Now the switch turns on both. Kodi 22 can't play DTS while that's on.", tvs: ["w25"] },
+      { type: "fix", text: "After you changed DTS from HDMI devices or Show DTS tracks in apps, players on HDMI only sent stereo to an eARC soundbar or receiver until the TV was restarted. Now they keep multichannel sound. Tried on a C5.", tvs: ["w25"] },
+      { type: "fix", text: "Dolby Atmos in TrueHD did nothing when the TV plays on its speakers and the optical output at the same time. Now it works there too. Tried on a G6.", tvs: ["w25"] },
+      { type: "better", text: "With DTS-HD and TrueHD picked, a receiver that takes DTS but no DTS-HD now gets DTS 5.1 on webOS 25, instead of sound decoded by the TV. Tried on a C5 with a Sonos soundbar.", tvs: ["w25"] },
+      { type: "better", text: "A G1 on firmware 03.53.45 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["c1"] },
+      { type: "better", text: "On a B1 and other webOS 6 TVs with the same chip, DTS is loud noise at the receiver. Now the app warns you and asks for a second press first.", tvs: ["c1"] },
+      { type: "better", text: "A BX and a NANO79 on firmware 04.64.00 are now on the tested list, so DTS turns on without Try anyway.", tvs: ["cx"] }
+    ] },
+    { version: "2.123.3", items: [
+      { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
+    ] },
+    { version: "2.123.2", items: [
+      { type: "fix", text: "With TrueHD on LG's own route on, the TrueHD test slowed down or went silent when the clip started again. The same could happen to a film played again after its end. Now both keep playing. Tried on a C2.", tvs: ["w25"] }
+    ] },
+    { version: "2.123.1", items: [
+      { type: "fix", text: "If you changed the TV's sound output while the app was open, the app still showed the old one, so DTS-HD could stay greyed out. Now it looks again when you come back from the TV's settings." }
+    ] },
     { version: "2.123.0", items: [
       { type: "new", text: "NanoCell and LCD TVs with webOS 5 and a Realtek chip can now send DTS to an ARC or eARC receiver: pick DTS on the Sound screen. Experimental, it works on a NANO91 with an Onkyo. Keep the receiver turned down at first.", tvs: ["cx"] },
       { type: "better", text: "A NANO91 on firmware 04.63.25 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["cx"] },

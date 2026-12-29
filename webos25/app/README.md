@@ -294,10 +294,13 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 | TV | Firmware | Result |
 |---|---|---|
 | OLED CX | 04.64.00 | DTS, DTS-HD and TrueHD play (OLED55CX6LA in #86, an OLED55CXPTA) |
+| OLED BX | 04.64.00 (webOS 5.6.2) | DTS reaches a Sonos Arc over eARC as DTS 5.1, also from DTS-HD MA (OLED55BX6LB, #145). Test files only, no TV speakers yet |
 | NanoCell NANO91 | 04.63.25 (webOS 5.6.1) | DTS reaches an Onkyo over eARC and plays on the TV speakers (55NANO916NA, #129) |
+| NanoCell NANO79 | 04.64.00 (webOS 5.6.2) | DTS plays with **Let the TV decode it**, and with **DTS** it reaches a Samsung Blu-ray home cinema on ARC (65NANO79VND, #156) |
 | OLED C1 | 03.53.45 (webOS 6.5.3) | DTS plays (OLED65C17LB #43, #48, OLED65C1PTB #49, OLED77C1PUB, OLED65C14LB) |
 | OLED C1 | 03.41.05 (webOS 6.4.0) | DTS plays (OLED55C1RLA, #72) |
 | OLED C1 | 03.40.87 (webOS 6.4.0) | DTS, DTS-HD MA, DTS:X and TrueHD reach a Denon (OLED65C11LB, #142) |
+| OLED G1 | 03.53.45 (webOS 6.5.3) | DTS plays with **Let the TV decode it**, and with **DTS** picked over eARC to a Samsung HW-Q900A (OLED55G13LA, #158). The tester went by the sound, the soundbar's display wasn't checked |
 | OLED A1 | webOS 6.5.3, firmware number not reported | DTS plays on the TV speakers (OLED48A16LA, discussion #50) |
 
 Every other webOS 5 or 6 TV is refused until the two presses of **Try anyway (risky)**, LCD sets
@@ -338,7 +341,7 @@ A TV where 2.113 or older turned DTS on counts as opted in.
 - **Blu-ray style Dolby Digital Plus in an MKV** (C1/G1): `payload/c1/libgstmatroska.so` names such
   a track Dolby Digital Plus, so the receiver doesn't get plain Dolby Digital
   (`restore/src/matroska-ddp-core.h`). No TV has run it yet. The CX's reader doesn't have it.
-- **DTS to a receiver on a Realtek TV** (experimental, works on one NANO91 with an Onkyo over eARC, #129): offered where the sound
+- **DTS to a receiver on a Realtek TV** (experimental, works over eARC on a NANO91 with an Onkyo, #129, and a BX with a Sonos Arc, #145): offered where the sound
   card is `Mars`, both of LG's gain controls look as expected and the TV loads
   `payload/cx-dts/libgstdtsdec.so`. LG's audio service sets a gain on the decoder input and on the ARC
   output for each film, which turns the bitstream into loud noise. So the boot script's watcher holds
@@ -480,8 +483,9 @@ from `tv.model.edidType`, a configd value that reads `TrueHD` on a C5. The switc
 to `TrueHD+dts`, or to `ac3+dts` on sets that report `ac3`. Turn on / Turn off write a
 marker file and then run the boot script with `W25_APPDTS=on|off`, which sets the value
 live through configd's `setConfigs` and, on TVs whose factory value has no `dts`, hooks
-the HDMI EDID by restarting `eim` once. No TV restart is needed. The live value is not
-saved, so the boot hook sets it again after every restart while the marker is there.
+the HDMI EDID by restarting `eim` once; the inputs then get an eARC receiver's sound list
+back. Stremio sees it right away, Plex after a TV restart. configd saves it, and Off, Remove
+and the boot script's watcher take it out again.
 Kept out of Enable because the same value feeds the TV's eARC EDID.
 Full mechanism, measurements and dead ends: `../README.md` § "Show DTS tracks in apps".
 
@@ -504,8 +508,10 @@ DTS:X off removes the file. Issue #104.
 ### DTS from HDMI devices (separate opt-in, webOS 25 only)
 
 For a receiver on optical or ARC without eARC: the TV's HDMI inputs offer basic DTS and the
-receiver gets it. The switch calls `setHdmiDts`, which writes `hdmi-dts`, turns on the HDMI
-EDID hook that Turn on or Apply installed, and loads `earc_route`, also while DTS-HD is off. It is hidden on a TV whose factory
+receiver gets it. The switch turns on **Show DTS tracks in apps** first (`setAppDts`), because LG's
+HDMI service plays DTS only while `edidType` has it. It then calls `setHdmiDts`, which writes `hdmi-dts`, turns on the HDMI
+EDID hook that Turn on or Apply installed, and loads `earc_route`, also while DTS-HD is off. Turning
+the hook on or off restarts `eim`, after which the inputs get an eARC receiver's sound list back. It is hidden on a TV whose factory
 `edidType` has `dts`, greyed out until DTS or DTS-HD is picked on **Sound**, and takes a second
 press on a kernel nobody has tested. Turning passthrough off, Turn off and Remove turn it off.
 Details and status: `../README.md` § "DTS from HDMI devices".
@@ -643,6 +649,14 @@ ares-launch io.github.josippapez.dtsenabler
 The Homebrew Channel must be installed on the TV — the app calls its exec
 service for all root work.
 
+**Test versions:** builds with a change that somebody still has to try. **More settings**,
+**This TV**, **Test versions** lists the ones for your TV and installs the one you pick through the
+Homebrew Channel, like an update. After it, open the app and press **Apply** or **Turn on**. The list
+comes from this repo's GitHub pre-releases, shows only builds newer than the installed version, and
+the service installs nothing that isn't in it. To go back, press **Turn off**, remove the app and
+install it again from the Homebrew Channel. How a build gets on the list:
+[`test-build`](../../.claude/skills/test-build/SKILL.md).
+
 ## Status and switches
 
 ### Status
@@ -671,7 +685,7 @@ Labels as in `index.html`. `js/view.js` decides what each TV shows, and
 The boot-script side is `restore/init_dts25.sh`.
 
 - **Show DTS tracks in apps** (experimental): sets `tv.model.edidType` to a value with
-  `dts`, so Stremio offers DTS tracks. Leave it off for
+  `dts`, so Stremio and Plex offer DTS tracks. Plex needs a TV restart first. Leave it off for
   [Kodi](../../README.md#dts-in-kodi). It does not change what the HDMI inputs offer.
   Off puts the factory value back. Greyed out while DTS is off, and on a TV whose `edidType`
   is not `TrueHD` or `ac3`, the two forms `restore/init_dts25.sh` can extend.
@@ -726,10 +740,10 @@ The boot-script side is `restore/init_dts25.sh`.
 - **Dolby Atmos in TrueHD (experimental)**: a switch on webOS 25, shown where the status finds a
   build of LG's Dolby decoder that `adecswitch` knows (`THD_ATMOS_KNOWN`, the library's build id),
   and while it is on. It calls `setTruehdAtmos`, which writes or removes the `truehd-atmos` flag and
-  starts the sound-output watcher, or stops it when nothing else needs it. On the TV speakers (alone or
-  with a soundbar), and on ARC or eARC with Digital Sound Output on Auto, `adecswitch` then gives
+  starts the sound-output watcher, or stops it when nothing else needs it. On the TV speakers (alone,
+  with optical or with a soundbar), and on ARC or eARC with Digital Sound Output on Auto, `adecswitch` then gives
   TrueHD to LG's decoder. The card says "Not tested on this TV
-  yet" everywhere but on a C5 with webOS 25 and a C6
+  yet" everywhere but on a C5 with webOS 25, a G5 with webOS 26, a C6 and a G6
   ([how it works](../README.md#dolby-atmos-in-truehd-without-passthrough-opt-in)). From the next video.
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.
@@ -749,7 +763,9 @@ The boot-script side is `restore/init_dts25.sh`.
   Nothing else can be pressed past: kernel module refusals, a C1 kernel other than
   `4.4.84-229.kcl4tv.6` (a CX's other than `4.4.84-219.jcl4tvmr.6`), firmware drift, DTS being off, the TV's output settings, another app's
   `arccontroller.env` and an `edidType` without a DTS form stay greyed. An untested kernel the
-  module fits and a TV not on the tested list keep their own Try anyway.
+  module fits and a TV not on the tested list keep their own Try anyway. On webOS 25 and 26 a
+  Digital Sound Output other than Pass Through takes a second press for **DTS-HD and TrueHD**: LG
+  keeps that setting per input, and answers for the last one used (#76).
   - **DTS** writes the `passthrough` flag and starts the sound-output watcher. While the
     TV's output is ARC/eARC or optical with Digital Sound Out on Pass Through (or Auto on
     webOS 25), `dtsdec` sends the DTS core as IEC 61937 instead of decoding it. Videos only.
@@ -757,6 +773,8 @@ The boot-script side is `restore/init_dts25.sh`.
     `try-plain-dts`. Without that file `dtsdec` decodes DTS there, and the app shows
     **Let the TV decode it** for a TV where only **DTS** was picked before the update. Every
     other choice and Remove delete the file.
+    On a webOS 6 TV with the LM21U chip (`HE_DTV_W21U_*`, a B1 and a QNED91 so far) the core is loud
+    noise too, cause unknown (#130). **DTS** takes a second press there, and nothing else changes.
   - **DTS-HD and TrueHD** (webOS 25) also writes the `passthrough-hd` flag. Needs eARC,
     Digital Sound Output on Pass Through, and an LG audio sink build on the tested list, or a
     second press, which also writes `try-untested-sink`. `w25_pt_start` in
@@ -809,8 +827,10 @@ The boot-script side is `restore/init_dts25.sh`.
     The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
     On a CX with DTS-HD on `init_4.4.sh` also keeps `earc_route`'s counters in
     `/run/dts25/earc-route.log` each time they move during a play, and the report prints them (#86).
-- The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD, so
-  TrueHD still goes to it and DTS is decoded. Some receivers play DTS-HD without listing it
+- The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD. TrueHD
+  still goes to it. DTS goes out as plain DTS on webOS 25 (tested on one C5 with a Sonos soundbar), and the TV
+  decodes it on webOS 26, with **5.1 when the TV decodes** on, or when the `rx-no-dts` flag says the
+  receiver lists no DTS at all. Some receivers play DTS-HD without listing it
   (a Samsung HW-Q70T, issue #71), so **My receiver plays DTS-HD anyway** on the Sound screen
   (webOS 25, shown with DTS-HD on, off by default) writes the `rx-plays-dtshd` flag: the watcher
   then writes no `decode-dts` and removes it. Turning it off restarts the watcher, which reads
