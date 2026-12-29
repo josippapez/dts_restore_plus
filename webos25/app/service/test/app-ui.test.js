@@ -1391,7 +1391,7 @@ test("the Wi-Fi check is offered on Wi-Fi only, and says what it did", async fun
     wifiCheckFixed: { state: "fixed", at: "2026-12-29 18:06", before: 13, after: 19000 } }));
   assert.strictEqual(page.els.cardWifiCheck.hidden, false);
   assert.strictEqual(page.els.sWifiCheck.textContent,
-    "On. Fine at the last check: 4.7 MB/s. Reconnected 29 Dec, 18:06: from 13 KB/s to 19 MB/s");
+    "On. Fine at the last check, 29 Dec, 18:20. Reconnected 29 Dec, 18:06, when it was at 13 KB/s");
   await click(page, "wifiCheck");
   assert.deepStrictEqual(serviceCalls(page), ['setWifiCheck {"enabled":false}']);
 });

@@ -106,7 +106,7 @@ fi
 # The app's "Smoother MKV films" switch. Its bind is over the MKV reader, which step 2 unmounts.
 rm -f /var/lib/webosbrew/init.d/restore_dts_mkv
 rm -rf /media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/installed/mkv
-# The app's "Fix slow Wi-Fi after a TV start" switch. Its loop ends once the hook is gone.
+# The app's "Fix slow Wi-Fi" switch. Its loop ends once the hook is gone.
 rm -f /var/lib/webosbrew/init.d/restore_dts_wifi
 rm -rf /media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/installed/wifi
 

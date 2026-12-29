@@ -758,27 +758,24 @@
     };
   }
 
-  function speedText(kb) { return kb >= 1000 ? Math.round(kb / 100) / 10 + " MB/s" : kb + " KB/s"; }
   function whenText(at) {
     var m = /^\d+-(\d\d)-(\d\d) (\d\d:\d\d)$/.exec(at);
     return m ? +m[2] + " " + "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[m[1] - 1] + ", " + m[3] : at;
   }
 
-  /** Fix slow Wi-Fi after a TV start (service/lib/wifi-check.js): shown on Wi-Fi, or while on. */
+  /** Fix slow Wi-Fi (service/lib/wifi-check.js): shown on Wi-Fi, or while on. */
   function wifiCheckView(s) {
     s = s || {};
     var on = s.wifiCheckRequested === true, last = s.wifiCheckLast, fixed = s.wifiCheckFixed;
     var bad = !!last && (last.state === "slow" || last.state === "lost");
     var text = !on ? "Off"
       : !last ? "On. No result yet"
-      : last.state === "fine" ? "On. Fine at the last check: " + speedText(last.before)
-      : last.state === "slow" ? "On. Still slow after a reconnect: " + speedText(last.after === null ? last.before : last.after)
+      : last.state === "fine" ? "On. Fine at the last check, " + whenText(last.at)
+      : last.state === "slow" ? "On. Still slow after a reconnect: " + (last.after === null ? last.before : last.after) + " KB/s"
       : last.state === "lost" ? "On. The last reconnect didn't work"
       : last.state === "none" ? "On. The last check got no answer from GitHub"
       : "On";
-    if (on && fixed) {
-      text += ". Reconnected " + whenText(fixed.at) + ": from " + speedText(fixed.before) + " to " + speedText(fixed.after);
-    }
+    if (on && fixed) text += ". Reconnected " + whenText(fixed.at) + ", when it was at " + fixed.before + " KB/s";
     return { show: on || s.wifiCheckAvailable === true, checked: on, text: text, cls: !on ? null : bad ? "warn" : "ok" };
   }
 

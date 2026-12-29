@@ -388,24 +388,24 @@ others: the `native-dts`, `native-dts-gated`, B2, B3, W23O and unknown profiles.
   profile with the app's own reader, its Enable, Disable and Uninstall remove them first.
 - The C2 family's diagnostic profile isn't offered it.
 
-### Fix slow Wi-Fi after a TV start
+### Fix slow Wi-Fi
 
-On a C5 the Wi-Fi sometimes receives at 13 to 18 KB/s after a start, on a good signal, until it
+On a C5 the Wi-Fi sometimes falls to 13 to 18 KB/s, on a good signal, and stays there until it
 reconnects. The cause isn't known. The switch under **More settings**, off by default, looks for
 that and reconnects. It's offered on every profile while the TV's internet goes through Wi-Fi.
 **Tested on a computer only, no TV has run it yet.**
 
-- **What it does.** The boot script measures 40 seconds, 2, 5 and 12 minutes after the start, and
-  once when the switch is turned on. It downloads the first MB of a fixed file of this repository
-  from GitHub, for 8 seconds at most. Three results in a row below 100 KB/s, and it
-  runs `wpa_cli disconnect` and `reconnect`. The network is gone for about 5 seconds. It does that
-  twice per start at most, so a slow internet line can't keep dropping the network. No answer
-  from GitHub counts as unknown, not as slow.
-- **Not covered:** a TV that wakes with Quick Start+ on doesn't start again, so nothing is
-  measured then.
-- **Files.** `installed/wifi/` in the app's folder: the boot script, and `log` with the last 40
-  results (`fine`, `fixed`, `slow`, `lost` or `none`, the time, KB/s before and after). The switch
-  shows the last one and the full report has the last eight. The hook
+- **What it does.** The boot script measures 40 seconds after the start and then every 10 minutes
+  while the TV is on, and once when the switch is turned on. It downloads the first 300 KB of a
+  fixed file of this repository from GitHub, for 8 seconds at most. Three results in a row below
+  100 KB/s, and it runs `wpa_cli disconnect` and `reconnect`. The network is gone for about
+  5 seconds. If two reconnects in a row don't help, it stops until the next start, so a slow
+  internet line can't keep dropping the network. No answer from GitHub counts as unknown, not
+  as slow.
+- **Files.** `installed/wifi/` in the app's folder: the boot script, `log` with the last 40
+  results (`fine`, `fixed`, `slow`, `lost` or `none`, the time, KB/s before and after), and `stat`
+  with the counters of a MediaTek Wi-Fi chip just before the last reconnect. The switch shows the
+  last result, and the full report has the last eight and the counters. The hook
   `/var/lib/webosbrew/init.d/restore_dts_wifi` links into it. Remove the app, and a loop removes
   the hook, as for the other hooks.
 - **Turn off** leaves it on, since it has nothing to do with DTS. The switch itself and **Remove
@@ -866,8 +866,7 @@ The boot-script side is `restore/init_dts25.sh`.
   [its own version](#webos22-o22-gst118-c2-g2-and-cs-opt-in).
 - **Smoother MKV films with many tracks** (More settings): see
   [above](#smoother-mkv-films-tvs-that-keep-lgs-own-reader).
-- **Fix slow Wi-Fi after a TV start** (More settings): see
-  [above](#fix-slow-wi-fi-after-a-tv-start).
+- **Fix slow Wi-Fi** (More settings): see [above](#fix-slow-wi-fi).
 - **Show receiver log**: prints the last 80 lines of `/run/dts25/lgroute.log`, for
   testers without SSH.
 - **Try anyway (risky)**: on the home card, only for an untested TV the service says can be

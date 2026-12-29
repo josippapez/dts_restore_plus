@@ -219,7 +219,7 @@ function renderStatus(s) {
   setSwitch("mkvFix", mkv.checked, !mkv.show || mkv.disabled);
   setSwitchState("sMkvFix", mkv.text, mkv.cls, mkv.note);
   $("btnMkvReport").hidden = !mkv.report;
-  // Slow Wi-Fi after a start: any TV on Wi-Fi.
+  // Slow Wi-Fi: any TV on Wi-Fi.
   var wifi = V.wifiCheckView(s);
   $("cardWifiCheck").hidden = !wifi.show;
   setSwitch("wifiCheck", wifi.checked, !wifi.show);
