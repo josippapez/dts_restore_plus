@@ -480,8 +480,9 @@ from `tv.model.edidType`, a configd value that reads `TrueHD` on a C5. The switc
 to `TrueHD+dts`, or to `ac3+dts` on sets that report `ac3`. Turn on / Turn off write a
 marker file and then run the boot script with `W25_APPDTS=on|off`, which sets the value
 live through configd's `setConfigs` and, on TVs whose factory value has no `dts`, hooks
-the HDMI EDID by restarting `eim` once. No TV restart is needed. The live value is not
-saved, so the boot hook sets it again after every restart while the marker is there.
+the HDMI EDID by restarting `eim` once. Stremio sees it
+right away, Plex after a TV restart. configd saves it, and Off, Remove and the boot script's
+watcher take it out again.
 Kept out of Enable because the same value feeds the TV's eARC EDID.
 Full mechanism, measurements and dead ends: `../README.md` § "Show DTS tracks in apps".
 
@@ -671,7 +672,7 @@ Labels as in `index.html`. `js/view.js` decides what each TV shows, and
 The boot-script side is `restore/init_dts25.sh`.
 
 - **Show DTS tracks in apps** (experimental): sets `tv.model.edidType` to a value with
-  `dts`, so Stremio offers DTS tracks. Leave it off for
+  `dts`, so Stremio and Plex offer DTS tracks. Plex needs a TV restart first. Leave it off for
   [Kodi](../../README.md#dts-in-kodi). It does not change what the HDMI inputs offer.
   Off puts the factory value back. Greyed out while DTS is off, and on a TV whose `edidType`
   is not `TrueHD` or `ac3`, the two forms `restore/init_dts25.sh` can extend.
