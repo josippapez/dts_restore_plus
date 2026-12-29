@@ -41,8 +41,8 @@ var W25_P7_DV = require("./constants").W25_P7_DV;
  * so it changes what a connected AVR is told about this TV. That is a
  * broader claim than "decode DTS in our own pipeline" and gets its own
  * consent. The boot script sets the value live as root (W25_APPDTS=on|off,
- * see "App DTS opt-in" there); the marker makes its boot hook set it again
- * after every restart, because the live value is not saved.
+ * see "App DTS opt-in" there) and configd keeps it over a restart. The marker
+ * makes the boot hook check it each time.
  * ===================================================================== */
 var W25_APPDTS_FLAG = W25_DEST + "/appdts.enabled";
 

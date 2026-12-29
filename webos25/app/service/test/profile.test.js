@@ -201,7 +201,7 @@ function appDtsShell(stock, live, extra) {
         "  esac",
         "}",
         oneLine("w25_luna"), initFn("w25_edid_get"), initFn("w25_edid_set"), oneLine("w25_edid_stock"),
-        initFn("w25_edid_unsave"), initFn("w25_env_on"), initFn("w25_env_ours"), initFn("w25_eim_env"),
+        initFn("w25_edid_saved"), initFn("w25_edid_save"), initFn("w25_edid_write"), initFn("w25_edid_unsave"), initFn("w25_env_on"), initFn("w25_env_ours"), initFn("w25_eim_env"),
         initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), assignment("HDMI_NOTE"),
         initFn("w25_appdts_report"), initFn("w25_appdts_target"), initFn("w25_appdts_apply"), initFn("w25_appdts_off"), initFn("w25_appdts_off_report"),
         extra || "", cmd, "cat " + path.join(dir, "last") + " 2>/dev/null; exit 0"
@@ -276,23 +276,34 @@ test("the DTS-tracks opt-in sets the live value with setConfigs and reads it bac
   var t = appDtsShell("TrueHD", "TrueHD");
   assert.match(t.run("APPDTS_QUIET=1 w25_appdts_apply"), / on DTS tracks are on for apps\. Reopen/);
   assert.strictEqual(t.live(), "TrueHD+dts");
-  assert.strictEqual(fs.existsSync(t.user), false, "configd's saved value must not outlive the app");
+  assert.match(fs.readFileSync(t.user, "utf8"), /"edidType": "TrueHD\+dts"/, "Plex reads it as the TV starts (issue #134)");
   // At boot, where it is set each time.
   t = appDtsShell("TrueHD", "TrueHD");
   assert.match(t.run("w25_appdts_apply"), / on DTS tracks are on for apps\.$/m);
   t = appDtsShell("ac3", "ac3");
   t.run("w25_appdts_apply");
   assert.strictEqual(t.live(), "ac3+dts");
-  // Next to someone else's values, only ours goes back to the factory value.
-  t = appDtsShell("TrueHD", "TrueHD");
-  write(t.user, '{"com.webos.service.config":{"usrDefined":["tv.model.edidType","tv.hw.x"]},"tv.model":{"edidType": "TrueHD+dts"},"tv.hw":{"x":"y+dts"}}');
-  t.run("KEEP_USER=1 w25_appdts_apply");
-  assert.strictEqual(fs.readFileSync(t.user, "utf8"), '{"com.webos.service.config":{"usrDefined":["tv.model.edidType","tv.hw.x"]},"tv.model":{"edidType": "TrueHD"},"tv.hw":{"x":"y+dts"}}');
-  // Already on: nothing is set, and what an older release left saved goes.
+  // Already on, but not saved, as gates 90 to 104 left it: saved without setting it again.
   t = appDtsShell("TrueHD", "TrueHD+dts");
-  write(t.user, '{"com.webos.service.config":{"usrDefined":["tv.model.edidType"]},"tv.model":{"edidType":"TrueHD+dts"}}');
   assert.match(t.run("w25_appdts_apply"), / on DTS tracks are on for apps\.$/m);
   assert.strictEqual(t.sets(), 0);
+  var ours = fs.readFileSync(t.user, "utf8");
+  assert.deepStrictEqual(JSON.parse(ours), { "com.webos.service.config": { usrDefined: ["tv.model.edidType"] }, "tv.model": { edidType: "TrueHD+dts" } });
+  t.run("w25_appdts_apply");
+  assert.strictEqual(fs.readFileSync(t.user, "utf8"), ours);
+  t.run("w25_edid_unsave");
+  assert.strictEqual(fs.existsSync(t.user), false, "and Off knows the file as ours");
+  // Next to someone else's values, only ours changes.
+  var others = function (v) { return '{"com.webos.service.config":{"usrDefined":["tv.model.edidType","tv.hw.x"]},"tv.model":{"edidType": "' + v + '"},"tv.hw":{"x":"y+dts"}}'; };
+  t = appDtsShell("TrueHD", "TrueHD+dts");
+  write(t.user, others("TrueHD"));
+  t.run("w25_appdts_apply");
+  assert.strictEqual(fs.readFileSync(t.user, "utf8"), others("TrueHD+dts"));
+  t.run("w25_edid_unsave");
+  assert.strictEqual(fs.readFileSync(t.user, "utf8"), others("TrueHD"));
+  // A TV that ships with dts needs nothing saved.
+  t = appDtsShell("TrueHD+dts", "TrueHD+dts");
+  t.run("w25_appdts_apply");
   assert.strictEqual(fs.existsSync(t.user), false);
   // No known DTS form: nothing is written, and the reason is reported.
   t = appDtsShell("eac3", "eac3");
@@ -656,7 +667,8 @@ test("our registry is mounted over LG's, never written to disk, before the boot 
     'w25_drop_binds() { event unmount; }',
     'w25_reg_is_ours() { return 1; }',
     'mount() { event "bind $(cat "$3")"; [ "$MOUNT_OK" = 1 ]; }',
-    initFn("w25_stand_down"),
+    'w25_edid_saved() { return 1; }',
+    initFn("w25_stand_down"), initFn("w25_refuse"),
     publish[0]
   ].join("\n");
 
