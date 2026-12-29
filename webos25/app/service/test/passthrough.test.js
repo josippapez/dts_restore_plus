@@ -516,7 +516,9 @@ test("status reports whether DTS is decoded on the TV", function () {
   assert.ok(!("setDecodeDts" in loadService({}).handlers), "the manual TrueHD-only switch is gone");
   return Promise.all([
     mocked("HD_FLAG=1\nDECODE_DTS=1\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, true); }),
-    mocked("HD_FLAG=1\nDECODE_DTS=0\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, false); })
+    mocked("HD_FLAG=1\nDECODE_DTS=0\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, false); }),
+    mocked("HD_FLAG=1\nDECODE_DTS=1\nRX_NO_DTS=1\n").then(function (s) { assert.strictEqual(s.rxNoDts, true); }),
+    mocked("HD_FLAG=1\nDECODE_DTS=1\nRX_NO_DTS=0\n").then(function (s) { assert.strictEqual(s.rxNoDts, false); })
   ]);
 });
 
@@ -682,6 +684,9 @@ test("setTruehdAtmos reports what the TV did, and only on webOS 25", function ()
     }),
     mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=1\nPT_OUT=tv_speaker passThrough\n")("status").then(function (s) {
       assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, true, true]);
+    }),
+    mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=1\nPT_OUT=tv_external_speaker auto\n")("status").then(function (s) {
+      assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, true, true], "speakers and optical together (#154)");
     }),
     mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=0\nPT_OUT=tv_speaker_optical auto\n")("status").then(function (s) {
       assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, false, false]);
@@ -1010,7 +1015,7 @@ test("HD readiness distinguishes sink builds, helper and eARC failures", functio
     assert.match(service.w25HdReason("untested-sink", "external_arc passThrough"), /tested list/);
     assert.equal(service.w25HdReason("ready", "external_arc passThrough"), "");
     assert.match(service.w25HdReason("ready", "tv_speaker pcm"), /Pass Through/);
-    assert.match(service.w25HdReason("ready", "external_arc auto"), /Advanced Settings > Digital Sound Output to Pass Through/);
+    assert.match(service.w25HdReason("ready", "external_arc auto"), /^Waiting for Digital Sound Output on Pass Through/);
     // On optical the readiness probe reports earc-unavailable, never ready.
     assert.match(service.w25HdReason("earc-unavailable", "external_optical passThrough"), /needs eARC/);
     assert.match(service.w25HdReason("untested-sink", "external_optical auto"), /needs eARC/);
@@ -1020,18 +1025,23 @@ test("HD readiness distinguishes sink builds, helper and eARC failures", functio
   }
 });
 
-test("HD can only be turned on in eARC Pass Through", function () {
+// The mode isn't checked: LG keeps it per input, and lgroute checks it for each film.
+test("HD can only be turned on with an eARC receiver as the sound output", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd-mode-"));
   try {
     exe(path.join(dir, "lgroute-control"), "exit 0");
     var lines = service.w25PassthroughSteps(true, true).split("\n");
     var guard = lines.slice(1, 4).join("\n").split("/run/dts25").join(dir)
       .split("$W25_HOME/dts25").join(dir) + "\necho PASSED";
-    [["auto", false], ["pcm", false], ["passThrough", true]].forEach(function (c) {
-      write(path.join(dir, "sound-output"), "1 external_arc " + c[0] + "\n");
+    ["auto", "pcm", "passThrough"].forEach(function (mode) {
+      write(path.join(dir, "sound-output"), "1 external_arc " + mode + "\n");
+      assert.match(sh(guard).stdout, /PASSED/, mode);
+    });
+    ["tv_speaker passThrough", "tv_speaker_external_arc passThrough"].forEach(function (out) {
+      write(path.join(dir, "sound-output"), "1 " + out + "\n");
       var r = sh(guard);
-      assert.equal(/PASSED/.test(r.stdout), c[1], c[0] + ": " + r.stdout);
-      if (!c[1]) assert.match(r.stdout, /ERROR=.*Pass Through/);
+      assert.doesNotMatch(r.stdout, /PASSED/, out);
+      assert.match(r.stdout, /ERROR=DTS-HD needs an eARC receiver/);
     });
     ["passThrough", "auto"].forEach(function (mode) {
       write(path.join(dir, "sound-output"), "1 external_optical " + mode + "\n");

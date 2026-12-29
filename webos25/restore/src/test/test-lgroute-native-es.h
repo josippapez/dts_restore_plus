@@ -73,6 +73,68 @@ static void native_es_resume_tests (void)
   unwire (&route, pad, source);
   g_unlink (LGROUTE_HD_PROBES);
 }
+
+/* The app's looped TrueHD test ran seven times too slowly from its second play
+ * on, on a C2 and a C3: LG kept its renderer over the end (#147, #150). Every
+ * replay restarts it and stays on native ES. */
+static void native_es_replay_tests (void)
+{
+  LgRoute route;
+  GstPad *pad, *source;
+  reset (&route);
+  route.native_es = TRUE;
+  graph = native_graph;
+  aren_tail = 0x04230029;
+  wire (&route, &pad, &source);
+  gst_element_set_state (route.sink, GST_STATE_PLAYING);
+  push_carrier (source);
+  push_carrier (source);
+  g_assert_true (route.configured);
+  g_assert_cmpint (route.restarts, ==, 0);
+  for (int play = 2; play <= 4; play++) {
+    GstElement *sink = gst_object_ref (route.sink);
+    lgroute_disarm (&route);                        /* the decoder's EOS */
+    g_assert_false (lease_open);
+    route.replay = TRUE;
+    route.sink = sink; route.sinkpad = gst_object_ref (pad); route.lease = 2;
+    g_strlcpy (route.resource, "ADEC1", sizeof route.resource);
+    route.events = gst_pad_add_probe (pad, EVENT_PROBE_MASK, event_probe, &route, NULL);
+    route.buffers = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, buffer_probe, &route, NULL);
+    gulong listener = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, after_route, NULL, NULL);
+    arm_on_carrier (&route, pad);
+    route.replay = FALSE;                           /* as lgroute_arm leaves it */
+    g_assert_true (route.restart_pending);
+    gst_element_set_state (route.sink, GST_STATE_PAUSED);
+    push_carrier (source);
+    g_assert_cmpint (pushed_byte, ==, 0);           /* quiet until it plays, and still ES */
+    g_assert_true (pushed_es);
+    g_assert_true (route.restart_pending);
+    gst_element_set_state (route.sink, GST_STATE_PLAYING);
+    push_carrier (source);
+    g_assert_false (route.failed); g_assert_false (route.restart_pending);
+    g_assert_true (route.configured); g_assert_true (route.native_es);
+    g_assert_true (lease_open);
+    g_assert_false (((TestSink *) route.sink)->pcm);
+    gchar *id = pad_stream_id (pad), *expected = g_strdup_printf ("movie" RESTART_TAG "%d", play - 1);
+    g_assert_cmpstr (id, ==, expected);
+    g_free (id); g_free (expected);
+    push_carrier (source);
+    g_assert_cmpint (pushed_byte, ==, 0x5a);
+    g_assert_true (pushed_es);
+    /* Nothing else restarts native ES, a seek included. */
+    gst_pad_push_event (source, gst_event_new_flush_start ());
+    gst_pad_push_event (source, gst_event_new_flush_stop (TRUE));
+    GstSegment segment;
+    gst_segment_init (&segment, GST_FORMAT_TIME);
+    gst_pad_push_event (source, gst_event_new_segment (&segment));
+    g_assert_false (restart_wanted (&route, "track switch"));
+    push_carrier (source);
+    g_assert_false (route.failed);
+    g_assert_cmpint (route.restarts, ==, 1);
+    gst_pad_remove_probe (pad, listener);
+  }
+  unwire (&route, pad, source);
+}
 #endif
 
 static void native_es_tests (void)
@@ -208,6 +270,7 @@ static void native_es_tests (void)
   g_assert_cmpint (formats, ==, formats_before);
   lgroute_disarm (&route);
   native_es_resume_tests ();
+  native_es_replay_tests ();
   g_rmdir (LGROUTE_INSTANCES "/04230029");
   close (device);
 #endif
