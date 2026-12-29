@@ -758,6 +758,8 @@ The boot-script side is `restore/init_dts25.sh`.
     `try-plain-dts`. Without that file `dtsdec` decodes DTS there, and the app shows
     **Let the TV decode it** for a TV where only **DTS** was picked before the update. Every
     other choice and Remove delete the file.
+    On a webOS 6 TV with the LM21U chip (`HE_DTV_W21U_*`, a B1 and a QNED91 so far) the core is loud
+    noise too, cause unknown (#130). **DTS** takes a second press there, and nothing else changes.
   - **DTS-HD and TrueHD** (webOS 25) also writes the `passthrough-hd` flag. Needs eARC,
     Digital Sound Output on Pass Through, and an LG audio sink build on the tested list, or a
     second press, which also writes `try-untested-sink`. `w25_pt_start` in

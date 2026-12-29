@@ -154,6 +154,8 @@ Common cases:
 - **Loud noise on a receiver with DTS picked, on webOS 26.** Update the app and press **Apply**.
   The TV then decodes DTS instead. On eARC, **DTS-HD and TrueHD** sends DTS too
   ([details](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in)).
+- **Loud noise on a receiver with DTS picked, on a B1 or QNED91 with webOS 6.** Pick **Let the TV
+  decode it**. The cause isn't known yet (#130).
 - **Loud noise on an audio-only file.** Passthrough works for videos only. Turn it off for music
   files.
 - **webOS 11: "Denied method call".** The TV blocks the app's calls to the Homebrew Channel until
@@ -279,6 +281,9 @@ In the app, pick **DTS** on the **Sound** screen.
   `/tmp/dts_restore.log` (`/tmp/dtsenabler.log` for the app).
 - **Tested** on one OLED65C17LB (firmware 03.53.45) with an optical receiver: LG Media Player
   (USB) and Moonfin with Emby Direct Play reach the receiver as DTS 5.1.
+- **Loud noise on TVs with the LM21U chip.** DTS to an eARC receiver came out as noise on an OLED55B16LA
+  (B1, #130) and an 86QNED919PA, and the cause isn't known yet. The app warns there, and **DTS** takes
+  a second press. **Let the TV decode it** stops the noise.
 - **Decoding to the TV speakers** works on an OLED48A16LA (A1, webOS 6.5.3): DTS core and
   DTS-HD MA, Moonfin with Jellyfin Direct Play (discussion #50).
 - **TrueHD (experimental, not tested on a TV yet).** These TVs have no TrueHD decoder, so a
@@ -332,7 +337,7 @@ can still install (the installer just warns first), using the same binaries.
 | OLED BX | 5.x | 1.14.4 | Same generation as CX, but with a Realtek chip. The app is tested on an OLED55BX6LB with firmware 04.64.00: DTS to a Sonos Arc over eARC, experimental. It asks first on other firmware |
 | OLED A1 / C1 / G1 | 6.x | 1.16.2 | Community-confirmed on a C1 and an A1. Dolby Vision profile 7 MKVs play as Dolby Vision on a C1 with webOS 6.4.0 or firmware 03.53.45. Their full enhancement layer (FEL) is an experimental switch for firmware 03.53.45: two C1s have played part of a film with it, one of them 30 minutes. **Smoother films over HTTPS** is an experimental switch for the same firmware, working on one C1. Also gets a GStreamer 1.16 `dtsdec` with receiver passthrough ([above](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)). Experimental: DTS-HD to an eARC receiver, with a Full-rate switch for DTS-HD MA, DTS:X, TrueHD and Atmos, confirmed on a C1 only. TrueHD decode to stereo is an experimental switch no TV has run. A G1 is untested |
 | OLED C2 / G2 / CS | "22" to "24" | stock **1.18.2 / 1.18.5**; legacy payload 1.14.4 | The root installer only warns and applies its one legacy recipe. Use the DTS Enabler app instead: it checks LG's files first. Working on three CS TVs and a C2 with webOS 23, no G2 report yet. Experimental, not tested on a TV yet: TrueHD in MKV, and 5.1 to an eARC receiver. Experimental on webOS 23: DTS, DTS-HD MA and DTS:X to an eARC receiver, works on one CS with a Samsung soundbar ([details](webos25/app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
-| NanoCell / LCD (UN7xxx, NANO7xx, 2020-2021) | 5.x / 6.x | 1.14-class | Community-confirmed with the original tool. The app is tested on a NANO91 with firmware 04.63.25 and a NANO79 with firmware 04.64.00, and asks first on the others. On webOS 5 sets with a Realtek chip it also offers DTS to an ARC or eARC receiver, experimental: a 55NANO916NA with an Onkyo over eARC and an OLED55BX6LB with a Sonos Arc show DTS, and a 65NANO79VND plays it through a Samsung home cinema on ARC |
+| NanoCell / LCD (UN7xxx, NANO7xx, 2020-2021) | 5.x / 6.x | 1.14-class | Community-confirmed with the original tool. The app is tested on a NANO91 with firmware 04.63.25 and a NANO79 with firmware 04.64.00, and asks first on the others. On webOS 5 sets with a Realtek chip it also offers DTS to an ARC or eARC receiver, experimental: a 55NANO916NA with an Onkyo over eARC and an OLED55BX6LB with a Sonos Arc show DTS, and a 65NANO79VND plays it through a Samsung home cinema on ARC. On an 86QNED919PA with webOS 6 DTS to an eARC receiver is loud noise ([above](#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver)) |
 | webOS 22 / 23 / 24 (C3/C4, G3/G4, Realtek B2/B3) | 22 / 23 / 24 | stock **1.18.2 / 1.18.5** | C4/G4 already have DTS from LG (decode and passthrough) and need nothing from this project. C3/G3 have LG's DTS decoder too, but local MKV playback is gated. The app refuses a B2 or B3 and says why ([firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md)) |
 | webOS 25 platform (C5, G5 and the other [tested sets](webos25/README.md#compatibility-gate-reversibility-and-self-heal)) | "10" / "11" | **1.24** | Not these binaries: needs a separate soft-float armel 1.24 build ([webos25/README.md](webos25/README.md)) |
 
