@@ -1377,6 +1377,25 @@ test("a TV that keeps LG's MKV reader gets the switch, and a reason where it can
   assert.strictEqual(page.els.cardMkvFix.hidden, true);
 });
 
+test("the Wi-Fi check is offered on Wi-Fi only, and says what it did", async function () {
+  var page = await render(fx("w25-c5"));
+  assert.strictEqual(page.els.cardWifiCheck.hidden, true);
+  page = await render(Object.assign(fx("native"), { wifiCheckAvailable: true }));
+  assert.strictEqual(page.els.cardWifiCheck.hidden, false);
+  assert.strictEqual(page.els.sWifiCheck.textContent, "Off");
+  await click(page, "wifiCheck");
+  assert.deepStrictEqual(serviceCalls(page), ['setWifiCheck {"enabled":true}']);
+  // On, now with a cable: it can still be turned off.
+  page = await render(Object.assign(fx("w25-c5"), { wifiCheckRequested: true,
+    wifiCheckLast: { state: "fine", at: "2026-12-29 18:20", before: 4700, after: null },
+    wifiCheckFixed: { state: "fixed", at: "2026-12-29 18:06", before: 13, after: 19000 } }));
+  assert.strictEqual(page.els.cardWifiCheck.hidden, false);
+  assert.strictEqual(page.els.sWifiCheck.textContent,
+    "On. Fine at the last check, 29 Dec, 18:20. Reconnected 29 Dec, 18:06, when it was at 13 KB/s");
+  await click(page, "wifiCheck");
+  assert.deepStrictEqual(serviceCalls(page), ['setWifiCheck {"enabled":false}']);
+});
+
 test("every picture the page names ships with the app", function () {
   var names = (HTML.match(/<img src="[^"]+"/g) || []).map(function (s) { return s.slice(10, -1); });
   assert.ok(names.indexOf("img/full-frame-off.svg") >= 0);
