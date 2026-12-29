@@ -173,7 +173,7 @@ test("the HDMI hook stays in eim while either switch needs it, and eim restarts 
       "w25_eim_hooked() { true; }", "w25_eim_stale() { " + (stale ? "true" : "false") + "; }", "sleep() { :; }",
       'systemctl() { echo "$*" >> ' + log + "; echo remap > " + tvs.file("state") + "; }",
       "W25_HOME=" + tvs.file("home"), initFn("w25_env_on"), initFn("w25_env_ours"), initFn("w25_eim_env"),
-      initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), cmd].join("\n"));
+      initFn("w25_eim_restart"), initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), cmd].join("\n"));
     assert.strictEqual(r.status, 0, r.stderr);
     return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim() : "";
   }
@@ -186,6 +186,62 @@ test("the HDMI hook stays in eim while either switch needs it, and eim restarts 
   fs.unlinkSync(tvs.file("hdmi-dts"));
   assert.strictEqual(run("w25_hdmi_hook_off"), "restart eim");
   assert.strictEqual(fs.existsSync(envFile), false);
+});
+
+/* eim starts without the eARC receiver's list and is on the bus a moment later. LG's HDMI
+ * service keeps what it gave each input and doesn't send it again by itself. The hook code is
+ * taken as one piece, so this also runs on a script that restarts eim directly. */
+test("an eim restart leaves the HDMI inputs with the eARC receiver's own list", function (t) {
+  var body = service.w25InitScriptBody();
+  var code = body.slice(body.indexOf("w25_env_on() {"), body.indexOf("# Appended to the"));
+  // $1: what LG's service last gave, $2: the calls eim misses after the restart.
+  function restart(data, missed, cmd) {
+    var tvs = tv(t), hook = tvs.file("libedidaudio.so"), eim = tvs.file("eim"), calls = tvs.file("calls");
+    write(hook, "");
+    write(tvs.file("home/dts25/keep"), "");
+    write(tvs.file("eim.env"), "LD_PRELOAD=" + hook + "\n");
+    write(tvs.file("lists"), data ? JSON.stringify({deviceInfo: [{dynamicEdid: true, SADs: "3d1ec0", inputPort: 1}], data: data, returnValue: true}) + "\r\n" : "");
+    write(eim, "old\n");
+    var r = sh([tvs.env, "EIM_ENV=" + tvs.file("eim.env"), "EIM_UNIT=" + tvs.file("none"), "MYEDID=" + hook, "EDID_STATE=" + tvs.file("state"),
+      "W25_HOME=" + tvs.file("home"), code,
+      "w25_eim_hooked() { " + (cmd === "w25_hdmi_hook_off" ? "true" : "false") + "; }", "w25_eim_stale() { false; }",
+      "sleep() { echo sleep >> " + calls + "; }",
+      "systemctl() { echo \"$*\" >> " + calls + "; : > " + eim + "; echo " + missed + " > " + tvs.file("missed") + "; echo remap > " + tvs.file("state") + "; }",
+      "script() {",
+      "  case $4 in",
+      "    *extinputs.hdmi/getProperties*) cat " + tvs.file("lists") + " ;;",
+      "    *eim/updateEdid*)",
+      "      n=$(cat " + tvs.file("missed") + ")",
+      "      if [ \"$n\" -gt 0 ]; then echo $((n - 1)) > " + tvs.file("missed") + "; printf '{\"returnValue\":false,\"errorText\":\"com.webos.service.eim is not running.\"}\\r\\n'",
+      "      else printf '%s\\n' \"$4\" >> " + eim + "; printf '{\"returnValue\":true}\\r\\n'; fi ;;",
+      "  esac",
+      "}", cmd].join("\n"));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stderr, "");
+    var lists = {};
+    fs.readFileSync(eim, "utf8").split("\n").filter(Boolean).forEach(function (c) {
+      var m = JSON.parse(c.replace(/^[^']*'|'[^']*$/g, ""));
+      lists[m.id] = JSON.parse(m.values);
+    });
+    var log = fs.readFileSync(calls, "utf8").split("\n").filter(Boolean);
+    return {lists: lists, restarts: log.filter(function (c) { return c === "restart eim"; }).length, waits: log.filter(function (c) { return c === "sleep"; }).length};
+  }
+  function input(n, type, sads, sadb) { return {inputType: "hdmi", inputPort: n, sads: sads, sadb: sadb, ctrlType: type}; }
+  function given(sads, sadb) {
+    return {hpd_reset: true, is_earc: true, earc_audio: sads, earc_speaker_allocation: sadb, is_earc_speaker_allocation: sadb !== ""};
+  }
+  // The order of the keys isn't fixed, and an input can have another list than the rest.
+  var receiver = [input(1, 2, "351748095707", "4f0000"), {ctrlType: 2, sadb: "", sads: "095707", inputPort: 3, inputType: "hdmi"}, input(4, 0, "", "")];
+  ["w25_hdmi_hook_on", "w25_hdmi_hook_off"].forEach(function (cmd) {
+    var r = restart(receiver, 3, cmd);
+    assert.deepStrictEqual(r, {lists: {HDMI_1: given("351748095707", "4f0000"), HDMI_3: given("095707", "")}, restarts: 1, waits: 3}, cmd);
+    // Without an eARC receiver, or without an answer, nothing is sent and nothing waits.
+    [[input(1, 0, "", ""), input(2, 1, "", "")], [], null].forEach(function (data) {
+      assert.deepStrictEqual(restart(data, 3, cmd), {lists: {}, restarts: 1, waits: 0}, cmd + " " + JSON.stringify(data));
+    });
+    r = restart(receiver, 1000, cmd);
+    assert.deepStrictEqual(r, {lists: {}, restarts: 1, waits: 20}, "an eim that never comes back holds nothing up");
+  });
 });
 
 test("the switch checks what it needs, fits a luna message, and leaves nothing behind", function () {

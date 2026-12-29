@@ -558,7 +558,8 @@ is there from boot. The hook only remaps when it finds LG's own edidType table i
 `libhdmi-conn-protocol` and leaves any other build alone; the app then says HDMI devices
 are still told about DTS. Turning the opt-in on or off restarts `eim` once (LG's
 `arccontroller` restarts with it). A device that was already plugged in sees the change
-after a replug or a TV restart.
+after a replug or a TV restart. With an eARC receiver the inputs get its list back after that
+restart (gate 105, see [DTS from HDMI devices](#dts-from-hdmi-devices-opt-in)).
 
 **How it is set (gate 47, app 2.7.65).** As root, through configd's own `setConfigs`
 — the same way the [LG G5 DTS project](https://github.com/dakenf/lg-g5-dts) sets it.
@@ -661,6 +662,16 @@ input with a device only once that device's picture was the same for 5 s, read f
 `/proc/lg/hdmi20/port<n>/status` (`/run/dts25/hdmi-dts-pending` holds the inputs that wait).
 The screen goes black for about 2 s then. Turning the switch off tells devices at once, so one
 that is asleep keeps the old list: unplug its HDMI cable and plug it back in.
+
+**With an eARC receiver** LG offers the receiver's own list on the inputs, and restarting `eim` to
+load or drop the hook lost it: devices were offered stereo PCM until the TV restarted (seen on a
+C5 on 33.31.68). The list comes from LG's HDMI service (`extinput-integration`), which skips a list
+it has already sent and doesn't notice that `eim` is a new one. So after each `eim` restart the
+boot script asks that service what it gave each input (`getProperties` with `edidInfo`) and
+repeats its `updateEdid` call for the inputs with an eARC receiver's list (`ctrlType` 2), as soon
+as `eim` answers (gate 105). Read in the C5's 33.31.68 and the C6's 43.21.79, not tried on a TV
+yet. A receiver with Dolby Atmos on ARC without eARC loses its Atmos entry the same way until the
+TV restarts; nobody has reported that.
 
 **Status.** On a C5 (33.31.68) with sound on optical and no receiver connected, a Google TV
 Streamer picked up the new list and sent DTS, also after it had slept, the kernel took it as DTS
