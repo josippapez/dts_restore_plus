@@ -294,8 +294,9 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 | TV | Firmware | Result |
 |---|---|---|
 | OLED CX | 04.64.00 | DTS, DTS-HD and TrueHD play (OLED55CX6LA in #86, an OLED55CXPTA) |
+| OLED BX | 04.64.00 (webOS 5.6.2) | DTS reaches a Sonos Arc over eARC as DTS 5.1, also from DTS-HD MA (OLED55BX6LB, #145). Test files only, no TV speakers yet |
 | NanoCell NANO91 | 04.63.25 (webOS 5.6.1) | DTS reaches an Onkyo over eARC and plays on the TV speakers (55NANO916NA, #129) |
-| NanoCell NANO79 | 04.64.00 (webOS 5.6.2) | DTS plays, with a Samsung Blu-ray home cinema on ARC (65NANO79VND, #156). Whether the TV decoded it or sent it on wasn't reported |
+| NanoCell NANO79 | 04.64.00 (webOS 5.6.2) | DTS plays with **Let the TV decode it**, through a Samsung Blu-ray home cinema on ARC (65NANO79VND, #156). Not clear yet if sending DTS to it works |
 | OLED C1 | 03.53.45 (webOS 6.5.3) | DTS plays (OLED65C17LB #43, #48, OLED65C1PTB #49, OLED77C1PUB, OLED65C14LB) |
 | OLED C1 | 03.41.05 (webOS 6.4.0) | DTS plays (OLED55C1RLA, #72) |
 | OLED C1 | 03.40.87 (webOS 6.4.0) | DTS, DTS-HD MA, DTS:X and TrueHD reach a Denon (OLED65C11LB, #142) |
@@ -336,7 +337,7 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   CX's own `earc_route-4.4-cx.ko`: one CX plays DTS-HD 96/24 and TrueHD Atmos with it.
   Switching between DTS-HD and AC-3 tracks works there since app 2.113.1.
   Details: [Switches](#switches).
-- **DTS to a receiver on a Realtek TV** (experimental, works on one NANO91 with an Onkyo over eARC, #129): offered where the sound
+- **DTS to a receiver on a Realtek TV** (experimental, works over eARC on a NANO91 with an Onkyo, #129, and a BX with a Sonos Arc, #145): offered where the sound
   card is `Mars`, both of LG's gain controls look as expected and the TV loads
   `payload/cx-dts/libgstdtsdec.so`. LG's audio service sets a gain on the decoder input and on the ARC
   output for each film, which turns the bitstream into loud noise. So the boot script's watcher holds
