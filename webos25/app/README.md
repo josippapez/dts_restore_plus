@@ -807,8 +807,10 @@ The boot-script side is `restore/init_dts25.sh`.
     are not the analysed builds that press also writes `4.4/try-untested-libs`, and
     `restore/init_4.4.sh` then writes `sink-ok` and `ddp-ok` for them.
     A DTS track without DTS-HD goes out as PCM samples, which LG's PCM renderer scales while its
-    metadata type is above 1 (#48). `init_4.4.sh` sets it to 0 for such a track on a C1 or CX
-    and puts the old value back after the video.
+    metadata type is above 1 (#48). So `dtsdec` waits up to 2 seconds at such a track's start until
+    `init_4.4.sh` has set it to 0 and written the stream's name to `/run/dts25/renderer-ok`. Without
+    that answer the TV decodes. No TV has run this version yet. The C1's own `dtsdec` does the same
+    with the boot script and `/run/dtsc1/renderer-ok`.
   - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`) is the C1's DTS-HD without
     the kernel module, which a CX loads only for Full-rate. Firmware 04.64.00's LG libraries are on the
     analysed list since a tester's Denon showed DTS-HD (#86); others take the second press.

@@ -212,7 +212,7 @@ arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -shared -fPIC -O2 \
   -DGST_PACKAGE_NAME='"WebOS DTS restore (webOS 6)"' \
   -DGST_PACKAGE_ORIGIN='"https://github.com/josippapez/dts_restore_plus"' \
   -I/opt/ffdca/include $CF \
-  -o /out/libgstdtsdec.so /work/gstdtsdec116.c \
+  -o /out/libgstdtsdec.so /work/gstdtsdec-c1.c \
   /opt/ffdca/lib/libavcodec.a /opt/ffdca/lib/libavutil.a $LB -lm \
   -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed
 
@@ -323,6 +323,15 @@ od -An -v -td2 -w2 /tmp/dec.raw | awk '{v=$1<0?-$1:$1; if(v>m)m=v} END{print "pe
 
 echo "--- 5. auto mode follows the opt-in flag and the live watcher"
 mkdir -p /run/dts25/home/dtsc1 /run/dtsc1
+# answer [NAME]: the noise guard, which answers each stream that asks (or always with NAME).
+answer() {
+  exec > /dev/null 2>&1   # or the report's tee waits for it when a test fails
+  while :; do
+    n=$(sed -n 's/.* passthrough .*#//p' /run/dtsc1/last-decision) || true
+    [ -z "$n" ] || { echo "${1:-$n}" > /run/dtsc1/renderer-ok.tmp; mv /run/dtsc1/renderer-ok.tmp /run/dtsc1/renderer-ok; }
+    sleep 0.1
+  done
+}
 # decide prints only the decision. GL's own output (a futex retry note, the tail of
 # its stderr) goes to stderr, or $(decide) would capture it and "case $d" would
 # fail on it. The old file goes first: a pipeline that died before dtsdec's first
@@ -342,13 +351,14 @@ d=$(decide); echo "no opt-in      -> $d"; case $d in decode*) ;; *) fail "$d";; 
 touch /run/dts25/home/dtsc1/passthrough
 d=$(decide); echo "no watcher     -> $d"; case $d in decode*) ;; *) fail "$d";; esac
 sleep 600 & W=$!
+answer & G=$!
 echo "$W external_optical passThrough" > /run/dtsc1/sound-output
 d=$(decide); echo "optical+PT     -> $d"; case $d in passthrough*) ;; *) fail "$d";; esac
 echo "$W tv_speaker passThrough" > /run/dtsc1/sound-output
 d=$(decide); echo "tv speakers    -> $d"; case $d in decode*) ;; *) fail "$d";; esac
 echo "$W external_optical auto" > /run/dtsc1/sound-output
 d=$(decide); echo "optical+Auto   -> $d"; case $d in decode*) ;; *) fail "$d";; esac
-echo "$W external_optical passThrough" > /run/dtsc1/sound-output; kill $W; wait $W 2>/dev/null || true
+echo "$W external_optical passThrough" > /run/dtsc1/sound-output; kill $W $G; wait $W $G 2>/dev/null || true
 d=$(decide); echo "dead watcher   -> $d"; case $d in decode*) ;; *) fail "$d";; esac
 
 echo "--- 6. decodebin autoplugs dtsdec by rank (how a player finds it)"
@@ -361,6 +371,7 @@ case $d in decode*|passthrough*) ;; *) fail "decodebin did not use dtsdec";; esa
 echo "--- 7. passthrough re-checks the watcher once a second, whatever the frame rate"
 # 10 frames a second: counting 96 frames would first look again after 9.6 s.
 sleep 600 & W=$!
+answer & G=$!
 echo "$W external_optical passThrough" > /run/dtsc1/sound-output
 rm -f /run/dtsc1/last-decision
 qemu-arm /opt/sr/bin/gst-launch-1.0 -q filesrc location=$MP4 ! qtdemux \
@@ -372,9 +383,41 @@ done
 echo "$W tv_speaker passThrough" > /run/dtsc1/sound-output
 sleep 2.5
 d=$(cut -d' ' -f2- /run/dtsc1/last-decision)
-kill $P $W 2>/dev/null; wait $P $W 2>/dev/null || true
+kill $P $W $G 2>/dev/null; wait $P $W $G 2>/dev/null || true
 echo "2.5 s after switching to TV speakers -> $d"
 case $d in decode*) ;; *) fail "still $d";; esac
+
+# auto OUT: the test track in auto mode, on a receiver that takes DTS.
+sleep 600 & W=$!
+echo "$W external_optical passThrough" > /run/dtsc1/sound-output
+auto() {
+  rm -f "$1" /run/dtsc1/last-decision
+  GL filesrc location=$MP4 ! qtdemux ! dtsdec ! filesink buffer-mode=unbuffered location=$1
+}
+# Pa Pb of an IEC 61937 burst, on a sample boundary.
+bursts() { od -An -v -tx1 -w4 "$1" | grep -c "72 f8 1f 4e" || true; }
+echo "--- 7a. nothing goes out before the noise guard answers, then it is bit-exact"
+rm -f /run/dtsc1/renderer-ok
+( until grep -q " passthrough .*#" /run/dtsc1/last-decision 2>/dev/null; do sleep 0.05; done
+  sleep 1; stat -c%s /tmp/gate.raw > /tmp/early; answer ) & G=$!
+auto /tmp/gate.raw
+kill $G; wait $G 2>/dev/null || true
+echo "$(cat /tmp/early) bytes a second after it asked, $(stat -c%s /tmp/gate.raw) in the end"
+[ "$(cat /tmp/early)" = 0 ] || fail "sent before the answer"
+[ "$(sha256sum /tmp/gate.raw | cut -d' ' -f1)" = "$REF" ] || fail "passthrough output differs after the wait"
+# The answer to the last stream is still there, as on a TV whose guard has died.
+for a in none another; do
+  echo "--- 7b. decodes, with no burst at all, when the answer is: $a"
+  G=
+  [ $a = none ] || { answer 1.1 & G=$!; }
+  auto /tmp/gate.raw
+  [ -z "$G" ] || { kill $G; wait $G 2>/dev/null || true; }
+  cut -d' ' -f2- /run/dtsc1/last-decision
+  grep -q " decode LG's sound renderer was not confirmed ready$" /run/dtsc1/last-decision || fail "no word about the renderer"
+  [ "$(stat -c%s /tmp/gate.raw)" = "$(stat -c%s /tmp/pt.raw)" ] || fail "decoded length != stream length"
+  [ "$(bursts /tmp/pt.raw)" = 348 ] && [ "$(bursts /tmp/gate.raw)" = 0 ] || fail "DTS went out without the answer"
+done
+kill $W; wait $W 2>/dev/null || true
 
 MKV=/testfiles/TrueHD-5.1.mkv
 # The track decoded by a desktop FFmpeg 9.0.2 to S32 5.1(side), then mixed to stereo
