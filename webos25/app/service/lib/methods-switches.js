@@ -554,7 +554,7 @@ service.register("setRxPlaysDtshd", function (message) {
       logActionResult("rx-plays-dtshd", d.profile, want ? "on" : "off", "");
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: want ? "On: DTS-HD goes to the receiver whatever its list says, from the next video."
-          : "Off: DTS is decoded on the TV again when the receiver lists no DTS-HD." });
+          : "Off: a receiver that lists no DTS-HD gets no DTS-HD, from the next video." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
@@ -586,11 +586,12 @@ service.register("setAppDts", function (message) {
         profile: d.profile,
         enabled: want,
         edidType: edid,
-        summary: live
-          ? (want ? "Apps will now be offered DTS tracks. Reopen Stremio if it was open. Kodi 22 can't play DTS while this is on."
-                  : "Back to stock: apps hide DTS tracks again.")
-          : (want ? (last ? last[1] : "Could not turn it on.")
-                  : "Could not turn it off. Press Turn off again.")
+        summary: !live ? undefined
+          : want ? "Apps will now be offered DTS tracks. Reopen Stremio if it was open. Plex needs a TV restart. Kodi 22 can't play DTS while this is on."
+          : "Back to stock: apps hide DTS tracks again.",
+        errorText: live ? undefined
+          : want ? (last ? last[1] : "Could not turn it on.")
+          : "Could not turn it off. Press Turn off again."
       });
     });
   }).catch(function (e) {

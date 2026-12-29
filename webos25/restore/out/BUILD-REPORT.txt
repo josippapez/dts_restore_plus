@@ -562,3 +562,43 @@ about nine switches between TrueHD, E-AC-3 and DTS-HD, no PCM. No CX has run it.
   4.4-out/libgstdtsdec.so
     size        : 4089088 bytes
     sha256      : 5ec6e6f3601c98d7d46be350c5206ab5e72f8526efc10adabe6b98e533e4bc4d
+
+The next out build restarts LG's renderer on native ES when a stream plays again after its end (issues #147,
+#150). LG kept its renderer over the end, so with TrueHD on LG's own route the app's looped TrueHD test ran
+seven times too slowly from its second play on. Rebuilding 8b9e10c (2.123.0) reproduced out/libgstdtsdec.so
+byte for byte, so the change comes from the source alone. lgroute-control rebuilt byte-identically.
+On an OLED48C24LA (webOS 26, 43.22.27, eARC to an LG S95TR) the file before this one gave up on the second
+play and decoded: 260 ms of audio took 1787, 2069 and 899 ms. This file played eight replays and three jumps
+of the same test on native ES without a slow window, and nine replays of a 12-second TrueHD Atmos clip with
+the soundbar on Dolby Atmos. A TrueHD Atmos film with skips and DTS in MP4 played as before.
+  out/libgstdtsdec.so
+    size        : 3482720 bytes
+    sha256      : c73b61e311b9d4a21b5ca0883fe4b7a7158aa394067fecef164b1b718ea95a41
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The next switch-out build also gives TrueHD to LG's decoder when the TV names its sound output
+tv_external_speaker, the TV speakers with optical (issue #154: Dolby Atmos in TrueHD never started on an
+OLED83G54LW, webOS 26, 43.21.96). The owner had it working with the sound-output watcher changed to say
+tv_speaker, and LG's audio service then reported Atmos. With this file (test build 2.123.905) an
+OLED65G64LW (webOS 26, 43.22.54) shows the Dolby Atmos notice, which 2.123.3 didn't.
+  switch-out/libgstadecswitch.so
+    size        : 55604 bytes
+    sha256      : 923cda0b2debeb707af3fc099dfef8c502fd12c88c1aaeb6c756e0b45318c0c6
+
+The next out build sends plain DTS to a receiver that lists DTS but no DTS-HD while "DTS-HD and TrueHD" is
+picked, instead of decoding it (discussion #155, Sonos Arc and Arc Ultra). Not on webOS 26, where plain DTS is
+noise, and not with "5.1 when the TV decodes" on. Rebuilding main's source reproduced out/libgstdtsdec.so
+(c73b61e3) byte for byte, so the change comes from the source alone. lgroute-control rebuilt byte-identically.
+Run on one C5 with webOS 25 and a Sonos soundbar: DTS 5.1, DTS-HD MA 5.1 and 7.1 arrive as DTS 5.1, TrueHD
+and TrueHD Atmos as before, no noise (discussion #155, test build 2.123.908).
+  out/libgstdtsdec.so
+    size        : 3482792 bytes
+    sha256      : 17b3979a0ce4ca9a067bfc0820105e86c68963719d75400a9da8fe1ab95b41ba
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+4.4-out/libgstdtsdec.so was rebuilt because it shares src/gstdtsdec.c. The change isn't used there: built with
+the same line number everywhere, the code before and after it is byte for byte the same.
+  4.4-out/libgstdtsdec.so
+    size        : 4089088 bytes
+    sha256      : cf59f795a0c08d3eb8f1f9328a73a033531f173394d6bfbe9f88364cd896b9f6

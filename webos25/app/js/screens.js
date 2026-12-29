@@ -7,13 +7,14 @@
 /* Test and report screens                                                */
 /* ---------------------------------------------------------------------- */
 
-var currentScreen = "";     // "" (home), "sound", "test", "volume", "settings", "report" or "news"
+var currentScreen = "";     // "" (home), "sound", "test", "volume", "settings", "report", "news" or "testVersions"
 var trail = [];             // where Back goes: [{screen, opener}], opener gets the focus back
 var currentFocus = null;
 var testRun = null;         // {step, codec, display, skip, where}
 var lastAnswers = {};       // the last finished test of each codec, for the report
 var jumpTimer = null;
-var SCREENS = { sound: "screenSound", test: "screenTest", volume: "screenVolume", settings: "screenSettings", report: "screenReport", news: "screenNews" };
+var SCREENS = { sound: "screenSound", test: "screenTest", volume: "screenVolume", settings: "screenSettings", report: "screenReport", news: "screenNews",
+  testVersions: "screenTestVersions" };
 
 function showScreen(name) {
   currentScreen = name;
@@ -251,6 +252,58 @@ function openNews(opener) {
     list.appendChild(card);
   });
   setFocus(list.children[0] || $("btnNewsBack"));
+}
+
+/* Test versions: builds somebody has to try before their change goes into a release. The service
+ * reads them from GitHub, and installs the picked one the way it installs an update. */
+function openTestVersions(opener) {
+  openScreen("testVersions", opener);
+  setFocus($("btnTestVersionsBack"));
+  if (updatePoll) return;   // one is installing: keep its progress
+  $("testVersionsList").textContent = "";
+  $("testVersionsLine").textContent = "Looking for test versions…";
+  callService("testVersions", {}).then(function (r) {
+    var kind = V.kind(lastStatus);
+    renderTestVersions((r.items || []).filter(function (t) { return t.tvs.indexOf(kind) >= 0; }));
+  }, function (e) {
+    $("testVersionsLine").textContent = "Couldn't get the list. Check that the TV is online, then open this screen again. (" + errText(e) + ")";
+  });
+}
+
+function renderTestVersions(items) {
+  var list = $("testVersionsList");
+  list.textContent = "";
+  $("testVersionsLine").textContent = items.length ? "" : "There's no test version for this TV right now.";
+  var buttons = items.map(function (t) {
+    var card = document.createElement("section");
+    card.className = "card";
+    var h = document.createElement("h2");
+    h.className = "h-card";
+    h.textContent = t.title;
+    var p = document.createElement("p");
+    p.className = "lead";
+    p.textContent = t.text;
+    var row = document.createElement("div");
+    row.className = "row";
+    var b = document.createElement("button");
+    b.className = "btn btn--sm focusable";
+    b.setAttribute("data-nav", "");
+    b.textContent = t.installed ? t.version + " is installed" : "Install " + t.version;
+    b.setAttribute("aria-label", b.textContent + ": " + t.title);
+    wirePointerFocus(b);
+    if (!t.installed) b.addEventListener("click", function () {
+      buttons.forEach(function (x) { x.disabled = true; });
+      setFocus($("btnTestVersionsBack"));
+      startUpdate("installTestVersion", t, $("testVersionsLine"), function () {
+        buttons.forEach(function (x) { x.disabled = false; });
+      });
+    });
+    row.appendChild(b);
+    [h, p, row].forEach(function (el) { card.appendChild(el); });
+    list.appendChild(card);
+    return b;
+  });
+  if (currentScreen === "testVersions" && buttons.length) setFocus(buttons[0]);
 }
 
 var lastReport = null;      // the rows on the Report screen, for the top of the full report

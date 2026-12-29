@@ -159,7 +159,7 @@ The switch pairs them with `p7-114-out/libgstmatroska.so`. They were tried in QE
 05.50.00, through LG's own player libraries: a real profile 7 MKV (2,878 frames, second layer
 removed, marked Dolby Vision), a profile 8.1 MKV and TrueHD.
 
-**The Realtek webOS 5 DTS passthrough is an opt-in that one TV has run** (#129, a 55NANO916NA on 04.63.25). It is offered only
+**The Realtek webOS 5 DTS passthrough is an opt-in that three TVs have run** (#129, a 55NANO916NA on 04.63.25, #145, an OLED55BX6LB on 04.64.00, and #156, a 65NANO79VND on 04.64.00). It is offered only
 where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's
 GStreamer loads the decoder. `gst114-out/libgstdtsdec.so` is `gstdtsdec114.c`: the C1's dtsdec behind
 a gate that sends silence until the boot script's watcher has put LG's gains at 0 dB, because any
