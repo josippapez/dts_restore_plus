@@ -300,6 +300,7 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 | OLED C1 | 03.53.45 (webOS 6.5.3) | DTS plays (OLED65C17LB #43, #48, OLED65C1PTB #49, OLED77C1PUB, OLED65C14LB) |
 | OLED C1 | 03.41.05 (webOS 6.4.0) | DTS plays (OLED55C1RLA, #72) |
 | OLED C1 | 03.40.87 (webOS 6.4.0) | DTS, DTS-HD MA, DTS:X and TrueHD reach a Denon (OLED65C11LB, #142) |
+| OLED G1 | 03.53.45 (webOS 6.5.3) | DTS plays with **Let the TV decode it**, and with **DTS** picked over eARC to a Samsung HW-Q900A (OLED55G13LA, #158). The tester went by the sound, the soundbar's display wasn't checked |
 | OLED A1 | webOS 6.5.3, firmware number not reported | DTS plays on the TV speakers (OLED48A16LA, discussion #50) |
 
 Every other webOS 5 or 6 TV is refused until the two presses of **Try anyway (risky)**, LCD sets
@@ -759,6 +760,8 @@ The boot-script side is `restore/init_dts25.sh`.
     `try-plain-dts`. Without that file `dtsdec` decodes DTS there, and the app shows
     **Let the TV decode it** for a TV where only **DTS** was picked before the update. Every
     other choice and Remove delete the file.
+    On a webOS 6 TV with the LM21U chip (`HE_DTV_W21U_*`, a B1 and a QNED91 so far) the core is loud
+    noise too, cause unknown (#130). **DTS** takes a second press there, and nothing else changes.
   - **DTS-HD and TrueHD** (webOS 25) also writes the `passthrough-hd` flag. Needs eARC,
     Digital Sound Output on Pass Through, and an LG audio sink build on the tested list, or a
     second press, which also writes `try-untested-sink`. `w25_pt_start` in

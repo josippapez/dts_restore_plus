@@ -294,6 +294,24 @@ test("C1 choices: DTS-HD asks for a second press, and leaving it turns it off fi
   assert.deepStrictEqual(calls(with_(dts, { passthroughRequested: false }), "dts"), ["setPassthrough true"]);
 });
 
+test("a webOS 6 TV with the LM21U chip warns about DTS noise and takes a second press", function () {
+  var c1 = fx("c1-03.21.05");
+  var b1 = with_(c1, { otaId: "HE_DTV_W21U_AFADATAA" });
+  var b1Off = with_(b1, { passthroughRequested: false });
+  assert.match(tile(V.receiver(b1Off), "dts").note, /Loud noise on a B1 and a QNED91.*press twice/);
+  assert.match(tile(V.receiver(b1), "dts").note, /pick Let the TV decode it/);
+  assert.deepStrictEqual(V.testedRows(b1)[1].state, "warn");
+  assert.match(V.planChoice(b1Off, "dts").arm, /Press again/);
+  assert.deepStrictEqual(V.planChoice(b1Off, "dts").steps, [{ method: "setPassthrough", params: { enabled: true } }]);
+  assert.strictEqual(V.planChoice(b1, "off").arm, "");
+  // Not turned on yet: that comes first.
+  assert.strictEqual(tile(V.receiver(with_(b1Off, { hookInstalled: false })), "dts").note, "Turn on DTS first.");
+  // The C1 itself (W21O) stays as it was.
+  assert.strictEqual(tile(V.receiver(c1), "dts").note, "");
+  assert.strictEqual(V.testedRows(c1)[1].note, "Works on a C1");
+  assert.strictEqual(V.planChoice(with_(c1, { passthroughRequested: false }), "dts").arm, "");
+});
+
 test("the test result: works only when the receiver shows what was picked and skipping is fine", function () {
   var dts = fx("c1-03.21.05");
   assert.strictEqual(V.testVerdict(dts, "dts", "yes").ok, true);

@@ -101,6 +101,7 @@ var CX_TESTED = [
   { model: /^\d\dNANO91/, firmware: ["04.63.25"], gst: "1.14.4", label: "LG NANO91 (firmware 04.63.25)" },
   { model: /^\d\dNANO79/, firmware: ["04.64.00"], gst: "1.14.4", label: "LG NANO79 (firmware 04.64.00)" },
   { model: /^OLED\d\dC1/, firmware: ["03.53.45", "03.41.05", "03.40.87"], gst: "1.16.2", label: "LG C1 (firmware 03.53.45, 03.41.05 or 03.40.87)" },
+  { model: /^OLED\d\dG1/, firmware: ["03.53.45"], gst: "1.16.2", label: "LG G1 (firmware 03.53.45)" },
   { model: /^OLED\d\dA1/, webos: ["6.5.3"], gst: "1.16.2", label: "LG A1 (webOS 6.5.3)" }
 ];
 function cxTested(kv) {
