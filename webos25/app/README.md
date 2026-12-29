@@ -810,8 +810,10 @@ The boot-script side is `restore/init_dts25.sh`.
     The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
     On a CX with DTS-HD on `init_4.4.sh` also keeps `earc_route`'s counters in
     `/run/dts25/earc-route.log` each time they move during a play, and the report prints them (#86).
-- The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD, so
-  TrueHD still goes to it and DTS is decoded. Some receivers play DTS-HD without listing it
+- The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD. TrueHD
+  still goes to it. DTS goes out as plain DTS on webOS 25 (tested on one C5 with a Sonos soundbar), and the TV
+  decodes it on webOS 26, with **5.1 when the TV decodes** on, or when the `rx-no-dts` flag says the
+  receiver lists no DTS at all. Some receivers play DTS-HD without listing it
   (a Samsung HW-Q70T, issue #71), so **My receiver plays DTS-HD anyway** on the Sound screen
   (webOS 25, shown with DTS-HD on, off by default) writes the `rx-plays-dtshd` flag: the watcher
   then writes no `decode-dts` and removes it. Turning it off restarts the watcher, which reads
