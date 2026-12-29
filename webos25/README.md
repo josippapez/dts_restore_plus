@@ -663,6 +663,12 @@ input with a device only once that device's picture was the same for 5 s, read f
 The screen goes black for about 2 s then. Turning the switch off tells devices at once, so one
 that is asleep keeps the old list: unplug its HDMI cable and plug it back in.
 
+The list changes only when two looks 5 s apart agree (gate 107). On a G5 (43.21.77) with a Denon
+X4400H the sound output dropped from eARC to the TV's speakers for about 1.5 s, and gate 105 and
+older took DTS off the list and put it back each time. Every change is a hotplug, so a PC lost
+its picture and sound about once a minute (`HDMI devices are offered basic DTS: no`, then `yes`
+in the boot hook log). No TV has run the fix yet.
+
 **With an eARC receiver** LG offers the receiver's own list on the inputs, and restarting `eim` to
 load or drop the hook lost it: devices were offered stereo PCM until the TV restarted (seen on a
 C5 on 33.31.68). The list comes from LG's HDMI service (`extinput-integration`), which skips a list

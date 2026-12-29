@@ -196,7 +196,8 @@ EXPECT_GST=1.24
 #      install runs.
 #   104 the log says that a receiver without DTS-HD gets plain DTS on webOS 25 (dtsdec decides).
 #   105 HDMI inputs keep an eARC receiver's sound list when eim restarts.
-W25_GATE_VERSION=105
+#   107 a short eARC drop no longer reconnects the HDMI devices.
+W25_GATE_VERSION=107
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -323,6 +324,8 @@ EARC_OPTICAL=/sys/module/earc_route/parameters/optical
 # $HDMI_DTS_PENDING/<HDMI number> ("<port folder> <picture>") until its picture was the same
 # twice, 5 s apart.
 HDMI_DTS_PENDING=/run/dts25/hdmi-dts-pending
+# What the last 5 s look wanted on the list (1/0).
+HDMI_DTS_HELD=/run/dts25/hdmi-dts-held
 HDMI_PORTS=/proc/lg/hdmi20
 # Prints off (nothing connected), asleep (no picture) or the picture's clock and start time.
 # The clock is measured and wobbles (594000, 594040), so it is rounded to 10 MHz.
@@ -364,6 +367,7 @@ w25_hdmi_pending() {
 w25_hdmi_dts_set() {
   [ ! -e "$EARC_OPTICAL" ] || [ "$(cat "$EARC_OPTICAL" 2>/dev/null)" = "$2" ] || echo "$2" > "$EARC_OPTICAL"
   hdmi_todo=
+  [ "${3:-}" != now ] || rm -f "$HDMI_DTS_HELD"
   if [ "$1" = 1 ] && [ ! -e "$HDMI_DTS_LIST" ]; then
     : > "$HDMI_DTS_LIST" || return 1
     hdmi_todo=1
@@ -385,16 +389,30 @@ w25_hdmi_dts_set() {
   for hdmi_n in 1 2 3 4; do [ -f "$HDMI_DTS_PENDING/$hdmi_n" ] || w25_hdmi_refresh "$hdmi_n"; done
   w25_log "HDMI devices are offered basic DTS: $([ "$1" = 1 ] && echo yes || echo no)"
 }
-# The watcher calls this when the sound output changes and every 5 s, so it also follows
-# the module and the receiver's list. No PT_OUT (no watcher, no subscription) means off.
+# The watcher calls this when the sound output changes and, with "look", every 5 s, so it also
+# follows the module and the receiver's list. No PT_OUT (no watcher, no subscription) means off.
+# The list changes only once two looks in a row want it. An HDMI hotplug can make eARC drop to
+# the TV's speakers for 1.5 s, and each change is a new hotplug: on a G5 a PC lost its picture
+# about once a minute. What may go to optical follows at once.
 w25_hdmi_dts_sync() {
   hdmi_list=0
   hdmi_optical=0
+  hdmi_have=0
+  [ ! -e "$HDMI_DTS_LIST" ] || hdmi_have=1
   if [ -f "$HDMI_DTS_FLAG" ] && [ -e "$EARC_OPTICAL" ]; then
     case $(cut -d' ' -f2- "$PT_OUT" 2>/dev/null) in
       'external_optical passThrough') hdmi_list=1; hdmi_optical=1 ;;
       'external_arc passThrough') [ -f "$RX_NODTS" ] || hdmi_list=1 ;;
     esac
+    hdmi_held=$(cat "$HDMI_DTS_HELD" 2>/dev/null)
+    if [ "$hdmi_list" = "$hdmi_have" ] || [ -z "$hdmi_held" ] || [ "${1:-}" = look ]; then
+      echo "$hdmi_list" > "$HDMI_DTS_HELD"
+    fi
+    if [ -n "$hdmi_held" ] && { [ "${1:-}" != look ] || [ "$hdmi_held" != "$hdmi_list" ]; }; then
+      hdmi_list=$hdmi_have
+    fi
+  else
+    rm -f "$HDMI_DTS_HELD"
   fi
   w25_hdmi_dts_set "$hdmi_list" "$hdmi_optical"
 }
@@ -1282,7 +1300,7 @@ w25_pt_reread_loop() {
   while w25_pt_wanted && [ ! -e "$PT_RUN/stopping" ]; do
     sleep 5
     w25_pt_reread "$1"
-    w25_hdmi_dts_sync
+    w25_hdmi_dts_sync look
     w25_hdmi_pending
   done
 }

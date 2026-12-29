@@ -20,7 +20,7 @@ function tv(t) {
   t.after(function () { fs.rmSync(dir, {recursive: true, force: true}); });
   function file(name) { return path.join(dir, name); }
   var env = ["set -u", "HDMI_DTS_FLAG=" + file("hdmi-dts"), "HDMI_DTS_LIST=" + file("list"), "EARC_OPTICAL=" + file("optical"),
-    "HDMI_DTS_PENDING=" + file("pending"), "HDMI_PORTS=" + file("ports"),
+    "HDMI_DTS_PENDING=" + file("pending"), "HDMI_DTS_HELD=" + file("held"), "HDMI_PORTS=" + file("ports"),
     "PT_OUT=" + file("out"), "RX_NODTS=" + file("rx-no-dts"), "APPDTS_FLAG=" + file("appdts"),
     // Records each call with what the module and the list said at that moment.
     'script() { echo "$4 list=$([ -e ' + file("list") + ' ] && echo 1 || echo 0) optical=$(cat ' + file("optical") + ' 2>/dev/null)" >> ' + file("calls") + "; }",
@@ -28,9 +28,10 @@ function tv(t) {
     initFn("w25_hdmi_refresh"), initFn("w25_hdmi_pending"), initFn("w25_hdmi_dts_set"), initFn("w25_hdmi_dts_sync")].join("\n");
   return {
     file: file, env: env,
-    sync: function (out) {
+    // The state after an output change and two 5 s looks, or after the given calls only.
+    sync: function (out, cmd) {
       if (out) write(file("out"), "123 " + out + "\n"); else fs.rmSync(file("out"), {force: true});
-      var r = sh(env + "\nw25_hdmi_dts_sync");
+      var r = sh(env + "\n" + (cmd || "w25_hdmi_dts_sync; w25_hdmi_dts_sync look; w25_hdmi_dts_sync look"));
       assert.strictEqual(r.status, 0, r.stderr);
       assert.strictEqual(r.stderr, "");
       var optical = fs.existsSync(file("optical")) ? fs.readFileSync(file("optical"), "utf8").trim() : "-";
@@ -90,6 +91,30 @@ test("LG rebuilds each input's list once per change, after the module is set", f
   assert.deepStrictEqual(tvs.calls(), [], "nothing changed");
   tvs.sync("tv_speaker auto");
   assert.strictEqual(tvs.calls().filter(function (c) { return / list=0 optical=0$/.test(c); }).length, 4);
+});
+
+test("a short drop of the sound output doesn't reconnect the HDMI devices", function (t) {
+  var tvs = tv(t), change = "w25_hdmi_dts_sync", look = "w25_hdmi_dts_sync look";
+  write(tvs.file("hdmi-dts"), "");
+  assert.strictEqual(tvs.sync("external_arc passThrough", look), "stock -", "the module isn't loaded yet");
+  write(tvs.file("optical"), "0\n");
+  assert.strictEqual(tvs.sync("external_arc passThrough", look), "listed 0", "the first look applies at once");
+  tvs.calls();
+  // eARC drops to the TV's speakers and comes back 1.5 s later, also when a look falls in between.
+  assert.strictEqual(tvs.sync("tv_speaker passThrough", change), "listed 0");
+  assert.strictEqual(tvs.sync("external_arc passThrough", change), "listed 0");
+  assert.strictEqual(tvs.sync("tv_speaker passThrough", change + "; " + look), "listed 0");
+  assert.strictEqual(tvs.sync("external_arc passThrough", change), "listed 0");
+  assert.strictEqual(tvs.sync("tv_speaker passThrough", change + "; " + look), "listed 0", "a second drop starts over");
+  assert.strictEqual(tvs.sync("external_arc passThrough", change + "; " + look), "listed 0");
+  assert.deepStrictEqual(tvs.calls(), []);
+  assert.strictEqual(tvs.sync("tv_speaker passThrough", change + "; " + look + "; " + look), "stock 0", "it stays on the speakers");
+  assert.strictEqual(tvs.calls().length, 4);
+  // What may go to optical doesn't wait: the TV's speakers would play it.
+  tvs.sync("external_optical passThrough");
+  assert.strictEqual(tvs.sync("tv_external_speaker passThrough", change), "listed 0");
+  assert.strictEqual(sh(tvs.env + "\nw25_hdmi_dts_set 0 0 now").status, 0);
+  assert.strictEqual(tvs.sync("external_arc passThrough", change), "listed 0", "off and on again starts fresh");
 });
 
 /* One HDMI port as a C5 (33.31.68) shows it. */
@@ -154,10 +179,10 @@ test("a stopping watcher leaves no input waiting", function (t) {
   assert.match(service.w25InitScriptBody(), /rm -f "\$HDMI_DTS_FLAG"\n      w25_hdmi_dts_set 0 0 now\n/);
 });
 
-test("the watcher applies it at once on an output change and follows the module every 5 s", function () {
+test("the watcher looks on an output change and every 5 s", function () {
   var watch = initFn("w25_pt_watch");
   assert.ok(watch.indexOf('mv -f "$PT_OUT.tmp" "$PT_OUT"') < watch.indexOf("w25_hdmi_dts_sync"));
-  assert.match(initFn("w25_pt_reread_loop"), /w25_pt_reread "\$1"\n    w25_hdmi_dts_sync\n    w25_hdmi_pending\n/);
+  assert.match(initFn("w25_pt_reread_loop"), /w25_pt_reread "\$1"\n    w25_hdmi_dts_sync look\n    w25_hdmi_pending\n/);
   var body = service.w25InitScriptBody();
   assert.match(body, /if \[ -f "\$HDMI_DTS_FLAG" \]; then \( w25_wait_boot; w25_hdmi_hook_on \)/, "boot puts the hook in");
 });
