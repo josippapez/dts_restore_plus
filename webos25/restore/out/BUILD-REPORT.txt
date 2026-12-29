@@ -588,3 +588,8 @@ and TrueHD Atmos as before, no noise (discussion #155, test build 2.123.908).
     sha256      : 17b3979a0ce4ca9a067bfc0820105e86c68963719d75400a9da8fe1ab95b41ba
     max GLIBC   : GLIBC_2.35
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+4.4-out/libgstdtsdec.so was rebuilt because it shares src/gstdtsdec.c. The change isn't used there: built with
+the same line number everywhere, the code before and after it is byte for byte the same.
+  4.4-out/libgstdtsdec.so
+    size        : 4089088 bytes
+    sha256      : cf59f795a0c08d3eb8f1f9328a73a033531f173394d6bfbe9f88364cd896b9f6
