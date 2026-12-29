@@ -100,7 +100,7 @@ function init() {
       box.textContent = "Could not read the log: " + (e && (e.errorText || e.message) || e);
     });
   });
-  ["off", "dts", "dtshd"].forEach(function (id) {
+  ["off", "dts", "dd", "dtshd"].forEach(function (id) {
     var b = $("rxTile-" + id);
     b.addEventListener("click", function () { pickChoice(id); });
     // Moving away disarms a pending second press.

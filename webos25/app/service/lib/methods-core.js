@@ -212,6 +212,7 @@ service.register("status", function (message) {
         base.avdecDcaRank = (rank != null && isFinite(rank)) ? rank : null;
         base.payloadStaged = kv.LIBSTAGED === "1";
         base.passthroughRequested = kv.PT_FLAG === "1";
+        base.passthroughDdRequested = kv.PT_DD === "1";
         base.passthroughOutput = kv.PT_OUT || "";
         base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT, profile === PROFILE_CX);
         // On webOS 5 only a Realtek TV has it: where the probe found it usable, or once it is on (to turn it off).

@@ -651,7 +651,7 @@ service for all root work.
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
 | `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet. DTS to a receiver works on one CS. No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD, Smoother films over HTTPS on 04.64.00 | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs. Smoother films over HTTPS stopped the stutter on one CX |
-| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. A G1 is untested |
+| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. TVs with the LM21U chip (B1, QNED91) get the one from `payload/c1-lm21u/`, with Dolby Digital 5.1 as a second choice. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. A G1 and the LM21U `dtsdec` are untested |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
 | `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | DTS refused, can't be forced. The MKV reader switch, if it knows the TV's reader | No |
 | anything else | | DTS refused. The MKV reader switch, if it knows the TV's reader | No |
@@ -758,8 +758,12 @@ The boot-script side is `restore/init_dts25.sh`.
     `try-plain-dts`. Without that file `dtsdec` decodes DTS there, and the app shows
     **Let the TV decode it** for a TV where only **DTS** was picked before the update. Every
     other choice and Remove delete the file.
-    On a webOS 6 TV with the LM21U chip (`HE_DTV_W21U_*`, a B1 and a QNED91 so far) the core is loud
-    noise too, cause unknown (#130). **DTS** takes a second press there, and nothing else changes.
+    On a webOS 6 TV with the LM21U chip (`HE_DTV_W21U_*`, a B1 and a QNED91 so far) that is loud
+    noise too (#130), so Turn on stages `payload/c1-lm21u/libgstdtsdec.so` in place of the C1's. It
+    hands LG's sink the DTS frames themselves. **DTS** takes a second press there. No TV has run it yet.
+  - **Dolby Digital 5.1** (the LM21U chip only, in DTS-HD's place) also writes `passthrough-dd`, and
+    that `dtsdec` encodes the DTS core as Dolby Digital 5.1. **DTS** and **Let the TV decode it**
+    delete the file. No TV has run it yet.
   - **DTS-HD and TrueHD** (webOS 25) also writes the `passthrough-hd` flag. Needs eARC,
     Digital Sound Output on Pass Through, and an LG audio sink build on the tested list, or a
     second press, which also writes `try-untested-sink`. `w25_pt_start` in

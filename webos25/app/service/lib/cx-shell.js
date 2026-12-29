@@ -9,6 +9,7 @@ var HD44_TRY_FLAG = require("./constants").HD44_TRY_FLAG;
 var LOG = require("./constants").LOG;
 var PAYLOAD_44 = require("./constants").PAYLOAD_44;
 var PAYLOAD_C1 = require("./constants").PAYLOAD_C1;
+var PAYLOAD_LM21U = require("./constants").PAYLOAD_LM21U;
 var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
 var PAYLOAD_CX_DTS = require("./constants").PAYLOAD_CX_DTS;
 var PAYLOAD_CX_THD = require("./constants").PAYLOAD_CX_THD;
@@ -30,6 +31,8 @@ var CX_NETTLE_SHA256 = require("./cx-constants").CX_NETTLE_SHA256;
 var C1_GAINS = require("./cx-constants").C1_GAINS;
 var C1_GST = require("./cx-constants").C1_GST;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
+var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
+var LM21U_SH = require("./cx-constants").LM21U_SH;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_RPU_LIB = require("./cx-constants").C1_RPU_LIB;
 var C1_RPU_SHA256 = require("./cx-constants").C1_RPU_SHA256;
@@ -533,7 +536,7 @@ function cxInitScriptWrite() {
  * cx_drop_old deletes the old folders once nothing uses them. The SSH installer's folder
  * (dts_restore) is not ours. Its passthrough choice is in dtsc1 too, and Enable has always
  * taken that over. */
-var CX_SETTINGS = "dtsc1/passthrough dtsc1/truehd dtsc1/dv-fel dts25/4.4/enabled dts25/4.4/hbr dts25/4.4/ddp-test dts25/4.4/try-untested-libs dts25/passthrough dts25/passthrough-hd";
+var CX_SETTINGS = "dtsc1/passthrough dtsc1/passthrough-dd dtsc1/truehd dtsc1/dv-fel dts25/4.4/enabled dts25/4.4/hbr dts25/4.4/ddp-test dts25/4.4/try-untested-libs dts25/passthrough dts25/passthrough-hd";
 var CX_MOVE_FNS = [
   'cx_carry() {',
   '  mkdir -p "$DTS_HOME/dtsc1" "$DTS_HOME/log" || return 1',
@@ -598,7 +601,8 @@ function cxEnable(c1, forced) {
     'log "staged $n .so from ' + PAYLOAD_CX + '"'
   ].concat(c1 ? [
     // Optional: without it, DTS decodes through the CX payload as before.
-    'if mkdir -p "' + C1_GST + '" && cp -f "' + PAYLOAD_C1 + '/libgstdtsdec.so" "' + C1_GST + '/"; then log "staged the GStreamer 1.16 dtsdec";',
+    'DTSDEC="' + PAYLOAD_C1 + '"; if ' + LM21U_SH + '; then DTSDEC="' + PAYLOAD_LM21U + '"; fi',
+    'if mkdir -p "' + C1_GST + '" && cp -f "$DTSDEC/libgstdtsdec.so" "' + C1_GST + '/"; then log "staged the GStreamer 1.16 dtsdec from ${DTSDEC##*/}";',
     'else rm -rf "' + C1_GST + '"; log "WARN: GStreamer 1.16 dtsdec not staged; DTS decodes with the CX payload only"; fi',
     // C1 Dolby Vision Profile 7: matroska gated on /run/dts25/p7-dv + dovip7parse wrapper.
     'if [ -f "' + PAYLOAD_C1 + '/libgstmatroska.so" ]; then cp -f "' + PAYLOAD_C1 + '/libgstmatroska.so" "' + CX_GST + '/libgstmatroska.so" || cx_fail "$NO_ROOM"; log "staged the P7 matroskademux"; fi',
@@ -959,8 +963,9 @@ function c1WatcherStop() {
 }
 
 /** C1 passthrough on/off. On re-runs the boot script, which starts the watcher. On a Realtek webOS 5 TV
- *  (cx) the decoder is there only while this is on, so both ways stage it or take it out first. */
-function c1PassthroughSteps(on, cx) {
+ *  (cx) the decoder is there only while this is on, so both ways stage it or take it out first.
+ *  dd: send Dolby Digital 5.1 made from DTS, which only the LM21U decoder can. */
+function c1PassthroughSteps(on, cx, dd) {
   var lines = ["set -u", cxMoveFirst(!cx)];
   if (cx) {
     lines.push('LOG=' + LOG);
@@ -973,13 +978,16 @@ function c1PassthroughSteps(on, cx) {
     lines.push(marsStage() + ' || { echo "ERROR=The DTS decoder could not be copied."; exit 1; }');
     lines = lines.concat(cxInitScriptWrite());
   }
+  if (on && dd) {
+    lines.push(LM21U_SH + ' || { echo "ERROR=Dolby Digital 5.1 from DTS is not available on this TV."; exit 1; }');
+  }
   if (on) {
     lines.push('[ -f "' + C1_GST + '/libgstdtsdec.so" ] && [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first."; exit 1; }');
-    lines.push('mkdir -p "$(dirname "' + C1_PT_FLAG + '")" && : > "' + C1_PT_FLAG + '"');
+    lines.push('mkdir -p "$(dirname "' + C1_PT_FLAG + '")" && ' + (dd ? ': > "' : 'rm -f "') + C1_PT_DD_FLAG + '" && : > "' + C1_PT_FLAG + '"');
     lines.push('sh "' + CX_INIT_SCRIPT + '" </dev/null >/dev/null 2>&1');
     lines.push('i=0; while [ "$i" -lt 10 ]; do [ -s ' + C1_PT_RUN + '/sound-output ] && break; sleep 1; i=$((i + 1)); done');
   } else {
-    lines.push('rm -f "' + C1_PT_FLAG + '"');
+    lines.push('rm -f "' + C1_PT_FLAG + '" "' + C1_PT_DD_FLAG + '"');
     lines.push(c1WatcherStop());
     if (cx) {
       lines.push('rm -rf "' + C1_GST + '"');

@@ -192,14 +192,15 @@ service.register("setPassthrough", function (message) {
   detectProfile().then(function (d) {
     if (d.profile === PROFILE_C1 || d.profile === PROFILE_CX) {
       var cx = d.profile === PROFILE_CX;
-      return rootExec(c1PassthroughSteps(want, cx)).then(function (r) {
+      var dd = want && !cx && !!(message.payload && message.payload.dolbyDigital);
+      return rootExec(c1PassthroughSteps(want, cx, dd)).then(function (r) {
         var kv = parseKv(r.stdout);
         var out = kv.PT_OUT || "";
         if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
           message.respond({ returnValue: false, errorText: kv.ERROR || "Passthrough settings could not be changed." });
           return;
         }
-        logActionResult("passthrough", d.profile, want ? "on" : "off", "soundOutput=" + out);
+        logActionResult("passthrough", d.profile, !want ? "off" : dd ? "on, as Dolby Digital" : "on", "soundOutput=" + out);
         message.respond({
           returnValue: true,
           profile: d.profile,
@@ -207,7 +208,8 @@ service.register("setPassthrough", function (message) {
           soundOutput: out,
           receiver: c1PtReceiver(out, cx),
           summary: !want ? "Passthrough off: DTS is decoded again."
-            : c1PtReceiver(out, cx) ? "Passthrough on: DTS goes to your receiver from the next video."
+            : c1PtReceiver(out, cx) ? (dd ? "Dolby Digital 5.1 goes to your receiver from the next video."
+              : "Passthrough on: DTS goes to your receiver from the next video.")
             : "Passthrough on. It starts once the TV sends sound to an " + (cx ? "ARC or eARC" : "optical or ARC") + " receiver with Digital Sound Output on Pass Through."
         });
       });

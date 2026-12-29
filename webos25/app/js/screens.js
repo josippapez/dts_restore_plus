@@ -134,9 +134,10 @@ function renderTest() {
 function testPlay(codec) {
   testRun.codec = codec;
   var tv = testRun.where === "tv";
+  var dd = V.testExpected(lastStatus, codec, testRun.where) === "dd";
   V.DISPLAY.forEach(function (d) {
     $("tDisp-" + d.id).hidden = tv ? !/^(tv|silent|noise)$/.test(d.id)
-      : codec === "truehd" ? d.id === "dtshd" || d.id === "dts" : d.id === "truehd";
+      : d.id === "dd" ? !dd : codec === "truehd" ? d.id === "dtshd" || d.id === "dts" : d.id === "truehd";
   });
   $("tAskLead").textContent = (tv ? "Listen to the TV speakers." : "Look at the receiver or soundbar, not the TV.") +
     (codec === "truehd" ? " This clip is a steady tone over a black picture." : "");
@@ -150,7 +151,7 @@ function testPlay(codec) {
   }
   testRun.step = 2;
   renderTest();
-  setFocus($(tv ? "tDisp-tv" : codec === "truehd" ? "tDisp-truehd" : "tDisp-dtshd"));
+  setFocus($(tv ? "tDisp-tv" : codec === "truehd" ? "tDisp-truehd" : dd ? "tDisp-dd" : "tDisp-dtshd"));
 }
 
 function finishTest() {

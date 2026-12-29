@@ -700,6 +700,21 @@ test("install.sh stages the 1.16 dtsdec and the passthrough opt-in on GStreamer 
   } finally { t.done(); }
 });
 
+test("install.sh stages the LM21U chip's own dtsdec, and Dolby Digital only there", function () {
+  var c1 = installer("1.16.2"), b1 = installer("1.16.2");
+  var pt = "var/lib/webosbrew/dtsc1/passthrough", so = "var/lib/webosbrew/dts_restore/gst116/libgstdtsdec.so";
+  try {
+    [c1, b1].forEach(function (t) { write(path.join(t.root, "src/webos25/restore/lm21u-out/libgstdtsdec.so"), "dtsdec-lm21u"); });
+    exe(path.join(b1.bin, "nyx-cmd"), 'case "$*" in *hardware_id) echo HE_DTV_W21U_AFADATAA ;; *) echo OLED55B16LA ;; esac');
+    b1.sh("bash install.sh -y --dolby-digital");
+    assert.deepEqual([b1.read(so), b1.read(pt), b1.read(pt + "-dd")], ["dtsdec-lm21u", "", ""]);
+    b1.sh("bash install.sh -y --passthrough");
+    assert.deepEqual([b1.read(pt), b1.read(pt + "-dd")], ["", null]);
+    assert.match(c1.sh("bash install.sh -y --dolby-digital"), /--dolby-digital needs a webOS 6 TV with the LM21U chip/);
+    assert.deepEqual([c1.read(so), c1.read(pt), c1.read(pt + "-dd")], ["dtsdec-116", "", null]);
+  } finally { c1.done(); b1.done(); }
+});
+
 test("install.sh keeps the CX-only install on other GStreamer versions", function () {
   var t = installer("1.14.4");
   try {
@@ -782,8 +797,9 @@ test("install.sh --truehd on a CX stages the 1.14.4 build only where it loads, a
 
 test("Enable stages the GStreamer 1.16 dtsdec on the C1 profile only", function () {
   var c1 = service.cxEnable(true), cx = service.cxEnable(false);
-  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdtsdec\.so" "\$CX_DIR\/gst116\/"/);
-  assert.equal(cx.indexOf("payload/c1/libgstdtsdec.so"), -1);
+  assert.match(c1, /DTSDEC="\$APPBASE\/payload\/c1";/);
+  assert.match(c1, /cp -f "\$DTSDEC\/libgstdtsdec\.so" "\$CX_DIR\/gst116\/"/);
+  assert.equal(cx.indexOf("$DTSDEC"), -1);
 });
 
 test("C1 passthrough counts only an optical or ARC receiver on Pass Through", function () {

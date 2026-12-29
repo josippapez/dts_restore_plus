@@ -7,6 +7,7 @@ var c2Config = require("./c2-shell").c2Config;
 var c2InspectorLines = require("./c2-shell").c2InspectorLines;
 var OLD_HOME = require("./constants").OLD_HOME;
 var PAYLOAD_C1 = require("./constants").PAYLOAD_C1;
+var PAYLOAD_LM21U = require("./constants").PAYLOAD_LM21U;
 var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
 var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var PAYLOAD_W25_DMX = require("./constants").PAYLOAD_W25_DMX;
@@ -28,6 +29,7 @@ var C2_HOOK = require("./cx-constants").C2_HOOK;
 var C2_OLD_STATE = require("./cx-constants").C2_OLD_STATE;
 var CX_DIRS = require("./cx-constants").CX_DIRS;
 var CX_GST = require("./cx-constants").CX_GST;
+var C1_GST = require("./cx-constants").C1_GST;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
 var CX_OPTED_IN = require("./cx-constants").CX_OPTED_IN;
 var OLD_CX = require("./cx-constants").OLD_CX;
@@ -375,7 +377,9 @@ var DETECT_PROBE = [
   "MKV=libgstmatroska.so",
   "case \"$PROFILE\" in",
   "  " + PROFILE_CX + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV ;;",
-  "  " + PROFILE_C1 + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV ;;",
+  "  " + PROFILE_C1 + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV",
+  "    # An LM21U TV that got the C1 dtsdec from an older version needs Apply for its own.",
+  "    case \"$HARDWARE_ID\" in *_W21U_*) [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdtsdec.so\" \"" + C1_GST + "/libgstdtsdec.so\" libgstdtsdec.so ;; esac ;;",
   "  " + PROFILE_C2 + ") [ ! -e " + C2_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"$C2_GST/$MKV\" $MKV ;;",
   "esac",
   "echo \"PAYLOAD_STAGED_PRESENT=$PD_PRESENT\"",

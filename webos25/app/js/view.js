@@ -38,7 +38,8 @@
 
   function isWebos26(s) { return /^11\./.test((s && s.webosVersion) || ""); }
 
-  /** webOS 6 TVs with the LM21U chip. A B1 (#130) and a QNED91 both play DTS as noise at the receiver, cause unknown. */
+  /** webOS 6 TVs with the LM21U chip. DTS packed as PCM was noise at the receiver on a B1 (#130) and a QNED91,
+   * so their decoder sends it LG's own way, or as Dolby Digital 5.1. */
   function isLm21u(s) { return /_W21U_/.test((s && s.otaId) || ""); }
 
   /** Plain DTS is loud noise at the receiver on webOS 26, so dtsdec decodes it there until the
@@ -55,7 +56,7 @@
   }
   function plainDtsInstead(s) { return plainDtsPossible(s) && !s.multichRequested; }
 
-  /** What the receiver gets now: off, dts or dtshd. */
+  /** What the receiver gets now: off, dts, dtshd, or dd: DTS turned into Dolby Digital. */
   function choiceOf(s) {
     s = s || {};
     var k = kind(s);
@@ -65,7 +66,7 @@
     }
     if (k === "c1") {
       if (s.hd44Requested) return "dtshd";
-      return s.passthroughRequested ? "dts" : "off";
+      return !s.passthroughRequested ? "off" : isLm21u(s) && s.passthroughDdRequested ? "dd" : "dts";
     }
     if (k === "cx") return s.hd44Requested ? "dtshd" : s.passthroughAvailable && s.passthroughRequested ? "dts" : "off";
     return "off";
@@ -127,9 +128,10 @@
       return [
         row("DTS on the TV", s.verified ? "ok" : "warn",
           s.verified ? "Works on this firmware" : "Not tested on this TV yet"),
-        isLm21u(s) ? row("DTS to a receiver", "warn", "Loud noise on a B1 and a QNED91, which have the same chip")
+        isLm21u(s) ? row("DTS to a receiver", "warn", "Being tested on a B1 and a QNED91, which have the same chip")
           : row("DTS to a receiver", "ok", "Works on a C1"),
-        row("DTS-HD to a receiver", s.hd44Available ? "ok" : "warn",
+        isLm21u(s) ? row("DTS-HD to a receiver", "no", "Not available on this TV yet")
+          : row("DTS-HD to a receiver", s.hd44Available ? "ok" : "warn",
           s.hd44Available ? "Works on a C1 with a Denon and a Pioneer receiver" : "Tested on firmware 03.53.45 only")
       ];
     }
@@ -229,13 +231,16 @@
     var enabled = !!s.hookInstalled && !!s.payloadStaged;
     var ch = choiceOf(s);
     if (isLm21u(s)) {
-      dts.note = "Loud noise on a B1 and a QNED91 with this TV's chip. "
-        + (ch === "dts" ? "If you hear it, pick Let the TV decode it." : "To try it, turn the receiver down and press twice.");
+      var dd = tile("dd", "Dolby Digital 5.1", "The TV turns DTS into Dolby Digital 5.1 for the receiver.");
+      dts.note = ch === "dts" ? "Noise, silence or stereo? Pick Dolby Digital 5.1." : "Not tested on this TV's chip yet. Turn the receiver down and press twice.";
+      dd.note = "Not tested on this TV's chip yet. Also for receivers that don't play DTS.";
       dts.noteKind = "warn";
+      if (!enabled && ch !== "dd") { dd.disabled = true; dd.note = TURN_ON_FIRST; dd.noteKind = "warn"; }
     }
     if (!enabled && ch !== "dts") {
       dts.disabled = true; dts.note = TURN_ON_FIRST; dts.noteKind = "warn";
     }
+    if (dd) return [off, dts, dd];
     if (!s.hd44Available) {
       hd.disabled = true;
       hd.note = "Not tested on firmware " + (s.firmwareVersion || "unknown") + " yet.";
@@ -355,6 +360,10 @@
       }
       if (ch === "dts") {
         return s.passthroughToReceiver ? { text: "DTS goes to the receiver.", cls: "ok" }
+          : { text: "Waiting for an ARC or optical receiver on Pass Through.", cls: "warn" };
+      }
+      if (ch === "dd") {
+        return s.passthroughToReceiver ? { text: "DTS goes to the receiver as Dolby Digital 5.1.", cls: "ok" }
           : { text: "Waiting for an ARC or optical receiver on Pass Through.", cls: "warn" };
       }
       return { text: "The TV decodes DTS.", cls: null };
@@ -841,7 +850,8 @@
             : "Press again: the kernel module stays until restart" };
       }
       if (s.hd44Requested) steps.push({ method: "setHd44Passthrough", params: { enabled: false } });
-      if (to === "dts" && !s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: true } });
+      if (to === "dts" && (!s.passthroughRequested || ch === "dd")) steps.push({ method: "setPassthrough", params: { enabled: true } });
+      if (to === "dd" && isLm21u(s)) steps.push({ method: "setPassthrough", params: { enabled: true, dolbyDigital: true } });
       if (to === "off" && s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: false } });
       return { steps: steps, arm: to === "dts" && isLm21u(s) ? TURNED_DOWN : "" };
     }
@@ -855,6 +865,7 @@
   var DISPLAY = [
     { id: "dtshd", title: "DTS-HD", desc: "MA, HI RES or Master Audio" },
     { id: "dts", title: "DTS", desc: "Just DTS" },
+    { id: "dd", title: "Dolby Digital", desc: "Dolby Audio, Dolby D or DD" },
     { id: "truehd", title: "Dolby TrueHD", desc: "TrueHD or Atmos" },
     { id: "pcm", title: "PCM or Multi Ch", desc: "The TV decoded it" },
     { id: "blank", title: "Blank display", desc: "Sound plays, nothing shown" },
@@ -897,7 +908,7 @@
   function choiceLabel(s, ch) {
     var k = kind(s);
     var base = ch === "dtshd" ? (k === "w25" ? "DTS-HD and TrueHD to the receiver" : "DTS-HD to the receiver")
-      : ch === "dts" ? "DTS to the receiver" : "Nothing. The TV decodes it";
+      : ch === "dts" ? "DTS to the receiver" : ch === "dd" ? "DTS to the receiver as Dolby Digital 5.1" : "Nothing. The TV decodes it";
     return s.multichRequested ? base + ", decoded sound as 5.1 PCM" : base;
   }
 
@@ -918,7 +929,7 @@
     if (codec === "dts" && kind(s) === "c2" && s.dtsSendRequested) return "dts";
     if (codec === "truehd") return kind(s) === "w25" && ch === "dtshd" ? "truehd" : "pcm";
     if (ch === "dtshd") return kind(s) !== "w25" || !s.decodeDtsRequested ? "dtshd" : plainDtsInstead(s) ? "dts" : "pcm";
-    return ch === "dts" ? "dts" : "pcm";
+    return ch === "dts" || ch === "dd" ? ch : "pcm";
   }
 
   function titleOf(list, id) {
