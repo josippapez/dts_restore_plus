@@ -294,7 +294,9 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 | TV | Firmware | Result |
 |---|---|---|
 | OLED CX | 04.64.00 | DTS, DTS-HD and TrueHD play (OLED55CX6LA in #86, an OLED55CXPTA) |
+| OLED BX | 04.64.00 (webOS 5.6.2) | DTS reaches a Sonos Arc over eARC as DTS 5.1, also from DTS-HD MA (OLED55BX6LB, #145). Test files only, no TV speakers yet |
 | NanoCell NANO91 | 04.63.25 (webOS 5.6.1) | DTS reaches an Onkyo over eARC and plays on the TV speakers (55NANO916NA, #129) |
+| NanoCell NANO79 | 04.64.00 (webOS 5.6.2) | DTS plays with **Let the TV decode it**, and with **DTS** it reaches a Samsung Blu-ray home cinema on ARC (65NANO79VND, #156) |
 | OLED C1 | 03.53.45 (webOS 6.5.3) | DTS plays (OLED65C17LB #43, #48, OLED65C1PTB #49, OLED77C1PUB, OLED65C14LB) |
 | OLED C1 | 03.41.05 (webOS 6.4.0) | DTS plays (OLED55C1RLA, #72) |
 | OLED C1 | 03.40.87 (webOS 6.4.0) | DTS, DTS-HD MA, DTS:X and TrueHD reach a Denon (OLED65C11LB, #142) |
@@ -335,7 +337,7 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   CX's own `earc_route-4.4-cx.ko`: one CX plays DTS-HD 96/24 and TrueHD Atmos with it.
   Switching between DTS-HD and AC-3 tracks works there since app 2.113.1.
   Details: [Switches](#switches).
-- **DTS to a receiver on a Realtek TV** (experimental, works on one NANO91 with an Onkyo over eARC, #129): offered where the sound
+- **DTS to a receiver on a Realtek TV** (experimental, works over eARC on a NANO91 with an Onkyo, #129, and a BX with a Sonos Arc, #145): offered where the sound
   card is `Mars`, both of LG's gain controls look as expected and the TV loads
   `payload/cx-dts/libgstdtsdec.so`. LG's audio service sets a gain on the decoder input and on the ARC
   output for each film, which turns the bitstream into loud noise. So the boot script's watcher holds
@@ -723,10 +725,10 @@ The boot-script side is `restore/init_dts25.sh`.
 - **Dolby Atmos in TrueHD (experimental)**: a switch on webOS 25, shown where the status finds a
   build of LG's Dolby decoder that `adecswitch` knows (`THD_ATMOS_KNOWN`, the library's build id),
   and while it is on. It calls `setTruehdAtmos`, which writes or removes the `truehd-atmos` flag and
-  starts the sound-output watcher, or stops it when nothing else needs it. On the TV speakers (alone or
-  with a soundbar), and on ARC or eARC with Digital Sound Output on Auto, `adecswitch` then gives
+  starts the sound-output watcher, or stops it when nothing else needs it. On the TV speakers (alone,
+  with optical or with a soundbar), and on ARC or eARC with Digital Sound Output on Auto, `adecswitch` then gives
   TrueHD to LG's decoder. The card says "Not tested on this TV
-  yet" everywhere but on a C5 with webOS 25 and a C6
+  yet" everywhere but on a C5 with webOS 25, a G5 with webOS 26, a C6 and a G6
   ([how it works](../README.md#dolby-atmos-in-truehd-without-passthrough-opt-in)). From the next video.
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.
@@ -811,8 +813,10 @@ The boot-script side is `restore/init_dts25.sh`.
     The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
     On a CX with DTS-HD on `init_4.4.sh` also keeps `earc_route`'s counters in
     `/run/dts25/earc-route.log` each time they move during a play, and the report prints them (#86).
-- The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD, so
-  TrueHD still goes to it and DTS is decoded. Some receivers play DTS-HD without listing it
+- The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD. TrueHD
+  still goes to it. DTS goes out as plain DTS on webOS 25 (tested on one C5 with a Sonos soundbar), and the TV
+  decodes it on webOS 26, with **5.1 when the TV decodes** on, or when the `rx-no-dts` flag says the
+  receiver lists no DTS at all. Some receivers play DTS-HD without listing it
   (a Samsung HW-Q70T, issue #71), so **My receiver plays DTS-HD anyway** on the Sound screen
   (webOS 25, shown with DTS-HD on, off by default) writes the `rx-plays-dtshd` flag: the watcher
   then writes no `decode-dts` and removes it. Turning it off restarts the watcher, which reads

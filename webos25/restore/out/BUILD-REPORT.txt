@@ -577,17 +577,42 @@ the soundbar on Dolby Atmos. A TrueHD Atmos film with skips and DTS in MP4 playe
     max GLIBC   : GLIBC_2.35
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
 
+The next switch-out build also gives TrueHD to LG's decoder when the TV names its sound output
+tv_external_speaker, the TV speakers with optical (issue #154: Dolby Atmos in TrueHD never started on an
+OLED83G54LW, webOS 26, 43.21.96). The owner had it working with the sound-output watcher changed to say
+tv_speaker, and LG's audio service then reported Atmos. With this file (test build 2.123.905) an
+OLED65G64LW (webOS 26, 43.22.54) shows the Dolby Atmos notice, which 2.123.3 didn't.
+  switch-out/libgstadecswitch.so
+    size        : 55604 bytes
+    sha256      : 923cda0b2debeb707af3fc099dfef8c502fd12c88c1aaeb6c756e0b45318c0c6
+
+The next out build sends plain DTS to a receiver that lists DTS but no DTS-HD while "DTS-HD and TrueHD" is
+picked, instead of decoding it (discussion #155, Sonos Arc and Arc Ultra). Not on webOS 26, where plain DTS is
+noise, and not with "5.1 when the TV decodes" on. Rebuilding main's source reproduced out/libgstdtsdec.so
+(c73b61e3) byte for byte, so the change comes from the source alone. lgroute-control rebuilt byte-identically.
+Run on one C5 with webOS 25 and a Sonos soundbar: DTS 5.1, DTS-HD MA 5.1 and 7.1 arrive as DTS 5.1, TrueHD
+and TrueHD Atmos as before, no noise (discussion #155, test build 2.123.908).
+  out/libgstdtsdec.so
+    size        : 3482792 bytes
+    sha256      : 17b3979a0ce4ca9a067bfc0820105e86c68963719d75400a9da8fe1ab95b41ba
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+4.4-out/libgstdtsdec.so was rebuilt because it shares src/gstdtsdec.c. The change isn't used there: built with
+the same line number everywhere, the code before and after it is byte for byte the same.
+  4.4-out/libgstdtsdec.so
+    size        : 4089088 bytes
+    sha256      : cf59f795a0c08d3eb8f1f9328a73a033531f173394d6bfbe9f88364cd896b9f6
+
 The next out build sends DTS-HD and TrueHD without earc_route where the boot script writes
 /run/dts25/no-module: the C6 and G6, which load only LG's own kernel modules. No C6 or G6 has run it. The
 host tests cover it, and each of seven wrong versions of the new code fails them. Without that file nothing
 changes: every new branch tests route->no_module. lgroute-control rebuilt byte-identically.
   out/libgstdtsdec.so
-    size        : 3483196 bytes
-    sha256      : 4d7d551fb0e9fae6659a3ca880c126a3f3db5af48687f1db4eaf430b16ac441d
+    size        : 3483272 bytes
+    sha256      : 1b47f8c6511076fcc632de6c1be5caea95e1a0c188d4e564c6386f2ee4ad92d5
     max GLIBC   : GLIBC_2.35
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
-4.4-out/libgstdtsdec.so was rebuilt because it shares src/lgroute.h. Only the numbers in its local symbol
-names differ (21 bytes, all in .strtab).
+4.4-out/libgstdtsdec.so was rebuilt because it shares src/lgroute.h.
   4.4-out/libgstdtsdec.so
     size        : 4089088 bytes
-    sha256      : 65708953c7ceab544ecb9f6d4f4341d351676e97b133ade9cf772c4f7121c4c2
+    sha256      : af2626a2c1b647430458056297ad19b4341b4aafd648212079a9bdd878893924

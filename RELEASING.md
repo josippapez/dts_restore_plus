@@ -155,7 +155,7 @@ the route every other webOS 25 and 26 TV uses. The C5 can't check it: it runs on
 DTS-HD and TrueHD still arm as before. The app's "No C6 or G6 has tried it yet" stays until one has shown DTS-HD
 and TrueHD on a receiver ([how it works](webos25/docs/PASSTHROUGH.md#without-the-kernel-module-c6-and-g6)).
 
-**The Realtek webOS 5 DTS passthrough is an opt-in that one TV has run** (#129, a 55NANO916NA on 04.63.25). It is offered only
+**The Realtek webOS 5 DTS passthrough is an opt-in that three TVs have run** (#129, a 55NANO916NA on 04.63.25, #145, an OLED55BX6LB on 04.64.00, and #156, a 65NANO79VND on 04.64.00). It is offered only
 where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's
 GStreamer loads the decoder. `gst114-out/libgstdtsdec.so` is `gstdtsdec114.c`: the C1's dtsdec behind
 a gate that sends silence until the boot script's watcher has put LG's gains at 0 dB, because any

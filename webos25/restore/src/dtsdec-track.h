@@ -35,6 +35,18 @@ dtsdec_decode_dts_rx (const char *hd_marker, const char *decode_marker,
       || !access (nodts_marker, F_OK);
 }
 
+/* With the HD opt-in on, a DTS track goes out as DTS-HD, which a receiver that lists only
+ * plain DTS can't play (a Sonos Arc, decode-dts without rx-no-dts). It gets the core
+ * instead, as with only "DTS" on. With the 5.1 PCM opt-in on the TV keeps decoding:
+ * that is lossless, the core isn't. */
+static inline int
+dtsdec_core_for_rx (const char *hd_marker, const char *decode_marker,
+    const char *nodts_marker, const char *multich_marker)
+{
+  return dtsdec_decode_dts (hd_marker, decode_marker)
+      && access (nodts_marker, F_OK) && access (multich_marker, F_OK);
+}
+
 /* The DTS core packed as plain PCM is loud noise at the receiver on webOS 26 (a C5,
  * a G5, a G3 and a C2, over eARC, ARC and optical), so it is decoded there unless the
  * user's marker says to try it. webOS 25 has GStreamer 1.24.0, webOS 26 has 1.24.10. */

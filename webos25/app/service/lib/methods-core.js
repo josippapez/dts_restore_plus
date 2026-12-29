@@ -161,6 +161,7 @@ service.register("status", function (message) {
         base.passthroughToReceiver = base.passthroughRequested && w25PtReceiver(kv.PT_OUT);
         base.passthroughHdRequested = kv.HD_FLAG === "1";
         base.decodeDtsRequested = kv.DECODE_DTS === "1";
+        base.rxNoDts = kv.RX_NO_DTS === "1";
         base.multichRequested = kv.MULTICH === "1";
         base.rxPlaysDtshd = kv.RX_PLAYS_DTSHD === "1";
         base.hdmiDtsRequested = kv.HDMI_DTS === "1";
