@@ -317,7 +317,7 @@ In the app, pick **DTS** on the **Sound** screen.
   address don't need it. A CX on firmware 04.64.00 has the same switch and the same files, because
   LG's library is the same there. One CX (OLED55CX6LA) has played a
   58 Mbps film with it. Whether it is smoother there is not known yet.
-- **Not tested:** HDMI ARC, sending DTS from a G1, and DTS in MP4/TS/M2TS.
+- **Not tested:** HDMI ARC and DTS in MP4/TS/M2TS.
 - **Native Emby app:** it decides DTS support from the model year, so the server transcodes.
 - **Kodi:** see [DTS in Kodi](#dts-in-kodi). With DTS in `tv.model.edidType` its playback fails with
   `Resource Allocation Error` (601).
