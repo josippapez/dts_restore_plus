@@ -1108,7 +1108,7 @@ test("cx-dts-test.sh sends plain DTS only with the noise guard running, then tur
   var t = cxTestTv(true, CX_ARC);
   try {
     // What dtsdec would see during the watch.
-    exe(path.join(t.r, "bin/date"), 'd="' + t.dir + '"; [ -f "$d/enabled" ] && [ -f "' + t.r + '/run/dts25/renderer.pid" ] && [ -f "$d/ddp-test" ] && cat "$d/ddp-test" > "' + t.r + '/seen"; exec /bin/date "$@"');
+    exe(path.join(t.r, "bin/sleep"), 'd="' + t.dir + '"; [ -f "$d/enabled" ] && [ -f "' + t.r + '/run/dts25/renderer.pid" ] && [ -f "$d/ddp-test" ] && cat "$d/ddp-test" > "' + t.r + '/seen"; exec /bin/sleep "$@"');
     var res = t.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /takes the order \(type 4 -> 0\)[\s\S]*LOWEST volume[\s\S]*NOW PLAY[\s\S]*Turned off/);
@@ -1116,6 +1116,19 @@ test("cx-dts-test.sh sends plain DTS only with the noise guard running, then tur
     ["enabled", "ddp-test"].forEach(function (f) { assert.ok(!fs.existsSync(path.join(t.dir, f)), f + " left behind"); });
     assert.ok(!fs.existsSync(path.join(t.r, INSTALLED + "/dts25/passthrough")));
     assert.strictEqual(t.type(), "4", "LG's own type is back");
+  } finally { t.done(); }
+});
+
+// Reading the renderer's status sends the audio DSP a print command, which has crashed a DSP
+// during a play, so the watch doesn't poll it.
+test("cx-dts-test.sh doesn't read LG's renderer status while the film plays", function () {
+  var t = cxTestTv(true, CX_ARC);
+  try {
+    var seen = path.join(t.r, "read-during-watch");
+    exe(path.join(t.r, "bin/sed"), 'case "$*" in *"metadata type"*) [ ! -f "' + t.dir + '/enabled" ] || : > "' + seen + '" ;; esac; exec /usr/bin/sed "$@"');
+    var res = t.run();
+    assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+    assert.ok(!fs.existsSync(seen));
   } finally { t.done(); }
 });
 

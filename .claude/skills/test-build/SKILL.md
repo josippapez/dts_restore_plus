@@ -65,7 +65,7 @@ gh release create test-<topic>-<N> <the .ipk> --prerelease --latest=false --veri
   To go back: press **Turn off**, remove the app and install the current version from Homebrew Channel.
 - End the notes with `<!-- tvs: w25 -->`, which puts the build in the app's **Test versions** list on
   those TVs. The names are what `kind` in `webos25/app/js/view.js` returns: `w25` (webOS 25 and 26),
-  `c1`, `c2`, `cx`, `native`, `none` (no profile yet, like the C9). Several go with spaces:
+  `c1`, `c2`, `cx`, `native` (LG's own DTS works, like the C9), `none` (no profile yet). Several go with spaces:
   `<!-- tvs: c1 cx -->`. The app shows the part of the title after the number, and the first
   paragraph of the notes without its "Test only" sentence, so that paragraph has to make sense alone:
   which TVs, and which problem it's for.

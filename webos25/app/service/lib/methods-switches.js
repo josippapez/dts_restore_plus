@@ -50,6 +50,8 @@ var w25MultichSteps = require("./w25-optin").w25MultichSteps;
 var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
 var w25RxPlaysDtshdSteps = require("./w25-optin").w25RxPlaysDtshdSteps;
+var wifiResult = require("./wifi-check").wifiResult;
+var wifiSteps = require("./wifi-check").wifiSteps;
 
 /* setHd44Passthrough: {enabled:boolean}. Kernel 4.4 (C1, CX) only, experimental and off by default. */
 service.register("setHd44Passthrough", function (message) {
@@ -311,6 +313,29 @@ service.register("setMkvFix", function (message) {
         summary: kv.WARN_UNMOUNT ? "Off after the TV restarts."
           : want ? "Smoother MKV films on, from the next video." : "Smoother MKV films off, from the next video." });
     });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setWifiCheck: {enabled:boolean}. Any TV on Wi-Fi, whatever its profile: it touches nothing of LG's
+ * player. Turning it on checks once at the same time. */
+service.register("setWifiCheck", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  rootExec(wifiSteps(want)).then(function (r) {
+    var kv = parseKv(r.stdout);
+    if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+      message.respond({ returnValue: false, errorText: kv.ERROR === "nowifi"
+        ? "This TV isn't on Wi-Fi right now." : "The setting could not be changed." });
+      return;
+    }
+    logActionResult("wifi-check", "", want ? "on" : "off", r.stdout);
+    var last = wifiResult(kv.WIFI_LAST);
+    message.respond({ returnValue: true, enabled: want, last: last,
+      summary: !want ? "Wi-Fi check off."
+        : !last ? "Wi-Fi check on. It looks slow now, so it checks again and reconnects if it stays slow."
+        : last.state === "none" ? "Wi-Fi check on. GitHub didn't answer, so the speed isn't known yet."
+        : "Wi-Fi check on. Your Wi-Fi is fine now." });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });

@@ -37,6 +37,7 @@ var c2MatchSet = require("./cx-constants").c2MatchSet;
 var cxTested = require("./cx-constants").cxTested;
 var dtsxProbeLines = require("./dtsx").dtsxProbeLines;
 var rootExec = require("./root-exec").rootExec;
+var wifiProbeLines = require("./wifi-check").wifiProbeLines;
 
 /* =======================================================================
  * Detection probe (embeds webos25/detect-target.sh logic, read-only)
@@ -390,7 +391,10 @@ var DETECT_PROBE = [
   "echo \"KMOD_LOADER=$(grep -m1 '^earc-route: ' \"$KMOD_OUT\" 2>/dev/null | tail -c 300)\"",
   "",
   "# --- PROBE 10: DTS:X opt-in, arccontroller's env file (read-only) ---",
-  dtsxProbeLines().join("\n")
+  dtsxProbeLines().join("\n"),
+  "",
+  "# --- PROBE 11: the Wi-Fi check and its last result (read-only) ---",
+  wifiProbeLines().join("\n")
 ]).join("\n");
 
 /**
