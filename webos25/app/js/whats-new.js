@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.911", items: [
+      { type: "fix", text: "Test version. On a B1, a QNED91 and other webOS 6 TVs with the same chip, DTS to a soundbar or receiver was loud noise. DTS now goes out another way, and there's a second choice: Dolby Digital 5.1. No TV has tried either yet, so start with a low volume.", tvs: ["c1"] }
+    ] },
     { version: "2.123.3", items: [
       { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
     ] },
