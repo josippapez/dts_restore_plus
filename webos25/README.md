@@ -484,7 +484,8 @@ and DTS in MKV are unaffected.
     Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
     FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
-    fills with `ves_cpb_update_rptr` warnings. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
+    fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
+    test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
   - On a G3 with webOS 25, a dual-track `hvc1` + `dvh1` MP4 played in Dolby Vision
     with FEL on and off, also after a skip. With FEL on, the decoder reported two
     layers. See the [build report](restore/demux-out/BUILD-REPORT.txt).
@@ -569,11 +570,17 @@ call `setConfigs` (`configd.internal`), so the app runs it through the boot scri
 `W25_APPDTS=on|off` mode on the Homebrew exec bridge. `luna-send` prints its reply only
 to a terminal, so the script wraps it in `script(1)`.
 
-configd saves the value in `/var/preferences/configd_factory_db.json` and would apply it at
-every boot, also with the app gone. So the script takes it out of that file again (gate 90)
-and the live value stays. The boot hook sets it at each boot while the marker
-`/run/dts25/home/dts25/appdts.enabled` exists. **Turn off** and **uninstall** set the
-factory value back (read from `/tmp/var/run/tvconfig/lls/factorydb.json`).
+configd saves the value in `/var/preferences/configd_factory_db.json` and applies it at every
+boot, and it stays saved while the switch is on (gate 108). LG's web app manager reads it only
+once, as it starts, and hands it to each web app's engine. Plex asks that engine, so with
+gates 90 to 104, which set the value later in the boot, it saw no DTS until the web app manager
+was restarted (a C5 on webOS 26, issue #134). With the value saved, Plex offers DTS there
+after a cold start (OLED42C52LA, 43.22.04), and web pages on a C5 with webOS 25 (33.31.68) are
+told about DTS too. Stremio asks configd itself. After the switch is
+turned on, Plex needs a TV restart. The boot hook checks the value at each boot while the marker
+`/run/dts25/home/dts25/appdts.enabled` exists. **Turn off**, **Remove** and **uninstall** set the
+factory value back (read from `/tmp/var/run/tvconfig/lls/factorydb.json`). So does a start that
+applies nothing, for instance after a firmware update, until the next one that does.
 
 **Every attempt reports its outcome.** A toast says whether DTS tracks turned on or
 failed and why. The same line goes to `/run/dts25/home/dts25/appdts.last` (shown in
@@ -895,10 +902,12 @@ binds are dropped instead and the TV is left on its stock registry.
 
 **Removing the app without Turn off.** The boot script and all our files go with the app's
 folder, so nothing of ours runs at the next boot. Nothing else on disk names them: the registry
-there is LG's, edidType is not saved, and the hook and the two env files are links that point
+there is LG's, and the hook and the two env files are links that point
 at nothing, which the TV ignores. Until then a small watcher the boot script starts looks
 every 5 seconds, sees that the app's folder is gone and undoes the rest: binds, registry,
-edidType, the links. It waits while an app is being installed, so an update that moves the
+edidType, the links. If the TV loses power in those seconds with **Show DTS tracks in apps** on,
+edidType stays at `TrueHD+dts`: installing the app again and turning the switch on and off puts it
+back. It waits while an app is being installed, so an update that moves the
 folder aside doesn't set it off. Until it has run, our `libgstlibav.so` stays bound and can't
 find its FFmpeg libraries, so AAC through gst-libav fails: for 10 seconds when measured on a C5.
 LG's registry is put on disk before ours is mounted over it. If LG's can't be rebuilt, the file is

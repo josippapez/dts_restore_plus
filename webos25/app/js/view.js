@@ -17,6 +17,7 @@
   var TURN_ON_FIRST = "Turn on DTS first.";
   var TRY_RISK = " Press twice to try it at your own risk.";
   var TRYING = "Trying it: not tested on this TV.";
+  var TURNED_DOWN = "Press again once the receiver is turned down";
 
   var HOW_TO = "On the remote: Settings > Sound > Advanced Settings > Digital Sound Output > " +
     "Pass Through. It is only listed while the receiver is the sound output.";
@@ -36,6 +37,9 @@
   }
 
   function isWebos26(s) { return /^11\./.test((s && s.webosVersion) || ""); }
+
+  /** webOS 6 TVs with the LM21U chip. A B1 (#130) and a QNED91 both play DTS as noise at the receiver, cause unknown. */
+  function isLm21u(s) { return /_W21U_/.test((s && s.otaId) || ""); }
 
   /** Plain DTS is loud noise at the receiver on webOS 26, so dtsdec decodes it there until the
    * second press on DTS. Right after an app update, until Apply, the old decoder still sends it. */
@@ -123,7 +127,8 @@
       return [
         row("DTS on the TV", s.verified ? "ok" : "warn",
           s.verified ? "Works on this firmware" : "Not tested on this TV yet"),
-        row("DTS to a receiver", "ok", "Works on a C1"),
+        isLm21u(s) ? row("DTS to a receiver", "warn", "Loud noise on a B1 and a QNED91, which have the same chip")
+          : row("DTS to a receiver", "ok", "Works on a C1"),
         row("DTS-HD to a receiver", s.hd44Available ? "ok" : "warn",
           s.hd44Available ? "Works on a C1 with a Denon and a Pioneer receiver" : "Tested on firmware 03.53.45 only")
       ];
@@ -223,6 +228,11 @@
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC. The receiver shows DTS-HD HI RES.");
     var enabled = !!s.hookInstalled && !!s.payloadStaged;
     var ch = choiceOf(s);
+    if (isLm21u(s)) {
+      dts.note = "Loud noise on a B1 and a QNED91 with this TV's chip. "
+        + (ch === "dts" ? "If you hear it, pick Let the TV decode it." : "To try it, turn the receiver down and press twice.");
+      dts.noteKind = "warn";
+    }
     if (!enabled && ch !== "dts") {
       dts.disabled = true; dts.note = TURN_ON_FIRST; dts.noteKind = "warn";
     }
@@ -802,7 +812,7 @@
       if (to === "dts") {
         var w26 = isWebos26(s);
         return { steps: [{ method: "setPassthrough", params: w26 ? { enabled: true, hd: false, tryPlainDts: true } : { enabled: true, hd: false } }],
-          arm: w26 ? "Press again once the receiver is turned down" : "" };
+          arm: w26 ? TURNED_DOWN : "" };
       }
       if (to === "dtshd") {
         var hdOn = { method: "setPassthrough", params: { enabled: true, hd: true } };
@@ -837,7 +847,7 @@
       if (s.hd44Requested) steps.push({ method: "setHd44Passthrough", params: { enabled: false } });
       if (to === "dts" && !s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: true } });
       if (to === "off" && s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: false } });
-      return { steps: steps, arm: "" };
+      return { steps: steps, arm: to === "dts" && isLm21u(s) ? TURNED_DOWN : "" };
     }
     return { steps: [], arm: "" };
   }
