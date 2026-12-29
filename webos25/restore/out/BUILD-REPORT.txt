@@ -581,7 +581,8 @@ The next out build sends plain DTS to a receiver that lists DTS but no DTS-HD wh
 picked, instead of decoding it (discussion #155, Sonos Arc and Arc Ultra). Not on webOS 26, where plain DTS is
 noise, and not with "5.1 when the TV decodes" on. Rebuilding main's source reproduced out/libgstdtsdec.so
 (c73b61e3) byte for byte, so the change comes from the source alone. lgroute-control rebuilt byte-identically.
-No TV has run it yet.
+Run on one C5 with webOS 25 and a Sonos soundbar: DTS 5.1, DTS-HD MA 5.1 and 7.1 arrive as DTS 5.1, TrueHD
+and TrueHD Atmos as before, no noise (discussion #155, test build 2.123.908).
   out/libgstdtsdec.so
     size        : 3482792 bytes
     sha256      : 17b3979a0ce4ca9a067bfc0820105e86c68963719d75400a9da8fe1ab95b41ba

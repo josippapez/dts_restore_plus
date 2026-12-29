@@ -578,7 +578,7 @@ What the three modes mean:
 - **Receivers without DTS-HD.** With DTS-HD and TrueHD picked, the TV reads the receiver's list of
   formats. If DTS-HD isn't on it (a Sonos Beam Gen 2 or Arc lists only plain DTS), TrueHD still goes
   out as a bitstream, and DTS depends on the TV. On webOS 25 every DTS track goes out as plain DTS
-  5.1. No TV has run that part yet. With **5.1 when the TV decodes** on, or if the receiver lists no
+  5.1, tested on one C5 with a Sonos soundbar. With **5.1 when the TV decodes** on, or if the receiver lists no
   DTS at all, the TV decodes DTS instead. On webOS 26 the TV always decodes it, because plain DTS is
   noise there. Decoded DTS reaches the receiver as stereo, or as 5.1 with **5.1 when the TV decodes** on.
   Some receivers play DTS-HD without listing it (a Samsung HW-Q70T), and their list looks the same

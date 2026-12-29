@@ -692,6 +692,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   |---|---|---|---|
   | C5 OLED77C5PUA | not given | Denon AVR-X4800H | DTS, DTS-HD, DTS:X, TrueHD Atmos. A film started on its TrueHD track was noise (issue #57, open) |
   | C5 OLED55C57LA | 33.31.68 | Sonos Arc | TrueHD 5.1 (issue #67) |
+  | C5 | webOS 25 | Sonos Arc or Arc Ultra | TrueHD 5.1 and Atmos, plus plain DTS 5.1 for DTS and DTS-HD MA (discussion #155) |
   | C2 | not given | Samsung Q995GF | DTS-HD, TrueHD |
   | C2 OLED65C24LA | 33.31.68 | Denon AVR-X2800H | DTS-HD, TrueHD Atmos (issue #103) |
   | C2 OLED48C24LA | 43.22.27 | LG S95TR | DTS:X, TrueHD Atmos (issue #97) |
@@ -733,7 +734,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   (no receiver, eARC not up yet) keeps the last decision. With **DTS-HD and TrueHD** picked,
   the marker keeps `dtsdec` from sending DTS-HD while TrueHD still goes out as a bitstream.
   On webOS 25, with Digital Sound Output on Pass Through, it sends the DTS core instead if the
-  receiver lists DTS (a Sonos Arc). No TV has run that part yet. It decodes every DTS track on
+  receiver lists DTS (a Sonos Arc). Tested on one C5 with a Sonos soundbar. It decodes every DTS track on
   webOS 26, where the core is noise, for a receiver without any DTS, and while **5.1 when the TV
   decodes** is on, because that is lossless and the core isn't. The marker is read when a DTS
   track starts, so it applies from the next video. With only **DTS** picked it does nothing and
