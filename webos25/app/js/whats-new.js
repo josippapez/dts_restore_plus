@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.901", items: [
+      { type: "fix", text: "Test version. On a B1, a QNED91 and other webOS 6 TVs with the same chip, DTS to a soundbar or receiver was loud noise. There's now a choice called Dolby Digital 5.1, and it works on a QNED91. The DTS choice stayed silent there. Start with a low volume.", tvs: ["c1"] }
+    ] },
     { version: "2.124.0", items: [
       { type: "new", text: "More settings, This TV now has Test versions: fixes and features for your TV that somebody still has to try. Pick one and the app installs it like an update." },
       { type: "fix", text: "Plex offered no DTS after the TV started, although Show DTS tracks in apps was on. Now it does. After you turn that switch on, restart the TV once.", tvs: ["w25"] },
