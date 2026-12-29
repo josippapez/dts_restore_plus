@@ -87,6 +87,10 @@ Run modes with `</dev/null`, detached ones with `setsid`.
 
 ## Check the result
 
+- Never read `lstatus` or `dot_module_connection` under `/proc/aaudio` while something plays,
+  nor a module's `prop` or `module/*/status`. All but the graph send the audio DSP a print
+  command, which has crashed a C5's DSP; the graph can deadlock the sound driver. Either way the
+  TV can have no sound until a restart.
 - Route log: `/run/dts25/lgroute.log` (truncate with `: >` before a play). HD working:
   `earc_route holds LG's bypass` then `eARC unmixed, carrier passes`.
 - eARC: `grep -E 'OutputCodec|EArcOnOff' /proc/lgtv-driver/audio/sndout`;

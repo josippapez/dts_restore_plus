@@ -90,12 +90,10 @@ echo "NOW PLAY A FILM WITH PLAIN DTS (not DTS-HD) and raise the volume slowly."
 echo "Noise: stop the film and press Ctrl+C. Otherwise note what the receiver shows: DTS, PCM or Dolby."
 echo "Watching for $SECONDS_TO_WATCH seconds."
 N=$(wc -l < "$RUN/lgroute.log" 2>/dev/null || echo 0)
-LAST=; S=0
+S=0
 while [ "$S" -lt "$SECONDS_TO_WATCH" ]; do
   NOW=$(wc -l < "$RUN/lgroute.log" 2>/dev/null || echo 0)
   [ "$NOW" -ge "$N" ] || N=0
   [ "$NOW" -eq "$N" ] || { tail -n "$((NOW - N))" "$RUN/lgroute.log"; N=$NOW; }
-  TYPE=$(ren_type)
-  [ "$TYPE" = "$LAST" ] || { echo "$(date +%T) PCM renderer type ${TYPE:-unread}"; LAST=$TYPE; }
   sleep 1; S=$((S + 1))
 done
