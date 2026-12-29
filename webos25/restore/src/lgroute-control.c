@@ -89,10 +89,14 @@ int lgroute_core_output (char mode[64])
 
 int lgroute_control_receiver (void)
 {
+#ifdef LGROUTE_NO_WATCHER   /* no sound output watcher: only the switch, eARC itself is read below */
+  return !access (LGROUTE_HD, F_OK);
+#else
   char mode[64];
   /* In Auto, LG re-encodes and turns mixing back on with every policy rewrite. */
   return !access (LGROUTE_PT, F_OK) && !access (LGROUTE_HD, F_OK)
       && lgroute_sound_output (mode) && !strcmp (mode, "passThrough");
+#endif
 }
 
 /* A tester's TV hung on a track switch after one -1, and the log could not

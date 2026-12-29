@@ -310,7 +310,7 @@ video_log() {
 }
 echo "Video decoder log (last plays):"
 bounded video_log
-for f in truehd multich dts-send; do
+for f in truehd multich dts-send truehd-send; do
   [ -e "$C2/$f.on" ] && echo "optin_c2_$f=on" || echo "optin_c2_$f=off"
 done
 # Send DTS to the receiver: whether its watcher runs, and LG's lists as arccontroller has them.
@@ -327,6 +327,10 @@ fi
 echo "C2 decoders: $(ls "$C2/decoders" 2>/dev/null | tr '\n' ' ')"
 echo "C2 5.1 log:"
 tail -n 40 /run/dtsc2/51.log 2>/dev/null
+# Send TrueHD to the receiver: whether it is set up, and what LG's output did with it.
+echo "c2_truehd_send=$(cat /run/dtsc2/truehd-send 2>/dev/null || echo off)"
+echo "C2 TrueHD route log:"
+tail -n 40 /run/dtsc2/lgroute.log 2>/dev/null
 sound_output() {
   luna-send -n 1 -w 3000 luna://com.webos.settingsservice/getSystemSettings \
     '{"category":"sound","keys":["soundOutput","soundOutputDigital"]}' </dev/null 2>/dev/null \

@@ -4,7 +4,9 @@
 # decoders behind "5.1 when the TV decodes" on LG OLED C2, G2 and CS (webOS 22-24,
 # GStreamer 1.18), and test them under qemu on a 1.18.4 core.
 #
-# One source, src/gst118/gstpcm51dec.c, compiled twice.
+# One source, src/gst118/gstpcm51dec.c, compiled twice. truehddec51 can also send
+# TrueHD to the receiver as it is: src/lgroute.c with webOS 23's settings
+# (src/gst118/lgroute-webos23.h).
 #
 # Target ABI (OLED55CS6LA, firmware 23.25.55, from LG's own libraries): ELF32 ARM,
 # EABI5 soft-float calls (e_flags 0x05000200) with VFPv3 and NEON inside, like
@@ -14,8 +16,8 @@
 #
 # Toolchain and sources, all pinned: debian:11-slim from a dated snapshot
 # (arm-linux-gnueabi gcc 10, GStreamer 1.18.4 for armel) and FFmpeg n4.4.4 with the
-# dca, truehd and mlp decoders only (static, --exclude-libs: no exported av_*
-# symbols).
+# dca, truehd and mlp decoders and the spdif muxer only (static, --exclude-libs: no
+# exported av_* symbols).
 #
 # Output in webos25/restore/gst118-out/:
 #   libgstdtsdec51.so     DTS to 5.1 PCM for an eARC receiver, or to stereo
@@ -106,25 +108,28 @@ echo "glib headers: $(pkg-config --modversion glib-2.0)"
 
 CF=$(pkg-config --cflags gstreamer-1.0 gstreamer-audio-1.0 gstreamer-base-1.0)
 LB=$(pkg-config --libs gstreamer-1.0 gstreamer-audio-1.0 gstreamer-base-1.0)
-# build NAME DEFINE
+# build NAME DEFINE [MORE SOURCES AND FLAGS]
 build() {
+  local name=$1 define=$2
+  shift 2
   arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=softfp -mfpu=neon -shared -fPIC -O2 \
     -fvisibility=hidden -ffunction-sections \
     -Wall -Wextra -Wno-unused-parameter -Werror \
-    -ffile-prefix-map=/plugin=. -include /symver.h -D"$2" \
+    -ffile-prefix-map=/plugin=. -include /symver.h -D"$define" \
     -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_56 \
     -DGLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_2_56 -DGST_DISABLE_DEPRECATED \
     -DVERSION='"1.18.4-webos22"' -DPACKAGE='"gst-plugins-bad"' \
     -DGST_PACKAGE_NAME='"WebOS DTS restore (webOS 22-24)"' \
     -DGST_PACKAGE_ORIGIN='"https://github.com/josippapez/dts_restore_plus"' \
     -DLGROUTE_CONTROL_OUTPUT -I/plugin -I/opt/ff51/include $CF \
-    -o "/out/libgst$1.so" /plugin/gst118/gstpcm51dec.c /plugin/lgroute-control.c \
-    /opt/ff51/lib/libavcodec.a /opt/ff51/lib/libavutil.a $LB -lm \
+    -o "/out/libgst$name.so" "$@" /plugin/gst118/gstpcm51dec.c /plugin/lgroute-control.c \
+    /opt/ff51/lib/libavformat.a /opt/ff51/lib/libavcodec.a /opt/ff51/lib/libavutil.a $LB -lm \
     -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed -Wl,--gc-sections
-  arm-linux-gnueabi-strip --strip-unneeded "/out/libgst$1.so"
+  arm-linux-gnueabi-strip --strip-unneeded "/out/libgst$name.so"
 }
 build dtsdec51 PCM51_DTS
-build truehddec51 PCM51_TRUEHD
+build truehddec51 PCM51_TRUEHD -include /plugin/gst118/lgroute-webos23.h \
+  /plugin/gst118/lgroute-webos23.c /plugin/lgroute-delay.c
 
 report() {
 local name=$1 so=/out/libgst$1.so flags max n
@@ -253,13 +258,15 @@ RUN cd /src/FFmpeg && ./configure --cross-prefix=arm-linux-gnueabi- \\
       --enable-cross-compile --arch=arm --cpu=armv7-a --target-os=linux \\
       --prefix=/opt/ff51 --extra-cflags="-mfloat-abi=softfp -mfpu=neon -include /symver.h" \\
       --disable-everything --enable-decoder=dca --enable-decoder=truehd --enable-decoder=mlp \\
-      --disable-avformat --disable-avfilter --disable-swresample --disable-swscale \\
+      --enable-muxer=spdif --enable-avformat --disable-avfilter --disable-swresample --disable-swscale \\
       --disable-avdevice --disable-postproc --disable-network \\
       --disable-programs --disable-doc --disable-autodetect \\
       --disable-pthreads --disable-asm \\
       --enable-static --disable-shared --enable-pic >/dev/null \\
  && for d in DCA TRUEHD MLP; do grep -q "CONFIG_\${d}_DECODER 1" config.h \\
       || { echo "ERROR: FFmpeg configured without the \$d decoder"; exit 1; }; done \\
+ && { grep -q "CONFIG_SPDIF_MUXER 1" config.h \\
+      || { echo "ERROR: FFmpeg configured without the spdif muxer"; exit 1; }; } \\
  && make -j"\$(nproc)" install >/dev/null \\
  && rm -rf /src/FFmpeg
 COPY mix.py /mix.py

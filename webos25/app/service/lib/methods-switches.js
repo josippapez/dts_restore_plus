@@ -150,7 +150,7 @@ function trueHdAnswer(message, d, want, r) {
       : "TrueHD decoding is on, but " + (kv.THD_SKIP || "the decoder did not register") + ". Restart the TV and check again." });
 }
 
-/* Decode TrueHD, 5.1 PCM and Send DTS to the receiver on a C2, G2 or CS. Each refreshes the whole
+/* Decode TrueHD, 5.1 PCM and Send DTS or TrueHD to the receiver on a C2, G2 or CS. Each refreshes the whole
  * install, so it needs the same go-ahead as Enable: a refresh on changed firmware would take DTS off. */
 function c2Switch(message, d, switches, name) {
   var compat = compatVerdict(d.profile, d.probes || {});
@@ -173,6 +173,14 @@ function c2Switch(message, d, switches, name) {
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: want ? "Send DTS to the receiver is on (experimental). Set Digital Sound Output to Pass Through, then play a DTS video."
           : "Send DTS to the receiver is off." });
+      return;
+    }
+    if ("thdsend" in switches) {
+      logActionResult("truehd-send", d.profile, want ? "on" : "off", "registry=" + (kv.SEND_REG || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "Send TrueHD to the receiver is off. Restart the TV to finish."
+          : kv.SEND_REG === "1" ? "Send TrueHD to the receiver is on (experimental). Set Digital Sound Output to Pass Through, restart the TV, then play a TrueHD video."
+          : "Send TrueHD to the receiver is on, but " + (kv.SEND_SKIP || "the decoder did not register") + ". Restart the TV and check again." });
       return;
     }
     logActionResult("multich", d.profile, want ? "on" : "off", "registry=" + (kv.MC_REG || ""));
@@ -256,6 +264,18 @@ service.register("setDtsSend", function (message) {
     if (d.profile === PROFILE_C2) return c2Switch(message, d, { dtssend: want }, "Sending DTS");
     message.respond({ returnValue: false, profile: d.profile, supported: false,
       errorText: "Sending DTS is only available on a C2, G2 or CS with webOS 23 (found '" + d.profile + "')." });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setTrueHdSend: {enabled:boolean}. TrueHD itself to an eARC receiver, C2/G2/CS with webOS 23. */
+service.register("setTrueHdSend", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile === PROFILE_C2) return c2Switch(message, d, { thdsend: want }, "Sending TrueHD");
+    message.respond({ returnValue: false, profile: d.profile, supported: false,
+      errorText: "Sending TrueHD with this switch is only available on a C2, G2 or CS with webOS 23 (found '" + d.profile + "')." });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });

@@ -58,9 +58,30 @@ It follows eARC going on and off during a film, and asks again if LG goes back t
 sink's property off again when it stops, unless the next track's decoder has taken the sink over.
 `/run/dtsc2/51.log` has one line per change.
 
+## TrueHD as it is
+
+**Send TrueHD to the receiver** (built, not run on a TV yet) is a second mode of `truehddec51`
+(`gst118/truehd-send.h`). Read from the firmware of a CS, `13.30.50`, webOS 23:
+
+- LG's kernel sends a stream untouched when eARC is on, nothing is mixed in, and LG's player has built
+  its own PCM bypass. That is the rule a C6 has too, and it needs no kernel module.
+- `audiooutputd` leaves the mixer out for a track that is described as `truehd` when the receiver lists
+  TrueHD. That is LG's own name for the track, so nothing has to be put back afterwards.
+- The carrier is 8 channels of 16 bits at 192 kHz, and the first byte of a sample is the high one. Each
+  buffer needs LG's bitstream flag, bit 17 there and bit 21 from webOS 24 on. So the app checks LG's sink file.
+
+FFmpeg packs the track into the same bursts as on webOS 25. The first 0.5 s is silence, while the
+receiver switches. `lgroute.c` is the code that sets LG's bypass up on a C6, built with the
+settings in `gst118/lgroute-webos23.h`. If the kernel doesn't report `Pass-Through`, or anything fails
+on the way, the element decodes: to stereo, or to 5.1 when that switch is on.
+
+The switch makes the marker `/run/dtsc2/truehd-send`. It holds `stereo` or `5.1`, for what decoded
+sound becomes. `src/test/run-pcm51.sh send` tests it against a stand-in for the CS.
+
 ## Not known yet
 
 1. **What a receiver plays.** The channel order is read from code, not heard. To check it, play a
    track with a tone in the centre only and in the LFE only, on Auto and on Pass Through.
-2. **Loudness.** There is no dialnorm or DRC, so DTS may be quiet. Make-up gain and DRC are
+2. **If LG lets TrueHD through.** `lgroute.log` says what LG's output did.
+3. **Loudness.** There is no dialnorm or DRC, so DTS may be quiet. Make-up gain and DRC are
    [webOS 25 only](MULTI-MODEL.md#26-why-make-up-gain--drc-is-webos-25-only-and-should-stay-that-way).

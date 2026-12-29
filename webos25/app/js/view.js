@@ -139,6 +139,8 @@
         s.dtsSendAvailable ? row("DTS to a receiver", "warn", "Experimental. Works on a CS with a Samsung soundbar. See More settings")
           : row("DTS to a receiver", "no", "Not available on this TV yet"),
         row("TrueHD on the TV", "warn", "Not tested on a TV yet"),
+        s.trueHdSendAvailable ? row("TrueHD to a receiver", "warn", "Experimental. Not tested on a TV yet. See More settings")
+          : row("TrueHD to a receiver", "no", "Not available on this TV yet"),
         row("5.1 PCM to a receiver", "warn", "Not tested on a TV yet")
       ];
     }
@@ -394,6 +396,23 @@
         : "On, waiting for an eARC receiver with Digital Sound Output on Pass Through",
       cls: on ? (s.dtsSendRunning && set ? "ok" : "warn") : null
     }, !s.active ? TURN_ON_FIRST : s.multichRequested ? "Turn off 5.1 when the TV decodes first." : "");
+  }
+
+  /** TrueHD itself to an eARC receiver on a C2, G2 or CS with webOS 23. */
+  function trueHdSendView(s) {
+    if (kind(s) !== "c2" || !s.trueHdSendAvailable) return { show: false };
+    var on = s.trueHdSendRequested === true;
+    var set = outputOf(s) === EARC_PT;
+    return lock({
+      show: true,
+      checked: on,
+      text: !on ? "Off"
+        : !s.c1TrueHdRequested ? "On, but Decode TrueHD is off, so TrueHD doesn't play."
+        : !s.trueHdSendReady ? "On, not registered yet. Use Restart TV in More settings."
+        : set ? "On"
+        : "On, waiting for an eARC receiver with Digital Sound Output on Pass Through",
+      cls: on ? (s.c1TrueHdRequested && s.trueHdSendReady && set ? "ok" : "warn") : null
+    }, !s.active ? TURN_ON_FIRST : !s.c1TrueHdRequested ? "Turn on Decode TrueHD first." : "");
   }
 
   /** Shown where the boot watcher can decode DTS on the TV for a receiver that lists no DTS-HD. */
@@ -761,6 +780,7 @@
       notes: available ? ["Videos only. An audio-only DTS file can come out as loud noise."] : [],
       multich: multichView(s),
       dtsSend: dtsSendView(s),
+      trueHdSend: trueHdSendView(s),
       rxPlaysDtshd: rxPlaysDtshdView(s),
       hdmiDts: hdmiDtsView(s),
       hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },

@@ -19,7 +19,7 @@ function tv(opts) {
   var set = opts.native ? NATIVE : C.sets[1];
   var id = opts.native ? ["OLED55CS9LA", "13.30.56", "8.3.0"] : ["OLED55CS6LA", "23.25.55", "9.2.2"];
   exe(f.command("nyx-cmd"), 'case "$*" in *hardware_id) echo HE_DTV_W22O_AFABATPU;; *product_id) echo ' + id[0] + ';; *board_type) echo O22_DVB;; *webos_manufacturing_version) echo ' + id[1] + ';; *webos_release) echo ' + id[2] + ';; esac');
-  exe(f.command("sha256sum"), 'case "$1" in *libgstlibav.so) h="' + set.libav + '";; *libgstisomp4.so) h="' + set.iso + '";; *libgstmatroska.so) h="' + set.mkv + '";; *gstcool.conf) h="' + "a".repeat(64) + '";; *) exec /usr/bin/shasum -a 256 "$1";; esac; echo "$h  $1"');
+  exe(f.command("sha256sum"), 'case "$1" in *libgstlibav.so) h="' + set.libav + '";; *libgstisomp4.so) h="' + set.iso + '";; *libgstmatroska.so) h="' + set.mkv + '";; *libgstlgaudiosink.so) h="' + (opts.otherSink ? "b".repeat(64) : C.sendSinks[0]) + '";; *gstcool.conf) h="' + "a".repeat(64) + '";; *) exec /usr/bin/shasum -a 256 "$1";; esac; echo "$h  $1"');
   exe(f.command("gst-inspect-1.0"), [
     '[ "$1" = --version ] && { echo "GStreamer 1.18.5"; exit 0; }',
     'files=; IFS=:; for d in ${GST_PLUGIN_PATH_1_0:-}; do for f in "$d"/libgst*dec*.so; do [ ! -f "$f" ] || files="$files $f"; done; done; unset IFS',
@@ -48,6 +48,7 @@ function tv(opts) {
   f.enable = function (env) { return run(f, service.c2Enable(true, f.o), env); };
   f.set = function (on, env) { return run(f, service.c2Enable(false, f.o, {truehd: on}), env); };
   f.multich = function (on, env) { return run(f, service.c2Enable(false, f.o, {multich: on}), env); };
+  f.thdsend = function (on, env) { return run(f, service.c2Enable(false, f.o, {thdsend: on}), env); };
   f.boot = function (env) { write(f.mountinfo, "1 0 0:1 / / rw - fake root rw\n"); return run(f, 'exec sh "' + f.o.init + '"', env); };
   f.status = function () {
     var kv = {};

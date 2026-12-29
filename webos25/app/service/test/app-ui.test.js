@@ -1334,3 +1334,11 @@ test("Send DTS to the receiver is a switch on a C2 that can do it", async functi
   await click(c2, "dtsSend");
   assert.deepStrictEqual(serviceCalls(c2), ['setDtsSend {"enabled":true}']);
 });
+
+test("Send TrueHD to the receiver is a switch on a C2 that can do it", async function () {
+  assert.strictEqual((await render(fx("c2"))).els.rxTrueHdSendRow.hidden, true);
+  var c2 = await render(Object.assign(fx("c2"), { active: true, hookInstalled: true, trueHdSendAvailable: true, c1TrueHdRequested: true }));
+  assert.deepStrictEqual([c2.els.cardExtras.hidden, c2.els.rxTrueHdSendRow.hidden, c2.els.sTrueHdSend.textContent], [false, false, "Off"]);
+  await click(c2, "trueHdSend");
+  assert.deepStrictEqual(serviceCalls(c2), ['setTrueHdSend {"enabled":true}']);
+});

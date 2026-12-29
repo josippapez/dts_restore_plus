@@ -280,6 +280,9 @@ service.register("status", function (message) {
         base.dtsSendAvailable = canRefresh && (kv.DTS_OK === "1" || kv.DTS_FLAG === "1");
         base.dtsSendRequested = kv.DTS_FLAG === "1";
         base.dtsSendRunning = kv.DTS_RUN === "1";
+        base.trueHdSendAvailable = canRefresh && (kv.SEND_OK === "1" || kv.SEND_FLAG === "1");
+        base.trueHdSendRequested = kv.SEND_FLAG === "1";
+        base.trueHdSendReady = kv.SEND_REG === "1";
         base.soundOutputNow = kv.SOUND_OUT || "";
         base.ownershipRefusal = kv.INSPECT !== "1" ? (kv.REASON || "ambiguous C2 ownership") : "";
         base.verified = false;

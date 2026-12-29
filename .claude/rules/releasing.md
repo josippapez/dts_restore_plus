@@ -17,8 +17,10 @@ it does **not** rebuild from source. Three obligations follow:
      dtsdec: re-verify it on a C1, not a C5), `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
      `gst114-out/`, which includes that one: an off-by-default opt-in, verified on one 55NANO916NA), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
      decoder, an off-by-default experimental opt-in no TV has run: QEMU tests only; its CX build in
-     `gst114-out/` comes from the same file and has run on two CX TVs), `gst118/gstpcm51dec.c` (the
-     C2/G2/CS 5.1 decoders in `gst118-out/`, an off-by-default opt-in no TV has run),
+     `gst114-out/` comes from the same file and has run on two CX TVs), `gst118/gstpcm51dec.c`, `gst118/pcm51-label.h`,
+     `gst118/truehd-send.h`, `gst118/lgroute-webos23.c`, `gst118/lgroute-webos23.h` (the C2/G2/CS 5.1 decoders in
+     `gst118-out/`, off-by-default opt-ins no TV has run. `libgsttruehddec51.so` also has `lgroute.c`,
+     `lgroute-delay.c` and `lgroute-control.c` in it, so rebuild it when those change),
      `gstdovip7.c` and `dovi-rpu-normalize.h` (Dolby Vision Profile 7 RPU normalization;
      `p7-114-out/` verified on a C1), `gstdovifel.c`, `felshvc.c`, `felshvc.h` (the off-by-default
      Full Dolby Vision (FEL) plugin in `fel-out/`, verified on a C5; the form of the stream it

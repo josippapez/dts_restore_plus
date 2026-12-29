@@ -12,7 +12,9 @@
 #define LGROUTE_PT "/run/dts25/home/dts25/passthrough"
 #endif
 #define LGROUTE_OUTPUT LGROUTE_RUN "/sound-output"
+#ifndef LGROUTE_SINK_OK
 #define LGROUTE_SINK_OK LGROUTE_RUN "/sink-ok"
+#endif
 
 int lgroute_control_unmixed (void);
 int lgroute_control_unmix (void);

@@ -674,3 +674,20 @@ test("a C2 offers Send DTS to the receiver only where the service does, and neve
   assert.strictEqual(V.receiver(on).now.text, "DTS goes to an eARC receiver that takes it.");
   assert.strictEqual(V.testExpected(on, "dts", "rx"), "dts");
 });
+
+test("a C2 offers Send TrueHD to the receiver only where the service does, and needs Decode TrueHD for it", function () {
+  var s = with_(fx("c2"), { active: true, hookInstalled: true, soundOutputNow: "external_arc passThrough" });
+  assert.strictEqual(V.receiver(s).trueHdSend.show, false);
+  var offered = with_(s, { trueHdSendAvailable: true, c1TrueHdRequested: true });
+  function send(extra) { var d = V.receiver(with_(offered, extra)).trueHdSend; return [d.checked, d.disabled, d.text, d.cls, d.note]; }
+  var on = { trueHdSendRequested: true, trueHdSendReady: true };
+  assert.deepStrictEqual(send({}), [false, false, "Off", null, ""]);
+  assert.deepStrictEqual(send({ c1TrueHdRequested: false }), [false, true, "Off", null, "Turn on Decode TrueHD first."]);
+  assert.deepStrictEqual(send(on), [true, false, "On", "ok", ""]);
+  assert.deepStrictEqual(send(Object.assign({ multichRequested: true }, on)), [true, false, "On", "ok", ""]);
+  assert.deepStrictEqual(send(Object.assign({ soundOutputNow: "external_arc auto" }, on)),
+    [true, false, "On, waiting for an eARC receiver with Digital Sound Output on Pass Through", "warn", ""]);
+  assert.strictEqual(send({ trueHdSendRequested: true })[2], "On, not registered yet. Use Restart TV in More settings.");
+  assert.deepStrictEqual(send(Object.assign({ c1TrueHdRequested: false }, on)),
+    [true, false, "On, but Decode TrueHD is off, so TrueHD doesn't play.", "warn", ""]);
+});

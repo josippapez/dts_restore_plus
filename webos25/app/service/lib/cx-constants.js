@@ -176,6 +176,7 @@ var C2_DEC         = C2_STATE + "/decoders";
 var C2_THD_FLAG    = C2_STATE + "/truehd.on";
 var C2_MC_FLAG     = C2_STATE + "/multich.on";
 var C2_DTS_FLAG    = C2_STATE + "/dts-send.on";   // Send DTS to the receiver
+var C2_THDSEND_FLAG = C2_STATE + "/truehd-send.on";   // Send TrueHD to the receiver
 var C2_RUN         = "/run/dtsc2";   // where the 5.1 decoders write 51.log, and the DTS watcher's pid and log
 var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
 var MKV_HOOK       = "/var/lib/webosbrew/init.d/restore_dts_mkv";
@@ -215,6 +216,11 @@ var C2_EXPECTED_SETS = [
     iso:   "ddd4ee8af9181f74dc93c2bc5de9c053fd114bcf387f742ae153f56024ac023d",
     mkv:   "d07223a1cf35739690df9cc35f1a3303e3251b303085550816fbe67e8e879f6c",
     label: "CS9 13.30.56 (webOS 8.3.0, GStreamer 1.18.5, LG dts_audiodec)", native: true }
+];
+/* LG's sound output (libgstlgaudiosink.so) on webOS 23, as the TrueHD sender knows it: its
+ * bitstream flag is another bit than on other versions. Anything else gets no TrueHD switch. */
+var C2_SEND_SINKS = [
+  "fb8a8f6c0329079f68aa811bc298706566e743e9324cca2e9d0a3b64e8863030"   // 13.30.50, a CS (#61)
 ];
 var C2_NATIVE_SETS = C2_EXPECTED_SETS.filter(function (t) { return t.native; });
 /* Does this measured triple match ONE accepted set exactly? Returns the set (so the
@@ -293,6 +299,8 @@ module.exports = {
   C2_THD_FLAG: C2_THD_FLAG,
   C2_MC_FLAG: C2_MC_FLAG,
   C2_DTS_FLAG: C2_DTS_FLAG,
+  C2_THDSEND_FLAG: C2_THDSEND_FLAG,
+  C2_SEND_SINKS: C2_SEND_SINKS,
   C2_RUN: C2_RUN,
   C2_HOOK: C2_HOOK,
   MKV_HOOK: MKV_HOOK,

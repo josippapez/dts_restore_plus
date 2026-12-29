@@ -34,6 +34,9 @@
  * 5.1 goes out only while eARC is on, and when LG does not follow within a few tries the rest
  * of the stream is mixed to stereo here.
  *
+ * truehddec51 can also leave the track as it is and hand it to the receiver (truehd-send.h), on
+ * webOS 23 with its own switch.
+ *
  * One source for two plugins, because the app stages each behind its own switch. */
 
 #ifdef HAVE_CONFIG_H
@@ -51,8 +54,15 @@
 #include <libavutil/log.h>
 #include <libavutil/mem.h>
 
+#ifdef PCM51_TRUEHD
+#include <unistd.h>
+#include <libavformat/avformat.h>
+#include <libavutil/opt.h>
+#include "lgroute.h"
+#endif
 #include "lgroute-control.h"
 #include "luna-call.h"
+#include "pcm51-label.h"
 
 #if defined PCM51_DTS
 /* Two plugins in one process cannot register the same GType name. */
@@ -75,6 +85,9 @@
 
 #ifndef PCM51_LOG
 #define PCM51_LOG "/run/dtsc2/51.log"
+#endif
+#ifndef PCM51_OWNER
+#define PCM51_OWNER "dts-restore-pcm51-owner"
 #endif
 
 GST_DEBUG_CATEGORY_STATIC (pcm51_debug);
@@ -99,7 +112,7 @@ GST_DEBUG_CATEGORY_STATIC (pcm51_debug);
 
 #define PCM51_SLOTS 8
 
-enum { MODE_NONE, MODE_STEREO, MODE_MULTI };
+enum { MODE_NONE, MODE_STEREO, MODE_MULTI, MODE_SEND };
 
 typedef struct { guint8 in, out; gint32 weight; } Pcm51Route;    /* weight in Q16 */
 #define PCM51_ROUTES 32
@@ -115,6 +128,13 @@ typedef struct _GstPcm51Dec
   guint8 *pktbuf;
   gsize pktbuf_size;
   gboolean synced;              /* TrueHD: a major sync was seen since start or flush */
+#ifdef PCM51_TRUEHD
+  gint send;                    /* SEND_...: the track goes out as it is */
+  LgRoute route;
+  AVFormatContext *mux;
+  guint lead;
+  gchar *stream_id;
+#endif
 
   /* output, streaming thread */
   gint rate, channels;
@@ -128,6 +148,7 @@ typedef struct _GstPcm51Dec
   gint pushed;                  /* atomic: buffers sent */
   gint want;                    /* atomic: the receiver can have 5.1 */
   gint live;                    /* atomic: LG sends it 5.1 */
+  gboolean stereo_only;         /* 5.1 when the TV decodes is off */
   gboolean lfe_first;           /* what `routes` was built for */
 
   GMutex lock;
@@ -155,7 +176,12 @@ static GstStaticPadTemplate src_factory = GST_STATIC_PAD_TEMPLATE ("src",
     GST_STATIC_CAPS ("audio/x-raw, format=(string)S32LE, layout=(string)interleaved, "
         "rate=(int)[ 8000, 192000 ], channels=(int)8, channel-mask=(bitmask)0xc3f; "
         "audio/x-raw, format=(string)S16LE, layout=(string)interleaved, "
-        "rate=(int)[ 8000, 192000 ], channels=(int)2, channel-mask=(bitmask)0x3"));
+        "rate=(int)[ 8000, 192000 ], channels=(int)2, channel-mask=(bitmask)0x3"
+#ifdef PCM51_TRUEHD
+        "; audio/x-raw, format=(string)S16LE, layout=(string)interleaved, "
+        "rate=(int)192000, channels=(int)8, channel-mask=(bitmask)0xc3f"
+#endif
+    ));
 
 GType gst_pcm51dec_get_type (void);
 G_DEFINE_TYPE (GstPcm51Dec, gst_pcm51dec, GST_TYPE_AUDIO_DECODER);
@@ -214,34 +240,14 @@ pcm51_receiver (gchar word[64])
 #endif
 }
 
-/* This process's pipeline id, from -scom.webos.pipeline.<id>. */
-static gboolean
-pcm51_pipeline_id (gchar id[64])
-{
-  static const gchar prefix[] = "-scom.webos.pipeline.";
-  gchar *args = NULL;
-  gsize length = 0;
-
-  id[0] = 0;
-  if (!g_file_get_contents ("/proc/self/cmdline", &args, &length, NULL))
-    return FALSE;
-  for (gchar * arg = args; arg < args + length; arg += strlen (arg) + 1)
-    if (g_str_has_prefix (arg, prefix))
-      g_strlcpy (id, arg + sizeof prefix - 1, 64);
-  g_free (args);
-  return id[0] != 0 && id[strspn (id,
-          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")] == 0;
-}
-
 /* Describes this pipeline to LG's audiooutputd as PCM. LG's own report names the source codec,
  * for which it picks stereo. TRUE when LG accepts it. */
 static gboolean
 pcm51_describe (GstPcm51Dec * self, guint channels)
 {
-  gchar pipeline[64], *payload;
+  gchar pipeline[64], resource[16];
   GstElement *sink = NULL;
   guint index = 0;
-  gboolean accepted;
 
   g_mutex_lock (&self->lock);
   if (self->sink != NULL)
@@ -254,17 +260,8 @@ pcm51_describe (GstPcm51Dec * self, guint channels)
   g_object_get (sink, "index", &index, NULL);
   gst_object_unref (sink);
 
-  payload = g_strdup_printf ("{\"categoryType\":\"audioInputInfo\","
-      "\"requestType\":\"setAudioInputInfo\",\"activeState\":true,"
-      "\"pipelineInfo\":{\"pipelineId\":\"%s\",\"streamType\":\"umimedia\","
-      "\"contentType\":\"movie\",\"sourceType\":\"MEDIA\",\"resource\":\"ADEC%u\","
-      "\"sourceAttribute\":\"MEDIA\",\"reset\":false,\"gameInfo\":{\"isGameMode\":false}},"
-      "\"categoryInfo\":{\"codec\":\"pcm\",\"channel\":%u,\"immersive\":\"none\"}}",
-      pipeline, index, channels);
-  accepted = luna_call ("luna://com.webos.service.audiooutput/quality/setQualityAttribute",
-      payload, NULL);
-  g_free (payload);
-  return accepted;
+  g_snprintf (resource, sizeof resource, "ADEC%u", index);
+  return pcm51_label (pipeline, resource, "pcm", channels);
 }
 
 /* Sets `want` from what LG does with eARC, and asks for 5.1 PCM while it doesn't send it. */
@@ -297,7 +294,7 @@ pcm51_monitor (gpointer data)
     g_atomic_int_set (&self->live, receiver >= 6);
     if (receiver < 0)
       gave_up = FALSE;          /* another output, or the receiver went off: start over */
-    if (receiver < 0 || gave_up || sink_stereo) {
+    if (receiver < 0 || gave_up || sink_stereo || self->stereo_only) {
       g_atomic_int_set (&self->want, FALSE);
       tries = 0;
       multi_since = 0;
@@ -379,7 +376,8 @@ pcm51_look_at (GstPcm51Dec * self, GstElement * element)
   gst_object_replace ((GstObject **) & self->sink, GST_OBJECT (element));
   g_mutex_unlock (&self->lock);
   /* LG's sink opens with it, and may be made only after our first caps. */
-  if (g_atomic_int_get (&self->want) && g_atomic_int_get (&self->mode) != MODE_STEREO)
+  if (g_atomic_int_get (&self->want) && (g_atomic_int_get (&self->mode) == MODE_NONE
+          || g_atomic_int_get (&self->mode) == MODE_MULTI))
     pcm51_sink_multi (self, element, TRUE);
 }
 
@@ -675,6 +673,16 @@ pcm51_push (GstPcm51Dec * self)
   return gst_audio_decoder_finish_frame (GST_AUDIO_DECODER (self), buffer, frames);
 }
 
+static void
+pcm51_tag (GstPcm51Dec * self)
+{
+  GstTagList *tags = gst_tag_list_new (GST_TAG_AUDIO_CODEC,
+      self->codec_id == AV_CODEC_ID_MLP ? "MLP" : PCM51_CODEC, NULL);
+
+  gst_audio_decoder_merge_tags (GST_AUDIO_DECODER (self), tags, GST_TAG_MERGE_REPLACE);
+  gst_tag_list_unref (tags);
+}
+
 static GstFlowReturn
 pcm51_negotiate (GstPcm51Dec * self, const AVFrame * f, guint64 layout, gint mode)
 {
@@ -688,7 +696,6 @@ pcm51_negotiate (GstPcm51Dec * self, const AVFrame * f, guint64 layout, gint mod
   gboolean multi = mode == MODE_MULTI;
   GstElement *sink = NULL;
   GstAudioInfo info;
-  GstTagList *tags;
   GstFlowReturn ret = pcm51_push (self);        /* what is left of the old format goes first */
 
   if (ret != GST_FLOW_OK)
@@ -717,10 +724,7 @@ pcm51_negotiate (GstPcm51Dec * self, const AVFrame * f, guint64 layout, gint mod
   self->rate = f->sample_rate;
   self->channels = f->channels;
   self->layout = layout;
-  tags = gst_tag_list_new (GST_TAG_AUDIO_CODEC,
-      self->codec_id == AV_CODEC_ID_MLP ? "MLP" : PCM51_CODEC, NULL);
-  gst_audio_decoder_merge_tags (bdec, tags, GST_TAG_MERGE_REPLACE);
-  gst_tag_list_unref (tags);
+  pcm51_tag (self);
   pcm51_note ("%d channels at %d Hz, %s", f->channels, f->sample_rate,
       multi ? "5.1 to the receiver" : "stereo");
   return GST_FLOW_OK;
@@ -768,6 +772,12 @@ pcm51_output (GstPcm51Dec * self, const AVFrame * f)
     return GST_FLOW_OK;
   return pcm51_push (self);
 }
+
+#ifdef PCM51_TRUEHD
+#define MLP_SYNC_TRUEHD 0xf8726fbau
+#define MLP_SYNC_MLP    0xf8726fbbu
+#include "truehd-send.h"
+#endif
 
 /* ---------------------------------------------------------------------------
  * Decoding
@@ -831,6 +841,10 @@ gst_pcm51dec_start (GstAudioDecoder * bdec)
   self->out = g_byte_array_new ();
   self->pending = 0;
   self->rate = 0;
+#ifdef PCM51_TRUEHD
+  self->send = SEND_ASK;
+  lgroute_init (&self->route, GST_ELEMENT (self));
+#endif
   return TRUE;
 }
 
@@ -839,6 +853,10 @@ gst_pcm51dec_stop (GstAudioDecoder * bdec)
 {
   GstPcm51Dec *self = GST_PCM51DEC (bdec);
 
+#ifdef PCM51_TRUEHD
+  pcm51_send_stop (self, SEND_ASK);
+  g_clear_pointer (&self->stream_id, g_free);
+#endif
   pcm51_close (self);
   av_freep (&self->pktbuf);
   self->pktbuf_size = 0;
@@ -861,6 +879,9 @@ gst_pcm51dec_flush (GstAudioDecoder * bdec, gboolean hard)
     g_byte_array_set_size (self->out, 0);
   self->pending = 0;
   self->synced = FALSE;
+#ifdef PCM51_TRUEHD
+  pcm51_mux_close (self);       /* a new burst after a seek; LG's side stays as it is */
+#endif
 }
 
 #ifdef PCM51_DTS
@@ -986,8 +1007,6 @@ gst_pcm51dec_parse (GstAudioDecoder * bdec, GstAdapter * adapter, gint * _offset
   return result;
 }
 #else
-#define MLP_SYNC_TRUEHD 0xf8726fbau
-#define MLP_SYNC_MLP    0xf8726fbbu
 /* 4 bytes of length and timing, then the 4-byte sync of a major sync unit. */
 #define MLP_AU_MIN 8
 
@@ -1039,6 +1058,10 @@ gst_pcm51dec_handle_frame (GstAudioDecoder * bdec, GstBuffer * buffer)
     return pcm51_push (self);
   if (!self->avctx)
     return GST_FLOW_NOT_NEGOTIATED;
+#ifdef PCM51_TRUEHD
+  if (self->send != SEND_OFF && pcm51_send (self, buffer, &result))
+    return result;
+#endif
 
   /* FFmpeg reads up to AV_INPUT_BUFFER_PADDING_SIZE past the end. */
   gst_buffer_map (buffer, &map, GST_MAP_READ);
@@ -1087,6 +1110,22 @@ gst_pcm51dec_getcaps (GstAudioDecoder * bdec, GstCaps * filter)
   return res;
 }
 
+/* truehddec51 is also there for Send TrueHD to the receiver alone, and then decodes to stereo. */
+static gboolean
+pcm51_stereo_only (void)
+{
+#ifdef PCM51_TRUEHD
+  gchar *text = NULL;
+  gboolean stereo = g_file_get_contents (LGROUTE_HD, &text, NULL, NULL)
+      && g_str_has_prefix (text, "stereo");
+
+  g_free (text);
+  return stereo;
+#else
+  return FALSE;
+#endif
+}
+
 static GstStateChangeReturn
 gst_pcm51dec_change_state (GstElement * element, GstStateChange transition)
 {
@@ -1099,9 +1138,10 @@ gst_pcm51dec_change_state (GstElement * element, GstStateChange transition)
     g_atomic_int_set (&self->mode, MODE_NONE);
     g_atomic_int_set (&self->live, FALSE);
     g_atomic_int_set (&self->want, FALSE);
+    self->stereo_only = pcm51_stereo_only ();
     /* Only LG's player has a pipeline LG can be asked about. */
     if (pcm51_pipeline_id (pipeline)) {
-      g_atomic_int_set (&self->want, pcm51_receiver (word) >= 0);
+      g_atomic_int_set (&self->want, !self->stereo_only && pcm51_receiver (word) >= 0);
       pcm51_find_sink (self);
       self->running = TRUE;
       self->monitor = g_thread_new (PCM51_NAME, pcm51_monitor, self);
@@ -1151,7 +1191,10 @@ gst_pcm51dec_class_init (GstPcm51DecClass * klass)
   bdec_class->handle_frame = GST_DEBUG_FUNCPTR (gst_pcm51dec_handle_frame);
   bdec_class->flush = GST_DEBUG_FUNCPTR (gst_pcm51dec_flush);
   bdec_class->getcaps = GST_DEBUG_FUNCPTR (gst_pcm51dec_getcaps);
-  owner_quark = g_quark_from_static_string ("dts-restore-pcm51-owner");
+#ifdef PCM51_TRUEHD
+  bdec_class->sink_event = GST_DEBUG_FUNCPTR (gst_pcm51dec_sink_event);
+#endif
+  owner_quark = g_quark_from_static_string (PCM51_OWNER);
 }
 
 static void

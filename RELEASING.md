@@ -56,7 +56,7 @@ webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14
                              libgstdtsdec.so                     (GStreamer 1.14.4 dtsdec, Realtek webOS 5 TVs:
                               experimental opt-in, off by default)
 webos25/restore/gst118-out/  libgstdtsdec51.so, libgsttruehddec51.so (GStreamer 1.18 decoders with 5.1 PCM output,
-                              C2/G2/CS: experimental opt-in, off by default)
+                              the TrueHD one also sends TrueHD to the receiver, C2/G2/CS: experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
 webos25/restore/4.4-out/     libgstdtsdec.so                     (kernel 4.4 build: webOS 6 C1/G1 and the CX)
 ```
@@ -72,7 +72,7 @@ Never edit a generated `payload/**` binary.
 - the sources of the committed binaries, all in `webos25/restore/src/`:
   `gstdtsdec.c`, `gstdtsdec.h`, `dtsdec-track.h` (the DTS patch);
   `lgroute.c`, `lgroute.h`, `lgroute-graph.h`, `lgroute-delay.c`, `lgroute-delay.h` (linked into
-  `libgstdtsdec.so`);
+  `libgstdtsdec.so` and `gst118-out/libgsttruehddec51.so`);
   `lgroute-control.c`, `lgroute-control.h` (linked into `libgstdtsdec.so` and
   `libgstadecswitch.so`, and built alone as `out/lgroute-control`; both `gst118-out/` files link
   `lgroute-control.c` too).
@@ -86,7 +86,9 @@ Never edit a generated `payload/**` binary.
   included by the next one, so both change); `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
   `gst114-out/`, see below);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
-  `gst114-out/`, see below); `gst118/gstpcm51dec.c` (both files in `gst118-out/`, see below)
+  `gst114-out/`, see below); `gst118/gstpcm51dec.c`, `gst118/pcm51-label.h` (both
+  files in `gst118-out/`, see below); `gst118/truehd-send.h`, `gst118/lgroute-webos23.c`, `gst118/lgroute-webos23.h`
+  (`gst118-out/libgsttruehddec51.so`)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
 - the TrueHD/AC-3 tsdemux patch in `webos25/restore/patch-hdmv-truehd-ac3.py`
@@ -192,7 +194,9 @@ off the film stopped once or twice a minute, with it on not at all, and the play
 `libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. Its QEMU
 tests cover the stereo output on a 1.18.4 core, bit-exact against FFmpeg. The 5.1 output, its
 timing and the fall back to stereo are tested on the host by `src/test/run-pcm51.sh`, against a
-stand-in for LG's sink. Neither shows what a receiver plays.
+stand-in for LG's sink. Neither shows what a receiver plays. The same goes for sending TrueHD, which
+`libgsttruehddec51.so` does with `lgroute.c`: a change there means a rebuild with `build-gst118.sh` too. Its stereo
+output is the same under QEMU on the system files of a CS with 13.30.50.
 
 **The kernel 4.4 DTS-HD binaries run on testers' C1 and CX TVs, not on the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4*.ko` go into `payload/4.4/` with

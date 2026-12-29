@@ -4,6 +4,24 @@
 #include <gst/gst.h>
 #include "lgroute-control.h"
 
+/* What differs on another webOS, with webOS 25 and 26 as the default: gst118/lgroute-webos23.h
+ * has webOS 23's. lgroute.c names its lines in its debug output, so a line more there
+ * is another out/libgstdtsdec.so for every TV. */
+#ifndef LGROUTE_ES_FLAG
+#define LGROUTE_ES_FLAG (1u << 21)   /* LG's sink: this buffer is a bitstream */
+#endif
+#ifndef LGROUTE_NO_MODULE
+#define LGROUTE_NO_MODULE LGROUTE_RUN "/no-module"
+#endif
+#ifndef LGROUTE_LABEL                /* how LG is told about the carrier */
+#define LGROUTE_LABEL "8-channel PCM"
+#define LGROUTE_INPUT_QUERY input_query
+#define LGROUTE_INPUT_SET input_set
+#endif
+#ifndef LGROUTE_MULTI_TAKEN          /* another decoder has the sink's pcm-multi-ch now */
+#define LGROUTE_MULTI_TAKEN(sink) FALSE
+#endif
+
 typedef struct LgSession LgSession;
 
 typedef struct {

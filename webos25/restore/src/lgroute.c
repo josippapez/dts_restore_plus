@@ -29,7 +29,7 @@
  * lipsync. A passive read (aren_get_tail_uid, renderer_get_uid_bypass_tail);
  * the same number in the 33.31.x kernels of the C5, G5 and G2/C2. */
 #define AREN_GET_BYPASS_TAIL_UID 0x80045223u
-#define ES_FLAG (1u << 21)
+#define ES_FLAG LGROUTE_ES_FLAG
 /* Flushes are not GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM; a seek or resume sends them. */
 #define EVENT_PROBE_MASK (GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH)
 
@@ -71,7 +71,7 @@ GST_DEBUG_CATEGORY_STATIC (lgroute_debug);
  * bypass carries the bitstream there without earc_route. The method is from Kodi's
  * pull request 30556 (Redgrave961, on a C5) and
  * https://github.com/samuelncui/webos-earc-passthrough (on a G6). */
-#define NO_MODULE LGROUTE_RUN "/no-module"
+#define NO_MODULE LGROUTE_NO_MODULE
 /* How long LG may keep the PCM carrier mixed before earc_route takes the route:
  * the second after which webos25-2.79 decoded instead, so every stream 2.79
  * played runs without the lease. LG's brief re-mixes (about 15 ms every 3 s on
@@ -227,19 +227,19 @@ static void run_request (gpointer data, gpointer unused)
     LgSession now = { 0 };
     if (!session->pipeline[0])
       ;
-    else if (input_query (&now) && g_strcmp0 (now.codec, "pcm"))
+    else if (LGROUTE_INPUT_QUERY (&now) && g_strcmp0 (now.codec, "pcm"))
       g_debug ("lgroute: LG reports \"%s\", not restoring \"%s\"", now.codec, session->codec);
     else
       lgroute_log ("restored %s's label at LG to codec \"%s\", immersive \"%s\": %s", request->resource,
           session->codec, session->immersive,
-          input_set (session->pipeline, request->resource, session->codec, NULL, session->immersive)
+          LGROUTE_INPUT_SET (session->pipeline, request->resource, session->codec, NULL, session->immersive)
           ? "accepted" : "refused");
   } else {
-    if (!session->pipeline[0] && !input_query (session))
-      lgroute_log ("LG does not report this pipeline, 8-channel PCM not described");
+    if (!session->pipeline[0] && !LGROUTE_INPUT_QUERY (session))
+      lgroute_log ("LG does not report this pipeline, " LGROUTE_LABEL " not described");
     else
-      lgroute_log ("described %s to LG as 8-channel PCM: %s", request->resource,
-          input_set (session->pipeline, request->resource, "pcm", "8", "none")
+      lgroute_log ("described %s to LG as " LGROUTE_LABEL ": %s", request->resource,
+          LGROUTE_INPUT_SET (session->pipeline, request->resource, "pcm", "8", "none")
           ? "accepted" : "refused");
     g_atomic_int_set (&session->reporting, 0);
   }
@@ -1572,7 +1572,7 @@ void lgroute_disarm (LgRoute *route)
     if (events) gst_pad_remove_probe (pad, events);
     if (buffers) gst_pad_remove_probe (pad, buffers);
   }
-  if (sink)
+  if (sink && !LGROUTE_MULTI_TAKEN (sink))
     g_object_set (sink, "pcm-multi-ch", FALSE, NULL);
   gst_clear_object (&pad);
   gst_clear_object (&sink);

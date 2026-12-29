@@ -114,6 +114,10 @@ function init() {
     runPlan([{ method: "setDtsSend", params: { enabled: on } }],
       on ? "Turning on DTS to the receiver…" : "Turning off DTS to the receiver…");
   });
+  wireSwitch("trueHdSend", function (on) {
+    runPlan([{ method: "setTrueHdSend", params: { enabled: on } }],
+      on ? "Turning on TrueHD to the receiver…" : "Turning off TrueHD to the receiver…");
+  });
   wireSwitch("hdmiDts", doHdmiDts);
   $("hdmiDts").addEventListener("blur", function () { if (armedChoice === "hdmiDts") renderReceiver(lastStatus); });
   wireSwitch("rxPlaysDtshd", function (on) {

@@ -76,7 +76,8 @@ DOCKERFILE_EOF
   if docker run --help 2>&1 | grep -q -- --security-opt; then
     set -- "$@" --security-opt seccomp=unconfined
   fi
-  docker run --rm -i "$@" -w /src -e LEGACY="$LEGACY" "$IMAGE" \
+  # run-pcm51.sh needs 1.6 GB, and Apple's container gives 1 GB by default.
+  docker run --rm -i "$@" --memory 4g -w /src -e LEGACY="$LEGACY" "$IMAGE" \
     bash -euo pipefail -s <<'CONTAINER_EOF'
 git config --global --add safe.directory /src
 echo "=== Dependency versions ==="
