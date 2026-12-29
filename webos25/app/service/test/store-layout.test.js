@@ -188,6 +188,8 @@ function onlyDangling(v, names) {
   });
   assert.deepEqual(now, v.stock);
 }
+// Plex reads edidType once, as the TV starts, so it's saved while the switch is on (issue #134).
+function edidSaved(v) { return /"edidType":"TrueHD\+dts"/.test(v.read(CONFIGD) || ""); }
 function working(v, home) {
   assert.match(v.live(), new RegExp(home + "/dts25/libgstdtsdec\\.so"), "our registry is up");
   assert.doesNotMatch(v.onDisk(), /dts25/, "LG's is on disk");
@@ -221,12 +223,15 @@ test("an app removed without Turn off leaves a stock TV after a restart", async 
   working(v, NEW);
   assert.ok(v.has(ENVS + "/eim.env") && v.has(ENVS + "/arccontroller.env"));
   assert.match(v.read("proc/1/maps") + v.read("proc/2/maps"), /libedidaudio[\s\S]*libearcdtsx/, "the services have the hooks from boot");
-  await until(function () { return v.read("edid") === "TrueHD+dts" && !v.has(CONFIGD); }, "edidType set, and not saved");
+  assert.equal(v.read("edid"), "TrueHD+dts", "there from the start");
+  await until(function () { return /^\d+ on /.test(v.read(NEW + "/dts25/appdts.last") || ""); }, "the boot hook's look at it");
+  assert.ok(edidSaved(v));
   v.stopGuards();
   v.removeApp();
   assert.equal(v.restart(), null, "nothing of ours runs");
+  assert.ok(edidSaved(v), "all that stays when the TV loses power before the guard looks");
+  fs.rmSync(v.at(CONFIGD));
   onlyDangling(v, [HOOK, ENVS + "/eim.env", ENVS + "/arccontroller.env"]);
-  assert.equal(v.read("edid"), "TrueHD");
   assert.equal((v.read("proc/1/maps") || "") + (v.read("proc/2/maps") || ""), "");
 });
 
@@ -241,6 +246,29 @@ test("an app removed while the TV is on is undone without a restart", async func
   assert.equal(v.bindCount(), 0);
   assert.equal(v.live(), LG_REG);
   onlyDangling(v, []);
+});
+
+test("a start that applies nothing stops telling apps about DTS, and the next good one does it again", async function (t) {
+  var v = tv(t), lib = LIBS + "/libgstlibav.so";
+  assert.match(v.app(service.w25Enable(false)).stdout, /^OK$/m);
+  v.app(service.w25AppDtsSteps(true));
+  assert.ok(edidSaved(v));
+  v.put(lib + ".under", "lg-changed");
+  assert.match(v.restart().stdout, /^REFUSED=/m);
+  await until(function () { return v.read("edid") === "TrueHD" && !v.has(CONFIGD); }, "the factory value");
+  assert.ok(v.has(NEW + "/dts25/appdts.enabled"), "the switch stays on");
+  v.put(lib, "lg-libgstlibav");
+  assert.match(v.restart().stdout, /APPLIED=verified/);
+  await until(function () { return v.read("edid") === "TrueHD+dts" && edidSaved(v); }, "DTS again");
+});
+
+test("Apply saves the edidType that gates 90 to 104 took out of configd's file", function (t) {
+  var v = tv(t);
+  assert.match(v.app(service.w25Enable(false)).stdout, /^OK$/m);
+  v.app(service.w25AppDtsSteps(true));
+  fs.rmSync(v.at(CONFIGD));
+  assert.match(v.app(service.w25Enable(false)).stdout, /^OK$/m);
+  assert.ok(edidSaved(v));
 });
 
 // Seen on a C5: installed again 10 s after the removal, the app said the TV isn't supported.
@@ -315,10 +343,11 @@ test("Apply moves an older install with every setting, and the old folders go", 
   ["dts25", "truehd", "demux25", "fel25"].forEach(function (d) { assert.ok(!v.has(OLD + "/" + d), d); });
   ["eim", "arccontroller"].forEach(function (e) { assert.equal(v.link(ENVS + "/" + e + ".env"), v.at(NEW + "/dts25/" + e + ".env")); });
   assert.match(v.read("proc/2/maps"), /installed\/dts25\/libearcdtsx/);
-  assert.ok(!v.has(CONFIGD), "the saved edidType");
-  assert.equal(v.read("edid"), "TrueHD+dts", "the live one stays");
+  assert.ok(edidSaved(v));
+  assert.equal(v.read("edid"), "TrueHD+dts");
   v.removeApp();
   v.restart();
+  fs.rmSync(v.at(CONFIGD));
   onlyDangling(v, [HOOK, ENVS + "/eim.env", ENVS + "/arccontroller.env"]);
 });
 
