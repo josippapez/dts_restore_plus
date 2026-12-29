@@ -149,7 +149,7 @@ check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
 
-**The Realtek webOS 5 DTS passthrough is an opt-in that two TVs have run** (#129, a 55NANO916NA on 04.63.25, and #145, an OLED55BX6LB on 04.64.00). It is offered only
+**The Realtek webOS 5 DTS passthrough is an opt-in that three TVs have run** (#129, a 55NANO916NA on 04.63.25, #145, an OLED55BX6LB on 04.64.00, and #156, a 65NANO79VND on 04.64.00). It is offered only
 where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's
 GStreamer loads the decoder. `gst114-out/libgstdtsdec.so` is `gstdtsdec114.c`: the C1's dtsdec behind
 a gate that sends silence until the boot script's watcher has put LG's gains at 0 dB, because any

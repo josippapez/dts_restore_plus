@@ -545,6 +545,8 @@
         "The TrueHD settings on the Volume screen don't change it. From the next video. " +
         (/^OLED\d+C5/.test(s.model || "") && !isWebos26(s) ? "Works on a C5's speakers."
           : /^OLED\d+C6/.test(s.model || "") ? "One C6 shows Dolby Atmos with it."
+          : /^OLED\d+G6/.test(s.model || "") ? "One G6 shows Dolby Atmos with it."
+          : /^OLED\d+G5/.test(s.model || "") && isWebos26(s) ? "One G5 shows Dolby Atmos with it."
           : "Not tested on this TV yet. If TrueHD is silent, turn this off."),
       text: !on ? "Off"
         : !known ? "On, but not used: the app doesn't know this TV's Dolby decoder yet"
