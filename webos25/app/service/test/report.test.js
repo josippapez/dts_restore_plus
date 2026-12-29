@@ -200,6 +200,26 @@ test("the full report prints LG's output state on a kernel 4.4 TV only", functio
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
+test("the full report asks the sound driver of an LM21U TV for its decoder, and no other TV's", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  try {
+    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+    var at = src.indexOf('*_W21U_*)'), from = src.lastIndexOf("case ", at), part = src.slice(from, src.indexOf("esac", at) + 4);
+    h.write(path.join(r, "proc/utopia_mdb/audio"), "");
+    h.write(path.join(r, "var/log/legacy-log"), "x [GST][A][PassthroughSink]:first push data\nother\n");
+    h.write(path.join(r, "dtsc1/passthrough"), "");
+    h.exe(path.join(r, "bin/dmesg"), "echo audio output open failed");
+    var run = function (chip) {
+      var res = h.sh('set -u; bounded() { "$@"; }; HARDWARE_ID=HE_DTV_' + chip + "_AFADATAA; C1='" + r + "/dtsc1'\n" +
+        part.split("/proc/").join(r + "/proc/").split("/var/log/").join(r + "/var/log/"), {PATH: r + "/bin:" + process.env.PATH});
+      assert.strictEqual(res.status, 0, res.stderr);
+      return res.stdout;
+    };
+    assert.match(run("W21U"), /optin_c1_passthrough=on\noptin_c1_passthrough-dd=off\naudio_status\nx \[GST\].*first push data\naudio output open failed\n$/);
+    assert.strictEqual(run("W21O"), "");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // TrueHD crackled for whole plays on a C2 while eARC's underflow count stood still (#113). The
 // files have the layout a C5 (33.31.68) printed.
 test("the full report reads LG's lip-sync counts twice, so one that moves during a play shows", function () {

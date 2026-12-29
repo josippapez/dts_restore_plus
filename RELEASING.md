@@ -458,6 +458,8 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/fel-114-out/libgstdovifel.so \
        ../restore/https-out/libnettle-fast.so \
        ../restore/https-out/libgstsoup.so                             payload/c1/
+mkdir -p payload/c1-lm21u
+cp -f  ../restore/lm21u-out/libgstdtsdec.so                           payload/c1-lm21u/
 mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
 mkdir -p payload/cx-dts

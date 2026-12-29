@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=20"
+echo "report_version=21"
 
 echo
 echo "--- loader / ABI ---"
@@ -520,6 +520,20 @@ echo
 echo "--- PCM renderer ---"
 pcm_renderer() { grep -E "metadata type" /proc/aaudio/module/PCMREN_P0/status 2>/dev/null; }
 echo "$(bounded pcm_renderer)"
+
+# webOS 6 with the LM21U chip (#130): which decoder the audio driver opened, whether its chip has a DTS
+# licence ([hashkey]), and what LG's sink said. A command without "=" only asks the driver to print.
+case "$HARDWARE_ID" in
+  *_W21U_*)
+    echo
+    echo "--- LM21U sound driver (a DTS film has to be playing) ---"
+    for f in passthrough passthrough-dd; do [ -e "$C1/$f" ] && echo "optin_c1_$f=on" || echo "optin_c1_$f=off"; done
+    lm21u_audio() { echo audio_status > /proc/utopia_mdb/audio && head -n 200 /proc/utopia_mdb/audio; }
+    if [ -e /proc/utopia_mdb/audio ]; then bounded lm21u_audio; else echo "no /proc/utopia_mdb/audio"; fi
+    lm21u_log() { { cat /var/log/legacy-log; dmesg; } | grep -a -E "PassthroughSink|MSTAR_ADEC_API|audio output open failed|id fail reopen raw|Render Opened Fail" | cut -c1-240 | tail -n 40; }
+    bounded lm21u_log
+    ;;
+esac
 
 echo
 echo "--- audio DSP crashes ---"
