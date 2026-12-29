@@ -613,11 +613,11 @@ main (int argc, char **argv)
     g_assert_false (gst_adecswitch_lg_output ());
   }
   static const gchar *const yes[] = { "1 external_arc auto\n", "1 tv_speaker_external_arc auto\n",
-      "1 tv_speaker_external_arc passThrough\n", SPEAKERS };
+      "1 tv_speaker_external_arc passThrough\n", "1 tv_external_speaker auto\n", SPEAKERS };
   for (guint i = 0; i < G_N_ELEMENTS (yes); i++) {
     on (LGROUTE_OUTPUT, TRUE, yes[i]);
     g_assert_true (gst_adecswitch_lg_output ());
-    g_assert_cmpint (gst_adecswitch_lg_receiver (), ==, yes[i] != yes[G_N_ELEMENTS (yes) - 1]);
+    g_assert_cmpint (gst_adecswitch_lg_receiver (), ==, i < 3);
   }
   on (LGROUTE_OUTPUT, TRUE, "1 external_arc passThrough\n");
   track ("arc", TRUEHD ",x=2");

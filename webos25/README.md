@@ -311,7 +311,7 @@ play TrueHD instead of ours. It decodes the Atmos objects, which our decoder can
 
 - **When it is used:** TrueHD at 48 kHz, from the next video, on these sound outputs. Everything else,
   96 and 192 kHz TrueHD included, is decoded as before.
-  - The TV's own speakers.
+  - The TV's own speakers, also with the optical output on at the same time.
   - A soundbar or receiver on ARC or eARC, with *Digital Sound Output* on **Auto**. On a C6 the TV
     then shows Dolby Atmos, what the soundbar got isn't known yet. LG should send what its decoder
     plays as Dolby MAT or Dolby Digital Plus, so Atmos could reach the receiver without the kernel
@@ -331,14 +331,16 @@ play TrueHD instead of ours. It decodes the Atmos objects, which our decoder can
   | C4 | 33.31.69 | 43.21.96, 43.22.04 |
   | G4 | 33.31.69 | not checked |
   | C5 | 33.31.68 (tested), 33.31.69 | 43.21.96, 43.22.04 |
-  | G5 | 33.31.69 | 43.21.96 |
+  | G5 | 33.31.69 | 43.21.96 (tested) |
   | C6 | | 43.21.98 (tested), 43.22.38 |
+  | G6 | | 43.22.54 (tested) |
 
 - **Tested:** on one C6 with 43.21.98 (issue #124): the TV reports Atmos for a TrueHD film and shows
   its notice, and the film has sound. On one C5 with 33.31.68 LG's sound chip reports TrueHD with
   Atmos, 16 input channels, and playing, pausing, 260 jumps and track changes work, mostly tested
   muted. One film has played there with the sound on, and the TV showed its Dolby Atmos notice. How it sounds and the lip-sync aren't
-  confirmed yet. The other rows come from reading LG's library, no TV has run them. If TrueHD is
+  confirmed yet. A G5 with 43.21.96 and a G6 with 43.22.54 show the notice too (issue #154). The
+  other rows come from reading LG's library, no TV has run them. If TrueHD is
   silent there, turn the switch off.
 - **Update to 2.120.1 or later:** in 2.119.0 and 2.120.0 a jump during a track change could crash
   LG's sound chip, and the TV had no sound until it was restarted. Fixed and tested on a C5 with
