@@ -286,7 +286,7 @@ In the app, pick **DTS** on the **Sound** screen.
   loud noise on an OLED55B16LA (B1, #130) and an 86QNED919PA. These TVs get their own decoder with two
   ways to a receiver: **DTS** hands the track to LG's sound system as DTS, and takes a second press.
   **Dolby Digital 5.1** turns DTS into Dolby Digital on the TV, for soundbars that play no DTS or a TV
-  that sends none. Please send the full report while a DTS film plays. With the CLI they are `./install.sh --passthrough` and `./install.sh --dolby-digital`.
+  that sends none. Please send the full report right after a DTS film. With the CLI they are `./install.sh --passthrough` and `./install.sh --dolby-digital`.
   DTS-HD isn't available there.
 - **Decoding to the TV speakers** works on an OLED48A16LA (A1, webOS 6.5.3): DTS core and
   DTS-HD MA, Moonfin with Jellyfin Direct Play (discussion #50).
