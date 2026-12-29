@@ -435,6 +435,36 @@ test("a receiver that lists no DTS at all gets DTS decoded on the TV", function 
   }
 });
 
+/* adecswitch sends a decoded 7.1 track as 7.1 only to a receiver that lists 8-channel PCM. */
+test("the watcher marks a receiver that lists 8-channel PCM", function () {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-rx-pcm71-"));
+  try {
+    var flag = path.join(dir, "rx-pcm71");
+    var fns = ['w25_log() { echo "LOG $*"; }', "PT_RUN='" + dir + "'", initFn("w25_rx_pcm71")].join("\n");
+    var apply = function (reply) {
+      var r = sh(fns + '\nw25_rx_pcm71 "$RX_REPLY"', {RX_REPLY: reply});
+      assert.strictEqual(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    var SIX = '{"advancedEarcCapability":[{"audioCodingType":"PCM","maxChannelNumber":6,"hexSAD":"0d7f07"},{"audioCodingType":"DD+","maxChannelNumber":8,"hexSAD":"570f03"}]}';
+    assert.strictEqual(apply(SIX), "");
+    assert.ok(!fs.existsSync(flag), "8 channels of DD+ are not PCM");
+    [KLIPSCH, BEAM_GEN2, DTSHD_RX].forEach(function (reply) {
+      fs.rmSync(flag, {force: true});
+      assert.match(apply(reply), /LOG receiver lists 8-channel PCM/);
+      assert.ok(fs.existsSync(flag));
+    });
+    assert.strictEqual(apply(DTSHD_RX), "", "said once");
+    assert.strictEqual(apply(NO_RX), "");
+    assert.ok(fs.existsSync(flag), "an empty list (eARC not up yet) keeps the last answer");
+    assert.match(apply(SIX), /LOG receiver lists no 8-channel PCM/);
+    assert.ok(!fs.existsSync(flag));
+    assert.match(initFn("w25_rx_follow"), /w25_rx_pcm71 "\$line"/);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
 /* #94: a Samsung HW-F450 on HDMI ARC lists DD and PCM, so rx-no-dts was written. Moved
  * to optical, arccontroller sends an empty list, which kept the marker, and DTS stayed
  * decoded with "DTS" on. The list is the ARC receiver's, so it holds on external_arc only. */

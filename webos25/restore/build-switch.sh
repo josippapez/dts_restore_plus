@@ -52,6 +52,7 @@ docker run --rm -i \
       libglib2.0-dev:armel >/dev/null 2>&1
 
     cp /work/gstadecswitch.c /work/gstadecswitch.h /work/lgroute-control.c /work/lgroute-control.h \
+      /work/lgsink-acmod.c /work/lgsink-acmod.h \
       /work/audio-label.h /work/atmos-state.h /work/truehd-mat.h /work/eac3-silence.h \
       /work/luna-call.h /tmp/
     cd /tmp
@@ -61,7 +62,7 @@ docker run --rm -i \
     LB=$(pkg-config --libs   gstreamer-1.0)
 
     arm-linux-gnueabi-gcc -shared -fPIC -O2 -Wall -o /out/libgstadecswitch.so \
-      gstadecswitch.c lgroute-control.c \
+      gstadecswitch.c lgroute-control.c lgsink-acmod.c \
       -DLGROUTE_CONTROL_DOLBY \
       -DVERSION='"1.24.0-webosdts"' \
       -DPACKAGE='"dts_restore_plus"' \

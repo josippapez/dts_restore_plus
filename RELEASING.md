@@ -75,7 +75,8 @@ Never edit a generated `payload/**` binary.
   `libgstdtsdec.so`);
   `lgroute-control.c`, `lgroute-control.h` (linked into `libgstdtsdec.so` and
   `libgstadecswitch.so`, and built alone as `out/lgroute-control`; both `gst118-out/` files link
-  `lgroute-control.c` too).
+  `lgroute-control.c` too); `lgsink-acmod.c`, `lgsink-acmod.h` (linked into `libgstadecswitch.so`, 7.1 PCM,
+  run on no TV yet).
   `4.4-out/libgstdtsdec.so` is built from `gstdtsdec.c`, `lgroute-control.c` and most of these
   headers too, so rebuild it with `build-4.4.sh` when they change;
   `luna-call.h` (linked into `libgstdtsdec.so`, `libgstadecswitch.so` and both `gst118-out/` files);

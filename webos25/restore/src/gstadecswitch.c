@@ -42,6 +42,7 @@
 #include "audio-label.h"
 #include "eac3-silence.h"
 #include "lgroute-control.h"
+#include "lgsink-acmod.h"
 #include "luna-call.h"
 #include <dlfcn.h>
 #include <stdio.h>
@@ -662,6 +663,8 @@ gst_adecswitch_check_label (GstAdecSwitch * self, gint serial,
 #ifndef MULTICH_MARKER
 #define MULTICH_MARKER "/run/dts25/home/dts25/multich"
 #endif
+/* Written by the boot script's watcher while the receiver lists 8-channel PCM. */
+#define MULTICH_RX_71 LGROUTE_RUN "/rx-pcm71"
 #define MULTICH_SINK_WAIT_US (2 * G_TIME_SPAN_SECOND)
 #define MULTICH_TRIES 10
 #ifndef MULTICH_SETTLE_US
@@ -692,8 +695,9 @@ gst_adecswitch_multich_wanted (GstCaps * caps, guint * fold)
   return *fold != 0 ? 8 : 0;
 }
 
-/* LG plays 8 channels as 3/2.1: a tester's side surrounds were silent in every
- * 7.1 file. FL FR FC LFE RL RR SL SR: the sides go into the rears, both at -3 dB. */
+/* LG's sink says 5.1 for 8 channels too, so a tester's side surrounds were silent in
+ * every 7.1 file. FL FR FC LFE RL RR SL SR: the sides go into the rears, both at -3 dB.
+ * That's for a receiver that doesn't take 7.1, and until the sink has said 7.1. */
 static void
 gst_adecswitch_fold_sides (guint8 * data, gsize size, guint width)
 {
@@ -714,6 +718,69 @@ gst_adecswitch_fold_sides (guint8 * data, gsize size, guint width)
       }
     }
   }
+}
+
+/* A receiver plays channels 5 to 8 in the order they come. HDMI's 7.1 (channel allocation
+ * 0x13) has the sides first (Linux: hdmi_chmap.c, surround71), GStreamer the rears. */
+static void
+gst_adecswitch_swap_sides (guint8 * data, gsize size, guint width)
+{
+  guint8 rears[8];
+
+  for (gsize frame = 0; frame + 8 * width <= size; frame += 8 * width) {
+    guint8 *pair = data + frame + 4 * width;
+
+    memcpy (rears, pair, 2 * width);
+    memcpy (pair, pair + 2 * width, 2 * width);
+    memcpy (pair + 2 * width, rears, 2 * width);
+  }
+}
+
+/* The element whose receiver takes 7.1, and its LG sink. Written under the element's
+ * own lock, which also decides when the sink's reference goes. */
+static GMutex multich_71_lock;
+static GstAdecSwitch *multich_71;
+static GstElement *multich_71_sink;
+
+static void
+gst_adecswitch_multich_71_set (GstAdecSwitch * self, GstElement * sink)
+{
+  g_mutex_lock (&multich_71_lock);
+  if (sink != NULL || multich_71 == self) {
+    multich_71 = sink != NULL ? self : NULL;
+    multich_71_sink = sink;
+  }
+  g_atomic_int_set (&self->multich_apart, FALSE);
+  g_mutex_unlock (&multich_71_lock);
+}
+
+/* LG's sink is about to describe a stream. TRUE, so it says 7.1, when that is our 8
+ * channels and not what an earlier track left on its way to the sink. It mostly does so
+ * while it handles the CAPS event (a C5 logs "acmod changed" just before), and then only
+ * the pad ahead of its own has the new caps. */
+static int
+gst_adecswitch_multich_71_wanted (void)
+{
+  gboolean ours = FALSE, before = TRUE;
+  guint fold;
+
+  g_mutex_lock (&multich_71_lock);
+  if (multich_71 != NULL) {
+    GstPad *pad = gst_element_get_static_pad (multich_71_sink, "sink");
+    GstPad *ahead = pad ? gst_pad_get_peer (pad) : NULL;
+    GstCaps *caps = ahead ? gst_pad_get_current_caps (ahead) : NULL;
+
+    ours = caps != NULL && gst_adecswitch_multich_wanted (caps, &fold) == 8;
+    before = g_atomic_int_get (&multich_71->multich_apart);
+    g_atomic_int_set (&multich_71->multich_apart, ours);
+    gst_clear_caps (&caps);
+    gst_clear_object (&ahead);
+    gst_clear_object (&pad);
+  }
+  g_mutex_unlock (&multich_71_lock);
+  if (ours && !before)
+    gst_adecswitch_note ("pcm: LG's sink says 7.1, sides and rears apart");
+  return ours;
 }
 
 static gboolean
@@ -824,6 +891,8 @@ static void
 gst_adecswitch_multich_set (GstAdecSwitch * self, GstElement * sink, guint channels, guint fold)
 {
   gboolean shared = sink != NULL && gst_adecswitch_multich_shared ();
+  gboolean full = channels == 8 && !shared && g_file_test (MULTICH_RX_71, G_FILE_TEST_EXISTS)
+      && lgsink_acmod_hook (gst_adecswitch_multich_71_wanted);
   GstElement *old;
   gint serial;
 
@@ -832,6 +901,7 @@ gst_adecswitch_multich_set (GstAdecSwitch * self, GstElement * sink, guint chann
   self->multich_sink = sink;
   self->multich_channels = channels;
   serial = g_atomic_int_add (&self->multich_serial, 1) + 1;
+  gst_adecswitch_multich_71_set (self, full ? sink : NULL);
   g_mutex_unlock (&self->lock);
   g_atomic_int_set (&self->multich_fold, fold);
 
@@ -881,7 +951,10 @@ gst_adecswitch_multich_probe (GstPad * pad, GstPadProbeInfo * info, gpointer use
 
       GST_PAD_PROBE_INFO_DATA (info) = buffer;
       if (gst_buffer_map (buffer, &map, GST_MAP_READWRITE)) {
-        gst_adecswitch_fold_sides (map.data, map.size, width);
+        if (g_atomic_int_get (&self->multich_apart))
+          gst_adecswitch_swap_sides (map.data, map.size, width);
+        else
+          gst_adecswitch_fold_sides (map.data, map.size, width);
         gst_buffer_unmap (buffer, &map);
       }
     }

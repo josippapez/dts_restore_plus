@@ -75,6 +75,10 @@ fake_call_async (GstElement *element, GstElementCallAsyncFunc func, gpointer dat
 #define dlsym fake_dlsym
 #define dlclose fake_dlclose
 #define MULTICH_SETTLE_US 0
+/* LG's sink, as far as its start events go (start_event). */
+static int (*start_wanted) (void);
+static int fake_acmod_hook (int (*wanted) (void)) { start_wanted = wanted; return TRUE; }
+#define lgsink_acmod_hook fake_acmod_hook
 #define lgroute_control_unmixed fake_unmixed
 #define LGROUTE_CONTROL_DOLBY
 #define lgroute_control_dolby fake_dolby
@@ -213,7 +217,44 @@ test_proxy_init (TestProxy *self)
 typedef struct { GstElement parent; gboolean multi; } TestSink;
 typedef struct { GstElementClass parent; } TestSinkClass;
 G_DEFINE_TYPE (TestSink, test_sink, GST_TYPE_ELEMENT)
-static void test_sink_init (TestSink *self) { (void) self; }
+static int in_caps;
+static gboolean
+test_sink_event (GstPad *pad, GstObject *parent, GstEvent *event)
+{
+  if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS)
+    in_caps = start_wanted ();
+  return gst_pad_event_default (pad, parent, event);
+}
+static void
+test_sink_init (TestSink *self)
+{
+  static GstStaticPadTemplate any = GST_STATIC_PAD_TEMPLATE ("sink", GST_PAD_SINK, GST_PAD_ALWAYS,
+      GST_STATIC_CAPS_ANY);
+  GstPad *pad = gst_pad_new_from_static_template (&any, "sink");
+  gst_pad_set_event_function (pad, test_sink_event);
+  gst_element_add_pad (GST_ELEMENT (self), pad);
+}
+/* The caps reach LG's sink. It sends its start events while it handles them (as a C5
+ * logs), before its own pad has them, or at the first buffer. TRUE: it says 7.1. */
+static gboolean
+start_event (GstElement *sink, GstCaps *caps)
+{
+  static GstPad *queue;
+
+  if (queue == NULL) {
+    GstPad *pad = gst_element_get_static_pad (sink, "sink");
+    queue = gst_pad_new ("queue", GST_PAD_SRC);
+    gst_pad_set_active (queue, TRUE);
+    gst_pad_set_active (pad, TRUE);
+    g_assert_cmpint (gst_pad_link (queue, pad), ==, GST_PAD_LINK_OK);
+    gst_pad_push_event (queue, gst_event_new_stream_start ("s"));
+    gst_object_unref (pad);
+  }
+  in_caps = -1;
+  g_assert_true (gst_pad_push_event (queue, gst_event_new_caps (caps)));
+  g_assert_cmpint (in_caps, ==, start_wanted ());
+  return in_caps;
+}
 static void
 test_sink_set (GObject *object, guint id, const GValue *value, GParamSpec *spec)
 {
@@ -274,6 +315,20 @@ luna_waits (const gchar *log, const gchar *needle, int count)
   return luna_count (log, needle) >= count;
 }
 
+/* One 7.1 frame through the element: 1000000 left rear, 3000000 left side. */
+enum { FOLDED = 1, APART };
+static int
+rears_and_sides (GstPad *src)
+{
+  gint32 *frame = g_new0 (gint32, 8), out[8];
+  frame[4] = 1000000; frame[5] = -1; frame[6] = 3000000; frame[7] = -2;
+  g_assert_cmpint (gst_pad_push (src, gst_buffer_new_wrapped (frame, 32)), ==, GST_FLOW_OK);
+  gst_buffer_extract (out_buffer, 0, out, 32);
+  if (out[4] == 3000000 && out[5] == -2 && out[6] == 1000000 && out[7] == -1)
+    return APART;
+  return ABS (out[4] - 2828427) < 100 && out[6] == 0 && out[7] == 0 ? FOLDED : 0;
+}
+
 static void
 multichannel (void)
 {
@@ -308,6 +363,10 @@ multichannel (void)
   g_assert_cmpint (ABS (narrow[4] - 14142), <=, 1);
   g_assert_cmpint (narrow[5], ==, -32768);
   g_assert_cmpint (narrow[6], ==, 0);
+  gint16 order[16] = { 1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18 };
+  gst_adecswitch_swap_sides ((guint8 *) order, sizeof order, 2);
+  const gint16 hdmi[16] = { 1, 2, 3, 4, 7, 8, 5, 6, 11, 12, 13, 14, 17, 18, 15, 16 };
+  g_assert_cmpint (memcmp (order, hdmi, sizeof hdmi), ==, 0);
   gchar codec[32];
   g_assert_true (gst_adecswitch_label_codec ("{\"a\":[{\"codec\":\"ac3\",\"pipelineId\":\"_b\"},"
       "{\"codec\":\"dts\",\"pipelineId\":\"_t\"}]}", "_t", codec));
@@ -395,6 +454,33 @@ multichannel (void)
   gst_buffer_extract (out_buffer, 24, &side, 4);
   g_assert_cmpint (side, ==, 0);
 
+  /* A receiver that lists 8-channel PCM: LG's sink says 7.1, and from then on the sides
+   * stay apart, before the rears as HDMI wants them. */
+  g_assert_null (start_wanted);
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  g_assert_true (g_file_set_contents (MULTICH_RX_71, "", 0, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (eight));
+  g_assert_nonnull (start_wanted);
+  g_assert_cmpint (rears_and_sides (src), ==, FOLDED);
+  g_assert_false (start_event (sink, six));     /* what the last tracks left on their way */
+  GstCaps *carrier = gst_caps_from_string ("audio/x-raw,format=S16LE,layout=interleaved,rate=192000,"
+      "channels=8,channel-mask=(bitmask)0xc3f,es=(boolean)true");
+  g_assert_false (start_event (sink, carrier));
+  gst_caps_unref (carrier);
+  g_assert_cmpint (rears_and_sides (src), ==, FOLDED);
+  g_assert_true (start_event (sink, eight));
+  g_assert_cmpint (rears_and_sides (src), ==, APART);
+  /* A 5.1 track, and TV speakers with the soundbar, are never described as 7.1. */
+  gst_pad_push_event (src, gst_event_new_caps (six));
+  g_assert_false (start_event (sink, eight));
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, "1 tv_speaker_external_arc passThrough\n", -1, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (eight));
+  g_assert_false (start_event (sink, eight));
+  g_assert_cmpint (rears_and_sides (src), ==, FOLDED);
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, output, -1, NULL));
+  gst_pad_push_event (src, gst_event_new_caps (two));
+  g_unlink (MULTICH_RX_71);
+
   /* The TV's speakers, or PCM as the output mode: LG's normal path. */
   g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, "1 tv_speaker auto\n", -1, NULL));
   gst_pad_push_event (src, gst_event_new_caps (six));
@@ -454,7 +540,7 @@ multichannel (void)
   gst_buffer_replace (&out_buffer, NULL);
   gst_caps_unref (input); gst_caps_unref (six); gst_caps_unref (eight); gst_caps_unref (two);
   g_free (script); g_free (output); g_free (log); g_free (reply);
-  g_print ("Multichannel PCM: caps, 7.1 fold, LG's property and label, opt-in, speakers and stop pass\n");
+  g_print ("Multichannel PCM: caps, 7.1 fold, 7.1 kept apart, LG's property and label, opt-in, speakers and stop pass\n");
 }
 
 static gboolean

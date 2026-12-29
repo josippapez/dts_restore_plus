@@ -378,6 +378,13 @@ if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-1.0 2>/dev/null; t
       -o "$WORK/test-adecswitch-fallback" "$HERE/test-adecswitch-fallback.c" \
       "$HERE/../lgroute-control.c" $(pkg-config --cflags --libs gstreamer-1.0)
   G_DEBUG=fatal-warnings "$WORK/test-adecswitch-fallback"
+  # Linked as LG's own sink is: imports through the PLT, bound at load, then read-only.
+  $CC -O2 -Wall -Wextra -Werror -fPIC -shared -DLIBAA -o "$WORK/libaa.so" "$HERE/fake-lgsink.c"
+  $CC -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,now -Wl,-z,relro \
+      -o "$WORK/libgstlgaudiosink.so" "$HERE/fake-lgsink.c"
+  $CC -std=gnu11 -O2 -Wall -Wextra -Werror -o "$WORK/test-lgsink-acmod" "$HERE/test-lgsink-acmod.c" \
+      "$HERE/../lgsink-acmod.c" $(pkg-config --cflags --libs glib-2.0) -ldl
+  "$WORK/test-lgsink-acmod" "$WORK/libaa.so" "$WORK/libgstlgaudiosink.so"
   $CC -std=c11 -O2 -Wall -Wextra -Werror \
       -o "$WORK/test-lgroute" "$HERE/test-lgroute.c" \
       $(pkg-config --cflags --libs gstreamer-1.0)
@@ -406,7 +413,7 @@ if [ "$(uname -s)" = Linux ] && command -v ffmpeg >/dev/null && pkg-config --exi
         -DLGROUTE_RUN="\"$WORK/truehd-lg\"" -DTRUEHD_LG_MARKER="\"$WORK/truehd-lg/truehd-atmos\"" \
         -DLG_AUDIODEC="\"$WORK/truehd-lg/libgstlgaudiodec.so\"" \
         -o "$WORK/test-adecswitch-truehd-lg" "$HERE/test-adecswitch-truehd-lg.c" \
-        "$HERE/../lgroute-control.c" $(pkg-config --cflags --libs gstreamer-1.0)
+        "$HERE/../lgroute-control.c" "$HERE/../lgsink-acmod.c" $(pkg-config --cflags --libs gstreamer-1.0)
     G_DEBUG=fatal-warnings ASAN_OPTIONS=detect_leaks=0 "$WORK/test-adecswitch-truehd-lg" "$@"
     G_DEBUG=fatal-warnings ASAN_OPTIONS=detect_leaks=0 "$WORK/test-adecswitch-truehd-lg" unknown
     for TV in 643a536fb3a24892c4e0cad547492831c3ae243e:21 dc3c58c746aec9887c87cf74ae71641c53172884:22 \

@@ -98,8 +98,46 @@ codec `pcm` with the channel count. Seen at a soundbar on a G5 (#16), on a CS (d
 app's **5.1 when the TV decodes**) and the sound output is ARC/eARC. It does not change
 what the app's **DTS** choice sends undecoded.
 
-LG plays 8 channels as 5.1. On the CS, every speaker played with a 5.1 track, but the side
-surrounds were silent with 7.1. `adecswitch` therefore folds the sides into the rears.
+### 7.1
+
+On the CS, every speaker played with a 5.1 track, but the side surrounds were silent with 7.1.
+All 8 channels do leave the TV. Only the description that goes with them says 5.1:
+
+- LG's sink (`libgstlgaudiosink.so`) writes `acmod` 7, which means 3/2, into both start events of
+  every stream of more than 2 channels while `pcm-multi-ch` is on: the one for LG's mixer and the one
+  for the path past it. It is the same in the sinks of webOS 23 (C2/G2/CS 13.30.50), 24 (C2 23.25.55)
+  and 26 (C6 43.21.79). The one of webOS 25 (C2/C5 33.31.69) reads the same in
+  [webos25-audio-decomp](https://github.com/maxdewald/webos25-audio-decomp), and a C5 logs
+  `pcm_bypass/pcm_multi_ch acmod = 7` for 8 channels.
+- The kernel's `audio_hal_earc_set_channel` announces 6 channels and channel allocation `0x0B` for
+  `acmod` 7, and 8 channels and `0x13` for anything above that. Checked in the C2, G2, C3, G3, C5, G5
+  and C6 kernels we have. The CS logged `ARC pcm 8 ch 7 acmod` for a 7.1 track.
+- LG's own number for 7.1 is 21. A CS whose DTS is decoded by LG itself put it in both start events
+  of a DTS-HD 7.1 track (#61), and the mixer's table counts 6 channels for 7 and 8 for 21 (sound chip
+  firmware of a C2, 23.25.55).
+
+`adecswitch` therefore changes that one number in both start events
+([`lgsink-acmod.c`](../restore/src/lgsink-acmod.c)): it replaces the sink's import of
+`module_appsrc_push_event` inside the player's own process. No file and no kernel code changes, so
+it doesn't need our kernel module, which a C6 refuses. The data stays plain PCM on the route 5.1
+already takes, so volume, lip sync and the TV's own sounds behave as they do with 5.1.
+
+HDMI's 7.1 has the side surrounds in channels 5 and 6 and the backs in 7 and 8, the other way
+round from our decoders, so `adecswitch` swaps the two pairs.
+
+The sides are still folded into the rears, as before, for a receiver that doesn't list 8-channel PCM
+(the boot script's watcher keeps `/run/dts25/rx-pcm71` for one that does), and until LG's sink has
+sent its start events: the first moment of a play, and about a second after a change to a 7.1 track.
+
+A 96 kHz track leaves as 48 kHz, as 5.1 does: LG's converter past the mixer outputs 48 kHz.
+
+**No TV has run the 7.1 part yet.** In qemu-arm, a pipeline of our built `adecswitch`, a queue and each
+of the three sinks above sends 21 in both start events of a 7.1 track and hands over the sides first,
+also after a jump, a pause and a 5.1 track in between. It sends 7 for 5.1, and for 7.1 when the receiver
+doesn't list 8-channel PCM. On a TV, `grep "ARC pcm" /var/log/legacy-log` should end with
+`ARC pcm 8 ch 21 acmod 48000 Hz` instead of `8 ch 7 acmod`, and the route log should say
+`pcm: LG's sink says 7.1, sides and rears apart`. LG's sink goes on logging `acmod = 7`: it writes that
+line before the number changes.
 
 A C2, G2 or CS before webOS 25 needs the same two things, with the LFE before the centre:
 [how our decoders do it there](DESIGN-C2-MULTICHANNEL.md).

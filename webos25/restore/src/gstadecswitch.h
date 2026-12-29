@@ -79,6 +79,7 @@ struct _GstAdecSwitch
   guint multich_channels;
   gint multich_serial;          /* atomic */
   gint multich_fold;            /* atomic: bytes per sample of a 7.1 stream, or 0 */
+  gint multich_apart;           /* atomic: LG's sink said 7.1, so nothing is folded */
 
   /* TrueHD on LG's own decoder (opt-in). `lg_truehd` is on while the current
    * track goes that way; `lg_failed` asks the streaming thread to go back to
