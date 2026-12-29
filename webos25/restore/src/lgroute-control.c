@@ -41,9 +41,18 @@ static int lgroute_control_read (int fd, const char *name, long *values, unsigne
   return 0;
 }
 
+/* LG's codec numbers go up to 10, DTS-HD MA, and 11, DTS:X. A C3 on webOS 25 (#68) and a G3
+ * on webOS 26 (#70) had 10 there as a DTS-HD film opened, and the route was refused. The
+ * builds for webOS 6 and for the C2 on webOS 22 to 24, where nobody saw one, stay as they are. */
+#ifdef LGROUTE_CONTROL_OUTPUT
+#define LAST_CODEC 9
+#else
+#define LAST_CODEC 11
+#endif
+
 static int valid (const long output[5])
 {
-  return output[0] >= 0 && output[0] <= 2 && output[1] >= 1 && output[1] <= 9
+  return output[0] >= 0 && output[0] <= 2 && output[1] >= 1 && output[1] <= LAST_CODEC
       && output[2] >= 0 && output[2] <= 8 && output[3] >= 0 && output[3] <= 192000
       && (output[4] == 0 || output[4] == 1);
 }
@@ -128,7 +137,8 @@ int lgroute_control_unmixed_why (char why[LGROUTE_WHY])
 }
 
 #ifdef LGROUTE_CONTROL_DOLBY    /* gstadecswitch.c only */
-/* The output word's second number is the codec: 1 is PCM, 7 Dolby MAT. */
+/* The output word's second number is the codec: 1 is PCM, 7 Dolby MAT, 10 and 11 DTS-HD MA and
+ * DTS:X, which are neither. */
 int lgroute_control_dolby (void)
 {
   char why[LGROUTE_WHY];
@@ -137,7 +147,7 @@ int lgroute_control_dolby (void)
   int ok = fd >= 0 && ready (fd, output, why);
   if (fd >= 0)
     close (fd);
-  return ok ? output[1] != 1 : -1;
+  return ok && output[1] < 10 ? output[1] != 1 : -1;
 }
 #endif
 

@@ -42,7 +42,6 @@ static int fake_ioctl(int fd, unsigned long command, ...)
   else memcpy(value->value.integer.value,output,sizeof output);
   return 0;
 }
-#define LGROUTE_CONTROL_OUTPUT
 #define LGROUTE_PT LGROUTE_RUN "/passthrough"
 #define LGROUTE_HD LGROUTE_RUN "/passthrough-hd"
 #define ioctl fake_ioctl
@@ -77,6 +76,10 @@ int main(void)
   assert(!strcmp(why,"Sndout EARC OnOff is 0, not on"));
   output[2]=99;assert(!ready(3,state,why));output[2]=0;
   assert(!strcmp(why,"Sndout EARC Outputtype is 2,1,99,0,0, not a known output type"));
+  /* Two testers' DTS-HD films opened with 10 and weren't sent. Neither number is Dolby. */
+  output[1]=10;assert(ready(3,state,why)==WEBOS25);
+  output[1]=11;assert(ready(3,state,why)==WEBOS25&&lgroute_control_dolby()<0);
+  output[1]=12;assert(!ready(3,state,why));output[1]=1;
   missing="Sndout EARC OnOff";assert(!ready(3,state,why));
   assert(!strcmp(why,"Sndout EARC OnOff could not be read: No such file or directory"));
   missing="Sndout EARC Outputtype";assert(!ready(3,state,why));missing=NULL;
@@ -102,6 +105,7 @@ int main(void)
   unsupported=1;assert(lgroute_control_unmix()<0&&writes==2);unsupported=0;
   output[2]=99;assert(lgroute_control_unmix()<0&&writes==2);
   memcpy(output,expected,sizeof output);
+#ifdef LGROUTE_CONTROL_OUTPUT
   /* The whole word, for webOS 6's dtsddp: read and written as it is, garbage neither way. */
   long word[5],dd[5]={2,5,0,0,0},bad[5]={2,0,0,0,0};
   assert(!lgroute_control_get_output(word)&&!memcmp(word,expected,sizeof word));
@@ -113,6 +117,7 @@ int main(void)
   output[1]=0;assert(lgroute_control_get_output(word)<0);
   open_fails=1;assert(lgroute_control_get_output(word)<0&&lgroute_control_set_output(dd)<0&&writes==4);open_fails=0;
   memcpy(output,expected,sizeof output);
+#endif
   sound_output("auto");char mode[64];assert(lgroute_sound_output(mode)&&!strcmp(mode,"auto"));
   assert(lgroute_core_output(mode)&&!strcmp(mode,"auto"));
   /* Optical carries the DTS core, never the HD carrier. */

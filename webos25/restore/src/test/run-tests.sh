@@ -355,10 +355,14 @@ fi
 echo
 echo "=== 12. LG eARC mixer state, Pass Through only (Linux only) ==="
 if [ "$(uname -s)" = Linux ]; then
-  $CC -std=c11 -O2 -Wall -Wextra -Werror \
-      -DLGROUTE_RUN="\"$WORK/lgroute\"" \
-      -o "$WORK/test-lgroute-control" "$HERE/test-lgroute-control.c"
-  "$WORK/test-lgroute-control"
+  # Once as webOS 25 and 26 build it, once as webOS 6 and the C2 do (LGROUTE_CONTROL_OUTPUT).
+  for control in -DWEBOS25=1 "-DWEBOS25=0 -DLGROUTE_CONTROL_OUTPUT"; do
+    # shellcheck disable=SC2086
+    $CC -std=c11 -O2 -Wall -Wextra -Werror $control \
+        -DLGROUTE_RUN="\"$WORK/lgroute\"" \
+        -o "$WORK/test-lgroute-control" "$HERE/test-lgroute-control.c"
+    "$WORK/test-lgroute-control"
+  done
   $CC -std=c11 -O2 -Wall -Wextra -Werror -o "$WORK/test-lgroute-delay" "$HERE/test-lgroute-delay.c"
   "$WORK/test-lgroute-delay"
 else

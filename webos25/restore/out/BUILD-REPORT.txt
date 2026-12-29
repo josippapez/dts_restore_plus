@@ -616,3 +616,20 @@ changes: every new branch tests route->no_module. lgroute-control rebuilt byte-i
   4.4-out/libgstdtsdec.so
     size        : 4089088 bytes
     sha256      : af2626a2c1b647430458056297ad19b4341b4aafd648212079a9bdd878893924
+
+The next out and switch-out builds take 10 and 11 as codecs in LG's output word, DTS-HD MA and DTS:X, on
+webOS 25 and 26. A C3 (#68) and a G3 (#70) had 10 there as a DTS-HD film opened, and the film wasn't sent to
+the receiver. lgroute-control --check refused it too. Rebuilding 5396d54 reproduced all three files byte for
+byte, so the change comes from the source alone. The host tests cover it. No TV has run these files.
+  out/libgstdtsdec.so
+    size        : 3483272 bytes
+    sha256      : 0869c204fdc6f9acdf84fd7e8d780b16bba948d385ec40499368e66ae88bed46
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+  out/lgroute-control
+    size        : 13276 bytes
+    sha256      : 0f60f28614c6897702bbde9a5518b28fd84450e7ca71afa571866b45181cd737
+  switch-out/libgstadecswitch.so
+    size        : 55604 bytes
+    sha256      : f7e0ecdaace5fa0c8df8114dbf5f109b057940ce802fb6481d4037c38f1c87e9
+4.4-out and gst118-out compile the same lgroute-control source and rebuilt byte for byte the same.
