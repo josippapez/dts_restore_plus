@@ -690,6 +690,7 @@ test("Dolby Atmos in TrueHD: shown where the TV's decoder is known, off by defau
   assert.match(await desc({ model: "OLED77C51LA.DEUQLJP" }), /Atmos sound, .* Works on a C5's speakers\.$/);
   assert.match(await desc({ model: "OLED77C6HUP.DUSQLJR", webosVersion: "11.0.0" }), /One C6 shows Dolby Atmos with it\.$/);
   assert.match(await desc({ model: "OLED83G54LW.BEUYLJP", webosVersion: "11.2.0" }), /One G5 shows Dolby Atmos with it\.$/);
+  assert.match(await desc({ model: "OLED65G64LW", webosVersion: "11.2.0" }), /One G6 shows Dolby Atmos with it\.$/);
   assert.match(await desc({ model: "OLED65C44LA" }), /Not tested on this TV yet\. If TrueHD is silent, turn this off\.$/);
   assert.match(await desc({ model: "OLED77C51LA.DEUQLJP", webosVersion: "11.0.0" }), /Not tested on this TV yet/);
   await click(page, "thdAtmos");

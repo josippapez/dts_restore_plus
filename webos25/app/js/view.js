@@ -43,6 +43,14 @@
     return isWebos26(s) && !s.plainDtsForced && (s.payloadStaleFiles || []).indexOf("libgstdtsdec.so") < 0;
   }
 
+  /** With DTS-HD and TrueHD picked, a receiver that lists DTS but no DTS-HD gets plain DTS, except on
+   * webOS 26 and with 5.1 when the TV decodes on (dtsdec's gst_dtsdec_core_for_receiver). */
+  function plainDtsPossible(s) {
+    return !!s.decodeDtsRequested && !s.rxNoDts && !isWebos26(s) && splitOutput(outputOf(s)).mode === "passThrough" &&
+      (s.payloadStaleFiles || []).indexOf("libgstdtsdec.so") < 0;
+  }
+  function plainDtsInstead(s) { return plainDtsPossible(s) && !s.multichRequested; }
+
   /** What the receiver gets now: off, dts or dtshd. */
   function choiceOf(s) {
     s = s || {};
@@ -124,8 +132,8 @@
       return [
         row("DTS on the TV", s.verified ? "ok" : "warn",
           s.verified ? "Works on this firmware" : "Not tested on this TV yet"),
-        s.passthroughAvailable ? row("DTS to a receiver", s.verified ? "ok" : "warn", s.verified ? "Works on a NANO91 with an Onkyo receiver"
-          : "Experimental, over ARC or eARC. Only a NANO91 has run it")
+        s.passthroughAvailable ? row("DTS to a receiver", s.verified ? "ok" : "warn", s.verified ? "Works on a NANO91 with an Onkyo and a BX with a Sonos Arc"
+          : "Experimental, over ARC or eARC. Works on a NANO91 and a BX")
           : row("DTS to a receiver", "no", "Not available on this TV yet"),
         row("DTS-HD to a receiver", !s.hd44Available ? "no" : s.hd44Match ? "ok" : "warn",
           !s.hd44Available ? "Not available on this TV yet"
@@ -313,7 +321,8 @@
     if (k === "w25") {
       if (ch === "off") return { text: "The TV decodes DTS and TrueHD.", cls: null };
       if (s.passthroughToReceiver && s.passthroughHdRequested && s.decodeDtsRequested) {
-        return { text: "TrueHD goes to the receiver. The TV decodes DTS, because the receiver doesn't take DTS-HD.", cls: "ok" };
+        return { text: plainDtsInstead(s) ? "TrueHD and plain DTS go to the receiver, because it doesn't take DTS-HD."
+          : "TrueHD goes to the receiver. The TV decodes DTS, because the receiver doesn't take DTS-HD.", cls: "ok" };
       }
       if (s.passthroughToReceiver && ch === "dtshd" && !s.passthroughHdReady && plainDtsHeld(s)) {
         return { text: "DTS-HD isn't ready, so the TV decodes DTS and TrueHD.", cls: "warn" };
@@ -369,6 +378,7 @@
       show: true,
       checked: s.multichRequested === true,
       desc: "Needs eARC. 7.1 is mixed down to 5.1." + (c2 ? " Not tested on a TV yet."
+        : choiceOf(s) === "dtshd" && plainDtsPossible(s) ? " While this is off, your receiver gets DTS tracks as plain DTS."
         : /^tv_speaker_external_arc/.test(outputOf(s)) ? " With the TV speakers and a soundbar together, the soundbar gets Dolby. Not tested on a TV yet." : ""),
       text: !s.multichRequested ? "Off"
         : c2 && !s.multichReady ? "On, not registered yet. Use Restart TV in More settings."
@@ -395,13 +405,15 @@
     }, !s.active ? TURN_ON_FIRST : s.multichRequested ? "Turn off 5.1 when the TV decodes first." : "");
   }
 
-  /** Shown where the boot watcher can decode DTS on the TV for a receiver that lists no DTS-HD. */
+  /** Shown where the boot watcher can hold DTS-HD back from a receiver that doesn't list it. */
   function rxPlaysDtshdView(s) {
     var on = s.rxPlaysDtshd === true;
     return lock({
       show: kind(s) === "w25" && !!s.passthroughRequested && !!s.passthroughHdRequested,
       checked: on,
-      text: on ? "On. DTS-HD goes to the receiver" : "Off. The TV decodes DTS when the receiver lists no DTS-HD",
+      text: on ? "On. DTS-HD goes to the receiver"
+        : isWebos26(s) ? "Off. The TV decodes DTS when the receiver lists no DTS-HD"
+        : "Off. A receiver that lists no DTS-HD gets plain DTS",
       cls: on ? "ok" : null
     }, s.active ? "" : TURN_ON_FIRST);
   }
@@ -533,6 +545,7 @@
         "The TrueHD settings on the Volume screen don't change it. From the next video. " +
         (/^OLED\d+C5/.test(s.model || "") && !isWebos26(s) ? "Works on a C5's speakers."
           : /^OLED\d+C6/.test(s.model || "") ? "One C6 shows Dolby Atmos with it."
+          : /^OLED\d+G6/.test(s.model || "") ? "One G6 shows Dolby Atmos with it."
           : /^OLED\d+G5/.test(s.model || "") && isWebos26(s) ? "One G5 shows Dolby Atmos with it."
           : "Not tested on this TV yet. If TrueHD is silent, turn this off."),
       text: !on ? "Off"
@@ -894,7 +907,7 @@
     var ch = choiceOf(s);
     if (codec === "dts" && kind(s) === "c2" && s.dtsSendRequested) return "dts";
     if (codec === "truehd") return kind(s) === "w25" && ch === "dtshd" ? "truehd" : "pcm";
-    if (ch === "dtshd") return kind(s) === "w25" && s.decodeDtsRequested ? "pcm" : "dtshd";
+    if (ch === "dtshd") return kind(s) !== "w25" || !s.decodeDtsRequested ? "dtshd" : plainDtsInstead(s) ? "dts" : "pcm";
     return ch === "dts" ? "dts" : "pcm";
   }
 

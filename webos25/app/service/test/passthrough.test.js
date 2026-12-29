@@ -509,7 +509,9 @@ test("status reports whether DTS is decoded on the TV", function () {
   assert.ok(!("setDecodeDts" in loadService({}).handlers), "the manual TrueHD-only switch is gone");
   return Promise.all([
     mocked("HD_FLAG=1\nDECODE_DTS=1\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, true); }),
-    mocked("HD_FLAG=1\nDECODE_DTS=0\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, false); })
+    mocked("HD_FLAG=1\nDECODE_DTS=0\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, false); }),
+    mocked("HD_FLAG=1\nDECODE_DTS=1\nRX_NO_DTS=1\n").then(function (s) { assert.strictEqual(s.rxNoDts, true); }),
+    mocked("HD_FLAG=1\nDECODE_DTS=1\nRX_NO_DTS=0\n").then(function (s) { assert.strictEqual(s.rxNoDts, false); })
   ]);
 });
 
