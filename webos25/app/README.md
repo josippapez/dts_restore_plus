@@ -646,6 +646,14 @@ ares-launch io.github.josippapez.dtsenabler
 The Homebrew Channel must be installed on the TV — the app calls its exec
 service for all root work.
 
+**Test versions:** builds with a change that somebody still has to try. **More settings**,
+**This TV**, **Test versions** lists the ones for your TV and installs the one you pick through the
+Homebrew Channel, like an update. After it, open the app and press **Apply** or **Turn on**. The list
+comes from this repo's GitHub pre-releases, shows only builds newer than the installed version, and
+the service installs nothing that isn't in it. To go back, press **Turn off**, remove the app and
+install it again from the Homebrew Channel. How a build gets on the list:
+[`test-build`](../../.claude/skills/test-build/SKILL.md).
+
 ## Status and switches
 
 ### Status

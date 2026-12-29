@@ -12,7 +12,7 @@ var service = require("./runtime").service;
  * .ipk to the Homebrew Channel's own install method. HBC runs as root, so installUpdate
  * takes no URL of its own: it only accepts the URL and hash this process's checkUpdate
  * built from a manifest it fetched, and the URL is always the release asset of the
- * version in that manifest. */
+ * version in that manifest. installTestVersion does the same with the list of test versions. */
 var UPDATE_MANIFEST_URL = "https://github.com/josippapez/dts_restore_plus/releases/latest/download/" + APP_ID + ".manifest.json";
 var UPDATE_ASSET_BASE = "https://github.com/josippapez/dts_restore_plus/releases/download/webos25-";
 var HBC_INSTALL = "luna://org.webosbrew.hbchannel.service/install";
@@ -33,27 +33,31 @@ function compareVersions(a, b) {
 
 /* GET a text body over https, following redirects (GitHub sends the asset to another
  * host). Node 16 here has no fetch. Only GitHub hosts are followed. */
-function httpsGetText(url, timeoutMs, hops) {
+function httpsGetText(url, timeoutMs, maxChars, hops) {
   return new Promise(function (resolve, reject) {
     var u;
     try { u = new (require("url").URL)(url); } catch (e) { reject(new Error("bad url")); return; }
     if (u.protocol !== "https:" || !UPDATE_HOSTS.test(u.hostname)) { reject(new Error("refused host " + u.hostname)); return; }
-    var req = require("https").get(url, { headers: { "User-Agent": "dts-enabler-update-check" } }, function (res) {
+    var req = require("https").get(url, { headers: { "User-Agent": "dts-enabler-update-check", "Accept-Encoding": "gzip" } }, function (res) {
       var code = res.statusCode;
       if (code >= 300 && code < 400 && res.headers.location) {
         res.resume();
         if ((hops || 0) >= 5) { reject(new Error("too many redirects")); return; }
-        httpsGetText(new (require("url").URL)(res.headers.location, url).toString(), timeoutMs, (hops || 0) + 1).then(resolve, reject);
+        httpsGetText(new (require("url").URL)(res.headers.location, url).toString(), timeoutMs, maxChars, (hops || 0) + 1).then(resolve, reject);
         return;
       }
       if (code !== 200) { res.resume(); reject(new Error("HTTP " + code)); return; }
-      var body = "";
-      res.setEncoding("utf8");
-      res.on("data", function (c) {
+      var body = "", text = res;
+      if (res.headers["content-encoding"] === "gzip") {
+        text = res.pipe(require("zlib").createGunzip());
+        text.on("error", reject);
+      }
+      text.setEncoding("utf8");
+      text.on("data", function (c) {
         body += c;
-        if (body.length > 65536) { req.destroy(); reject(new Error("manifest too large")); }
+        if (body.length > maxChars) { req.destroy(); reject(new Error("answer too large")); }
       });
-      res.on("end", function () { resolve(body); });
+      text.on("end", function () { resolve(body); });
       res.on("error", reject);
     });
     req.setTimeout(timeoutMs, function () { req.destroy(new Error("timed out")); });
@@ -61,12 +65,16 @@ function httpsGetText(url, timeoutMs, hops) {
   });
 }
 
+function installedVersion() {
+  return JSON.parse(require("fs").readFileSync(SERVICE_DIR + "/package.json", "utf8")).version;
+}
+
 /* Fetches the manifest and answers what checkUpdate answers. Every call re-fetches: webOS
  * stops this service a few seconds after a reply, so nothing from an earlier call survives
  * to the next one. */
 function fetchOffer() {
-  var current = JSON.parse(require("fs").readFileSync(SERVICE_DIR + "/package.json", "utf8")).version;
-  return httpsGetText(UPDATE_MANIFEST_URL, 8000).then(function (text) {
+  var current = installedVersion();
+  return httpsGetText(UPDATE_MANIFEST_URL, 8000, 65536).then(function (text) {
     var m = JSON.parse(text);
     var sha = m && m.ipkHash && m.ipkHash.sha256;
     if (!m || m.id !== APP_ID || !VERSION_RE.test(String(m.version)) ||
@@ -90,6 +98,49 @@ service.register("checkUpdate", function (message) {
   });
 });
 
+/* ---- Test versions ----
+ * The builds somebody has to try before their change goes into a release: GitHub pre-releases
+ * with a test-* tag (the test-build skill). Only one whose notes name the TVs it is for, as in
+ * <!-- tvs: w25 --> with the names V.kind gives them, is listed. A replaced one loses that line.
+ * An older version than the installed one stays out: its boot script would be older too. */
+var RELEASES_URL = "https://api.github.com/repos/josippapez/dts_restore_plus/releases?per_page=60";
+var RELEASE_DOWNLOADS = "https://github.com/josippapez/dts_restore_plus/releases/download/";
+
+function testVersion(release, current) {
+  var notes = String(release.body || ""), title = String(release.name || "");
+  var tvs = /<!-- tvs: ([a-z0-9 ]+) -->/.exec(notes);
+  if (!release.prerelease || !tvs || !/^test-[a-z0-9-]+$/.test(String(release.tag_name))) return null;
+  var found = null;
+  (release.assets || []).forEach(function (a) {
+    var v = /_(\d+\.\d+\.9\d\d)_all\.ipk$/.exec(String(a.name));
+    var sha = /^sha256:([0-9a-f]{64})$/.exec(String(a.digest));
+    if (!v || !sha || a.name !== APP_ID + v[0] || compareVersions(v[1], current) < 0) return;
+    found = { version: v[1], installed: v[1] === current, tvs: tvs[1].split(" "),
+      title: title.replace(/^Test: DTS Enabler [0-9.]+, /, ""),
+      text: notes.split(/\r?\n\r?\n/)[0].replace(/^Test only, not an app release\.\s*/, "").replace(/\*\*/g, ""),
+      ipkUrl: RELEASE_DOWNLOADS + release.tag_name + "/" + a.name, ipkHash: sha[1] };
+  });
+  return found;
+}
+
+function fetchTestVersions() {
+  var current = installedVersion();
+  return httpsGetText(RELEASES_URL, 15000, 2000000).then(function (text) {
+    var list = JSON.parse(text);
+    if (!Array.isArray(list)) throw new Error("unexpected answer");
+    return list.map(function (r) { return testVersion(r, current); }).filter(Boolean)
+      .sort(function (a, b) { return compareVersions(b.version, a.version); });
+  });
+}
+
+service.register("testVersions", function (message) {
+  fetchTestVersions().then(function (items) {
+    message.respond({ returnValue: true, items: items });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.message || String(e) });
+  });
+});
+
 /* Runs HBC's install and reports each of its replies to onMsg(payload). */
 function hbcInstall(args, onMsg) {
   var sub = service.subscribe(HBC_INSTALL, { ipkUrl: args.ipkUrl, ipkHash: args.ipkHash, id: APP_ID, subscribe: true });
@@ -97,17 +148,18 @@ function hbcInstall(args, onMsg) {
   sub.on("cancel", function () { onMsg({ cancelled: true }); });
 }
 
-/* installUpdate: {ipkUrl, ipkHash} must be exactly what a fresh manifest fetch offers now.
- * It answers once the install has started; the install runs on, and updateStatus reports
- * it for as long as this service is alive (HBC kills it when the package is replaced). */
-service.register("installUpdate", function (message) {
+/* {ipkUrl, ipkHash} must be exactly what a fresh fetch offers now. It answers once the install
+ * has started. The install runs on, and updateStatus reports it for as long as this service is
+ * alive (HBC kills it when the package is replaced). */
+function startInstall(message, fetchOffers) {
   var p = message.payload || {};
   if (updateState.running) {
     message.respond({ returnValue: false, errorText: "an update is already running" });
     return;
   }
-  fetchOffer().then(function (offer) {
-    if (!offer.newer || p.ipkUrl !== offer.ipkUrl || p.ipkHash !== offer.ipkHash) {
+  fetchOffers().then(function (offers) {
+    var offer = offers.filter(function (o) { return p.ipkUrl === o.ipkUrl && p.ipkHash === o.ipkHash; })[0];
+    if (!offer) {
       message.respond({ returnValue: false, errorText: "refused: not the update this service offered" });
       return;
     }
@@ -128,6 +180,16 @@ service.register("installUpdate", function (message) {
     message.respond({ returnValue: true, started: true });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: "update check failed: " + (e.message || String(e)) });
+  });
+}
+
+service.register("installUpdate", function (message) {
+  startInstall(message, function () { return fetchOffer().then(function (o) { return o.newer ? [o] : []; }); });
+});
+
+service.register("installTestVersion", function (message) {
+  startInstall(message, function () {
+    return fetchTestVersions().then(function (list) { return list.filter(function (t) { return !t.installed; }); });
   });
 });
 

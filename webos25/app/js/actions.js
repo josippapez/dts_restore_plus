@@ -66,16 +66,16 @@ function checkUpdate() {
   }).catch(function () {});
 }
 
-function pollUpdate() {
+function pollUpdate(line, failed) {
   callService("updateStatus", {}).then(function (st) {
     if (st.failed) {
       stopUpdatePoll();
-      $("updateProgress").textContent = "The update failed: " + (st.errorText || "unknown error");
-      $("btnUpdate").disabled = false;
+      line.textContent = "The update failed: " + (st.errorText || "unknown error");
+      failed();
       return;
     }
     var pct = typeof st.progress === "number" ? " " + Math.round(st.progress) + "%" : "";
-    $("updateProgress").textContent = (st.statusText || "Updating…") + pct;
+    line.textContent = (st.statusText || "Updating…") + pct;
     if (st.finished) stopUpdatePoll();
   }).catch(function () {});
 }
@@ -84,18 +84,23 @@ function stopUpdatePoll() {
   if (updatePoll) { clearInterval(updatePoll); updatePoll = null; }
 }
 
+// offer: what checkUpdate or testVersions answered. line shows the progress. failed: lets the user press again.
+function startUpdate(method, offer, line, failed) {
+  line.hidden = false;
+  line.textContent = "Starting the update…";
+  callService(method, { ipkUrl: offer.ipkUrl, ipkHash: offer.ipkHash }).then(function () {
+    updatePoll = setInterval(function () { pollUpdate(line, failed); }, 2000);
+  }).catch(function (err) {
+    line.textContent = "The update could not start: " + errText(err);
+    failed();
+  });
+}
+
 function doUpdate() {
   if (!offeredUpdate) return;
   $("btnUpdate").disabled = true;
   $("updateBanner").hidden = false;
-  $("updateProgress").hidden = false;
-  $("updateProgress").textContent = "Starting the update…";
-  callService("installUpdate", { ipkUrl: offeredUpdate.ipkUrl, ipkHash: offeredUpdate.ipkHash }).then(function () {
-    updatePoll = setInterval(pollUpdate, 2000);
-  }).catch(function (err) {
-    $("updateProgress").textContent = "The update could not start: " + errText(err);
-    $("btnUpdate").disabled = false;
-  });
+  startUpdate("installUpdate", offeredUpdate, $("updateProgress"), function () { $("btnUpdate").disabled = false; });
 }
 
 function doEnable() {
