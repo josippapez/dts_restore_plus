@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.910", items: [
+      { type: "new", text: "Test build: a C2, G2 or CS on firmware 13.30.50 (webOS 23) can send TrueHD, with Dolby Atmos, untouched to an eARC receiver. Turn on Decode TrueHD, then Send TrueHD to the receiver, both under More settings. No TV has run it yet, so keep the receiver turned down at first.", tvs: ["c2"] }
+    ] },
     { version: "2.123.3", items: [
       { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
     ] },
