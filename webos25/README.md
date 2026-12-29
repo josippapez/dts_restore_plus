@@ -484,7 +484,8 @@ and DTS in MKV are unaffected.
     Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
     FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
-    fills with `ves_cpb_update_rptr` warnings. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
+    fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
+    test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
   - On a G3 with webOS 25, a dual-track `hvc1` + `dvh1` MP4 played in Dolby Vision
     with FEL on and off, also after a skip. With FEL on, the decoder reported two
     layers. See the [build report](restore/demux-out/BUILD-REPORT.txt).
