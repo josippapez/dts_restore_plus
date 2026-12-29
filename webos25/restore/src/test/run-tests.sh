@@ -436,7 +436,7 @@ if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-audio-1.0 gstreame
       $THD_CF -o "$WORK/test-truehdmat-caps" "$HERE/test-truehdmat-caps.c" "$WORK/lgroute.o" \
       "$HERE/../lgroute-control.c" "$HERE/../lgroute-delay.c" $PKG -lm -ldl
   G_DEBUG=fatal-warnings "$WORK/test-truehdmat-caps"
-  echo "=== 13c. dtsdec decodes plain DTS on webOS 26 instead of sending it ==="
+  echo "=== 13c. when dtsdec sends plain DTS: not on webOS 26, and for a receiver without DTS-HD ==="
   # shellcheck disable=SC2086
   $CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare -Wno-deprecated-declarations \
       $THD_CF -o "$WORK/test-dtsdec-plain" "$HERE/test-dtsdec-plain.c" "$WORK/lgroute.o" \

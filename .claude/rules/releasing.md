@@ -15,7 +15,7 @@ it does **not** rebuild from source. Three obligations follow:
      `gstadecswitch.h`, `truehd-mat.h`, `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`, `audio-label.h`, `luna-call.h`,
      `edidaudio.c`, `edidaudio.h`, `earcdtsx.c`, `earcdtsx.h`, `gst116/gstdtsdec116.c` (the C1/G1
      dtsdec: re-verify it on a C1, not a C5), `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
-     `gst114-out/`, which includes that one: an off-by-default opt-in, verified on one 55NANO916NA), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
+     `gst114-out/`, which includes that one: an off-by-default opt-in, verified on a 55NANO916NA and an OLED55BX6LB), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
      decoder, an off-by-default experimental opt-in no TV has run: QEMU tests only; its CX build in
      `gst114-out/` comes from the same file and has run on two CX TVs), `gst118/gstpcm51dec.c`, `gst118/pcm51-label.h`,
      `gst118/truehd-send.h`, `gst118/lgroute-webos23.c`, `gst118/lgroute-webos23.h` (the C2/G2/CS 5.1 decoders in

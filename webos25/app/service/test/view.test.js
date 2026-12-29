@@ -131,6 +131,24 @@ test("a receiver without DTS-HD: DTS-HD stays picked and the card says DTS is de
   assert.deepStrictEqual([r.multich.show, r.multich.checked, r.multich.text], [true, true, "On"]);
 });
 
+test("webOS 25 and a receiver with plain DTS but no DTS-HD: TrueHD and plain DTS both go out", function () {
+  // Discussion 155: a C5 with a Sonos Arc.
+  var s = with_(fx("w25-g5-webos26"), { webosVersion: "10.3.1", multichRequested: false, multichToReceiver: false });
+  function seen(x) { return [V.receiver(x).now.text, V.testExpected(x, "dts")]; }
+  var plain = "TrueHD and plain DTS go to the receiver, because it doesn't take DTS-HD.";
+  var decoded = "TrueHD goes to the receiver. The TV decodes DTS, because the receiver doesn't take DTS-HD.";
+  assert.deepStrictEqual(seen(s), [plain, "dts"]);
+  assert.match(V.receiver(s).rxPlaysDtshd.text, /gets plain DTS/);
+  assert.match(V.receiver(s).multich.desc, /While this is off, your receiver gets DTS tracks as plain DTS/);
+  // Decoded where the decoder decodes it: 5.1 PCM picked, no DTS on the list, Auto, webOS 26, or the old decoder before Apply.
+  [{ multichRequested: true }, { rxNoDts: true }, { passthroughOutput: "external_arc auto" }, { webosVersion: "11.2.0" },
+    { payloadStaleFiles: ["libgstdtsdec.so"] }].forEach(function (extra) {
+    assert.deepStrictEqual(seen(with_(s, extra)), [decoded, "pcm"], JSON.stringify(extra));
+  });
+  assert.match(V.receiver(with_(s, { webosVersion: "11.2.0" })).rxPlaysDtshd.text, /The TV decodes DTS/);
+  assert.ok(!/plain DTS/.test(V.receiver(with_(s, { rxNoDts: true })).multich.desc));
+});
+
 test("a C2 shows Decode TrueHD and 5.1 only where the service offers them", function () {
   var s = with_(fx("c2"), { active: true, hookInstalled: true, soundOutputNow: "external_arc auto" });
   assert.deepStrictEqual([V.receiver(s).c1TrueHd.show, V.receiver(s).multich.show, V.canPlayThd(s)], [false, false, false]);

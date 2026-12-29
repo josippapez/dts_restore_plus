@@ -45,6 +45,24 @@ main (void)
   remove (nodts);
   assert (!dtsdec_decode_dts_rx (hd, decode, nodts));
 
+  /* Discussion 155, a Sonos Arc: no DTS-HD on its list but plain DTS, so it gets the core.
+   * Not without the HD opt-in, on a list without DTS, or with the 5.1 PCM opt-in. */
+  char multich[64];
+  snprintf (multich, sizeof multich, "%s/multich", dir);
+  fclose (fopen (decode, "w"));
+  assert (!dtsdec_core_for_rx (hd, decode, nodts, multich));
+  fclose (fopen (hd, "w"));
+  assert (dtsdec_core_for_rx (hd, decode, nodts, multich));
+  fclose (fopen (nodts, "w"));
+  assert (!dtsdec_core_for_rx (hd, decode, nodts, multich));
+  remove (nodts);
+  fclose (fopen (multich, "w"));
+  assert (!dtsdec_core_for_rx (hd, decode, nodts, multich));
+  remove (multich);
+  remove (decode);
+  assert (!dtsdec_core_for_rx (hd, decode, nodts, multich));
+  remove (hd);
+
   /* #75: the plain core is noise on webOS 26 (1.24.10), not on webOS 25 (1.24.0) or the
    * webOS 6 build (1.16.2). The user's marker lets it through. */
   char plain[64];

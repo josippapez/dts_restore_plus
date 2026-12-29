@@ -543,7 +543,7 @@ service.register("setRxPlaysDtshd", function (message) {
       logActionResult("rx-plays-dtshd", d.profile, want ? "on" : "off", "");
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: want ? "On: DTS-HD goes to the receiver whatever its list says, from the next video."
-          : "Off: DTS is decoded on the TV again when the receiver lists no DTS-HD." });
+          : "Off: a receiver that lists no DTS-HD gets no DTS-HD, from the next video." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
