@@ -674,7 +674,9 @@ The list changes only when two looks 5 s apart agree (gate 107). On a G5 (43.21.
 X4400H the sound output dropped from eARC to the TV's speakers for about 1.5 s, and gate 105 and
 older took DTS off the list and put it back each time. Every change is a hotplug, so a PC lost
 its picture and sound about once a minute (`HDMI devices are offered basic DTS: no`, then `yes`
-in the boot hook log). No TV has run the fix yet.
+in the boot hook log). On a C5 (33.31.68) with sound on optical, five changes to the TV's speakers of
+1.5 to 4 s left the list and the HDMI picture alone, and a longer one took DTS off the list after
+about 6 s. Nobody has tried it with an eARC receiver yet.
 
 **With an eARC receiver** LG offers the receiver's own list on the inputs, and restarting `eim` to
 load or drop the hook lost it: devices were offered stereo PCM until the TV restarted (seen on a
@@ -682,8 +684,8 @@ C5 on 33.31.68). The list comes from LG's HDMI service (`extinput-integration`),
 it has already sent and doesn't notice that `eim` is a new one. So after each `eim` restart the
 boot script asks that service what it gave each input (`getProperties` with `edidInfo`) and
 repeats its `updateEdid` call for the inputs with an eARC receiver's list (`ctrlType` 2), as soon
-as `eim` answers (gate 105). Read in the C5's 33.31.68 and the C6's 43.21.79, not tried on a TV
-yet. A receiver with Dolby Atmos on ARC without eARC loses its Atmos entry the same way until the
+as `eim` answers (gate 105). Read in the C5's 33.31.68 and the C6's 43.21.79. A tester's C5
+(33.31.68) with a Samsung HW-Q900F keeps its multichannel sound with it. A receiver with Dolby Atmos on ARC without eARC loses its Atmos entry the same way until the
 TV restarts; nobody has reported that.
 
 **Status.** On a C5 (33.31.68) with sound on optical and no receiver connected, a Google TV
