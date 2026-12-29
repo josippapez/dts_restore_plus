@@ -11,6 +11,12 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.909", items: [
+      { type: "fix", text: "Test build: with DTS from HDMI devices on, the TV could stay silent and say that the audio isn't supported, because it also needs Show DTS tracks in apps. Now the switch turns on both. Kodi 22 can't play DTS while that's on.", tvs: ["w25"] },
+      { type: "fix", text: "Test build: after you changed DTS from HDMI devices or Show DTS tracks in apps, players on the TV's HDMI inputs only sent stereo to an eARC soundbar or receiver until the TV was restarted. Now they keep multichannel sound. No TV has run it yet.", tvs: ["w25"] },
+      { type: "fix", text: "Dolby Atmos in TrueHD did nothing when the TV plays on its speakers and the optical output at the same time. Now it works there too. Tried on a G6.", tvs: ["w25"] },
+      { type: "better", text: "With DTS-HD and TrueHD picked, a receiver that takes DTS but no DTS-HD now gets DTS 5.1 on webOS 25, instead of sound decoded by the TV. Tried on a C5 with a Sonos soundbar.", tvs: ["w25"] }
+    ] },
     { version: "2.123.3", items: [
       { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
     ] },
