@@ -39,9 +39,10 @@ function tv(t, speeds, rejoin) {
     '[ "$(wc -l < ' + p("speeds") + ')" -lt 2 ] || { tail -n +2 ' + p("speeds") + ' > ' + p("s2") + '; mv ' + p("s2") + " " + p("speeds") + '; }\n' +
     'case $S in none) echo "000 0 0"; exit 28 ;; 404) echo "404 14 900" ;; *) echo "206 100000 $S" ;; esac');
   // The 10 minutes between two checks pass at once while "rounds" has any left, then the clock stands still.
+  // Only for the loop of the last start: one that restart() has just stopped may still have its wait open.
   h.write(p("rounds"), "0\n");
   h.exe(path.join(bin, "sleep"), 'if [ "$1" = 600 ]; then N=$(cat ' + p("rounds") + ')\n' +
-    '  if [ "$N" -gt 0 ]; then echo $((N - 1)) > ' + p("rounds") + '; exit 0; fi\n' +
+    '  if [ "$N" -gt 0 ] && [ "$PPID" = "$(cat ' + p("run/dtsc1/wifi.pid") + ')" ]; then echo $((N - 1)) > ' + p("rounds") + '; exit 0; fi\n' +
     '  while [ -e ' + p("rounds") + ' ]; do /bin/sleep 0.05; done; exit 1; fi\n' +
     'if [ "$1" = 60 ]; then [ -e "' + p("fast") + '" ] || exit 1; exec /bin/sleep 0.02; fi; exec /bin/sleep 0.05');
   h.exe(path.join(bin, "pidof"), "exit 1");
