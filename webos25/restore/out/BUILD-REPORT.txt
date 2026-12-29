@@ -614,6 +614,18 @@ tv_external_speaker change above, so this file has both.
     size        : 55604 bytes
     sha256      : e97b2d62609189b44c215c76de42cf59e949ff0e0f04cf8aea9612a7b598089e
 
+The next switch-out build keeps the channels of every decoded track on a Realtek TV, not only of 5.1 and of 7.1
+on webOS 26. With the build before it 5.0 and 6.1 came out as stereo on a B4 (43.22.79), and on an A2 (33.31.75)
+7.1 as well, because the sink takes one 5.1 layout and on webOS 26 one 7.1 layout. Now the A2 gets 5.1 and the
+B4 5.1 or 7.1. The file dts-lg hands DTS to LG's own decoder element, for a test of DTS-HD on a B4 or B3, and a
+track switch between DTS and Dolby then makes a new decproxy: with the old one the film ended. Run in QEMU with
+the players, sinks and libraries of those two TVs and a pretended sound chip and audio service. With a DTS-HD MA
+7.1 film track whose 8 channels all differ, each channel arrived in its place, within 2 steps of 16 bits. No
+Realtek TV has run it. Nothing changes with LG's own sink.
+  switch-out/libgstadecswitch.so
+    size        : 59712 bytes
+    sha256      : 7ce21e5a8afb25205eb9227498afdb71337bb73d4f9fa65b6abcea7aa1a89590
+
 The first probe-out build (build-rtk-probe.sh) is a test program for Realtek TVs that nothing installs. It asks
 the audio chip to decode 2 seconds of TrueHD from memory (docs/FIRMWARE-COMPATIBILITY.md). Run in QEMU with the
 B4's own 43.22.79 librpccore.so and a pretended chip, for each of its answers. No TV has run it.

@@ -840,7 +840,7 @@ The boot-script side is `restore/init_dts25.sh`.
   copy. With the TV speakers and a soundbar together (WOW Orchestra), LG makes the soundbar's
   sound itself, so `adecswitch` labels the pipeline Dolby and LG sends Dolby instead of stereo PCM.
   No TV has run that part yet. 7.1 is mixed down to 5.1. On a TV with a Realtek chip it needs
-  Pass Through and 7.1 stays 7.1, not tested on a TV yet
+  Pass Through, and 7.1 stays 7.1 on webOS 26, not tested on a TV yet
   ([why](../docs/PASSTHROUGH.md#multichannel-pcm)). A C2, G2 or CS before webOS 25 has
   [its own version](#webos22-o22-gst118-c2-g2-and-cs-opt-in).
 - **Smoother MKV films with many tracks** (More settings): see

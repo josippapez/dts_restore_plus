@@ -102,24 +102,54 @@ LG plays 8 channels as 5.1. On the CS, every speaker played with a 5.1 track, bu
 surrounds were silent with 7.1. `adecswitch` therefore folds the sides into the rears.
 
 A TV with a Realtek chip (webOS 25 and 26) has another sink, `rtkalsasink`, and the switch did
-nothing there. Its audio firmware takes 6 or 8 channels as they come, but two things made stereo of them:
+nothing there. That sink takes 48 kHz 16-bit PCM with 2 or 6 channels, and on webOS 26 with 8 as well. Two
+things made stereo of a decoded track:
 
-- The sink takes 5.1 only with the surrounds called rear. Decoders call them side, and GStreamer
-  then mixes the track down to 2 channels. `adecswitch` calls them rear. The order is the same.
+- The sink takes 6 channels only as 5.1 with the surrounds called rear, and 8 only as 7.1. GStreamer
+  mixes every other track down to 2 channels: 5.1 as decoders name it, 5.0, 6.1, and 7.1 on webOS 25.
+  `adecswitch` lays the track out for the sink first (table below).
 - LG labels the track by its source, `true-hd`. LG's output rules don't know that word and ask for
   stereo (`Sndout EARC Outputtype` 2,1,0,0,1 in issue #148). With `pcm` and the channel count it is
   2,1,6,0,0.
 
 This works only with Digital Sound Output on Pass Through, because on Auto LG encodes the receiver's
-sound itself. 7.1 keeps all its channels. `adecswitch` swaps the sides and rears, because the firmware
-sends the channels on in the order they come and HDMI has the sides first. The sink takes 48 kHz
-16-bit only, so a 24-bit track is not bit for bit the same.
+sound itself.
 
-This was read in the B4's 43.22.79 (`libumi`, the kernel and the audio firmware) and run in QEMU with
-that TV's own player and sink and a pretended sound chip. No Realtek TV has run it yet.
+| Decoded track | webOS 26 (sink takes 8) | webOS 25 (sink takes 6) |
+|---|---|---|
+| 5.1, 5.0, 4.0 | 5.1 | 5.1 |
+| 6.1 | 7.1, the back channel from both rears at -3 dB | 5.1, the back channel in both surrounds at -3 dB |
+| 7.1 | 7.1 | 5.1, sides and rears together at -3 dB each |
+
+In 7.1 the sides go before the rears, because the firmware sends the channels on in the order they come and
+HDMI has the sides first. A 24-bit or 96 kHz track is not bit for bit the same.
+
+This was read in the B4's 43.22.79 (`libumi`, the kernel and the audio firmware) and run in QEMU with the
+players and sinks of a B4 on 43.22.79 and an A2 on 33.31.75 and a pretended sound chip. With a DTS-HD MA 7.1
+film track whose 8 channels all differ, each channel arrived in its place, within 2 steps of 16 bits. No
+Realtek TV has run it yet, and no receiver has confirmed the order.
 
 A C2, G2 or CS before webOS 25 needs the same two things, with the LFE before the centre:
 [how our decoders do it there](DESIGN-C2-MULTICHANNEL.md).
+
+### DTS-HD untouched on a Realtek TV
+
+Our own route can't do it: the sink and the kernel's playback device stop at 48 kHz. LG's own DTS element,
+`omxdtsdec`, gives the track to the audio chip, and the chip's firmware can send the source's DTS-HD frames on.
+That firmware has a DTS decoder on the B4 and B3 only
+([which TVs](FIRMWARE-COMPATIBILITY.md#dts-in-the-audio-chip-of-realtek-tvs)). The chip can also be set not to
+use it, which we leave alone.
+
+`adecswitch` hands DTS to LG's element while the file `dts-lg` exists and Digital Sound Output is on Pass
+Through. It's for a test on a B4 or B3, so the app has no switch for it:
+
+```sh
+touch /var/lib/webosbrew/dts25/dts-lg   # then start the film again
+rm /var/lib/webosbrew/dts25/dts-lg      # back to our decoder
+```
+
+The receiver showing DTS-HD MA or DTS:X proves it. In QEMU LG's B4 libraries gave a pretended chip a DTS-HD MA
+7.1 track unchanged. No TV has run it.
 
 ## "Can we just re-enable the TV's native DTS, or port a C4's?" — no, settled
 

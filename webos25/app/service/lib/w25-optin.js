@@ -372,7 +372,7 @@ function w25MultichShared(out) {
   return /^tv_speaker_external_arc (passThrough|auto)$/.test(out || "");
 }
 
-/** Realtek: mirrors gst_adecswitch_multich_rtk_output(). On Auto LG encodes the receiver's sound itself. */
+/** Realtek: mirrors gst_adecswitch_pass_through(). On Auto LG encodes the receiver's sound itself. */
 function w25MultichRtkOutput(out) {
   return out === "external_arc passThrough";
 }

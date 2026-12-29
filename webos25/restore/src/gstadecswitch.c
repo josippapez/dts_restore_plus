@@ -28,6 +28,8 @@
  *     (or, opted in and where LG's decoder plays, `decproxy`: see "TrueHD on LG's
  *     own decoder")
  *   DTS (x-dts / x-private1-dts / x-unknown,codec-id=A_DTS) -> `dtsdec`
+ *     (or, opted in on a TV with a Realtek chip, `decproxy`: see "DTS on LG's own
+ *     decoder")
  * Never by a rank search: this element outranks all of them (320), so a rank
  * search would select itself.
  *
@@ -292,6 +294,15 @@ gst_adecswitch_lg_output (void)
       || (!strcmp (output, "external_arc") && !strcmp (mode, "auto")));
 }
 
+/* A receiver on eARC gets what the pipeline sends. */
+static gboolean
+gst_adecswitch_pass_through (void)
+{
+  gchar mode[64];
+
+  return lgroute_sound_output (mode) && !strcmp (mode, "passThrough");
+}
+
 /* LG names TrueHD on its own decoder "ac3" with Atmos too. With a receiver in
  * play that would ask for plain Dolby Digital, so it gets the correction below.
  * Optical can't carry more than Dolby Digital, so it stays as LG has it. */
@@ -314,6 +325,49 @@ gst_adecswitch_truehd_lg (const GstStructure * caps)
       && gst_adecswitch_lg_output () && gst_adecswitch_lg_decoder () != NULL;
 }
 
+/* ---------------------------------------------------------------------------
+ * DTS on LG's own decoder, on a TV with a Realtek chip (opt-in).
+ *
+ * dtsdec can send no more than the DTS core there: Realtek's sink takes 48 kHz 16-bit
+ * PCM only, and our kernel module is for LG's own chips. But LG ships a DTS decoder
+ * element for these TVs, omxdtsdec. It hands the whole track to the chip, which sends
+ * DTS-HD MA and DTS:X on to the receiver as they are (read in the audio firmware, libumi
+ * and the kernel of the B4's 43.22.79; in QEMU LG's B4 libraries gave the chip a DTS-HD MA
+ * 7.1 track unchanged). LG picks that element itself, by its rank, and we took the track
+ * before that.
+ *
+ * Only for the B4 and B3 families: the chip's firmware has a DTS decoder there. On the A2,
+ * B2, B5, UT81, UA73 and UR7500 it has none (read in their ACPU1.bin), though LG ships the
+ * element there too, so the marker would mean silence. Even with a decoder the chip can be
+ * set not to use it, and no TV has run this yet. Only with Pass Through: otherwise LG
+ * doesn't send the track itself.
+ * ------------------------------------------------------------------------- */
+#ifndef DTS_LG_MARKER
+#define DTS_LG_MARKER "/run/dts25/home/dts25/dts-lg"
+#endif
+
+static gboolean
+gst_adecswitch_dts_lg (void)
+{
+  GstElementFactory *factory;
+
+  if (!g_file_test (DTS_LG_MARKER, G_FILE_TEST_EXISTS) || !gst_adecswitch_pass_through ())
+    return FALSE;
+  factory = gst_element_factory_find ("omxdtsdec");
+  if (factory == NULL)
+    return FALSE;
+  gst_object_unref (factory);
+  return TRUE;
+}
+
+static gboolean
+gst_adecswitch_is_dts (GstCaps * caps)
+{
+  const gchar *name = gst_structure_get_name (gst_caps_get_structure (caps, 0));
+
+  return !strcmp (name, "audio/x-dts") || !strcmp (name, "audio/x-private1-dts");
+}
+
 static const gchar *
 gst_adecswitch_factory_for_caps (GstCaps * caps)
 {
@@ -334,9 +388,8 @@ gst_adecswitch_factory_for_caps (GstCaps * caps)
         : gst_adecswitch_truehd_lg (s) ? DECPROXY_FACTORY : "avdec_truehd";
   if (!g_strcmp0 (name, "audio/x-mlp"))
     return "avdec_mlp";
-  if (!g_strcmp0 (name, "audio/x-dts")
-      || !g_strcmp0 (name, "audio/x-private1-dts"))
-    return "dtsdec";
+  if (gst_adecswitch_is_dts (caps))
+    return gst_adecswitch_dts_lg () ? DECPROXY_FACTORY : "dtsdec";
   if (!g_strcmp0 (name, "audio/x-unknown")
       && !g_strcmp0 (gst_structure_get_string (s, "codec-id"), "A_DTS"))
     return "dtsdec";
@@ -677,7 +730,8 @@ gst_adecswitch_check_label (GstAdecSwitch * self, gint serial,
  * PCM ("Sndout EARC Outputtype" 2,1,0,0,1 on a B4, GitHub #148). With "pcm" and the channel
  * count it is 2,1,6,0,0, and the firmware then sends that many channels (read in libumi,
  * the kernel and ACPU1.bin of the B4's 43.22.79). Only with Pass Through: in Auto LG
- * encodes the receiver's sound itself. No TV has run this yet either.
+ * encodes the receiver's sound itself. No TV has run this yet either. What that sink
+ * takes is under gst_adecswitch_rtk_layout().
  * ------------------------------------------------------------------------- */
 #ifndef MULTICH_MARKER
 #define MULTICH_MARKER "/run/dts25/home/dts25/multich"
@@ -736,20 +790,125 @@ gst_adecswitch_fold_sides (guint8 * data, gsize size, guint width)
   }
 }
 
-/* Realtek's firmware sends channels 5 to 8 to the receiver in the order they come. There
- * the sides go first (Linux: hdmi_chmap.c, surround71), and GStreamer has the rears first. */
 static void
-gst_adecswitch_swap_sides (guint8 * data, gsize size, guint width)
+gst_adecswitch_rtk_mix (RtkLayout * layout, guint channel, guint part, gint from, gint32 gain)
 {
-  guint8 rears[8];
+  if (from >= 0)
+    layout->mix[channel][part] = (RtkMix) { from, gain };
+}
 
-  for (gsize frame = 0; frame + 8 * width <= size; frame += 8 * width) {
-    guint8 *pair = data + frame + 4 * width;
+/* Realtek's sink takes 2 or 6 channels, and on webOS 26 8 as well, each in one layout:
+ * 5.1 with the surrounds called rear (decoders call them side), and 7.1. GStreamer mixed
+ * every other track down to stereo for it: 5.0 and 6.1, and 7.1 on webOS 25 (run in QEMU
+ * with the libraries of a B4 on 43.22.79 and an A2 on 33.31.75). So the track is laid out
+ * for the sink here. Without @eight, or without a second pair of surrounds, that is 5.1.
+ *
+ * The firmware sends channels 5 to 8 to the receiver in the order they come. There the
+ * sides go first (Linux: hdmi_chmap.c, surround71), and GStreamer has the rears first. */
+static guint
+gst_adecswitch_rtk_layout (GstCaps * caps, gboolean eight, RtkLayout * layout)
+{
+  const GstStructure *s = gst_caps_get_structure (caps, 0);
+  const gchar *format = gst_structure_get_string (s, "format");
+  const gint32 full = 65536, down = 46341;      /* as it is, and -3 dB */
+  gboolean sides, rears, back;
+  gint channels = 0, at[12], n = 0;
+  guint64 mask = 0;
 
-    memcpy (rears, pair, 2 * width);
-    memcpy (pair, pair + 2 * width, 2 * width);
-    memcpy (pair + 2 * width, rears, 2 * width);
+  memset (layout, 0, sizeof *layout);
+  if (!gst_structure_has_name (s, "audio/x-raw") || gst_structure_has_field (s, "es")
+      || !gst_structure_get_int (s, "channels", &channels) || channels < 3
+      || !gst_structure_get (s, "channel-mask", GST_TYPE_BITMASK, &mask, NULL)
+      || (mask & ~(guint64) 0xd3f) != 0 || (mask & 3) != 3)
+    return 0;
+  sides = (mask & 0xc00) == 0xc00;
+  rears = (mask & 0x30) == 0x30;
+  back = (mask & 0x100) != 0;
+  for (guint bit = 0; bit < G_N_ELEMENTS (at); bit++)
+    at[bit] = mask >> bit & 1 ? n++ : -1;
+  if (n != channels || (sides && rears && back) || (!sides && (mask & 0xc00))
+      || (!rears && (mask & 0x30)))
+    return 0;
+  if (mask != 0x3f && mask != 0xc0f) {
+    layout->width = !g_strcmp0 (format, "S32LE") ? 4 : !g_strcmp0 (format, "S16LE") ? 2 : 0;
+    if (layout->width == 0)
+      return 0;
   }
+
+  layout->channels = channels;
+  layout->out = eight && sides + rears + back == 2 ? 8 : 6;
+  for (guint c = 0; c < 4; c++)
+    gst_adecswitch_rtk_mix (layout, c, 0, at[c], full);
+  for (guint c = 0; c < 2; c++) {
+    const gint pair = sides ? at[10 + c] : rears ? at[4 + c] : -1;
+    const gint behind = back ? at[8] : sides && rears ? at[4 + c] : -1;
+
+    if (layout->out == 8) {
+      /* A single channel behind the listener plays from both sides, at -3 dB each. */
+      gst_adecswitch_rtk_mix (layout, 4 + c, 0, pair, full);
+      gst_adecswitch_rtk_mix (layout, 6 + c, 0, behind, back ? down : full);
+    } else {
+      /* Two pairs in one: both at -3 dB, as in gst_adecswitch_fold_sides. */
+      gst_adecswitch_rtk_mix (layout, 4 + c, 0, pair, sides && rears ? down : full);
+      gst_adecswitch_rtk_mix (layout, 4 + c, 1, behind, down);
+    }
+  }
+  return layout->out;
+}
+
+/* @buffer's sound in @layout. Takes the reference and returns one. */
+static GstBuffer *
+gst_adecswitch_rtk_lay_out (GstBuffer * buffer, const RtkLayout * layout)
+{
+  const guint width = layout->width;
+  GstMapInfo in, out;
+  GstBuffer *laid;
+  gsize frames;
+
+  if (!gst_buffer_map (buffer, &in, GST_MAP_READ))
+    return buffer;
+  frames = in.size / (layout->channels * width);
+  laid = gst_buffer_new_allocate (NULL, frames * layout->out * width, NULL);
+  gst_buffer_copy_into (laid, buffer, GST_BUFFER_COPY_FLAGS | GST_BUFFER_COPY_TIMESTAMPS, 0, -1);
+  gst_buffer_map (laid, &out, GST_MAP_WRITE);
+  for (gsize frame = 0; frame < frames; frame++) {
+    const guint8 *from = in.data + frame * layout->channels * width;
+    guint8 *to = out.data + frame * layout->out * width;
+
+    for (guint c = 0; c < layout->out; c++) {
+      const RtkMix *mix = layout->mix[c];
+      gint64 sum = 0;
+
+      for (guint k = 0; k < 2; k++)
+        sum += (gint64) mix[k].gain * (width == 4 ? ((const gint32 *) from)[mix[k].from]
+            : ((const gint16 *) from)[mix[k].from]);
+      sum >>= 16;
+      if (width == 4)
+        ((gint32 *) to)[c] = CLAMP (sum, G_MININT32, G_MAXINT32);
+      else
+        ((gint16 *) to)[c] = CLAMP (sum, G_MININT16, G_MAXINT16);
+    }
+  }
+  gst_buffer_unmap (laid, &out);
+  gst_buffer_unmap (buffer, &in);
+  gst_buffer_unref (buffer);
+  return laid;
+}
+
+/* TRUE on a TV with a Realtek chip. @eight: its sink takes 8 channels. */
+static gboolean
+gst_adecswitch_rtk_sink_takes (gboolean * eight)
+{
+  GstElementFactory *factory = gst_element_factory_find (RTK_SINK_FACTORY);
+  GstCaps *caps;
+
+  if (factory == NULL)
+    return FALSE;
+  caps = gst_caps_new_simple ("audio/x-raw", "channels", G_TYPE_INT, 8, NULL);
+  *eight = gst_element_factory_can_sink_any_caps (factory, caps);
+  gst_caps_unref (caps);
+  gst_object_unref (factory);
+  return TRUE;
 }
 
 /* An empty @resource is left out: LG's service then goes by the pipeline alone. */
@@ -886,7 +1045,6 @@ gst_adecswitch_multich_set (GstAdecSwitch * self, GstElement * sink, guint chann
   self->multich_channels = channels;
   serial = g_atomic_int_add (&self->multich_serial, 1) + 1;
   g_mutex_unlock (&self->lock);
-  g_atomic_int_set (&self->multich_rtk, rtk);
   g_atomic_int_set (&self->multich_fold, fold);
 
   if (old != NULL && old != sink && !gst_adecswitch_is_rtk_sink (old))
@@ -919,31 +1077,23 @@ gst_adecswitch_multich_receiver (void)
       && lgroute_sound_output (mode) && strcmp (mode, "pcm"));
 }
 
-/* Realtek's sink takes 5.1 only with the surrounds called rear. Decoders call them side,
- * and GStreamer then mixes the track down to stereo for that sink. */
+/* The CAPS in @info, for Realtek's sink, and @layout for the buffers after them. */
 static void
-gst_adecswitch_multich_call_rear (GstPadProbeInfo * info)
+gst_adecswitch_rtk_send_layout (GstAdecSwitch * self, GstPadProbeInfo * info,
+    const RtkLayout * layout)
 {
   GstCaps *caps;
-  guint64 mask = 0;
 
-  gst_event_parse_caps (GST_PAD_PROBE_INFO_EVENT (info), &caps);
-  gst_structure_get (gst_caps_get_structure (caps, 0), "channel-mask", GST_TYPE_BITMASK, &mask, NULL);
-  if (mask != 0xc0f)
+  self->rtk_layout = *layout;
+  if (layout->out == 0)
     return;
+  gst_event_parse_caps (GST_PAD_PROBE_INFO_EVENT (info), &caps);
   caps = gst_caps_copy (caps);
-  gst_caps_set_simple (caps, "channel-mask", GST_TYPE_BITMASK, G_GUINT64_CONSTANT (0x3f), NULL);
+  gst_caps_set_simple (caps, "channels", G_TYPE_INT, (gint) layout->out, "channel-mask",
+      GST_TYPE_BITMASK, G_GUINT64_CONSTANT (0x3f) | (layout->out == 8 ? 0xc00 : 0), NULL);
   gst_event_unref (GST_PAD_PROBE_INFO_EVENT (info));
   GST_PAD_PROBE_INFO_DATA (info) = gst_event_new_caps (caps);
   gst_caps_unref (caps);
-}
-
-static gboolean
-gst_adecswitch_multich_rtk_output (void)
-{
-  gchar mode[64];
-
-  return lgroute_sound_output (mode) && !strcmp (mode, "passThrough");
 }
 
 /* CAPS on our way to LG's sink, which builds its renderer from them, and the
@@ -954,21 +1104,23 @@ gst_adecswitch_multich_probe (GstPad * pad, GstPadProbeInfo * info, gpointer use
   GstAdecSwitch *self = GST_ADECSWITCH (user_data);
   GstElement *sink = NULL;
   GstCaps *caps;
-  guint channels, fold, now;
+  RtkLayout layout = { 0 };
+  gboolean eight;
+  guint channels = 0, fold = 0, now;
 
   if (GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_BUFFER) {
     guint width = g_atomic_int_get (&self->multich_fold);
     GstMapInfo map;
 
-    if (width != 0) {
+    if (self->rtk_layout.width != 0) {
+      GST_PAD_PROBE_INFO_DATA (info) =
+          gst_adecswitch_rtk_lay_out (GST_PAD_PROBE_INFO_BUFFER (info), &self->rtk_layout);
+    } else if (width != 0) {
       GstBuffer *buffer = gst_buffer_make_writable (GST_PAD_PROBE_INFO_BUFFER (info));
 
       GST_PAD_PROBE_INFO_DATA (info) = buffer;
       if (gst_buffer_map (buffer, &map, GST_MAP_READWRITE)) {
-        if (g_atomic_int_get (&self->multich_rtk))
-          gst_adecswitch_swap_sides (map.data, map.size, width);
-        else
-          gst_adecswitch_fold_sides (map.data, map.size, width);
+        gst_adecswitch_fold_sides (map.data, map.size, width);
         gst_buffer_unmap (buffer, &map);
       }
     }
@@ -978,17 +1130,17 @@ gst_adecswitch_multich_probe (GstPad * pad, GstPadProbeInfo * info, gpointer use
     return GST_PAD_PROBE_OK;
 
   gst_event_parse_caps (GST_PAD_PROBE_INFO_EVENT (info), &caps);
-  channels = gst_adecswitch_multich_wanted (caps, &fold);
-  if (self->decoder == NULL || gst_adecswitch_is_decproxy (self->decoder)
-      || !gst_adecswitch_multich_receiver ())
-    channels = fold = 0;
+  if (self->decoder != NULL && !gst_adecswitch_is_decproxy (self->decoder)
+      && gst_adecswitch_multich_receiver ())
+    channels = gst_adecswitch_rtk_sink_takes (&eight)
+        ? gst_adecswitch_rtk_layout (caps, eight, &layout)
+        : gst_adecswitch_multich_wanted (caps, &fold);
   g_mutex_lock (&self->lock);
   now = self->multich_channels;
   g_mutex_unlock (&self->lock);
   if (channels == now) {
     g_atomic_int_set (&self->multich_fold, fold);
-    if (channels == 6 && g_atomic_int_get (&self->multich_rtk))
-      gst_adecswitch_multich_call_rear (info);
+    gst_adecswitch_rtk_send_layout (self, info, &layout);
     return GST_PAD_PROBE_OK;
   }
 
@@ -1000,17 +1152,18 @@ gst_adecswitch_multich_probe (GstPad * pad, GstPadProbeInfo * info, gpointer use
         && (sink = gst_adecswitch_find_sink (self, RTK_SINK_FACTORY)) == NULL
         && g_get_monotonic_time () < deadline && !GST_PAD_IS_FLUSHING (pad))
       g_usleep (50 * G_TIME_SPAN_MILLISECOND);
-    if (sink != NULL && (gst_adecswitch_is_rtk_sink (sink) ? !gst_adecswitch_multich_rtk_output ()
+    if (sink != NULL && (gst_adecswitch_is_rtk_sink (sink) ? !gst_adecswitch_pass_through ()
             : !g_object_class_find_property (G_OBJECT_GET_CLASS (sink), "pcm-multi-ch")))
       gst_clear_object (&sink);
-    if (sink == NULL)
+    if (sink == NULL) {
       channels = fold = 0;
+      memset (&layout, 0, sizeof layout);
+    }
   }
   GST_INFO_OBJECT (self, "multichannel PCM: %u channels from %s", channels,
       self->decoder_factory ? self->decoder_factory : "(none)");
   gst_adecswitch_multich_set (self, sink, channels, fold);
-  if (channels == 6 && g_atomic_int_get (&self->multich_rtk))
-    gst_adecswitch_multich_call_rear (info);
+  gst_adecswitch_rtk_send_layout (self, info, &layout);
   return GST_PAD_PROBE_OK;
 }
 
@@ -2063,6 +2216,10 @@ gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer da
     lg_truehd = FALSE;
   }
   self->truehd_fallback = FALSE;
+  /* A decproxy keeps the LG decoder it picked first, and LG's one for DTS takes nothing
+   * else: a switch from DTS to AC-3 ended the film with an error (QEMU). */
+  gboolean other = self->caps != NULL && !g_strcmp0 (factory, DECPROXY_FACTORY)
+      && gst_adecswitch_is_dts (self->caps) != gst_adecswitch_is_dts (caps);
   gst_caps_replace (&self->caps, caps);
   if (lg_truehd) {
     if (self->mat == NULL) {
@@ -2078,7 +2235,7 @@ gst_adecswitch_sink_event_probe (GstPad *pad, GstPadProbeInfo *info, gpointer da
   }
   g_atomic_int_set (&self->lg_failed, FALSE);
   g_atomic_int_set (&self->lg_truehd, lg_truehd);
-  if (!factory || (self->decoder && !g_strcmp0 (self->decoder_factory, factory)))
+  if (!factory || (self->decoder && !other && !g_strcmp0 (self->decoder_factory, factory)))
     return GST_PAD_PROBE_OK;
   return gst_adecswitch_plug (self, factory, caps);
 }

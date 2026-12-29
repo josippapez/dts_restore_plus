@@ -20,6 +20,21 @@ G_BEGIN_DECLS
 #define GST_TYPE_ADECSWITCH (gst_adecswitch_get_type ())
 G_DECLARE_FINAL_TYPE (GstAdecSwitch, gst_adecswitch, GST, ADECSWITCH, GstBin)
 
+/* How a decoded track's channels go to Realtek's sink: each one sent is made of up to
+ * two of the track's (gain 65536: as it is, 0: none). */
+typedef struct
+{
+  guint8 from;
+  gint32 gain;
+} RtkMix;
+
+typedef struct
+{
+  guint channels, out;          /* in the track, and sent: 6, 8, or 0 to change nothing */
+  guint width;                  /* bytes per sample, or 0 when only the CAPS change */
+  RtkMix mix[8][2];
+} RtkLayout;
+
 struct _GstAdecSwitch
 {
   GstBin bin;
@@ -79,7 +94,7 @@ struct _GstAdecSwitch
   guint multich_channels;
   gint multich_serial;          /* atomic */
   gint multich_fold;            /* atomic: bytes per sample of a 7.1 stream, or 0 */
-  gint multich_rtk;             /* atomic: the sink is Realtek's */
+  RtkLayout rtk_layout;         /* for the buffers after the last CAPS; streaming thread only */
 
   /* TrueHD on LG's own decoder (opt-in). `lg_truehd` is on while the current
    * track goes that way; `lg_failed` asks the streaming thread to go back to

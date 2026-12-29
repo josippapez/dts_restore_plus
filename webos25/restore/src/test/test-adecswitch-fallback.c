@@ -249,13 +249,15 @@ out_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
 }
 
 static guint64 out_mask;
+static gint out_channels;
 static gboolean out_event (GstPad *pad, GstObject *parent, GstEvent *event)
 {
   (void) pad; (void) parent;
   if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
     GstCaps *caps;
     gst_event_parse_caps (event, &caps);
-    gst_structure_get (gst_caps_get_structure (caps, 0), "channel-mask", GST_TYPE_BITMASK, &out_mask, NULL);
+    gst_structure_get (gst_caps_get_structure (caps, 0), "channel-mask", GST_TYPE_BITMASK, &out_mask,
+        "channels", G_TYPE_INT, &out_channels, NULL);
   }
   gst_event_unref (event);
   return TRUE;
@@ -356,6 +358,7 @@ multichannel (void)
   gst_pad_push_event (src, gst_event_new_stream_start ("t"));
   GstCaps *six = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=6,channel-mask=(bitmask)0x60f");
   GstCaps *eight = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=8,channel-mask=(bitmask)0xc3f");
+  GstCaps *seven = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=7,channel-mask=(bitmask)0xd0f");
   GstCaps *two = gst_caps_from_string ("audio/x-raw,format=S16LE,rate=48000,channels=2,channel-mask=(bitmask)0x3");
 
   /* Without the opt-in nothing changes. */
@@ -400,6 +403,12 @@ multichannel (void)
   g_assert_cmpint (ABS (side - 707106), <, 100);
   gst_buffer_extract (out_buffer, 24, &side, 4);
   g_assert_cmpint (side, ==, 0);
+  /* 6.1 is left to LG's sink: only Realtek's needs another layout. */
+  gst_pad_push_event (src, gst_event_new_caps (seven));
+  g_assert_false (((TestSink *) sink)->multi);
+  g_assert_cmphex (out_mask, ==, 0xd0f);
+  g_assert_cmpint (gst_pad_push (src, gst_buffer_new_allocate (NULL, 28, NULL)), ==, GST_FLOW_OK);
+  g_assert_cmpuint (gst_buffer_get_size (out_buffer), ==, 28);
 
   /* The TV's speakers, or PCM as the output mode: LG's normal path. */
   g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, "1 tv_speaker auto\n", -1, NULL));
@@ -458,7 +467,7 @@ multichannel (void)
   gst_object_unref (src);
   gst_object_unref (pipeline);
   gst_buffer_replace (&out_buffer, NULL);
-  gst_caps_unref (input); gst_caps_unref (six); gst_caps_unref (eight); gst_caps_unref (two);
+  gst_caps_unref (input); gst_caps_unref (six); gst_caps_unref (eight); gst_caps_unref (seven); gst_caps_unref (two);
   g_free (script); g_free (output); g_free (log); g_free (reply);
   g_print ("Multichannel PCM: caps, 7.1 fold, LG's property and label, opt-in, speakers and stop pass\n");
 }
@@ -880,15 +889,84 @@ ddp_label (void)
   g_print ("Blu-ray style DD+ without Atmos: relabelled by its frames, plain AC-3 left alone\n");
 }
 
-/* Realtek's sink: none of LG's properties. */
-typedef struct { GstElement parent; } RtkSink;
-typedef struct { GstElementClass parent; } RtkSinkClass;
+/* Realtek's sink: none of LG's properties. It takes 8 channels on webOS 26 only. */
+static void
+rtk_sink_class (gpointer klass, const gchar *text)
+{
+  GstCaps *caps = gst_caps_from_string (text);
+  gst_element_class_add_pad_template (klass, gst_pad_template_new ("sink", GST_PAD_SINK, GST_PAD_ALWAYS, caps));
+  gst_element_class_set_static_metadata (klass, "Realtek sink", "Sink/Audio", "Test", "test");
+  gst_caps_unref (caps);
+}
+typedef struct { GstElement parent; } RtkSink, RtkSink25;
+typedef struct { GstElementClass parent; } RtkSinkClass, RtkSink25Class;
 G_DEFINE_TYPE (RtkSink, rtk_sink, GST_TYPE_ELEMENT)
 static void rtk_sink_init (RtkSink *self) { (void) self; }
 static void
 rtk_sink_class_init (RtkSinkClass *klass)
 {
-  gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "Realtek sink", "Sink/Audio", "Test", "test");
+  rtk_sink_class (klass, "audio/x-raw,format=S16LE,rate=48000,channels={2,6,8}");
+}
+G_DEFINE_TYPE (RtkSink25, rtk_sink25, GST_TYPE_ELEMENT)
+static void rtk_sink25_init (RtkSink25 *self) { (void) self; }
+static void
+rtk_sink25_class_init (RtkSink25Class *klass)
+{
+  rtk_sink_class (klass, "audio/x-raw,format=S16LE,rate=48000,channels={2,6}");
+}
+
+/* What a sink that takes 8 channels, or 6, gets of a track whose channels are 1000, 2000
+ * and so on. */
+static const struct { const gchar *format; gint channels; guint64 mask; gint eight[8], six[8]; } rtk_tracks[] = {
+  /* 7.1: the sides (7 and 8) go before the rears, or both pairs become one. */
+  { "S32LE", 8, 0xc3f, { 1000, 2000, 3000, 4000, 7000, 8000, 5000, 6000 }, { 1000, 2000, 3000, 4000, 8485, 9899 } },
+  { "S16LE", 8, 0xc3f, { 1000, 2000, 3000, 4000, 7000, 8000, 5000, 6000 }, { 1000, 2000, 3000, 4000, 8485, 9899 } },
+  /* DTS-HD MA 6.1: the back channel (5) plays from both rears, or joins the surrounds. */
+  { "S32LE", 7, 0xd0f, { 1000, 2000, 3000, 4000, 6000, 7000, 3535, 3535 }, { 1000, 2000, 3000, 4000, 9535, 10535 } },
+  /* 5.0 and 4.0 have no LFE, and are 5.1 for either sink. */
+  { "S16LE", 5, 0xc07, { 1000, 2000, 3000, 0, 4000, 5000 }, { 1000, 2000, 3000, 0, 4000, 5000 } },
+  { "S16LE", 4, 0x107, { 1000, 2000, 3000, 0, 2828, 2828 }, { 1000, 2000, 3000, 0, 2828, 2828 } },
+};
+
+static void
+realtek_layouts (GstAdecSwitch *self, GstPad *src, gboolean eight)
+{
+  for (guint i = 0; i < G_N_ELEMENTS (rtk_tracks); i++) {
+    const gint *sent = eight ? rtk_tracks[i].eight : rtk_tracks[i].six;
+    const guint in = rtk_tracks[i].channels, out = sent[6] != 0 ? 8 : 6;
+    const guint width = !strcmp (rtk_tracks[i].format, "S32LE") ? 4 : 2;
+    guint8 *frames = g_malloc (2 * in * width), got[64];
+    GstCaps *caps = gst_caps_new_simple ("audio/x-raw", "format", G_TYPE_STRING, rtk_tracks[i].format,
+        "rate", G_TYPE_INT, 48000, "channels", G_TYPE_INT, (gint) in, "channel-mask", GST_TYPE_BITMASK,
+        rtk_tracks[i].mask, NULL);
+    GstBuffer *buffer;
+
+    /* The second frame is as loud as it gets. */
+    for (guint c = 0; c < 2 * in; c++) {
+      if (width == 4)
+        ((gint32 *) frames)[c] = c < in ? (gint32) (c + 1) * 1000 : G_MAXINT32;
+      else
+        ((gint16 *) frames)[c] = c < in ? (gint16) ((c + 1) * 1000) : G_MAXINT16;
+    }
+    gst_pad_push_event (src, gst_event_new_caps (caps));
+    g_assert_cmphex (out_mask, ==, out == 8 ? 0xc3f : 0x3f);
+    g_assert_cmpint (out_channels, ==, out);
+    g_assert_cmpuint (self->multich_channels, ==, out);
+    buffer = gst_buffer_new_wrapped (frames, 2 * in * width);
+    GST_BUFFER_PTS (buffer) = 5 * GST_SECOND;
+    g_assert_cmpint (gst_pad_push (src, buffer), ==, GST_FLOW_OK);
+    g_assert_cmpuint (GST_BUFFER_PTS (out_buffer), ==, 5 * GST_SECOND);
+    g_assert_cmpuint (gst_buffer_extract (out_buffer, 0, got, sizeof got), ==, 2 * out * width);
+    for (guint c = 0; c < 2 * out; c++) {
+      gint value = width == 4 ? ((gint32 *) got)[c] : ((gint16 *) got)[c];
+
+      if (c < out)
+        g_assert_cmpint (value, ==, sent[c]);
+      else
+        g_assert_cmpint (value, >=, 0);
+    }
+    gst_caps_unref (caps);
+  }
 }
 
 /* Decoded sound on a Realtek TV with a receiver (GitHub #148): only LG's label is
@@ -901,7 +979,7 @@ realtek_multichannel (void)
   gchar *log = g_build_filename (LGROUTE_RUN, "luna.log", NULL), *reply = g_build_filename (LGROUTE_RUN, "label", NULL);
   gchar *pass = g_strdup_printf ("%d external_arc passThrough\n", (int) getpid ());
   gchar *automatic = g_strdup_printf ("%d external_arc auto\n", (int) getpid ()), resource[16];
-  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstElement *pipeline = gst_pipeline_new (NULL), *sink;
   GstAdecSwitch *self = g_object_new (GST_TYPE_ADECSWITCH, NULL);
   GstCaps *input = gst_caps_from_string ("audio/x-true-hd,rate=44100");
   GstCaps *six = gst_caps_from_string ("audio/x-raw,format=S32LE,rate=48000,channels=6,channel-mask=(bitmask)0xc0f");
@@ -915,7 +993,8 @@ realtek_multichannel (void)
   g_unlink (log);
   g_assert_true (g_file_set_contents (reply, named, -1, NULL));
   g_assert_true (g_file_set_contents (MULTICH_MARKER, "", 0, NULL));
-  gst_bin_add_many (GST_BIN (pipeline), GST_ELEMENT (self), gst_element_factory_make ("rtkalsasink", NULL), NULL);
+  sink = gst_element_factory_make ("rtkalsasink", NULL);
+  gst_bin_add_many (GST_BIN (pipeline), GST_ELEMENT (self), sink, NULL);
   gst_element_set_state (pipeline, GST_STATE_PAUSED);
   g_assert_cmpint (gst_adecswitch_plug (self, "avdec_truehd", input), ==, GST_PAD_PROBE_OK);
   src = gst_element_get_static_pad (self->decoder, "src");
@@ -962,18 +1041,18 @@ realtek_multichannel (void)
   gst_pad_push_event (src, gst_event_new_caps (two));
   g_assert_true (luna_waits (log, "\"codec\":\"true-hd\"", 1));
 
-  /* 7.1 keeps all its channels: the sides and the rears change places. */
+  /* Every other layout as 7.1 or 5.1, and as 5.1 only with webOS 25's sink. */
+  g_atomic_int_set (&mixed_state, 0);
   gst_pad_push_event (src, gst_event_new_caps (eight));
-  g_assert_cmphex (out_mask, ==, 0xc3f);
-  gint32 *frame = g_new (gint32, 16), got[16];
-  for (gint i = 0; i < 16; i++) frame[i] = i;
-  g_assert_cmpint (gst_pad_push (src, gst_buffer_new_wrapped (frame, 64)), ==, GST_FLOW_OK);
-  g_assert_cmpuint (gst_buffer_extract (out_buffer, 0, got, 64), ==, 64);
-  for (gint i = 0; i < 16; i++)
-    g_assert_cmpint (got[i], ==, i % 8 < 4 ? i : i % 8 < 6 ? i + 2 : i - 2);
-  gint16 narrow[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
-  gst_adecswitch_swap_sides ((guint8 *) narrow, sizeof narrow, 2);
-  g_assert_cmpint (narrow[4], ==, 6); g_assert_cmpint (narrow[7], ==, 5);
+  g_assert_true (luna_waits (log, "\"channel\":\"8\"", 1));
+  realtek_layouts (self, src, TRUE);
+  GstPluginFeature *feature = gst_registry_lookup_feature (gst_registry_get (), "rtkalsasink");
+  gst_registry_remove_feature (gst_registry_get (), feature);
+  g_assert_true (gst_element_register (NULL, "rtkalsasink", GST_RANK_NONE, rtk_sink25_get_type ()));
+  gst_element_set_state (sink, GST_STATE_NULL);
+  gst_bin_remove (GST_BIN (pipeline), sink);
+  gst_bin_add (GST_BIN (pipeline), gst_element_factory_make ("rtkalsasink", NULL));
+  realtek_layouts (self, src, FALSE);
 
   gst_element_set_state (pipeline, GST_STATE_NULL);
   g_atomic_int_set (&mixed_state, -1);
@@ -985,7 +1064,67 @@ realtek_multichannel (void)
   gst_buffer_replace (&out_buffer, NULL);
   gst_caps_unref (input); gst_caps_unref (six); gst_caps_unref (eight); gst_caps_unref (two);
   g_free (log); g_free (reply); g_free (pass); g_free (automatic);
-  g_print ("Multichannel PCM on a Realtek TV: label without a resource, all 7.1 channels, Pass Through only\n");
+  g_print ("Multichannel PCM on a Realtek TV: label without a resource, every layout, Pass Through only\n");
+}
+
+/* DTS goes to LG's own decoder only where a TV has one, somebody asked for it, and the
+ * receiver gets what the pipeline sends. */
+static void
+realtek_dts (void)
+{
+  gchar *pass = g_strdup_printf ("%d external_arc passThrough\n", (int) getpid ());
+  gchar *automatic = g_strdup_printf ("%d external_arc auto\n", (int) getpid ());
+  GstCaps *dts = gst_caps_from_string ("audio/x-dts"), *ts = gst_caps_from_string ("audio/x-private1-dts");
+  GstCaps *raw = gst_caps_from_string ("audio/x-unknown,codec-id=(string)A_DTS");
+
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, pass, -1, NULL));
+  g_assert_true (g_file_set_contents (DTS_LG_MARKER, "", 0, NULL));
+  g_assert_cmpstr (gst_adecswitch_factory_for_caps (dts), ==, "dtsdec");
+  g_assert_true (gst_element_register (NULL, "omxdtsdec", GST_RANK_NONE, test_decoder_get_type ()));
+  g_assert_cmpstr (gst_adecswitch_factory_for_caps (dts), ==, "decproxy");
+  g_assert_cmpstr (gst_adecswitch_factory_for_caps (ts), ==, "decproxy");
+  /* LG's demuxer hides DTS behind these caps, and LG's decoder doesn't take them. */
+  g_assert_cmpstr (gst_adecswitch_factory_for_caps (raw), ==, "dtsdec");
+
+  /* LG's decoders for Dolby and DTS take only their own tracks: a new decproxy for each. */
+  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstAdecSwitch *self = GST_ADECSWITCH (gst_element_factory_make ("adecswitch", NULL));
+  GstPad *upstream = gst_pad_new ("source", GST_PAD_SRC);
+  const gchar *tracks[] = { "audio/x-ac3", "audio/x-dts,channels=6", "audio/x-dts,channels=8", "audio/x-ac3", "audio/x-eac3" };
+  GstElement *last = NULL;
+  realtek = TRUE;
+  gst_bin_add (GST_BIN (pipeline), GST_ELEMENT (self));
+  gst_pad_set_active (upstream, TRUE);
+  g_assert_cmpint (gst_pad_link (upstream, self->sinkpad), ==, GST_PAD_LINK_OK);
+  g_assert_cmpint (gst_element_set_state (pipeline, GST_STATE_PLAYING), !=, GST_STATE_CHANGE_FAILURE);
+  gst_pad_push_event (upstream, gst_event_new_stream_start ("t"));
+  for (guint i = 0; i < G_N_ELEMENTS (tracks); i++) {
+    GstCaps *caps = gst_caps_from_string (tracks[i]);
+    g_assert_true (gst_pad_push_event (upstream, gst_event_new_caps (caps)));
+    g_assert_cmpstr (self->decoder_factory, ==, "decproxy");
+    g_assert_true ((self->decoder != last) == (i == 0 || i == 1 || i == 3));
+    g_assert_null (self->parked_hw);
+    g_assert_cmpuint (self->hw_teardown_pending, ==, 0);
+    gst_object_replace ((GstObject **) &dolby, GST_OBJECT (self->decoder));
+    last = self->decoder;
+    gst_caps_unref (caps);
+  }
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  gst_pad_unlink (upstream, self->sinkpad);
+  gst_pad_set_active (upstream, FALSE);
+  gst_object_unref (upstream);
+  gst_clear_object (&dolby);
+  gst_object_unref (pipeline);
+  realtek = FALSE;
+
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, automatic, -1, NULL));
+  g_assert_cmpstr (gst_adecswitch_factory_for_caps (dts), ==, "dtsdec");
+  g_assert_true (g_file_set_contents (LGROUTE_OUTPUT, pass, -1, NULL));
+  g_unlink (DTS_LG_MARKER);
+  g_assert_cmpstr (gst_adecswitch_factory_for_caps (dts), ==, "dtsdec");
+  gst_caps_unref (dts); gst_caps_unref (ts); gst_caps_unref (raw);
+  g_free (pass); g_free (automatic);
+  g_print ("DTS on LG's own decoder: Realtek, Pass Through and the marker only, apart from Dolby's\n");
 }
 
 int
@@ -1090,5 +1229,6 @@ main (int argc, char **argv)
   jump_while_replaced ();
   ddp_label ();
   realtek_multichannel ();
+  realtek_dts ();
   return 0;
 }

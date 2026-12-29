@@ -45,7 +45,7 @@ keep their own OTA ID, like the G2 [below](#g2-upgraded-to-webos-25-w22o-on-plat
 | `o22n3` | `HE_DTV_W25G_AFABATAA` | OLED C5, QNED9M | LG/LX | C5: the hardware baseline |
 | `o24n` | `HE_DTV_W25O_AFABATAA` | OLED G5, M5 | LG/LX | G5: same artifacts as the C5. No M5 has been tested |
 | `k24n` | `HE_DTV_W25H_AFADATAA` | OLED B5, higher QNED/LCD | Realtek | B5: its own libav, configs and audio path |
-| `k25lp` | `HE_DTV_W25P_AFADATAA` | lower QNED, NanoCell, UA/LCD | Realtek | Not extracted here. A UA73 is in the tested list |
+| `k25lp` | `HE_DTV_W25P_AFADATAA` | lower QNED, NanoCell, UA/LCD | Realtek | Audio files of 43.22.79 read, see [below](#dts-in-the-audio-chip-of-realtek-tvs). A UA73 is in the tested list |
 
 There are separate Japanese OTA variants. Region/tuner variants should remain in
 the manifest even when their rootfs artifacts later prove identical.
@@ -161,6 +161,34 @@ mkdir -p /tmp/h/root && mount -o rbind /home/root /tmp/h/root && touch /tmp/h/no
 ```
 
 A restart undoes it.
+
+### DTS in the audio chip of Realtek TVs
+
+LG's `omxdtsdec` element is in all of these webOS 25 and 26 images, but it only hands the track to the
+audio chip. Read in the chip's own firmware (`ACPU1.bin`, the table of decoder types), and in
+`libgstrtkalsa.so` for the PCM channels:
+
+| OTA ID | TVs | Firmware | DTS decoder in the chip | PCM channels the sink takes |
+|---|---|---|---|---|
+| `W22H` | A2, B2 | 33.31.75 | no | 2, 6 |
+| `W23H` | B3 | 43.22.79 | yes | 2, 6, 8 |
+| `W24H` | B4 | 33.31.75 | yes | 2, 6 |
+| `W24H` | B4 | 43.22.79 | yes | 2, 6, 8 |
+| `W23P` | UR7500, UR8x | 43.22.79 | no | 2, 6, 8 |
+| `W24P` | UT81 | 43.22.79 | no | 2, 6, 8 |
+| `W25H` | B5 | 43.22.79 | no | 2, 6, 8 |
+| `W25P` | UA73 | 43.22.79 | no | 2, 6, 8 |
+| `W20H` | BX, NANO91 | 04.64.00 (webOS 5) | not read | 2, 6 |
+
+A "yes" is what the firmware can do. A fuse in the chip can still turn it off, and its state on real TVs is
+unknown. What follows from this is in
+[DTS-HD untouched on a Realtek TV](PASSTHROUGH.md#dts-hd-untouched-on-a-realtek-tv).
+
+On webOS 5 the sink takes 6 channels, but there is no known way to ask for 5.1 at the receiver: LG's
+`libumi` always leaves the channel count of `Sndout EARC Outputtype` at 0, and the kernel only logs that field.
+What the chip sends on its own was not read, because its firmware is packed.
+
+The B6 (`W26H`) was not read.
 
 ### TrueHD to a receiver on Realtek TVs
 
