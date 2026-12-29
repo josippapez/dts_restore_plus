@@ -393,13 +393,15 @@ others: the `native-dts`, `native-dts-gated`, B2, B3, W23O and unknown profiles.
 On a C5 the Wi-Fi sometimes falls to 13 to 18 KB/s, on a good signal, and stays there until it
 reconnects. The cause isn't known. The switch under **More settings**, off by default, looks for
 that and reconnects. It's offered on every profile while the TV's internet goes through Wi-Fi.
-**Tested on a computer only, no TV has run it yet.**
+**It runs on a C5, but the Wi-Fi hasn't been slow there since, so it hasn't had to reconnect yet.**
+A reconnect by hand there took 4 seconds, and a 4K film from the internet played on. A check gets
+600 to 1350 KB/s while such a film plays, so the film doesn't set it off.
 
 - **What it does.** The boot script measures 40 seconds after the start and then every 10 minutes
   while the TV is on, and once when the switch is turned on. It downloads the first 300 KB of a
   fixed file of this repository from GitHub, for 8 seconds at most. Three results in a row below
   100 KB/s, and it runs `wpa_cli disconnect` and `reconnect`. The network is gone for about
-  5 seconds. If two reconnects in a row don't help, it stops until the next start, so a slow
+  4 seconds. If two reconnects in a row don't help, it stops until the next start, so a slow
   internet line can't keep dropping the network. No answer from GitHub counts as unknown, not
   as slow.
 - **Files.** `installed/wifi/` in the app's folder: the boot script, `log` with the last 40
