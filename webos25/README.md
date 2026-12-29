@@ -637,6 +637,9 @@ receiver on optical or ARC. DTS-HD does not fit either cable. It needs:
 - **DTS** or **DTS-HD and TrueHD** picked on the **Sound** screen;
 - a kernel `earc_route` can load on;
 - a factory edidType without `dts`: a TV that has it already offers DTS on its inputs;
+- **Show DTS tracks in apps**, which the switch turns on as well. LG's HDMI service checks the
+  edidType too and otherwise says "Audio is not supported". Kodi 22 can't play DTS while it is on.
+  Turning **DTS from HDMI devices** off leaves it on;
 - the receiver as the only sound output, with Digital Sound Output on Pass Through. LG keeps
   that setting for each HDMI input, so set it while the device's input is on screen. While
   the TV's speakers play along with optical, HDMI devices are not offered DTS, because raw
@@ -661,7 +664,9 @@ that is asleep keeps the old list: unplug its HDMI cable and plug it back in.
 Streamer picked up the new list and sent DTS, also after it had slept, the kernel took it as DTS
 for optical, and the TV's speakers stayed silent. On another C5 (33.31.61) a Vu+ Solo 4K plays DTS
 through a Pioneer receiver on optical, and the receiver shows DTS (issue #110). It had no sound until
-Digital Sound Output was on Pass Through instead of Auto. Nobody has reported it on ARC yet. mihir-io's
+Digital Sound Output was on Pass Through instead of Auto. On a third C5 (33.31.68) a Dune HD Pro Vision 4K
+on Passthrough sends DTS-HD MA to a Samsung HW-Q900F over eARC, and the soundbar shows DTS-HD. Nobody has
+reported it on ARC without eARC yet. mihir-io's
 [LG-C5-DTS-Passthrough](https://github.com/mihir-io/LG-C5-DTS-Passthrough), whose optical rule
 this follows, reports DTS over optical and ARC on another C5.
 

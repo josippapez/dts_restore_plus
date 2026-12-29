@@ -635,6 +635,10 @@ test("DTS from HDMI devices: needs passthrough and a module that can load, says 
   assert.strictEqual(page.els.hdmiDts.attrs["aria-checked"], "false");
   assert.strictEqual(page.els.sHdmiDts.textContent, "Off");
   await click(page, "hdmiDts");
+  // LG's HDMI service plays DTS only while Show DTS tracks in apps is on, so that goes first.
+  assert.deepStrictEqual(serviceCalls(page), ['setAppDts {"enabled":true}', 'setHdmiDts {"enabled":true}']);
+  page = await render(Object.assign({}, s, { appDtsRequested: true, appDtsActive: true }));
+  await click(page, "hdmiDts");
   assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
 
   var e = await els({ passthroughRequested: false });
@@ -647,12 +651,19 @@ test("DTS from HDMI devices: needs passthrough and a module that can load, says 
   assert.strictEqual(e.hdmiDts.disabled, true);
   assert.strictEqual(e.sHdmiDts.textContent, "Press Apply on the home screen first.");
 
-  var on = { hdmiDtsRequested: true, kmodLoaded: true };
+  var on = { hdmiDtsRequested: true, kmodLoaded: true, appDtsActive: true };
   e = await els(Object.assign({ hdmiDtsListed: true }, on));
   assert.strictEqual(e.hdmiDts.attrs["aria-checked"], "true");
   assert.strictEqual(e.sHdmiDts.textContent, "On. HDMI devices can send DTS");
   assert.match((await els(on)).sHdmiDts.textContent, /^On, waiting for an optical or ARC receiver as the only sound output/);
   assert.match((await els({ hdmiDtsRequested: true })).sHdmiDts.textContent, /kernel module isn't loaded/);
+  for (var listed of [true, false]) {
+    e = await els(Object.assign({}, on, { hdmiDtsListed: listed, appDtsActive: false }));
+    assert.match(e.sHdmiDts.textContent, /^On, but the TV stays silent\. Turn on Show DTS tracks in apps too/);
+  }
+  page = await render(Object.assign({}, s, on));
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":false}'], "off leaves the other switch alone");
   assert.strictEqual((await els(Object.assign({ passthroughRequested: false }, on))).hdmiDts.disabled, false, "can still be turned off");
 
   // Hidden where the TV lists DTS from the factory, but not while it is on.
@@ -671,13 +682,13 @@ test("DTS from HDMI devices: an untested kernel or a crashed load takes a second
   assert.strictEqual(page.els.sHdmiDts.textContent, "Off", "moving away disarms it");
   await click(page, "hdmiDts");
   await click(page, "hdmiDts");
-  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true,"tryUnverified":true}']);
+  assert.deepStrictEqual(serviceCalls(page), ['setAppDts {"enabled":true}', 'setHdmiDts {"enabled":true,"tryUnverified":true}']);
 
   page = await render(Object.assign(fx("w25-c5"), { hdmiDtsAvailable: true, passthroughRequested: true, kmodRefusal: "Crashed.", kmodCrashed: true }));
   await click(page, "hdmiDts");
   assert.match(page.els.sHdmiDts.textContent, /Press again to retry$/);
   await click(page, "hdmiDts");
-  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
+  assert.deepStrictEqual(serviceCalls(page), ['setAppDts {"enabled":true}', 'setHdmiDts {"enabled":true}']);
 });
 
 test("Dolby Atmos in TrueHD: shown where the TV's decoder is known, off by default, says when it isn't used", async function () {

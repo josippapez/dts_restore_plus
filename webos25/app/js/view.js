@@ -418,18 +418,22 @@
     }, s.active ? "" : TURN_ON_FIRST);
   }
 
+  var HDMI_NEEDS_APPDTS = "On, but the TV stays silent. Turn on Show DTS tracks in apps too";
+
   /** Receiver extras: basic DTS from HDMI devices, for optical and normal ARC. Hidden on TVs that
-   * list DTS on their HDMI inputs from the factory. arm is the label for a second press. */
+   * list DTS on their HDMI inputs from the factory. arm is the label for a second press.
+   * LG's HDMI service only plays DTS while edidType has it, which is Show DTS tracks in apps. */
   function hdmiDtsView(s) {
     var on = s.hdmiDtsRequested === true;
     return lock({
       show: kind(s) === "w25" && (s.hdmiDtsAvailable === true || on),
       checked: on,
       text: !on ? "Off"
-        : s.hdmiDtsListed ? "On. HDMI devices can send DTS"
+        : s.hdmiDtsListed ? (s.appDtsActive ? "On. HDMI devices can send DTS" : HDMI_NEEDS_APPDTS)
         : !s.kmodLoaded ? "On, but the kernel module isn't loaded"
+        : !s.appDtsActive ? HDMI_NEEDS_APPDTS
         : "On, waiting for an optical or ARC receiver as the only sound output, on Pass Through",
-      cls: on ? (s.hdmiDtsListed ? "ok" : "warn") : null,
+      cls: on ? (s.hdmiDtsListed && s.appDtsActive ? "ok" : "warn") : null,
       arm: on ? "" : s.kmodCanTry ? "Press again to load it on a TV nobody has tested"
         : s.kmodCrashed ? "The TV restarted when it was loading. Press again to retry" : ""
     }, !s.passthroughRequested ? "Pick DTS or DTS-HD on the Sound screen first."
