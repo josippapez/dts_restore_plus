@@ -573,7 +573,9 @@ configd saves the value in `/var/preferences/configd_factory_db.json` and applie
 boot, and it stays saved while the switch is on (gate 108). LG's web app manager reads it only
 once, as it starts, and hands it to each web app's engine. Plex asks that engine, so with
 gates 90 to 104, which set the value later in the boot, it saw no DTS until the web app manager
-was restarted (a C5 on webOS 26, issue #134). Stremio asks configd itself. After the switch is
+was restarted (a C5 on webOS 26, issue #134). With the value saved, Plex offers DTS there
+after a cold start (OLED42C52LA, 43.22.04), and web pages on a C5 with webOS 25 (33.31.68) are
+told about DTS too. Stremio asks configd itself. After the switch is
 turned on, Plex needs a TV restart. The boot hook checks the value at each boot while the marker
 `/run/dts25/home/dts25/appdts.enabled` exists. **Turn off**, **Remove** and **uninstall** set the
 factory value back (read from `/tmp/var/run/tvconfig/lls/factorydb.json`). So does a start that
