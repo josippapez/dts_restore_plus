@@ -99,9 +99,18 @@ int lgroute_core_output (char mode[64])
 int lgroute_control_receiver (void)
 {
   char mode[64];
+  int receiver = !access (LGROUTE_PT, F_OK) && !access (LGROUTE_HD, F_OK)
+      && lgroute_sound_output (mode);
+#ifndef LGROUTE_CONTROL_OUTPUT
+  /* LG's settings service can say Auto while Pass Through is in effect: a G6 did after every
+   * wake, and could keep saying it once Pass Through was set again (samuelncui's FINDINGS.md).
+   * Without earc_route only trying tells: the carrier is silence until LG passes it on, which
+   * it does on Pass Through alone. */
+  if (receiver && !strcmp (mode, "auto") && !access (LGROUTE_NO_MODULE, F_OK))
+    return LGROUTE_READS_AUTO;
+#endif
   /* In Auto, LG re-encodes and turns mixing back on with every policy rewrite. */
-  return !access (LGROUTE_PT, F_OK) && !access (LGROUTE_HD, F_OK)
-      && lgroute_sound_output (mode) && !strcmp (mode, "passThrough");
+  return receiver && !strcmp (mode, "passThrough") ? LGROUTE_PASS_THROUGH : LGROUTE_NO_RECEIVER;
 }
 
 /* A tester's TV hung on a track switch after one -1, and the log could not

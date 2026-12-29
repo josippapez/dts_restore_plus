@@ -17,14 +17,16 @@ int main (int argc, char **argv)
   g_unlink (ROUTE_LOG);
   g_assert_nonnull (g_mkdtemp (luna_dir));
   g_snprintf (luna_send, sizeof luna_send, "%s/luna-send", luna_dir);
-  /* The fake LG remembers the codec it was last given for _p1 (default dts). */
+  /* The fake LG remembers the codec it was last given for _p1 (default dts), and with a
+   * no-report file there it lists no pipelines. */
   gchar *script = g_strdup_printf ("#!/bin/sh\necho \"$5 $6\" >> %s/log\n"
       "case $5 in *getAudioInputProperty) sleep 0.3; c=$(cat %s/state 2>/dev/null || echo dts);"
+      " [ -e %s/no-report ] && echo '{\"returnValue\":true,\"audioInputProperty\":[]}' && exit;"
       " echo '{\"returnValue\":true,\"audioInputProperty\":["
       "{\"codec\":\"ac3\",\"pipelineId\":\"_other\",\"immersive\":\"none\"},"
       "{\"codec\":\"'$c'\",\"pipelineId\":\"_p1\",\"immersive\":\"none\"}]}' ;;"
       " *) echo \"$6\" | sed 's/.*\"codec\":\"\\([a-z0-9]*\\)\".*/\\1/' > %s/state;"
-      " echo '{\"returnValue\":true}' ;; esac\n", luna_dir, luna_dir, luna_dir);
+      " echo '{\"returnValue\":true}' ;; esac\n", luna_dir, luna_dir, luna_dir, luna_dir);
   g_assert_true (g_file_set_contents (luna_send, script, -1, NULL));
   g_free (script);
   g_assert_cmpint (g_chmod (luna_send, 0700), ==, 0);

@@ -762,7 +762,8 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   kernel modules signed by LG. LG's own bypass can carry the bitstream without ours, and another
   project has measured that on a G6, so the choice is there on LG audio sink build
   `883093db…` (on firmware 43.21.63, 43.21.79, 43.21.98 and 43.22.54) and takes a second press. If LG doesn't pass it on
-  untouched, the TV decodes the track. **TrueHD on LG's own route** and **DTS from HDMI devices** need the module, so
+  untouched, the TV decodes the track. A G6 said Digital Sound Output was on Auto with Pass Through set, so
+  these TVs try it on Auto too. **TrueHD on LG's own route** and **DTS from HDMI devices** need the module, so
   they stay greyed out ([how it works](docs/PASSTHROUGH.md#without-the-kernel-module-c6-and-g6)).
 - **AV Sync does nothing during full DTS-HD and TrueHD passthrough.** LG's sound delay crashed the audio
   chip on a tester's C5 at the start of TrueHD films, so it is held at 0 until the film ends

@@ -517,6 +517,8 @@ test("webOS 26: DTS takes two presses, and without the second the TV decodes it"
   var waiting = with_(held, { passthroughHdRequested: true });
   assert.strictEqual(V.choiceOf(waiting), "dtshd");
   assert.deepStrictEqual(V.receiver(waiting).now, { text: "DTS-HD isn't ready, so the TV decodes DTS and TrueHD.", cls: "warn" });
+  assert.deepStrictEqual(V.receiver(with_(waiting, { passthroughHdTries: true })).now,
+    { text: "DTS-HD and TrueHD go to the receiver only if Digital Sound Output is on Pass Through.", cls: "warn" });
   // webOS 25 is as it was.
   var w25 = with_(held, { webosVersion: "10.3.1" });
   assert.strictEqual(V.choiceOf(w25), "dts");

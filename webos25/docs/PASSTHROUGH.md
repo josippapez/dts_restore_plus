@@ -91,7 +91,8 @@ this way in its own pipeline on a C5 without root. samuelncui's
 [webos-earc-passthrough](https://github.com/samuelncui/webos-earc-passthrough) did it in LG's
 player on a G6 (43.21.98): an LG S80TR showed Dolby Atmos, DTS and DTS:X. It has since moved to
 LG's own MAT decoder, because resumes, track switches and about one start in fifty went wrong.
-Here resumes and track switches restart LG's renderer.
+Here resumes, track switches, a start where LG built no PCM bypass and one it keeps in its mixer
+restart LG's renderer, twice at most per track.
 
 Where the kernel enforces signatures and LG's sink is the C6's and G6's build
 (`w25_hd_no_module` in [`init_dts25.sh`](../restore/init_dts25.sh)), the boot script writes
@@ -99,9 +100,16 @@ Where the kernel enforces signatures and LG's sink is the C6's and G6's build
 
 - **PCM carrier only.** Native ES needs one of LG's own decoders or the module's lease, so
   **TrueHD on LG's own route** and **DTS from HDMI devices** stay greyed out.
-- **No lease.** If LG keeps the carrier mixed for a second, the TV decodes the rest of that track.
-  Elsewhere the module takes the bypass then. LG mixes when the receiver's list lacks the
-  codec, and a C4 did on the first play after a restart.
+- **No lease, so LG gets more time.** Elsewhere the module takes the bypass once LG has mixed the
+  carrier for a second. Here the route waits up to four seconds for LG to clear its mix word: a G5
+  took the label only 1.5 s after a resume (#66), and a C2 still mixed 0.9 s after it (#123). If the
+  word is clear but the kernel stays in its mixer for a second, the route restarts LG's renderer.
+  When the restarts are used up, the TV decodes the rest of the track.
+- **Digital Sound Output on Auto is tried too.** LG's settings service on samuelncui's G6 said Auto
+  after every wake while Pass Through was in effect, and could keep saying it once Pass Through was
+  chosen again. LG clears its mix word on Pass Through alone, so the word tells the two apart. If it is
+  still on a second after LG took the label, the TV decodes. On a TV that really is on Auto, each
+  start loses about a second of sound that way.
 - **Silence until the kernel says `Pass-Through`**, on the first play after a restart too. A status
   that can't be read counts as mixed. `dtsdec` doesn't write LG's output type here: right after such a
   write by Kodi, samuelncui's G6 once hung.
@@ -112,10 +120,16 @@ Where the kernel enforces signatures and LG's sink is the C6's and G6's build
   and after LG's sink builds its renderer. LG numbers modules in the order it makes them, and
   makes the PCM bypass last, as one `rts`, one `srcbin` and one `lipsync`. If exactly one new `rts`
   is there and the kernel names the newest `lipsync` as this renderer's, the newest `srcbin` is the
-  converter. Anything else decodes, and the route log says `cannot tell this renderer's PCM bypass`.
+  converter. Anything else makes the route log say `cannot tell this renderer's PCM bypass`. Then LG's
+  renderer restarts half a second later, and the TV decodes when that doesn't help either.
+- **The converter gets the format again each time LG stops mixing**, not only before the first sound.
+  In LG's player on samuelncui's G6, every switch of LG's eARC output reset it, and a carrier through
+  an unset converter plays as noise.
 
 The route log of a play that works says `armed on ADEC0 without earc_route`, `configured converter`
-and `eARC unmixed, carrier passes; LG output: ... OutputCodec=Pass-Through`.
+and `eARC unmixed, carrier passes; LG output: ... OutputCodec=Pass-Through`. On Auto the first of them
+ends in `Digital Sound Out reads Auto`. If the TV doesn't pass it on, the log says `failed, decoding
+instead:` with the reason.
 
 A B6 has a Realtek chip and another sink, so none of this applies to it.
 

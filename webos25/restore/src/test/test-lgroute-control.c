@@ -65,9 +65,17 @@ int main(void)
   assert(!memcmp(values,output,sizeof values));
   unsupported=1;assert(lgroute_control_read(3,"Sndout EARC Outputtype",values,5)<0);unsupported=0;
   FILE *pt=fopen(LGROUTE_PT,"w"), *hd=fopen(LGROUTE_HD,"w");assert(pt&&hd);fclose(pt);fclose(hd);
-  sound_output("auto");assert(!lgroute_control_receiver());
-  sound_output("pcm");assert(!lgroute_control_receiver());
-  sound_output("passThrough");assert(lgroute_control_receiver());
+  sound_output("auto");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  sound_output("pcm");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  sound_output("passThrough");assert(lgroute_control_receiver()==LGROUTE_PASS_THROUGH);
+  /* A TV without earc_route can say Auto on Pass Through, so there it is tried. */
+  FILE *none=fopen(LGROUTE_NO_MODULE,"w");assert(none);fclose(none);
+  assert(lgroute_control_receiver()==LGROUTE_PASS_THROUGH);
+  sound_output("auto");assert(lgroute_control_receiver()==(WEBOS25?LGROUTE_READS_AUTO:LGROUTE_NO_RECEIVER));
+  sound_output("pcm");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  sound_output_on("external_optical","auto");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  sound_output_on("tv_speaker_external_arc","auto");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  unlink(LGROUTE_NO_MODULE);sound_output("passThrough");
   long state[5];char why[LGROUTE_WHY];
   output[4]=1;assert(ready(3,state,why)&&state[4]==1);
   output[4]=0;assert(ready(3,state,why)&&state[4]==0);

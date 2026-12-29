@@ -329,9 +329,11 @@ gst_adecswitch_factory_for_caps (GstCaps * caps)
   if (!g_strcmp0 (name, "audio/x-ac3") || !g_strcmp0 (name, "audio/x-eac3")
       || !g_strcmp0 (name, "audio/x-private1-ac3"))
     return DECPROXY_FACTORY;
+  /* LG's decoder first: a C6 or G6 that reads Auto can do both, and there LG's always
+   * gives sound, while the untouched track needs Pass Through to be on after all. */
   if (!g_strcmp0 (name, "audio/x-true-hd"))
-    return gst_adecswitch_truehd_passthrough (s) ? "truehdmat"
-        : gst_adecswitch_truehd_lg (s) ? DECPROXY_FACTORY : "avdec_truehd";
+    return gst_adecswitch_truehd_lg (s) ? DECPROXY_FACTORY
+        : gst_adecswitch_truehd_passthrough (s) ? "truehdmat" : "avdec_truehd";
   if (!g_strcmp0 (name, "audio/x-mlp"))
     return "avdec_mlp";
   if (!g_strcmp0 (name, "audio/x-dts")

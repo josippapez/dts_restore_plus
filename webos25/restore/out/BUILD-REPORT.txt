@@ -633,3 +633,23 @@ byte, so the change comes from the source alone. The host tests cover it. No TV 
     size        : 55604 bytes
     sha256      : f7e0ecdaace5fa0c8df8114dbf5f109b057940ce802fb6481d4037c38f1c87e9
 4.4-out and gst118-out compile the same lgroute-control source and rebuilt byte for byte the same.
+
+The next out build changes what could stop DTS-HD and TrueHD on a C6 or G6, where dtsdec works without
+earc_route. LG gets four seconds instead of one to clear its mix word. LG's renderer restarts, twice at most,
+when it has no PCM bypass or LG's kernel keeps the carrier in its mixer. The bypass's converter is set again
+each time LG stops mixing. A TV that says Digital Sound Output is on Auto is tried too. The host tests cover
+it. No C6 or G6 has run it.
+  out/libgstdtsdec.so
+    size        : 3483316 bytes
+    sha256      : cc2aadb3ca64cc528ba4b39e5c143e98cfe912b239b55499e989401048b5f990
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+  out/lgroute-control
+    size        : 13276 bytes
+    sha256      : 8517995381c544501d929301ff10e5ec769fd231880dbdb7c775c45af43b473d
+The switch-out build with it asks for LG's own decoder before the untouched track where both are on, which
+only a C6 or G6 that says Auto can be.
+  switch-out/libgstadecswitch.so
+    size        : 55604 bytes
+    sha256      : 789e47d4f8bcfb9f8bc387ad759e6be1ea980b52797f7717db028b50ee24e462
+4.4-out and gst118-out compile the same lgroute-control source and rebuilt byte for byte the same.

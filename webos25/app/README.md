@@ -779,7 +779,8 @@ The boot-script side is `restore/init_dts25.sh`.
     From **Let the TV decode it** the app turns passthrough on first, then HD.
     A C6 or G6 refuses the kernel module, and there `w25_hd_no_module` in the boot script allows it
     without (`status` returns `hdNoModule`). It takes a second press, because no C6 or G6 has run it,
-    and the report lists it under "Tried anyway".
+    and the report lists it under "Tried anyway". Such a TV can say Auto with Pass Through set, so
+    films try DTS-HD on Auto too (`passthroughHdTries`), and the tile says that.
   - **DTS-HD** (C1, firmware 03.53.45 or webOS 6.4.0's 03.41.05 and 03.40.87) calls `setHd44Passthrough`. It loads a kernel
     module that stays until the TV restarts, so it takes a second press. On LG libraries that
     are not the analysed builds that press also writes `4.4/try-untested-libs`, and

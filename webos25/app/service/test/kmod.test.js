@@ -299,6 +299,35 @@ test("DTS-HD without the module: only where the kernel refuses it and LG's sink 
   ]);
 });
 
+/* samuelncui's G6 said Auto after every wake with Pass Through in effect, so the route tries it. */
+test("a C6 or G6 that says Auto tries DTS-HD, and the app doesn't say it waits", function () {
+  var tv = function (more) {
+    return mockedService({KMOD_REFUSAL: "signed"},
+      "HD_NO_MODULE=1\nPT_FLAG=1\nHD_FLAG=1\nHD_REASON=ready\nHD_READY=1\nPT_OUT=external_arc auto\nHD_WITHOUT_MODULE=1\nOK\n" + (more || ""));
+  };
+  var tries = /^The TV says Digital Sound Output is on Auto\. .* films try DTS-HD anyway\.$/;
+  return Promise.all([
+    call(tv(), "status").then(function (s) {
+      assert.deepStrictEqual([s.passthroughHdReady, s.passthroughHdTries], [false, true]);
+      assert.match(s.passthroughHdReason, tries);
+    }),
+    call(tv(), "setPassthrough", {enabled: true, hd: true}).then(function (r) {
+      assert.match(r.summary.replace("DTS-HD requested. ", ""), tries);
+    }),
+    // Not without eARC, with another mode, or where the module does the work.
+    call(tv("HD_REASON=earc-unavailable\nHD_READY=0\n"), "status").then(function (s) {
+      assert.deepStrictEqual([s.passthroughHdTries, s.passthroughHdReason],
+        [false, "eARC is unavailable or its audio controls could not be verified."]);
+    }),
+    Promise.all(["PT_OUT=external_arc pcm\n", "HD_WITHOUT_MODULE=0\n"].map(function (other) {
+      return call(tv(other), "status").then(function (s) {
+        assert.strictEqual(s.passthroughHdTries, false, other);
+        assert.match(s.passthroughHdReason, /^Waiting for Digital Sound Output on Pass Through/);
+      });
+    }))
+  ]);
+});
+
 test("turning DTS-HD on refuses where the module cannot run; status says whether it is loaded", function () {
   var steps = service.w25PassthroughSteps(true, true);
   assert.strictEqual(spawnSync("sh", ["-n"], {input: steps, encoding: "utf8"}).status, 0);

@@ -35,6 +35,7 @@ var service = require("./runtime").service;
 var w25AppDtsSteps = require("./w25-optin").w25AppDtsSteps;
 var w25HdOutput = require("./w25-optin").w25HdOutput;
 var w25HdReason = require("./w25-optin").w25HdReason;
+var w25HdTries = require("./w25-optin").w25HdTries;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
 var w25MultichOutput = require("./w25-optin").w25MultichOutput;
 var w25MultichShared = require("./w25-optin").w25MultichShared;
@@ -238,7 +239,7 @@ service.register("setPassthrough", function (message) {
         summary: kv.WARN_KMOD || (!want ? "Passthrough off: DTS is decoded again."
           : hd === true ? (kv.HD_READY === "1" && w25HdOutput(out)
             ? "DTS-HD ready: whole DTS tracks go to your eARC receiver from the next video."
-            : "DTS-HD requested. " + w25HdReason(kv.HD_REASON, out))
+            : "DTS-HD requested. " + w25HdReason(kv.HD_REASON, out, w25HdTries(kv)))
           : hd === false ? "DTS-HD off: the receiver gets only the DTS core again."
           : w25PtReceiver(out) ? "Passthrough on: DTS goes to your receiver from the next video."
           : "Passthrough on. It starts once the TV sends sound to an ARC/eARC or optical receiver.")

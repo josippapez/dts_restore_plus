@@ -47,6 +47,7 @@ var cxStatusProbe = require("./state-probe").cxStatusProbe;
 var w25StatusProbe = require("./state-probe").w25StatusProbe;
 var w25HdOutput = require("./w25-optin").w25HdOutput;
 var w25HdReason = require("./w25-optin").w25HdReason;
+var w25HdTries = require("./w25-optin").w25HdTries;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
 var w25MultichOutput = require("./w25-optin").w25MultichOutput;
 var w25MultichShared = require("./w25-optin").w25MultichShared;
@@ -179,7 +180,8 @@ service.register("status", function (message) {
         base.truehdAtmosAvailable = kv.THD_ATMOS_KNOWN === "1";
         base.truehdAtmosOutputOk = base.truehdAtmosRequested && w25ThdAtmosOutput(kv.PT_OUT);
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
-        base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
+        base.passthroughHdTries = base.passthroughRequested && w25HdTries(kv);
+        base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput, base.passthroughHdTries);
         base.soundStuck = kv.HD_REASON === "sound-stuck";
         base.kmodKernel = p.KMOD_KERNEL || "";
         base.kmodRefusal = w25KmodReason(p.KMOD_REFUSAL, p.KMOD_KERNEL);

@@ -445,6 +445,18 @@ if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-audio-1.0 gstreame
       $THD_CF -o "$WORK/test-dtsdec-plain" "$HERE/test-dtsdec-plain.c" "$WORK/lgroute.o" \
       "$HERE/../lgroute-control.c" "$HERE/../lgroute-delay.c" $PKG -lm -ldl
   "$WORK/test-dtsdec-plain"
+  echo "=== 13d. DTS-HD without earc_route (C6, G6): whenever the TV doesn't pass it on, the decoded film ==="
+  if command -v ffmpeg >/dev/null; then
+    ffmpeg -v error -y -f lavfi -i "aevalsrc=0.2*sin(440*2*PI*t)|0.2*sin(550*2*PI*t)|0.1*random(0)|0.2*sin(60*2*PI*t)|0.1*random(1)|0.2*sin(660*2*PI*t):c=5.1(side):s=48000:d=1" \
+        -c:a dca -strict -2 -b:a 1509k -f dts "$WORK/film.dts" </dev/null
+    # shellcheck disable=SC2086
+    $CC -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare -Wno-deprecated-declarations \
+        -DVERSION='"test"' -DPACKAGE='"test"' -DGST_PACKAGE_NAME='"test"' -DGST_PACKAGE_ORIGIN='"test"' \
+        -o "$WORK/test-dtsdec-nomodule" "$HERE/test-dtsdec-nomodule.c" $PKG -lm -ldl
+    G_DEBUG=fatal-warnings "$WORK/test-dtsdec-nomodule" "$WORK/film.dts"
+  else
+    echo "skip  ffmpeg required"
+  fi
 else
   echo "skip  Linux, GStreamer and FFmpeg development files required"
 fi

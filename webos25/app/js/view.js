@@ -336,7 +336,8 @@
           : "TrueHD goes to the receiver. The TV decodes DTS, because the receiver doesn't take DTS-HD.", cls: "ok" };
       }
       if (s.passthroughToReceiver && ch === "dtshd" && !s.passthroughHdReady && plainDtsHeld(s)) {
-        return { text: "DTS-HD isn't ready, so the TV decodes DTS and TrueHD.", cls: "warn" };
+        return { text: s.passthroughHdTries ? "DTS-HD and TrueHD go to the receiver only if Digital Sound Output is on Pass Through."
+          : "DTS-HD isn't ready, so the TV decodes DTS and TrueHD.", cls: "warn" };
       }
       if (s.passthroughToReceiver) {
         return { text: ch === "dtshd" && s.passthroughHdReady ? "DTS-HD and TrueHD go to the receiver." : "DTS goes to the receiver.", cls: "ok" };
