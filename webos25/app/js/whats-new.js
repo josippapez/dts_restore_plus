@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.904", items: [
+      { type: "new", text: "Test version for the C9: TrueHD in stereo and Dolby Vision for profile 7 and 8 MKV films, as a switch in More settings. It has only run in an emulator so far.", tvs: ["native"] }
+    ] },
     { version: "2.124.0", items: [
       { type: "new", text: "More settings, This TV now has Test versions: fixes and features for your TV that somebody still has to try. Pick one and the app installs it like an update." },
       { type: "fix", text: "Plex offered no DTS after the TV started, although Show DTS tracks in apps was on. Now it does. After you turn that switch on, restart the TV once.", tvs: ["w25"] },
