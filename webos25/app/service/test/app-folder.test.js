@@ -172,16 +172,17 @@ test("a webOS 5 LCD set is refused until Try anyway, and Turn off and Remove nev
   for (var action of ["disable", "uninstall"]) assert.equal((await press(CX, LCD, {action: action})).res.returnValue, true, action);
 });
 
-test("tested CX, BX, NANO91, NANO79, C1 and A1 sets apply directly, and only on the firmware they were tested with", async function () {
+test("tested CX, BX, NANO91, NANO79, C1, G1 and A1 sets apply directly, and only on the firmware they were tested with", async function () {
   for (var c of [[CX, CX55], [CX, BX55], [CX, NANO91], [CX, NANO79], [C1, C165], [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED55C1RLA", WEBOS_RELEASE: "6.4.0", WEBOS_MANUFACTURING_VERSION: "03.41.05"})],
     [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED65C11LB", WEBOS_RELEASE: "6.4.0", WEBOS_MANUFACTURING_VERSION: "03.40.87"})],
+    [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED55G13LA"})],
     [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED48A16LA", WEBOS_MANUFACTURING_VERSION: "03.53.40"})]]) {
     var v = service.compatVerdict(c[0], c[1]);
     assert.deepEqual([v && v.verdict, v && v.canForce], ["verified", false], c[1].PRODUCT_ID);
     assert.equal((await press(c[0], c[1], {})).res.returnValue, true, c[1].PRODUCT_ID);
   }
   [[CX, CX55, {WEBOS_MANUFACTURING_VERSION: "04.50.99"}], [CX, BX55, {WEBOS_MANUFACTURING_VERSION: "04.63.25"}], [CX, NANO91, {PRODUCT_ID: "55NANO816NA"}], [CX, NANO91, {WEBOS_MANUFACTURING_VERSION: "04.64.00"}], [CX, NANO79, {WEBOS_MANUFACTURING_VERSION: "04.63.25"}],
-    [C1, C165, {WEBOS_MANUFACTURING_VERSION: "03.51.16"}], [C1, C165, {PRODUCT_ID: "OLED55G1RLA"}], [C1, C165, {GST_VERSION: "1.16.3"}], [C1, {}, {}]
+    [C1, C165, {WEBOS_MANUFACTURING_VERSION: "03.51.16"}], [C1, C165, {PRODUCT_ID: "OLED55G13LA", WEBOS_MANUFACTURING_VERSION: "03.51.16"}], [C1, C165, {PRODUCT_ID: "OLED55B16LA"}], [C1, C165, {GST_VERSION: "1.16.3"}], [C1, {}, {}]
   ].forEach(function (c) {
     var kv = Object.assign({}, c[1], c[2]), v = service.compatVerdict(c[0], kv);
     assert.deepEqual([v && v.verdict, v && v.canForce], ["unverified", true], JSON.stringify(c[2]));

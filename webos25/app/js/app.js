@@ -39,6 +39,7 @@ function init() {
   window.addEventListener("focus", function () { if (statusLive) refreshStatus(true); });
   $("btnUpdate").addEventListener("click", doUpdate);
   $("btnNews").addEventListener("click", function () { openNews(this); });
+  $("btnTestVersions").addEventListener("click", function () { openTestVersions(this); });
   $("btnDetails").addEventListener("click", function () {
     var open = this.getAttribute("aria-expanded") !== "true";
     $("techDetails").hidden = !open;
@@ -57,7 +58,8 @@ function init() {
   $("tileSound").addEventListener("click", function () { openScreen("sound", this); setFocus(homeSoundStart()); });
   $("tileVolume").addEventListener("click", function () { openScreen("volume", this); setFocus($("gDtsUp")); });
   $("tileMore").addEventListener("click", function () { openScreen("settings", this); setFocus($("btnDetails")); });
-  ["btnSoundBack", "btnVolumeBack", "btnSettingsBack", "btnTestBack", "btnReportBack", "btnNewsBack"].forEach(function (id) {
+  ["btnSoundBack", "btnVolumeBack", "btnSettingsBack", "btnTestBack", "btnReportBack", "btnNewsBack",
+    "btnTestVersionsBack"].forEach(function (id) {
     $(id).addEventListener("click", goBack);
   });
   $("listenTv").addEventListener("click", function () { listenPick = "tv"; renderReceiver(lastStatus); });

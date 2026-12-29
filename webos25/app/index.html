@@ -418,7 +418,7 @@
             <button id="appDts" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-appdts" disabled>
               <span class="sw__text">
                 <span id="h-appdts" class="sw__title">Show DTS tracks in apps <span class="tag">Experimental</span></span>
-                <span class="sw__desc">Tells apps the TV plays DTS, so apps that check, like Stremio, offer DTS tracks. Reopen the app after. Leave it off for Kodi: Kodi 22 stops playing DTS with it on. Jellyfin doesn't check: turn on Enable DTS (DCA) in its Playback settings.</span>
+                <span class="sw__desc">Tells apps the TV plays DTS, so apps that check, like Stremio, offer DTS tracks. Reopen the app after, or restart the TV for Plex. Leave it off for Kodi: Kodi 22 stops playing DTS with it on. Jellyfin doesn't check: turn on Enable DTS (DCA) in its Playback settings.</span>
                 <span id="appDtsNote" class="sw__desc" hidden>On webOS 26, some TVs don't let web apps check this, so it may do nothing for them.</span>
                 <span id="sAppDts" class="sw__state"></span>
               </span>
@@ -548,7 +548,7 @@
               <button id="hdmiDts" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">DTS from HDMI devices <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">Lets players and consoles on the TV's HDMI inputs send basic DTS to a receiver on optical or ARC.</span>
+                  <span class="sw__desc">Lets players and consoles on the TV's HDMI inputs send basic DTS to a receiver on optical or ARC. Also turns on Show DTS tracks in apps, and Kodi 22 can't play DTS with that on.</span>
                   <span id="sHdmiDts" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
@@ -605,6 +605,7 @@
             </div>
             <div class="row">
               <button id="btnDetails" class="btn btn--sm focusable" data-nav aria-expanded="false" aria-controls="techDetails">Technical details</button>
+              <button id="btnTestVersions" class="btn btn--sm focusable" data-nav>Test versions</button>
               <button id="btnRestart" class="btn btn--sm focusable" data-nav>Restart TV</button>
               <button id="btnUninstall" class="btn btn--sm btn--ghost-danger focusable" data-nav disabled>Remove from TV</button>
             </div>
@@ -647,6 +648,22 @@
         <h1 id="h-news">What's new</h1>
       </header>
       <div id="newsList" class="screen__body"></div>
+    </section>
+
+    <!-- ===== Test versions: filled from the app's GitHub pre-releases ===== -->
+    <section id="screenTestVersions" class="screen" aria-labelledby="h-testversions" hidden>
+      <header class="head head--sub">
+        <button id="btnTestVersionsBack" class="back focusable" data-nav aria-label="Back"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Back</button>
+        <h1 id="h-testversions">Test versions</h1>
+      </header>
+      <div class="screen__body">
+        <section class="notice">
+          <p>These have a fix or feature that somebody still has to try. They can have bugs, so install one only if it's about a problem you have. Tell us on GitHub or Discord how it went.</p>
+          <p>The app closes while it installs. Open it again afterwards and press <strong>Apply</strong> or <strong>Turn on</strong>. To go back to the normal version, press <strong>Turn off</strong>, remove the app and install it again from the Homebrew Channel.</p>
+          <p id="testVersionsLine" class="muted" role="status"></p>
+        </section>
+        <div id="testVersionsList"></div>
+      </div>
     </section>
 
     <!-- ===== Report: one screen to photograph. Nothing leaves the TV. ===== -->
