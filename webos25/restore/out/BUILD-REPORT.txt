@@ -602,3 +602,16 @@ the same line number everywhere, the code before and after it is byte for byte t
   4.4-out/libgstdtsdec.so
     size        : 4089088 bytes
     sha256      : cf59f795a0c08d3eb8f1f9328a73a033531f173394d6bfbe9f88364cd896b9f6
+
+The next out and 4.4-out builds have no debug info: build.sh and build-4.4.sh now strip the plugin, as the
+other build scripts did already. The source is the same. Each rebuild is byte for byte the file before it,
+stripped with the strip of its own image (Binutils 2.40 and 2.31.1), and all the bytes that a process maps
+are the same as before, apart from the ELF header's fields about the section table. Under qemu both decode
+DTS-in-mp4.mp4 to the same samples before and after. No TV has run the stripped files yet.
+lgroute-control rebuilt byte-identically.
+  out/libgstdtsdec.so
+    size        : 925128 bytes
+    sha256      : 2441de85939b7a0396f2bdcb5c9a06923b071299a2c271d0af2df1afeaca4d74
+  4.4-out/libgstdtsdec.so
+    size        : 998984 bytes
+    sha256      : 0af25d46a06aeb231edc418f59f246c12224ae10dcc748f2dae8b51c1b4a36a2

@@ -125,7 +125,7 @@ test("native DTS on webOS 25 is decided by the compatibility check", function ()
 });
 
 /* Issue #3: a C1 on GStreamer 1.16.2 was refused as unknown, while upstream
- * dts_restore 2.0 (byte-identical to payload/cx) works there. */
+ * dts_restore 2.0 (payload/cx is made from it) works there. */
 test("a soft-float GStreamer 1.16 C1 selects the CX-payload profile", function () {
   var probe = service.DETECT_PROBE;
   var block = probe.slice(probe.indexOf("# --- PROFILE SELECTION ---"), probe.indexOf('echo "PROFILE=$PROFILE"'));

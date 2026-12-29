@@ -219,7 +219,8 @@ before the loader runs.
 Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a
 rebuild — but still cut a new release so the tarball/`.ipk` carry the change.
 The root `gst/*.so` files are inherited prebuilt artifacts and must remain unchanged
-unless a separately verified CX/C2 binary update is intentionally being shipped.
+unless a separately verified CX/C2 binary update is intentionally being shipped. They are upstream's
+files (`git show 730f00d:gst/<file>`) without the debug info, except `libgstmatroska.so`.
 
 **`gst/libgstmatroska.so` is upstream's file with one patch, and no CX or C2 has run it yet.**
 `webos25/restore/patch-cx-mkv-gaps.py` changes the code that sends GAP events for silent tracks and
@@ -257,6 +258,28 @@ To change or add a clip:
 
 Packaging leaves `webos25/app/payload/testfiles/` out, so a copy that lies there doesn't get into an
 `.ipk` again.
+
+## No debug info in the libraries
+
+Every build script strips its libraries (`arm-linux-gnueabi-strip --strip-unneeded`), and three of
+the `gst/` files are stripped too. The debug info was FFmpeg's and upstream's, 20 MB of it, and no TV reads it.
+What a TV loads is byte for byte the same as before. `stripped.test.js` fails when a library with
+debug info comes back.
+
+**Merging a branch from before 2026-12-29:** if it changed `out/`, `4.4-out/` or `gst116-out/`, Git
+reports a conflict on the library. Take the branch's file and strip it in the image that built it.
+That gives the same file as a rebuild, so the reproducibility check passes:
+
+```sh
+docker run --rm -v "$PWD/webos25/restore:/r" dts25-dtsdec-build \
+  arm-linux-gnueabi-strip --strip-unneeded /r/out/libgstdtsdec.so
+```
+
+`4.4-out/` has the image `dts25-dtsdec-4.4-build`, `gst116-out/` has `dts-gst116-build`. If the image
+isn't there, run the folder's build script instead.
+
+**Never strip `gst/libgstmatroska.so`.** Our patch sits outside every section of the file, so `strip`
+wipes it and the MKV reader crashes. `patch-cx-mkv-gaps.py --check` notices that.
 
 ## The boot script's three copies must match
 

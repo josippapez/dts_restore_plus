@@ -229,6 +229,8 @@ arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -shared -fPIC -O2 \
   /opt/ffthd/lib/libavcodec.a /opt/ffthd/lib/libavutil.a $LB -lm \
   -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed
 
+arm-linux-gnueabi-strip --strip-unneeded /out/libgstdtsdec.so /out/libgsttruehddec.so
+
 # report NAME: the ABI checks of /out/libgstNAME.so.
 report() {
 name=$1
