@@ -11,6 +11,11 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.123.913", items: [
+      { type: "fix", text: "Test build: Plex offered no DTS after the TV started, although Show DTS tracks in apps was on, because the app told the TV too late. Now the TV knows it from its start. After you turn the switch on, restart the TV once.", tvs: ["w25"] },
+      { type: "fix", text: "Dolby Atmos in TrueHD did nothing when the TV plays on its speakers and the optical output at the same time. Now it works there too. Tried on a G6.", tvs: ["w25"] },
+      { type: "better", text: "With DTS-HD and TrueHD picked, a receiver that takes DTS but no DTS-HD now gets DTS 5.1 on webOS 25, instead of sound decoded by the TV. Tried on a C5 with a Sonos soundbar.", tvs: ["w25"] }
+    ] },
     { version: "2.123.3", items: [
       { type: "fix", text: "DTS-HD and TrueHD could stay greyed out with Digital Sound Output on Pass Through, because the TV can report Auto until a video plays. Now the app says what the TV reports, and you can press twice to pick it anyway.", tvs: ["w25"] }
     ] },
