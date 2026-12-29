@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.903", items: [
+      { type: "fix", text: "Test version. 5.1 when the TV decodes did nothing on TVs with a Realtek chip, like the B4. Now it sends 5.1 PCM to an eARC receiver with Digital Sound Output on Pass Through. No TV has run it yet, so start with the volume low.", tvs: ["w25"] }
+    ] },
     { version: "2.124.0", items: [
       { type: "new", text: "More settings, This TV now has Test versions: fixes and features for your TV that somebody still has to try. Pick one and the app installs it like an update." },
       { type: "fix", text: "Plex offered no DTS after the TV started, although Show DTS tracks in apps was on. Now it does. After you turn that switch on, restart the TV once.", tvs: ["w25"] },
