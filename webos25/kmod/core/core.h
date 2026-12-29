@@ -307,8 +307,8 @@ static const char *earc_verify(const struct earc_part *part)
     mismatch = earc_check(earc_fns, part->function, part->functions);
 #ifdef EARC_TARGET_HDMI
     if (part->function == EARC_HDMI_FUNCTION) {
-        if (mismatch)
-            return mismatch;  /* it derives nothing */
+        if (mismatch || (mismatch = earc_target_derive_hdmi(earc_fns)))
+            return mismatch;
     } else
 #endif
     if (mismatch || (mismatch = part == &earc_base ? earc_target_derive(earc_fns) : earc_target_derive_hbr(earc_fns)))

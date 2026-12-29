@@ -27,7 +27,8 @@
     X(_AUDIO_ConnectOutput_FindOutModule, 352, 0x47d00ffc, 0) \
     X(decoder_hdmi_audiomode_get, 292, 0x326b3096, 0) \
     X(decoder_config, 580, 0x377f23a1, 0) \
-    X(MIXED_IP_AUDIO_SetEarcOutputFormat, 152, 0xd0b1de00, 0)
+    X(MIXED_IP_AUDIO_SetEarcOutputFormat, 152, 0xd0b1de00, 0) \
+    X(decoder_connect, 112, 0x0b147202, 0)
 #include "../../core/code.h"
 
 /* From these on, functions are checked and hooks armed only while HBR is configured: the load
@@ -103,6 +104,26 @@ static const char *earc_target_derive_hbr(const struct earc_code *fns)
     if (scan.found != 1 || scan.address != kallsyms_lookup_name("gArcOutModeFormat"))
         return "gArcOutModeFormat";
     earc_arc_format = (volatile u32 *)scan.address;
+    return 0;
+}
+
+/* LG's decoder_info[2], 0x68 bytes each. At +0 is the handle of the open decoder (`ldr x3, [x3, x1]`),
+ * which decoder_stop clears; decoder_connect stores the connected input at +20 (`str
+ * w20, [x21, #20]`) and decoder_disconnect clears it. The array is decoder_connect's `adrp` at +0x28
+ * and the two `add`s at +0x2c and +0x38; the shape pins their places and the size of an entry. */
+static const volatile u8 *earc_decoder_info;
+
+static const char *earc_target_derive_hdmi(const struct earc_code *fns)
+{
+    const struct earc_code *fn = &fns[EF_decoder_connect];
+    u32 page = fn->words[0x28 / 4];
+    s64 pages = (s64)((u64)((page >> 5) & 0x7ffff) << 45 | (u64)((page >> 29) & 3) << 43) >> 43;
+    u64 address = ((fn->address + 0x28) & ~0xfffUL) + (u64)(pages << 12)
+        + ((fn->words[0x2c / 4] >> 10) & 0xfff) + ((fn->words[0x38 / 4] >> 10) & 0xfff);
+    if (address != kallsyms_lookup_name("decoder_info") || fn->words[0x58 / 4] != 0xb90016b4
+        || fn->words[0x6c / 4] != 0xf8616863)
+        return "decoder_info";
+    earc_decoder_info = (const volatile u8 *)address;
     return 0;
 }
 

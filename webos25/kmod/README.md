@@ -147,7 +147,7 @@ restarts. The hook sites are under [Kernel 4.4](#kernel-44-webos-6).
 | while an app holds the lease and `es_out` is set: LG's `gArcOutModeFormat` | the `_AUDIO_ConnectOutput_FindOutModule` hook | LG rewrites it at its next output connect |
 | C1 only, while `hdmi` is not 0 and DTS comes in: the audio type LG reads for that input, its eARC output word and transmitter format | the HDMI hooks and the `sndout_earc_output_type` hook | none needed: they last for that one call |
 | C1 only, when DTS from HDMI starts: LG's ALSA control "Sndout EARC Outputtype" | the thread, through `/dev/snd/controlC0` | LG's service writes it again for the next format |
-| C1 only, during DTS-HD from HDMI: commands to LG's DSP modules HDMI_IN_0 and INCTRL_11 | the thread, through `/proc/aaudio` | LG sets both up again for the next format |
+| C1 only, during DTS-HD from HDMI: commands to LG's DSP modules HDMI_IN_0 and INCTRL_10 or INCTRL_11 | the thread, through `/proc/aaudio` | LG sets both up again for the next format |
 | CX only, while an app holds the lease: LG's PCM output word becomes `2,5,0,0,0` | the `sndout_earc_output_type` hook | closing the lease passes the kept word to LG's handler |
 
 ## Using it
@@ -635,7 +635,7 @@ then, these hooks are armed (`target/legacy-audio/hdmi.h`):
 
 | Hook | Does |
 |---|---|
-| `decoder_hdmi_audiomode_get+0x40` | LG's service polls an input's type here: DTS-HD (202 at 192 kHz) reads as raw HBR (0x3f8), LG's TrueHD passthrough, and DTS (4 at 48 kHz) as PCM. Right after PCM both read as "no audio" for 450 ms, or the service keeps its PCM decoder open |
+| `decoder_hdmi_audiomode_get+0x40` | LG's service polls an input's type here: DTS-HD (202 at 192 kHz) reads as raw HBR (0x3f8), LG's TrueHD passthrough, and DTS (4 at 48 kHz) as PCM. Right after PCM, and when eARC goes on or off, both read as "no audio" for 450 ms, or the service keeps its decoder open |
 | `decoder_config+0x638` | the same type for the decoder LG sets up; one for another format ends the route. LG's PCM decoder, which DTS gets, does not pass here |
 | `sndout_earc_output_type` | with no lease held: LG's eARC word becomes `2,6,..,0` (as for TrueHD) or `2,2` for DTS |
 | `MIXED_IP_AUDIO_SetEarcOutputFormat` | with no lease held: eARC is labelled compressed for DTS |
@@ -644,14 +644,24 @@ The stream's bytes are not read or changed. The hook changes the eARC word only 
 writes it, and LG's service does not always do so when DTS starts: a film with DTS-HD MA then stayed
 silent, with the word at PCM. So a thread, `earc_hdmi`, writes it for each start, as `amixer` would:
 the "Sndout EARC Outputtype" control, under ALSA's lock. For DTS-HD it also starts what LG leaves
-stopped. It reads `/proc/aaudio/module/{HDMI_IN_0,INCTRL_11}/status` and writes to their
+stopped. It reads `/proc/aaudio/module/{HDMI_IN_0,INCTRL_1x}/status` and writes to their
 `cmd` files: the data-drop flag (`0x43040008 1 0x100`), then rate, unmute and start (`0x52040004
-192000`, `0x53030004 0`, `0x10010000`). It does so again when INCTRL_11 has been stopped for half
-a second with DTS-HD coming in, at most five times in a row. A player that reopens its output
+192000`, `0x53030004 0`, `0x10010000`). INCTRL_11 feeds the output from LG's decoder 1, INCTRL_10
+from decoder 0, and `_gMainAudioIndex` says which one plays: 0 when the TV comes back to this input
+from another HDMI input. It starts them again when INCTRL_1x has been stopped for half a second with
+DTS-HD coming in, at most five times in a row. A player that reopens its output
 after a long pause causes that.
 
-An app's lease wins over HDMI. Without a new reading the eARC hooks stop after 2 seconds, since
-leaving HDMI for an app gives none. `hdmi` set to 0 stops the thread and restores LG's code at the
+DTS is routed only while the sound of that input goes to eARC: `_gSndOutEarcOnOff` is set, and LG's
+main audio decoder is connected to the input. LG keeps the connected input in `decoder_info[]`
+(`decoder_connect` stores it, `decoder_disconnect` clears it). For an app it disconnects only after it
+has written the app's eARC word, but closes the decoder at once, so the decoder must be open too. The
+eARC hooks read all of this at every call, so an app or another input gets LG's own word. With the
+receiver off or the sound on the TV speakers, LG gets its own DTS types: as PCM, DTS would be noise.
+On a C1 no noise was heard when the sound moved to the TV speakers, or the receiver was turned off,
+during DTS and DTS-HD.
+
+An app's lease wins over HDMI. `hdmi` set to 0 stops the thread and restores LG's code at the
 three sites of its own. An unknown build refuses `hdmi` (`ENODEV`) and keeps the rest.
 
 Read-only: `hdmi_route` (0 none, 1 DTS-HD, 2 DTS), `hdmi_commands` (DSP commands sent),
