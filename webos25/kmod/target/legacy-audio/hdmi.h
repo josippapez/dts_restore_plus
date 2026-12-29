@@ -42,6 +42,7 @@ static u32 earc_hdmi, earc_hdmi_route, earc_hdmi_commands, earc_hdmi_restarts;
 static u64 hdmi_state, hdmi_run_ns;
 static u32 hdmi_ticket, hdmi_hd_starts, hdmi_last_type, hdmi_reported, hdmi_reported_dts, hdmi_turned;
 static u32 hdmi_word_due;
+static u64 hdmi_lg_word;  /* 1 << 63 | ct << 1 | mo: what LG wrote, while its driver holds the route's word instead */
 static void *hdmi_task;
 
 static u32 hdmi_route(void)
@@ -134,20 +135,29 @@ static void hdmi_info(u32 port, u32 *info, int poll)
 }
 
 /* LG's eARC word {st, ct, cn, sr, mo}: st 2 is passthrough, ct 1 PCM, 2 AC-3, 6 MAT; mo 1 would
- * re-encode LG's mixer instead of passing the input on. Returns whether it changed the word. */
+ * re-encode LG's mixer instead of passing the input on. Changes it for the route; returns whether it did. */
 static int hdmi_word(u64 *word)
 {
     u32 route = word[0] == 2 ? hdmi_route_live() : ROUTE_NONE;
-    if (route == ROUTE_HD && (word[1] == 1 || word[1] == 2 || (word[1] == 6 && word[4]))) {
+    if (route == ROUTE_HD && (word[1] == 1 || word[1] == 2 || (word[1] == 6 && word[4])))
         word[1] = 6;
-        word[4] = 0;
-    } else if (route == ROUTE_CORE && word[1] == 1) {
+    else if (route == ROUTE_CORE && (word[1] == 1 || (word[1] == 2 && word[4])))
         word[1] = 2;
-    } else {
+    else
         return 0;
-    }
-    __atomic_add_fetch(&earc_overrides, 1, __ATOMIC_RELAXED);
+    word[4] = 0;
     return 1;
+}
+
+/* LG's handler is given a word. When the route changes it, LG's own is kept for the thread to put back. */
+static void hdmi_word_given(u64 *word)
+{
+    u64 lg = 1UL << 63 | word[1] << 1 | (word[4] & 1);
+    if (hdmi_word(word))
+        __atomic_add_fetch(&earc_overrides, 1, __ATOMIC_RELAXED);
+    else
+        lg = 0;
+    __atomic_store_n(&hdmi_lg_word, lg, __ATOMIC_RELEASE);
 }
 
 static void hdmi_apply(const struct earc_hook *hook, struct target_pt_regs *regs, u32 leased)
@@ -155,10 +165,12 @@ static void hdmi_apply(const struct earc_hook *hook, struct target_pt_regs *regs
     if (hook->action == EARC_HDMI_INFO) {
         hdmi_info((u32)regs->regs[hook->reg], (u32 *)(regs->sp + hook->a), (int)hook->value);
     } else if (leased) {
+        if (hook->function == EF_sndout_earc_output_type)
+            __atomic_store_n(&hdmi_lg_word, 0, __ATOMIC_RELEASE);
         return;  /* an app's lease has eARC */
     } else if (hook->function == EF_sndout_earc_output_type) {
         if (regs->regs[1])
-            hdmi_word((u64 *)(regs->regs[1] + 0x48));
+            hdmi_word_given((u64 *)(regs->regs[1] + 0x48));
     } else if (hook->action == EARC_HDMI_FORMAT && !(u32)regs->regs[hook->reg] && hdmi_route_live() == ROUTE_CORE) {
         regs->regs[hook->reg] = 1;
         __atomic_add_fetch(&earc_overrides, 1, __ATOMIC_RELAXED);
@@ -177,19 +189,46 @@ _Static_assert(sizeof hdmi_control == 1224, "struct snd_ctl_elem_value");
 #define HDMI_CONTROL_WRITE 0xc4c85513U
 static int (*hdmi_ioctl)(void *file, unsigned int fd, unsigned int command, unsigned long argument);
 
-/* LG's service does not always write the eARC word when it opens a decoder for DTS, and the hook
- * changes only what is written. So write it, as amixer would: under ALSA's lock for LG's controls.
+/* Whether the route's word is in the way: PCM comes in now, or the main decoder plays something else.
+ * Not on "no audio": a pause would stop and start eARC. */
+static int hdmi_word_over(void)
+{
+    u32 index = *earc_main_index, from;
+    if (!__atomic_load_n(&hdmi_lg_word, __ATOMIC_ACQUIRE) || index > 1 || !*earc_on || hdmi_route_live())
+        return 0;
+    from = *(const volatile u32 *)(earc_decoder_info + index * 0x68 + 20);
+    return hdmi_connected() ? __atomic_load_n(&hdmi_last_type, __ATOMIC_RELAXED) == HDMI_PCM : from != 0;
+}
+
+/* LG's service does not always write the eARC word when it opens a decoder for DTS, nor when PCM follows
+ * DTS core, which it took for PCM. So give LG's handler LG's word again, as amixer would, under ALSA's
+ * lock for LG's controls: the hook changes it for the route, or lets it through when that is over.
  * A kernel thread's addresses pass for user ones. */
 static void hdmi_write_word(void)
 {
+    u64 lg, *word = hdmi_control.value, wanted[5];
     void *file;
+    u32 index;
     if (!__atomic_load_n(&earc_enabled, __ATOMIC_RELAXED) || APP_ROUTE())
         return;
     file = filp_open("/dev/snd/controlC0", 2, 0);
     if ((u64)file >= (u64)-4095)
         return;
-    if (hdmi_ioctl(file, 0, HDMI_CONTROL_READ, (unsigned long)&hdmi_control) >= 0 && hdmi_word(hdmi_control.value))
-        hdmi_ioctl(file, 0, HDMI_CONTROL_WRITE, (unsigned long)&hdmi_control);
+    if (hdmi_ioctl(file, 0, HDMI_CONTROL_READ, (unsigned long)&hdmi_control) >= 0) {
+        u64 held_ct = word[1], held_mo = word[4];
+        lg = __atomic_load_n(&hdmi_lg_word, __ATOMIC_ACQUIRE);
+        if (lg && word[0] == 2 && !held_mo && (held_ct == 2 || held_ct == 6)) {
+            word[1] = lg >> 1 & 0xff;
+            word[4] = lg & 1;
+        }
+        for (index = 0; index < 5; index++)
+            wanted[index] = word[index];
+        hdmi_word(wanted);
+        if (wanted[1] != held_ct || wanted[4] != held_mo)
+            hdmi_ioctl(file, 0, HDMI_CONTROL_WRITE, (unsigned long)&hdmi_control);
+        else if (!hdmi_route_live())
+            __atomic_compare_exchange_n(&hdmi_lg_word, &lg, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+    }
     filp_close(file, 0);
 }
 
@@ -350,8 +389,8 @@ static int hdmi_thread(void *data)
         start = __atomic_load_n(&hdmi_hd_starts, __ATOMIC_ACQUIRE);
         route = hdmi_route();
         live = hdmi_route_live();
-        /* decoder_config's hook does not see the PCM decoder that DTS core gets. */
-        if (__atomic_exchange_n(&hdmi_word_due, 0, __ATOMIC_ACQ_REL) || (live == ROUTE_CORE && was_live != ROUTE_CORE))
+        /* decoder_config's hook does not see the PCM decoder that DTS core gets, or PCM after it. */
+        if (__atomic_exchange_n(&hdmi_word_due, 0, __ATOMIC_ACQ_REL) || (live == ROUTE_CORE && was_live != ROUTE_CORE) || hdmi_word_over())
             hdmi_write_word();
         was_live = live;
         if (route != was)

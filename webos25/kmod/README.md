@@ -637,13 +637,15 @@ then, these hooks are armed (`target/legacy-audio/hdmi.h`):
 |---|---|
 | `decoder_hdmi_audiomode_get+0x40` | LG's service polls an input's type here: DTS-HD (202 at 192 kHz) reads as raw HBR (0x3f8), LG's TrueHD passthrough, and DTS (4 at 48 kHz) as PCM. Right after PCM, and when eARC goes on or off, both read as "no audio" for 450 ms, or the service keeps its decoder open |
 | `decoder_config+0x638` | the same type for the decoder LG sets up; one for another format ends the route. LG's PCM decoder, which DTS gets, does not pass here |
-| `sndout_earc_output_type` | with no lease held: LG's eARC word becomes `2,6,..,0` (as for TrueHD) or `2,2` for DTS |
+| `sndout_earc_output_type` | with no lease held: LG's eARC word becomes `2,6,..,0` (as for TrueHD) or `2,2,..,0` for DTS |
 | `MIXED_IP_AUDIO_SetEarcOutputFormat` | with no lease held: eARC is labelled compressed for DTS |
 
 The stream's bytes are not read or changed. The hook changes the eARC word only when something
 writes it, and LG's service does not always do so when DTS starts: a film with DTS-HD MA then stayed
 silent, with the word at PCM. So a thread, `earc_hdmi`, writes it for each start, as `amixer` would:
-the "Sndout EARC Outputtype" control, under ALSA's lock. For DTS-HD it also starts what LG leaves
+the "Sndout EARC Outputtype" control, under ALSA's lock. It also gives LG's own word back when PCM follows
+or the TV plays something else: LG's service took DTS for PCM, so it sees no change and writes nothing.
+"No audio" alone does not do that, or each pause would restart eARC. For DTS-HD the thread also starts what LG leaves
 stopped. It reads `/proc/aaudio/module/{HDMI_IN_0,INCTRL_1x}/status` and writes to their
 `cmd` files: the data-drop flag (`0x43040008 1 0x100`), then rate, unmute and start (`0x52040004
 192000`, `0x53030004 0`, `0x10010000`). INCTRL_11 feeds the output from LG's decoder 1, INCTRL_10

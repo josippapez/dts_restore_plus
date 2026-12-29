@@ -360,6 +360,99 @@ static void hdmi_stress_test(void)
     check(stress_calls > 1000 && !stress_errors && hdmi_sites_are(0), "concurrent HDMI reads across arming and removal");
 }
 
+/* The word LG's driver is left with. LG's service sees PCM for DTS core, so it has nothing to write when
+ * PCM follows: the module has to put LG's word back. From DTS on decoder 1. */
+static void hdmi_word_tests(void)
+{
+    u32 overrides, held;
+    input(3, PCM, 48000);
+    poll(3, 150, 0);
+    earc_word(2, 1, 1);
+    check(earc_held() == 3 && format(0) == 0, "PCM with LG's mix flag set");
+    input(3, DTS, 48000);
+    check(poll(3, 600, 0) == MODE_PCM && earc_held() == 4, "DTS: the mix flag is cleared");
+    overrides = param("overrides");
+    check(earc_word(2, 1, 1) == 4 && earc_word(2, 2, 1) == 4 && param("overrides") - overrides == 2, "DTS: the mix flag is cleared, AC-3's word too");
+    check(earc_word(2, 2, 0) == 4 && param("overrides") - overrides == 2, "DTS: its own word is left alone");
+    earc_word(2, 1, 1);
+    overrides = param("overrides");
+    input(3, NO_AUDIO, 0);
+    poll(3, 300, 0);
+    check(param("hdmi_route") == 0 && earc_held() == 4 && param("overrides") == overrides, "DTS paused: the word stays, or eARC would start again");
+    input(3, DTS, 48000);
+    check(poll(3, 300, &held) == MODE_PCM && !held && earc_held() == 4, "DTS goes on");
+    input(3, PCM, 48000);
+    check(poll(3, 150, 0) == MODE_PCM && earc_held() == 3 && format(0) == 0, "DTS to PCM: LG's word is back, mix flag included");
+    input(3, DTS, 48000);
+    poll(3, 600, 0);
+    input(3, NO_AUDIO, 0);
+    poll(3, 150, 0);
+    input(3, PCM, 48000);
+    poll(3, 150, 0);
+    check(earc_held() == 3, "DTS, no audio, PCM: LG's word is back");
+    input(3, DTS_HD, 192000);
+    poll(3, 600, 0);
+    decoder_type(3, DTS_HD, 192000);
+    poll(3, 150, 0);
+    check(earc_held() == 12, "DTS-HD: its word");
+    input(3, DTS, 48000);
+    check(poll(3, 600, 0) == MODE_PCM && earc_held() == 4, "DTS-HD to DTS: DTS's word");
+    input(3, PCM, 48000);
+    poll(3, 150, 0);
+    check(earc_held() == 3, "DTS-HD, DTS, PCM: LG's word is back");
+    input(3, DTS_HD, 192000);
+    poll(3, 600, 0);
+    decoder_type(3, DTS_HD, 192000);
+    poll(3, 150, 0);
+    input(3, PCM, 48000);
+    poll(3, 150, 0);
+    check(earc_held() == 3, "DTS-HD to PCM: LG's word is back");
+    input(3, DTS_HD, 192000);
+    poll(3, 600, 0);
+    decoder_type(3, DTS_HD, 192000);
+    poll(3, 150, 0);
+    earc_word(2, 6, 0);
+    input(3, PCM, 48000);
+    poll(3, 150, 0);
+    check(earc_held() == 12, "LG wrote the same word itself: it is LG's to change");
+    earc_word(2, 1, 1);
+
+    input(3, DTS, 48000);
+    poll(3, 600, 0);
+    check(earc_held() == 4, "DTS before an app");
+    decoder_open_is(1, 0);
+    msleep(120);
+    connect(1, 0);
+    msleep(120);
+    check(earc_held() == 4, "HDMI's decoder closed and disconnected: nothing written yet");
+    connect(1, 10);
+    msleep(120);
+    check(earc_held() == 3 && format(0) == 0, "an app in PCM, its word not written by LG: LG's word is back");
+    connect(1, 8);
+    poll(3, 600, 0);
+    check(earc_held() == 4, "DTS again after the app");
+    decoder_open_is(1, 0);
+    check(earc_word(2, 7, 1) == 15, "an app's own word");
+    connect(1, 10);
+    msleep(120);
+    check(earc_held() == 15, "an app's own word stays");
+    earc_word(2, 1, 1);
+    connect(1, 8);
+    poll(3, 600, 0);
+    _gSndOutEarcOnOff = 0;
+    input(3, PCM, 48000);
+    poll(3, 150, 0);
+    check(earc_held() == 4, "eARC off: nothing written");
+    _gSndOutEarcOnOff = 1;
+    poll(3, 150, 0);
+    check(earc_held() == 3, "eARC on again, PCM by now: LG's word is back");
+    earc_word(2, 1, 0);
+    input(3, NO_AUDIO, 0);
+    poll(3, 100, 0);
+    input(3, DTS, 48000);
+    poll(3, 600, 0);
+}
+
 static void hdmi_tests(void)
 {
     static const u32 nop = 0xd503201f, format_return[2] = {0xa8c27bfd, 0xd65f03c0};  /* ldp x29, x30, [sp], #32; ret */
@@ -504,6 +597,8 @@ static void hdmi_tests(void)
     poll(3, 100, 0);
     input(3, DTS, 48000);
     check(poll(3, 700, 0) == MODE_PCM && format(0) == 1, "DTS again");
+
+    hdmi_word_tests();
 
     /* Back from another HDMI input, LG plays this one on its other decoder. */
     connect(1, 6);
