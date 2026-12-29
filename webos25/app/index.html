@@ -596,6 +596,7 @@
             </div>
             <div class="row">
               <button id="btnDetails" class="btn btn--sm focusable" data-nav aria-expanded="false" aria-controls="techDetails">Technical details</button>
+              <button id="btnTestVersions" class="btn btn--sm focusable" data-nav>Test versions</button>
               <button id="btnRestart" class="btn btn--sm focusable" data-nav>Restart TV</button>
               <button id="btnUninstall" class="btn btn--sm btn--ghost-danger focusable" data-nav disabled>Remove from TV</button>
             </div>
@@ -638,6 +639,22 @@
         <h1 id="h-news">What's new</h1>
       </header>
       <div id="newsList" class="screen__body"></div>
+    </section>
+
+    <!-- ===== Test versions: filled from the app's GitHub pre-releases ===== -->
+    <section id="screenTestVersions" class="screen" aria-labelledby="h-testversions" hidden>
+      <header class="head head--sub">
+        <button id="btnTestVersionsBack" class="back focusable" data-nav aria-label="Back"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Back</button>
+        <h1 id="h-testversions">Test versions</h1>
+      </header>
+      <div class="screen__body">
+        <section class="notice">
+          <p>These have a fix or feature that somebody still has to try. They can have bugs, so install one only if it's about a problem you have. Tell us on GitHub or Discord how it went.</p>
+          <p>The app closes while it installs. Open it again afterwards and press <strong>Apply</strong> or <strong>Turn on</strong>. To go back to the normal version, press <strong>Turn off</strong>, remove the app and install it again from the Homebrew Channel.</p>
+          <p id="testVersionsLine" class="muted" role="status"></p>
+        </section>
+        <div id="testVersionsList"></div>
+      </div>
     </section>
 
     <!-- ===== Report: one screen to photograph. Nothing leaves the TV. ===== -->
