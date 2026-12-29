@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.906", items: [
+      { type: "new", text: "Test version. DTS from HDMI devices now also works while the TV speakers and a soundbar play together (WOW Orchestra). HDMI devices are offered basic DTS there. No TV has run it yet, so start with the volume low.", tvs: ["w25"] }
+    ] },
     { version: "2.124.0", items: [
       { type: "new", text: "More settings, This TV now has Test versions: fixes and features for your TV that somebody still has to try. Pick one and the app installs it like an update." },
       { type: "fix", text: "Plex offered no DTS after the TV started, although Show DTS tracks in apps was on. Now it does. After you turn that switch on, restart the TV once.", tvs: ["w25"] },
