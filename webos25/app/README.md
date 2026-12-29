@@ -18,7 +18,7 @@ service methods behind them. After an app update the Enable button is called **A
 - **Overview**: [The detect and branch model](#the-detect--branch-model), [Architecture](#architecture)
 - **Mechanism per profile**: [webOS 25](#webos25-armel-gst124--decoder-inject--demux-enable-verified), [C2/G2/CS](#webos22-o22-gst118-c2-g2-and-cs-opt-in), [CX and C1](#cx-armv7-gst114--demuxer-override), [TVs that keep LG's MKV reader](#smoother-mkv-films-tvs-that-keep-lgs-own-reader)
 - **Features and opt-ins (webOS 25)**: [Make-up gain and DRC](#make-up-gain--drc-control), [A/B compare](#ab-compare-hear-the-drc-on-the-same-clip), [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in-webos-25-only), [DTS:X](#dtsx-to-an-earc-receiver-separate-opt-in-any-profile), [Kernel module](#dts-hd-passthroughs-kernel-module)
-- **Reference**: [Diagnostic log](#diagnostic-log), [Security model](#security-model), [Repository layout](#repository-layout)
+- **Reference**: [The test clips](#the-test-clips), [Diagnostic log](#diagnostic-log), [Security model](#security-model), [Repository layout](#repository-layout)
 - **Build and install**: [Build and package](#build--package), [Install](#install)
 - **Status and switches**: [Status](#status), [Switches](#switches)
 
@@ -136,10 +136,11 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   and in `/var/lib/webosbrew`.
 - **Where the files are:** see "Where the files are" in `../README.md`. `rootExec` sets
   `$W25_HOME` to the folder in use before every command.
-- **Test (self-check):** the `test` method decodes a bundled DTS sample per
+- **Test (self-check):** the `test` method decodes a DTS sample per
   container (mp4/ts/m2ts) through the media registry and returns PASS/FAIL — an
   objective "is the patch working" check independent of the speaker/output stage.
-  **More test clips** on **Check it works** plays the bundled samples (in-app `<video>`).
+  **More test clips** on **Check it works** plays the samples (in-app `<video>`). The TV
+  downloads each one when it is first needed: [the test clips](#the-test-clips).
 
 #### Compatibility gate, drift stand-down, and self-heal
 
@@ -350,7 +351,7 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   two films from USB with a skip and a pause. They also heard noise once with **Let the TV decode it** picked.
 - **Decode TrueHD** (experimental) stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
-  Once it is registered, Check it works offers the bundled TrueHD sample and nothing else.
+  Once it is registered, Check it works offers the TrueHD sample and nothing else.
   The [C2/G2/CS profile](#webos22-o22-gst118-c2-g2-and-cs-opt-in) uses the same file.
 - **Uninstall:** disable, then delete our folders in `installed/` and the old ones under
   `/var/lib/webosbrew`.
@@ -445,7 +446,7 @@ is none yet. Existing settings are never overwritten.
 
 #### A/B compare (hear the DRC on the same clip)
 
-One press on **Render A/B** renders the bundled DTS clip **twice** on the TV and reports a
+One press on **Render A/B** renders the DTS test clip **twice** on the TV and reports a
 measured difference, so you don't have to trust your ears alone. It is at the bottom of the
 **Volume** screen, under **Dialogue and compression**.
 
@@ -471,7 +472,7 @@ measured difference, so you don't have to trust your ears alone. It is at the bo
   `level` is not registered on the TV the numbers are reported as *not measured*
   with the reason — never invented.
 - **Where the renders go, and why.** `$APPBASE/payload/testfiles/` — the app's
-  own install directory, beside the bundled samples. The **More test clips**
+  own install directory, beside the test clips. The **More test clips**
   buttons already load `payload/testfiles/DTS-in-mp4.mp4` as a **relative URL**
   from `index.html` and that works on the device, so a file written into the
   same directory is reachable by the same mechanism; `/tmp` has no such evidence
@@ -495,7 +496,7 @@ measured difference, so you don't have to trust your ears alone. It is at the bo
 - The renders are cleared by prefix (`dtsenabler_ab_*.wav`) at the start of every
   A/B and by `abCleanup()` when the app goes away, so at most one pair (~1.5 MB)
   is ever left on disk.
-- **DTS only.** The bundled samples are DTS, so this exercises the DTS decoder
+- **DTS only.** The clip is DTS, so this exercises the DTS decoder
   path, not TrueHD.
 
 ### Show DTS tracks in apps (separate opt-in, webOS 25 only)
@@ -557,6 +558,25 @@ while DTS-HD is off.
   module would not unload, which the app reports as "restart the TV".
 
 ## Reference
+
+### The test clips
+
+The four clips of **Check it works** and the A/B compare aren't in the `.ipk`, where they took
+23 of 41 MB. The TV downloads each one the first time something needs it.
+
+- **Where from:** the GitHub pre-release `test-clips-1`. The originals are in
+  [`../restore/testfiles/`](../restore/testfiles/README.md). How to change one:
+  [RELEASING.md](../../RELEASING.md#the-test-clips).
+- **When:** opening **Check it works** gets the MP4 clip, and the TrueHD one on a TV that plays it
+  (3 MB). **Run self-test** also gets the TS and M2TS clips (10 MB each) where the TV can test
+  them. A **Play** button and **Render A/B** get their own clip. Nothing is downloaded before that.
+- **How:** `needClips()` in `js/screens.js` calls the service's `getClip`
+  (`service/lib/methods-clips.js`), which starts `service/get-clip.js` as root on the TV's own
+  Node. It only asks GitHub's hosts, over https. A clip gets its name in `payload/testfiles/` once
+  its size and SHA-256 match the table in `service/lib/clips.js`. It gives up after 20 seconds
+  without data, or 3 minutes in all, and the screen says why.
+- **Without the internet** the screen says that the TV needs it once for this. `test` leaves out a
+  clip that isn't there, so it counts neither as a pass nor as a failure.
 
 ### Diagnostic log
 
@@ -636,6 +656,7 @@ webos25/app/
 ├── service/
 │   ├── service.js            # entry point: requires lib/ (Luna methods register on load)
 │   ├── report-server.js      # serves the full report to a phone for 10 minutes
+│   ├── get-clip.js           # downloads one test clip, started as root by getClip
 │   ├── lib/                  # one CommonJS module per area (detect, shell builders, Luna methods, ...)
 │   ├── test/                 # node tests for the service and the screens
 │   └── package.json, services.json, *.role.json, *.api.json, *.perm.json

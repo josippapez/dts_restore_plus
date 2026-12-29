@@ -115,6 +115,7 @@
 "use strict";
 
 require("./lib/methods-core");
+require("./lib/methods-clips");
 require("./lib/methods-switches");
 require("./lib/methods-gain");
 require("./lib/methods-report");

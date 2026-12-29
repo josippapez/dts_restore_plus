@@ -5,6 +5,6 @@
     "@webos-tools/cli": "3.2.6"
   },
   "scripts": {
-    "package": "cd ../../webos25/app && mkdir -p dist && ares-package --no-minify . service -o dist"
+    "package": "cd ../../webos25/app && mkdir -p dist && ares-package --no-minify --app-exclude '*payload/testfiles' . service -o dist"
   }
 }

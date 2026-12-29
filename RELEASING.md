@@ -230,6 +230,34 @@ and run the [comparison with upstream's file](webos25/restore/src/test/cx-mkv/RE
 buffer and event has to stay the same. `patch-cx-mkv-gaps.py --check` undoes the patch in memory and
 expects upstream's exact file.
 
+## The test clips
+
+The app's package has no test clips. A TV downloads them from the pre-release **`test-clips-1`** when
+somebody runs a test (`webos25/app/service/get-clip.js`). GitHub has no bandwidth limit on release
+files. It does limit downloads from `raw.githubusercontent.com`, so don't move them there.
+
+**Never delete that release or its files.** Every installed app that names it needs them.
+
+To change or add a clip:
+
+1. Put it in `webos25/restore/testfiles/` and read the warnings in
+   [its README](webos25/restore/testfiles/README.md) first.
+2. Publish all clips under the next number. Apps that are already installed keep using the old one:
+
+   ```sh
+   cd webos25/restore/testfiles
+   gh release create test-clips-2 --prerelease --latest=false --target main \
+     --title "Test clips for DTS Enabler" \
+     --notes "The short clips DTS Enabler downloads when you run a sound test. There's nothing to install here." \
+     DTS-in-mp4.mp4 DTS-HD-MA-5.1.ts DTS-HD-MA-5.1.m2ts TrueHD-5.1.mkv
+   ```
+
+3. Put the new address, size and SHA-256 in `webos25/app/service/lib/clips.js`, and the size in
+   `TEST_FILES` in `webos25/app/js/screens.js`. `clips.test.js` compares both with the files.
+
+Packaging leaves `webos25/app/payload/testfiles/` out, so a copy that lies there doesn't get into an
+`.ipk` again.
+
 ## The boot script's three copies must match
 
 The DTS+TrueHD boot script exists in three places:

@@ -159,7 +159,7 @@ function saveGain() {
 }
 
 /* ---------------------------------------------------------------------- */
-/* A/B compare (bundled DTS clip: DRC off vs the saved settings)          */
+/* A/B compare (the DTS test clip: DRC off vs the saved settings)         */
 /* ---------------------------------------------------------------------- */
 
 // Filled by abPreview; each is {url, bytes, rendered, meanDb, peakDb, ...}.
@@ -195,7 +195,10 @@ function doAbRender() {
   setVal("abDelta", "Not run yet"); setVal("abConf", "Not run yet");
   toast("Rendering A/B on the TV (a few seconds)…", "busy");
 
-  flushGain().then(function () { return callService("abPreview", {}); }).then(function (res) {
+  flushGain().then(function () { return needClips(["mp4"], sayClip); }).then(function () {
+    toast("Rendering A/B on the TV (a few seconds)…", "busy");
+    return callService("abPreview", {});
+  }).then(function (res) {
     abState.a = res.a || null;
     abState.b = res.b || null;
     setVal("abA", abVariantText(res.a), res.a && res.a.rendered ? "ok" : "warn");
