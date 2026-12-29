@@ -53,6 +53,7 @@ var w25ThdAtmosKnownSh = require("./w25-optin").w25ThdAtmosKnownSh;
 var W25_PT_FLAG = require("./w25-optin").W25_PT_FLAG;
 var W25_PT_RUN = require("./w25-optin").W25_PT_RUN;
 var W25_RX_PLAYS_DTSHD_FLAG = require("./w25-optin").W25_RX_PLAYS_DTSHD_FLAG;
+var W25_RX_NO_DTS_FLAG = require("./w25-optin").W25_RX_NO_DTS_FLAG;
 var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
 var W25_PLAIN_TRY_FLAG = require("./w25-optin").W25_PLAIN_TRY_FLAG;
 var w25HdReadinessSteps = require("./w25-optin").w25HdReadinessSteps;
@@ -97,6 +98,7 @@ function w25StatusProbe() {
     'echo "PT_FLAG=$([ -f ' + W25_PT_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "HD_FLAG=$([ -f ' + W25_HD_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "RX_NO_DTS=$([ -f ' + W25_RX_NO_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
     W25_RTK_SINK_ECHO,
     'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',

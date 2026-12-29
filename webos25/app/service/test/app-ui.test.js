@@ -635,6 +635,10 @@ test("DTS from HDMI devices: needs passthrough and a module that can load, says 
   assert.strictEqual(page.els.hdmiDts.attrs["aria-checked"], "false");
   assert.strictEqual(page.els.sHdmiDts.textContent, "Off");
   await click(page, "hdmiDts");
+  // LG's HDMI service plays DTS only while Show DTS tracks in apps is on, so that goes first.
+  assert.deepStrictEqual(serviceCalls(page), ['setAppDts {"enabled":true}', 'setHdmiDts {"enabled":true}']);
+  page = await render(Object.assign({}, s, { appDtsRequested: true, appDtsActive: true }));
+  await click(page, "hdmiDts");
   assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
 
   var e = await els({ passthroughRequested: false });
@@ -647,12 +651,19 @@ test("DTS from HDMI devices: needs passthrough and a module that can load, says 
   assert.strictEqual(e.hdmiDts.disabled, true);
   assert.strictEqual(e.sHdmiDts.textContent, "Press Apply on the home screen first.");
 
-  var on = { hdmiDtsRequested: true, kmodLoaded: true };
+  var on = { hdmiDtsRequested: true, kmodLoaded: true, appDtsActive: true };
   e = await els(Object.assign({ hdmiDtsListed: true }, on));
   assert.strictEqual(e.hdmiDts.attrs["aria-checked"], "true");
   assert.strictEqual(e.sHdmiDts.textContent, "On. HDMI devices can send DTS");
   assert.match((await els(on)).sHdmiDts.textContent, /^On, waiting for an optical or ARC receiver as the only sound output/);
   assert.match((await els({ hdmiDtsRequested: true })).sHdmiDts.textContent, /kernel module isn't loaded/);
+  for (var listed of [true, false]) {
+    e = await els(Object.assign({}, on, { hdmiDtsListed: listed, appDtsActive: false }));
+    assert.match(e.sHdmiDts.textContent, /^On, but the TV stays silent\. Turn on Show DTS tracks in apps too/);
+  }
+  page = await render(Object.assign({}, s, on));
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":false}'], "off leaves the other switch alone");
   assert.strictEqual((await els(Object.assign({ passthroughRequested: false }, on))).hdmiDts.disabled, false, "can still be turned off");
 
   // Hidden where the TV lists DTS from the factory, but not while it is on.
@@ -671,13 +682,13 @@ test("DTS from HDMI devices: an untested kernel or a crashed load takes a second
   assert.strictEqual(page.els.sHdmiDts.textContent, "Off", "moving away disarms it");
   await click(page, "hdmiDts");
   await click(page, "hdmiDts");
-  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true,"tryUnverified":true}']);
+  assert.deepStrictEqual(serviceCalls(page), ['setAppDts {"enabled":true}', 'setHdmiDts {"enabled":true,"tryUnverified":true}']);
 
   page = await render(Object.assign(fx("w25-c5"), { hdmiDtsAvailable: true, passthroughRequested: true, kmodRefusal: "Crashed.", kmodCrashed: true }));
   await click(page, "hdmiDts");
   assert.match(page.els.sHdmiDts.textContent, /Press again to retry$/);
   await click(page, "hdmiDts");
-  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
+  assert.deepStrictEqual(serviceCalls(page), ['setAppDts {"enabled":true}', 'setHdmiDts {"enabled":true}']);
 });
 
 test("Dolby Atmos in TrueHD: shown where the TV's decoder is known, off by default, says when it isn't used", async function () {
@@ -689,6 +700,8 @@ test("Dolby Atmos in TrueHD: shown where the TV's decoder is known, off by defau
   var desc = async function (extra) { return (await render(Object.assign({}, s, extra))).els.sThdAtmosDesc.textContent; };
   assert.match(await desc({ model: "OLED77C51LA.DEUQLJP" }), /Atmos sound, .* Works on a C5's speakers\.$/);
   assert.match(await desc({ model: "OLED77C6HUP.DUSQLJR", webosVersion: "11.0.0" }), /One C6 shows Dolby Atmos with it\.$/);
+  assert.match(await desc({ model: "OLED83G54LW.BEUYLJP", webosVersion: "11.2.0" }), /One G5 shows Dolby Atmos with it\.$/);
+  assert.match(await desc({ model: "OLED65G64LW", webosVersion: "11.2.0" }), /One G6 shows Dolby Atmos with it\.$/);
   assert.match(await desc({ model: "OLED65C44LA" }), /Not tested on this TV yet\. If TrueHD is silent, turn this off\.$/);
   assert.match(await desc({ model: "OLED77C51LA.DEUQLJP", webosVersion: "11.0.0" }), /Not tested on this TV yet/);
   await click(page, "thdAtmos");
@@ -974,6 +987,50 @@ test("a newer version shows only the Update pill; the warning shows once it is p
   assert.strictEqual(page.els.btnUpdate.hidden, false);
   assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
   assert.match(HTML, /id="btnUpdate"[^>]* data-nav/);
+});
+
+async function clickEl(el) {
+  el.listeners.click.forEach(function (fn) { fn.call(el); });
+  await settle();
+}
+function testBuild(version, tvs, extra) {
+  return Object.assign({ version: version, installed: false, tvs: tvs, title: "About " + version, text: "For some TVs.",
+    ipkUrl: "https://github.com/x/" + version + ".ipk", ipkHash: "cd".repeat(32) }, extra || {});
+}
+
+test("Test versions lists the builds for this TV and installs the one that is pressed", async function () {
+  var items = [testBuild("2.124.903", ["c1"]), testBuild("2.124.902", ["w25"]), testBuild("2.124.901", ["w25", "c2"], { installed: true })];
+  var opts = { answers: { testVersions: { returnValue: true, items: items }, installTestVersion: { returnValue: true, started: true } } };
+  var page = await render(fx("w25-c5"), ["btnTestVersions"], opts);
+  await click(page, "btnTestVersions");
+  assert.strictEqual(page.els.screenTestVersions.hidden, false);
+  var cards = page.els.testVersionsList.children;
+  assert.deepStrictEqual(cards.map(function (c) { return c.children[0].textContent; }), ["About 2.124.902", "About 2.124.901"]);
+  var buttons = cards.map(function (c) { return c.children[2].children[0]; });
+  assert.deepStrictEqual(buttons.map(function (b) { return b.textContent; }), ["Install 2.124.902", "2.124.901 is installed"]);
+  await clickEl(buttons[1]);
+  assert.notStrictEqual(buttons[0].disabled, true, "the installed one does nothing");
+  await clickEl(buttons[0]);
+  assert.deepStrictEqual(serviceCalls(page).filter(function (c) { return /^install/.test(c); }),
+    ["installTestVersion " + JSON.stringify({ ipkUrl: items[1].ipkUrl, ipkHash: items[1].ipkHash })]);
+  assert.strictEqual(page.els.testVersionsLine.textContent, "Starting the update…");
+  assert.deepStrictEqual(buttons.map(function (b) { return b.disabled; }), [true, true]);
+});
+
+test("Test versions says when there is none for this TV, the list can't be read, or the install doesn't start", async function () {
+  var none = await render(fx("w25-c5"), [], { answers: { testVersions: { returnValue: true, items: [testBuild("2.124.903", ["c1"])] } } });
+  await click(none, "btnTestVersions");
+  assert.strictEqual(none.els.testVersionsLine.textContent, "There's no test version for this TV right now.");
+  var offline = await render(fx("w25-c5"), [], { answers: { testVersions: { returnValue: false, errorText: "timed out" } } });
+  await click(offline, "btnTestVersions");
+  assert.match(offline.els.testVersionsLine.textContent, /^Couldn't get the list\. Check that the TV is online.*\(timed out\)$/);
+  var refused = await render(fx("w25-c5"), [], { answers: { testVersions: { returnValue: true, items: [testBuild("2.124.902", ["w25"])] },
+    installTestVersion: { returnValue: false, errorText: "no space" } } });
+  await click(refused, "btnTestVersions");
+  var b = refused.els.testVersionsList.children[0].children[2].children[0];
+  await clickEl(b);
+  assert.strictEqual(refused.els.testVersionsLine.textContent, "The update could not start: no space");
+  assert.strictEqual(b.disabled, false);
 });
 
 test("coming back to the app, and Check again, look for a new version", async function () {

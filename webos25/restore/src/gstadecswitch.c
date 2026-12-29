@@ -276,7 +276,8 @@ gst_adecswitch_output (gchar output[64], gchar mode[64])
 }
 
 /* TRUE when the sound-output watcher names an output LG's decoder can serve: the
- * TV's own speakers, alone or together with a soundbar, or a receiver on Auto,
+ * TV's own speakers, alone, together with the optical output (tv_external_speaker)
+ * or together with a soundbar, or a receiver on Auto,
  * for which LG encodes what the decoder plays (Dolby MAT when the receiver lists
  * it, else Dolby Digital Plus; read in LG's audio service, not tried on a TV yet).
  * On Pass Through LG wants the track itself, and the receiver would get stereo. */
@@ -286,18 +287,21 @@ gst_adecswitch_lg_output (void)
   gchar output[64], mode[64];
 
   return gst_adecswitch_output (output, mode)
-      && (!strcmp (output, "tv_speaker") || !strcmp (output, "tv_speaker_external_arc")
+      && (!strcmp (output, "tv_speaker") || !strcmp (output, "tv_external_speaker")
+      || !strcmp (output, "tv_speaker_external_arc")
       || (!strcmp (output, "external_arc") && !strcmp (mode, "auto")));
 }
 
 /* LG names TrueHD on its own decoder "ac3" with Atmos too. With a receiver in
- * play that would ask for plain Dolby Digital, so it gets the correction below. */
+ * play that would ask for plain Dolby Digital, so it gets the correction below.
+ * Optical can't carry more than Dolby Digital, so it stays as LG has it. */
 static gboolean
 gst_adecswitch_lg_receiver (void)
 {
   gchar output[64], mode[64];
 
-  return gst_adecswitch_output (output, mode) && strcmp (output, "tv_speaker");
+  return gst_adecswitch_output (output, mode) && strcmp (output, "tv_speaker")
+      && strcmp (output, "tv_external_speaker");
 }
 
 static gboolean
