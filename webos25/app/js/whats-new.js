@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.902", items: [
+      { type: "new", text: "Test version. A C6 or G6 can try to send the original DTS-HD, DTS:X and TrueHD track to an eARC receiver. Press DTS-HD and TrueHD twice on the Sound screen. No C6 or G6 has run it yet, so turn the volume down first.", tvs: ["w25"] }
+    ] },
     { version: "2.124.0", items: [
       { type: "new", text: "More settings, This TV now has Test versions: fixes and features for your TV that somebody still has to try. Pick one and the app installs it like an update." },
       { type: "fix", text: "Plex offered no DTS after the TV started, although Show DTS tracks in apps was on. Now it does. After you turn that switch on, restart the TV once.", tvs: ["w25"] },
