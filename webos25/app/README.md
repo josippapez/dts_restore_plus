@@ -567,9 +567,10 @@ The four clips of **Check it works** and the A/B compare aren't in the `.ipk`, w
 - **Where from:** the GitHub pre-release `test-clips-1`. The originals are in
   [`../restore/testfiles/`](../restore/testfiles/README.md). How to change one:
   [RELEASING.md](../../RELEASING.md#the-test-clips).
-- **When:** opening **Check it works** gets the MP4 clip, and the TrueHD one on a TV that plays it
-  (3 MB). **Run self-test** also gets the TS and M2TS clips (10 MB each) where the TV can test
-  them. A **Play** button and **Render A/B** get their own clip. Nothing is downloaded before that.
+- **When:** the automatic check, which runs when **Check it works** opens on webOS 25 or a C2, gets
+  the MP4 clip, and the TrueHD one on a TV that plays it (3 MB). **Run self-test** also gets the TS
+  and M2TS clips (10 MB each) where the TV can test them. A **Play** button and **Render A/B** get
+  their own clip. Nothing is downloaded before that.
 - **How:** `needClips()` in `js/screens.js` calls the service's `getClip`
   (`service/lib/methods-clips.js`), which starts `service/get-clip.js` as root on the TV's own
   Node. It only asks GitHub's hosts, over https. A clip gets its name in `payload/testfiles/` once
