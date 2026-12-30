@@ -144,8 +144,8 @@ use it, which we leave alone.
 Through. It's for a test on a B4 or B3, so the app has no switch for it:
 
 ```sh
-touch /var/lib/webosbrew/dts25/dts-lg   # then start the film again
-rm /var/lib/webosbrew/dts25/dts-lg      # back to our decoder
+touch /run/dts25/home/dts25/dts-lg   # then start the film again
+rm /run/dts25/home/dts25/dts-lg      # back to our decoder
 ```
 
 The receiver showing DTS-HD MA or DTS:X proves it. In QEMU LG's B4 libraries gave a pretended chip a DTS-HD MA

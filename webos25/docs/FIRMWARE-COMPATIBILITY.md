@@ -171,6 +171,7 @@ audio chip. Read in the chip's own firmware (`ACPU1.bin`, the table of decoder t
 | OTA ID | TVs | Firmware | DTS decoder in the chip | PCM channels the sink takes |
 |---|---|---|---|---|
 | `W22H` | A2, B2 | 33.31.75 | no | 2, 6 |
+| `W22H` | A2, B2 | 43.22.79 | no | 2, 6, 8 |
 | `W23H` | B3 | 43.22.79 | yes | 2, 6, 8 |
 | `W24H` | B4 | 33.31.75 | yes | 2, 6 |
 | `W24H` | B4 | 43.22.79 | yes | 2, 6, 8 |
@@ -178,7 +179,9 @@ audio chip. Read in the chip's own firmware (`ACPU1.bin`, the table of decoder t
 | `W24P` | UT81 | 43.22.79 | no | 2, 6, 8 |
 | `W25H` | B5 | 43.22.79 | no | 2, 6, 8 |
 | `W25P` | UA73 | 43.22.79 | no | 2, 6, 8 |
+| `W26H` | B6 | 43.22.53 | not read | 2, 6, 8 |
 | `W20H` | BX, NANO91 | 04.64.00 (webOS 5) | not read | 2, 6 |
+| `W20P` | NANO79, UN7x | 04.64.00 (webOS 5) | no sign of one | 2, 6 |
 
 A "yes" is what the firmware can do. A fuse in the chip can still turn it off, and its state on real TVs is
 unknown. What follows from this is in
@@ -187,8 +190,6 @@ unknown. What follows from this is in
 On webOS 5 the sink takes 6 channels, but there is no known way to ask for 5.1 at the receiver: LG's
 `libumi` always leaves the channel count of `Sndout EARC Outputtype` at 0, and the kernel only logs that field.
 What the chip sends on its own was not read, because its firmware is packed.
-
-The B6 (`W26H`) was not read.
 
 ### TrueHD to a receiver on Realtek TVs
 
