@@ -339,6 +339,9 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   CX's own `earc_route-4.4-cx.ko`: one CX plays DTS-HD 96/24 and TrueHD Atmos with it.
   Switching between DTS-HD and AC-3 tracks works there since app 2.113.1.
   Details: [Switches](#switches).
+- **Blu-ray style Dolby Digital Plus in an MKV** (C1/G1): `payload/c1/libgstmatroska.so` names such
+  a track Dolby Digital Plus, so the receiver doesn't get plain Dolby Digital
+  (`restore/src/matroska-ddp-core.h`). It works on a C1 with a Denon (#151). The CX's reader doesn't have it.
 - **DTS to a receiver on a Realtek TV** (experimental, works over eARC on a NANO91 with an Onkyo, #129, and a BX with a Sonos Arc, #145): offered where the sound
   card is `Mars`, both of LG's gain controls look as expected and the TV loads
   `payload/cx-dts/libgstdtsdec.so`. LG's audio service sets a gain on the decoder input and on the ARC

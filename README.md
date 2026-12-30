@@ -114,7 +114,7 @@ a DTS-HD track. Everything here needs a TV that the app has enabled.
 | **DTS 5.1** | Decoded | Core as bitstream with *DTS* picked (receiver showed DTS 5.1 on a 55UA73006LA). Without it, and on webOS 26, decoded stereo PCM | Same as eARC (the TV reports ARC and eARC as one output, so the app cannot tell them apart). Not reported separately | Core as bitstream (receiver showed DTS on a G2 with a Denon AVC-X3800H). On webOS 26 only with *DTS-HD and TrueHD* picked. Without the option, decoded PCM, usually stereo (see below) |
 | **DTS-HD MA, DTS:X** | Decoded in software, lossless for MA, up to 7.1. No object audio, no DTS:X badge | Core only. On webOS 26 decoded stereo PCM | Not reported separately | Full bitstream with *DTS-HD and TrueHD*, on tested sink builds. Otherwise the core, decoded on webOS 26 |
 | **TrueHD, Atmos** | Decoded in software, up to 7.1 (the full bed, not the objects). No Atmos badge. With *Dolby Atmos in TrueHD* on (experimental, tested on a C5, a G5, a C6 and a G6), LG's decoder plays the objects too | Decoded PCM only. TrueHD needs eARC | Not reported separately | Bitstream with *DTS-HD and TrueHD*, on tested sink builds. Otherwise decoded |
-| **Dolby Digital, Atmos in DD+** | LG's own decoder, untouched | LG | LG | LG. For a Blu-ray style DD+ Atmos track, `adecswitch` corrects LG's label so the Atmos bitstream passes through. The same kind of track without Atmos (DD+ 7.1) goes out as DD+ too: a C5 with a Marantz SR6012 shows Dolby Digital Plus (#162) |
+| **Dolby Digital, Atmos in DD+** | LG's own decoder, untouched | LG | LG | LG. For a Blu-ray style DD+ Atmos track, `adecswitch` corrects LG's label so the Atmos bitstream passes through. The same kind of track without Atmos (DD+ 7.1) goes out as DD+ too: a C5 with a Marantz SR6012 shows Dolby Digital Plus (#162). On a C1/G1 our MKV reader names such a track: a C1 with a Denon shows Dolby Atmos (#151) |
 
 The speakers fold multichannel audio into the TV's built-in array. A receiver usually gets decoded
 DTS or TrueHD as stereo, because LG sends it a 2-channel copy (measured on a G2 with a Denon
@@ -321,6 +321,11 @@ In the app, pick **DTS** on the **Sound** screen.
   address don't need it. A CX on firmware 04.64.00 has the same switch and the same files, because
   LG's library is the same there. One CX (OLED55CX6LA) has played a
   58 Mbps film with it. Whether it is smoother there is not known yet.
+- **Blu-ray style Dolby Digital Plus in an MKV.** Such a track is a Dolby Digital 5.1 core with an
+  extension for 7.1 or Atmos. LG names it Dolby Digital, and the receiver then shows Dolby Digital.
+  The MKV reader we add to a C1/G1 names it Dolby Digital Plus, so LG sends it as it sends other Dolby
+  Digital Plus tracks: on an OLED55C11LB (03.53.45) a Denon shows Dolby Atmos for a 7.1 Atmos track
+  (#151). It is always on, while DTS is on.
 - **Not tested:** HDMI ARC and DTS in MP4/TS/M2TS.
 - **Native Emby app:** it decides DTS support from the model year, so the server transcodes.
 - **Kodi:** see [DTS in Kodi](#dts-in-kodi). With DTS in `tv.model.edidType` its playback fails with
