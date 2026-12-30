@@ -22,6 +22,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE             /* memmem () */
 #endif
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,6 +90,51 @@ dovifel_webos26 (void)
 #endif
 }
 
+/* The new decoder has 8 buffers for the 4K layer. A film that keeps 6 pictures takes 9: the
+ * made one is on top of them, and the screen holds two. This setting of LG's gives every film
+ * opened after it more buffers, which are taken when they are needed. */
+#define DOVIFEL_MORE_BUFFERS 2
+#ifndef DOVIFEL_DECODER_COMMAND
+#define DOVIFEL_DECODER_COMMAND "/proc/lxipc/vdec/user_command"
+#endif
+
+/* In a pool that is too small the 4K layer takes the last of it and the other layer stands
+ * still. The decoder and a film take up to 222 MB, and each buffer more is 18 MB. */
+#ifndef DOVIFEL_MEMORY_POOLS
+#define DOVIFEL_MEMORY_POOLS "/proc/hma/status"
+#endif
+
+/* The size of the pool that holds the pictures, 0 if it isn't known. */
+static guint
+dovifel_memory_mb (void)
+{
+  gchar *text = NULL, *name, *size;
+  guint64 bytes = 0;
+
+  if (!g_file_get_contents (DOVIFEL_MEMORY_POOLS, &text, NULL, NULL))
+    return 0;
+  if ((name = strstr (text, "\tvpb\n")) != NULL     /* address, size, name */
+      && (size = g_strrstr_len (text, name - text, "\t")) != NULL)
+    bytes = g_ascii_strtoull (size + 1, NULL, 0);
+  g_free (text);
+  return bytes >> 20;
+}
+
+static gboolean
+dovifel_set_more_buffers (guint more)
+{
+  FILE *command = fopen (DOVIFEL_DECODER_COMMAND, "w");
+
+  if (command == NULL)
+    return FALSE;
+  fprintf (command, "param:ed_delay_count=%u:module/vpu/parameters/vx_user_param\n", more);
+  return fclose (command) == 0;
+}
+
+/* The decoder draws four pictures for each of the film's. A C5 dropped 12 % of a film with 50
+ * a second and 11 % of one with 60. */
+#define DOVIFEL_MAX_RATE 30
+
 /* felshvc needs the first keyframe and the pictures shown before it. */
 #define DOVIFEL_HOLD_MAX 32
 
@@ -106,6 +152,7 @@ typedef struct {
 
   ConvMode mode;                /* streaming thread */
   FelShvc *fel;
+  const gchar *no_fel;          /* why there is none */
   FelShvcUnit first;            /* the unit that decided for the FEL, if data is set */
   GstCaps *caps;                /* from h265parse */
   GstStructure *dolby;          /* the Dolby Vision fields it doesn't see */
@@ -117,6 +164,7 @@ typedef struct {
   gboolean end_sequence;        /* the decoder still has pictures of another place */
   gint shown_fel;               /* for the log: -1 nothing yet, else FelShvcUnit.fel */
   gboolean l5_full;             /* Full-frame Dolby Vision was on when the film started */
+  gboolean more_buffers;        /* this film asked for them */
 
   GMutex lock;
   gint two_layers;              /* atomic: the decoder is open for two layers */
@@ -177,6 +225,34 @@ conv_note_caps (const gchar * what, GstCaps * caps)
 
 /* ------------------------------------------------------- the decoder behind us */
 
+/* Has to be there when the decoder opens, but not long before: the last film can still be
+ * closing in another player and giving its own back. In this one it can close even later. */
+static void
+conv_want_more_buffers (DoviFelConv * self, gboolean want)
+{
+  static GMutex films_lock;
+  static guint films, more;
+
+  if (self->more_buffers == want || !dovifel_webos26 ())
+    return;
+  self->more_buffers = want;
+  g_mutex_lock (&films_lock);
+  if (want && films++ == 0) {
+    guint mb = dovifel_memory_mb ();
+
+    more = mb < 222 ? 0 : MIN ((mb - 222) / 18, DOVIFEL_MORE_BUFFERS);
+    if (more > 0 && !dovifel_set_more_buffers (more)) {
+      conv_note ("%u more picture buffers refused: %s", more, g_strerror (errno));
+      more = 0;
+    } else {
+      conv_note ("%u more picture buffers (video memory: %u MB)", more, mb);
+    }
+  } else if (!want && --films == 0 && more > 0) {
+    dovifel_set_more_buffers (0);
+  }
+  g_mutex_unlock (&films_lock);
+}
+
 static void
 conv_set_decoder (GstElement * decoder)
 {
@@ -221,6 +297,7 @@ conv_set_decoders (DoviFelConv * self)
 {
   GList *elements = NULL;
 
+  conv_want_more_buffers (self, TRUE);
   g_atomic_int_set (&self->two_layers, TRUE);
   g_mutex_lock (&self->lock);
   for (GList * at = self->decoders; at != NULL; at = at->next) {
@@ -486,20 +563,25 @@ conv_push_codec_data (DoviFelConv * self)
 static void
 conv_probe (DoviFelConv * self)
 {
-  gint num, denom;
+  gint num = 0, denom = 1;
 
   conv_drop_first (self);
   felshvc_free (self->fel);
-  self->fel = felshvc_new (self->length_size);
+  self->fel = NULL;
   self->mode = CONV_PROBE;
   self->shown_fel = -1;
-  if (self->fel == NULL)
+  gst_structure_get_fraction (gst_caps_get_structure (self->caps, 0), "framerate", &num, &denom);
+  if (num > DOVIFEL_MAX_RATE * (gint64) denom && !g_atomic_int_get (&self->two_layers)) {
+    self->no_fel = "more than 30 pictures a second";
+    return;
+  }
+  self->no_fel = "no memory";
+  if ((self->fel = felshvc_new (self->length_size)) == NULL)
     return;
   felshvc_set_buffers (self->fel, DOVIFEL_BUFFERS);
   felshvc_set_webos26 (self->fel, dovifel_webos26 ());
   felshvc_set_full_area (self->fel, self->l5_full);
-  if (gst_structure_get_fraction (gst_caps_get_structure (self->caps, 0), "framerate",
-          &num, &denom) && num > 0 && denom > 0)
+  if (num > 0 && denom > 0)
     felshvc_set_rate (self->fel, num, denom);
   conv_push_codec_data (self);
 }
@@ -548,7 +630,7 @@ conv_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
   if (self->mode == CONV_PROBE) {
     g_queue_push_tail (&self->held, buffer);
     if (result != FELSHVC_OK)
-      return conv_refuse (self, self->fel ? felshvc_reason (self->fel) : "no memory");
+      return conv_refuse (self, self->fel ? felshvc_reason (self->fel) : self->no_fel);
     if (++self->held_buffers > DOVIFEL_HOLD_MAX)
       return conv_refuse (self, "no picture of both layers");
     if (!conv_has_unit (self))
@@ -654,6 +736,7 @@ conv_change_state (GstElement * element, GstStateChange transition)
       || (transition == GST_STATE_CHANGE_READY_TO_PAUSED && ret == GST_STATE_CHANGE_FAILURE)) {
     conv_forget_decoders (self);
     conv_reset (self);
+    conv_want_more_buffers (self, FALSE);
     g_atomic_int_set (&self->two_layers, FALSE);
   }
   return ret;

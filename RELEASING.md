@@ -174,8 +174,9 @@ change all of them together. It must never read a `status`, `lstatus` or `prop` 
 `/proc/aaudio`: that makes the audio DSP print, which has crashed one. `build-gst116.sh` and step 17 of
 `run-tests.sh` test the decoder's side, `c1.test.js` and `hd-4.4.test.js` the watcher's. After a
 change, have a C1 or G1 (`gst116-out/`) and a C1 and a CX (`4.4-out/`) play DTS after an MP3 or Dolby
-Atmos, with the receiver turned down. A C1 has run the `gst116-out/` side: DTS after an MP3 reached a
-Denon as DTS (#151). Nobody has played a plain DTS track with the `4.4-out/` side yet, or tried a G1 or a CX.
+Atmos, with the receiver turned down. A C1 and a G1 have run the `gst116-out/` side: DTS after an MP3
+reached a Denon as DTS (#151), and DTS after Dolby Atmos had no noise on a G1 (#143). Nobody has
+played a plain DTS track with the `4.4-out/` side yet, or tried a CX.
 
 **The Realtek webOS 5 DTS passthrough is an opt-in that three TVs have run** (#129, a 55NANO916NA on 04.63.25, #145, an OLED55BX6LB on 04.64.00, and #156, a 65NANO79VND on 04.64.00). It is offered only
 where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's
@@ -206,15 +207,16 @@ of those, and switch to the TV speakers mid-play.
 (03.53.45) played about 5 minutes of a profile 7 MKV with TrueHD Atmos with the test build, in a
 web app with direct play: 13 pauses and skips, 6,769 frames, none dropped. A second C1 played
 30 minutes of a film smoothly with the file of 2.120.1. A whole film and LG's Media Player are
-not tested. The committed file makes the same stream on that TV. The build of
-2.120.2 has not run on a C1 yet: it only adds the full frame for **Full-frame Dolby Vision**, a switch
-the C1 doesn't have, and gives the same stream without it in the host tests. The one other
-difference is where the number of picture buffers comes from (`src/compat-fel-114.h`): LG's
+not tested. The committed file has not run on a C1 yet. Since 2.120.1 it adds the full frame for
+**Full-frame Dolby Vision**, a switch the C1 doesn't have, takes pictures that nothing uses any
+more out of the stream's lists, and leaves the second layer out of films above 30 pictures a
+second. The last two have run on a C5, whose decoder works the same way. One more difference to
+the test build is where the number of picture buffers comes from (`src/compat-fel-114.h`): LG's
 decoder adds 4 of its own when the driver's `vdec_lite_model` is N, as on that C1, and by LG's
 code 2 when it is Y, which no TV has confirmed. The test build always counted on 4. Ours gets the
-number from the boot script. With a wrong number the film stands still or the decoder runs out
-of buffers, so check both when you change it. The boot script and the app only use the plugin with the `vdec.bin` of
-03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
+number from the boot script. With a wrong number the film stands still or the decoder runs out of
+buffers, so check both when you change it. The boot script and the app only use the plugin with
+the `vdec.bin` of 03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
 
 **The C1/G1 and CX https files are an opt-in, confirmed by one tester on a C1 and one on a CX.** `https-out/libnettle-fast.so` is
 nettle 2.7.1 with ARMv8 AES-GCM, and `https-out/libgstsoup.so` loads it into LG's player only. An
@@ -458,14 +460,17 @@ If `libgstdovifel.so` changed, turn on **Full Dolby Vision (FEL)** and play a P7
 Media Player: `/run/dts25/fel.log` must say `FEL from`. Skip at least 15 times and watch a few
 seconds after each: green or white lines mean that the decoder's first picture buffer was lost
 (`park ()` in `felshvc.c`). Play to the end, skip back from there, and play a P7 MEL and a P8.1
-MKV as well. Start the FEL film again at least 10 times with 5 skips each: one picture buffer
-too many broke only one play in four. Use a film coded like a disc, with several B-frames in a
-row: simpler clips played while real films froze. `dmesg` must not show `ed new timeout` or
-`dpb_base[19]`, and its `display_picture` lines must say `res 3840x2160`: 1920x1080 means that
-the enhancement layer was shown by itself after a skip. The line in `fel.log` ends in
-`(old decoder)` or `(new decoder)`. The new one, on webOS 26 and on a G4 or G5, gets another form of
-the stream (`felshvc_set_webos26 ()`), which a C5 on webOS 25 never plays: it needs its own test on
-a TV with that decoder.
+MKV as well. Start the FEL film again at least 10 times with 5 skips each: one picture buffer too
+many broke only one play in four. Use a film coded like a disc, with several B-frames in a row:
+simpler clips played while real films froze. `dmesg` must not show `ed new timeout` or
+`dpb_base[19]`, and its `display_picture` lines must say `res 3840x2160`: 1920x1080 means that the
+enhancement layer was shown by itself after a skip. Also play a film that keeps six pictures for
+others, like the two of issue #163: the last `VDISP0` line in `dmesg` must say `d0`, no picture
+dropped. A profile 7 file with 50 or 60 pictures a second must play and log `more than 30 pictures
+a second`. The line in `fel.log` ends in `(old decoder)` or `(new decoder)`. The new one, on webOS
+26 and on a G4 or G5, gets another form of the stream (`felshvc_set_webos26 ()`), which a C5 on
+webOS 25 never plays: it needs its own test on a TV with that decoder. There `fel.log` must also
+say `2 more picture buffers`, and `dmesg` `ed_delay_count=2`.
 
 The TrueHD `.ts`/`.m2ts` case is easy to skip and easy to be fooled by: BD TrueHD
 carries an AC-3 compatibility substream on the **same PID**, so if the TrueHD pad is

@@ -282,7 +282,10 @@ function setSwitch(id, on, disabled) {
 
 function wireSwitch(id, fn) {
   $(id).addEventListener("click", function () {
-    if (!this.disabled) fn(this.getAttribute("aria-checked") !== "true");
+    if (this.disabled) return;
+    var on = this.getAttribute("aria-checked") !== "true";
+    if (!on) { fn(false); return; }
+    finishUpdate().then(function (ok) { if (ok) fn(true); });
   });
 }
 
@@ -291,7 +294,7 @@ function wireSwitch(id, fn) {
 var verdictOpen = false;   // the report text under "Send a report"
 
 function renderHero(s, verdict, canTest) {
-  var h = V.hero(s);
+  var h = V.hero(s, finishing);
   var k = V.kind(s);
   var unsupported = h.state === "unsupported";
   $("hero").setAttribute("data-state", h.state);
@@ -330,10 +333,10 @@ function renderVolumeTile() {
  *
  * The boot script on the TV is only rewritten by Enable (or the CLI installer),
  * so a TV enabled under an older app keeps that script -- and its verified-sets
- * table -- until Enable is pressed again. The service compares the installed
- * stamp against the one this build ships and reports hookStale; we surface it as
- * a note rather than silently rewriting a privileged script on detect. Applies
- * even on a verified TV, which is why it lives outside the verdict block.
+ * table -- until Enable runs again. The service compares the installed stamp
+ * against the one this build ships and reports hookStale. finishUpdate runs Enable
+ * while DTS is on; where it doesn't, this note stays. Applies even on a verified
+ * TV, which is why it lives outside the verdict block.
  */
 function renderHookStale(s) {
   var note = $("hookStaleNote");
@@ -351,8 +354,8 @@ function renderHookStale(s) {
  * An app update replaces the bundled .so but never re-runs Enable, so the TV
  * keeps decoding with whatever it was last enabled with -- and unlike the boot
  * script the binaries carry no version stamp, so the service compares md5s
- * instead. Same policy: surface it, never silently re-stage on detect, since
- * that would re-apply a mechanism the user may have chosen to Disable.
+ * instead. Only finishUpdate re-stages, and only while DTS is on, so a mechanism
+ * the user chose to Disable stays off.
  *
  * The reason text is rendered from the service (it names the files that differ)
  * rather than hard-coded, so the note says which decoder is behind.

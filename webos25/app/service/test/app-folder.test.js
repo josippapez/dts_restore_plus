@@ -256,6 +256,20 @@ test("an app update with a new MKV reader asks for Apply, which puts it in use",
     assert.match(s.press(service.cxDisable()), /^OK$/m);
     assert.equal(s.payload(c[0]), null, "Turn off is not undone");
   });
+  // A C1 with Full Dolby Vision (FEL) on also compares that plugin.
+  var fel = tv(t), FEL = "libgstdovifel.so";
+  assert.match(fel.press(service.cxEnable(true)), /^OK$/m);
+  fel.write(INST + "/dtsc1/dv-fel", "");
+  assert.match(fel.press(service.cxEnable(true)), /^OK$/m);
+  assert.equal(fel.payload(C1), null);
+  fel.write(APP + "/payload/c1/" + FEL, "C1 new " + FEL);
+  assert.deepEqual(Array.from(fel.payload(C1).payloadStaleFiles), [FEL]);
+  assert.match(fel.press(service.cxEnable(true)), /^OK$/m);
+  assert.equal(fel.read(INST + "/cx/fel/" + FEL), "C1 new " + FEL);
+  assert.equal(fel.payload(C1), null);
+  fel.write(APP + "/payload/c1/" + FEL, "C1 newer " + FEL);
+  fs.rmSync(fel.p(INST + "/dtsc1/dv-fel"));
+  assert.equal(fel.payload(C1), null, "nothing to say while the switch is off");
   // The LM21U chip's own dtsdec, over the C1's that an older version staged.
   var b1 = tv(t), LM21U = "HE_DTV_W21U_AFADATAA";
   assert.match(b1.press(service.cxEnable(true)), /^OK$/m);
