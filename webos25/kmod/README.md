@@ -141,7 +141,7 @@ restarts. The hook sites are under [Kernel 4.4](#kernel-44-webos-6).
 | break-hook list: one node | `register_break_hook` | restart. `unregister_break_hook` only when the load fails with no site patched |
 | three hook sites: one instruction each becomes a `brk` | `aarch64_insn_patch_text` under `get_online_cpus` | restart. `enabled` set to 0 leaves LG's behaviour unchanged |
 | three HBR hook sites, on a CX five, while an `es_*` parameter is not 0 | the same | all three `es_*` set to 0 write LG's instructions back |
-| C1 only: three HDMI hook sites and the thread `earc_hdmi`, while `hdmi` is not 0 | the same, and `kthread_create_on_node` | `hdmi` set to 0 stops the thread and writes LG's instructions back |
+| C1 only: four HDMI hook sites and the thread `earc_hdmi`, while `hdmi` is not 0 | the same, and `kthread_create_on_node` | `hdmi` set to 0 stops the thread and writes LG's instructions back |
 | the resume slots in the module's own text | the same | restart |
 | while an app holds the lease: registers and stack values of the hooked calls, and the mix word of LG's eARC output request | the hooks | none needed: they last for that one call |
 | while an app holds the lease and `es_out` is set: LG's `gArcOutModeFormat` | the `_AUDIO_ConnectOutput_FindOutModule` hook | LG rewrites it at its next output connect |
