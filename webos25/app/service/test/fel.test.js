@@ -45,7 +45,7 @@ function bootRun(t, over) {
     'w25_gst_path() { echo /lg; }',
     'w25_umount() { [ "$1" = "$LGPARSE" ] || return 0; event detach; PARSER_BOUND=0; }',
     'w25_refresh_media_workers() { event refresh; }', 'w25_take_over() { :; }', 'w25_appdts_start() { :; }', 'w25_guard_start() { :; }', 'mount() { :; }',
-    'w25_stand_down() { event stand-down; }',
+    'w25_refuse() { event stand-down; }',
     'timeout() {',
     '  if [ "$1" = 5 ]; then "$2" "$4"; return $?; fi',
     '  case $GST_PLUGIN_PATH_1_0 in *fel25*) w=with ;; *) w=without ;; esac',

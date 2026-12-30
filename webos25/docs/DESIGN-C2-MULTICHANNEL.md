@@ -96,6 +96,8 @@ FFmpeg packs the track into the same bursts as on webOS 25. The first 0.5 s is s
 receiver switches. `lgroute.c` is the code that sets LG's bypass up on a C6, built with the
 settings in `gst118/lgroute-webos23.h`. If the kernel doesn't report `Pass-Through`, or anything fails
 on the way, the element decodes: to stereo, or to 5.1 when that switch is on.
+Before it gives up, `lgroute.c` has LG set its output up again, twice at most, as on a C6. So the film
+runs without sound for up to about 3 seconds first.
 
 The switch makes the marker `/run/dtsc2/truehd-send`. It holds `stereo` or `5.1`, for what decoded
 sound becomes. `src/test/run-pcm51.sh send` tests it against a stand-in for the CS.

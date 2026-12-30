@@ -45,8 +45,11 @@ var TEST_CASES = require("./self-test").TEST_CASES;
 var w25SelfTest = require("./self-test").w25SelfTest;
 var cxStatusProbe = require("./state-probe").cxStatusProbe;
 var w25StatusProbe = require("./state-probe").w25StatusProbe;
+var addWifiFields = require("./wifi-check").addWifiFields;
+var wifiCleanup = require("./wifi-check").wifiCleanup;
 var w25HdOutput = require("./w25-optin").w25HdOutput;
 var w25HdReason = require("./w25-optin").w25HdReason;
+var w25HdTries = require("./w25-optin").w25HdTries;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
 var w25MultichOutput = require("./w25-optin").w25MultichOutput;
 var w25MultichShared = require("./w25-optin").w25MultichShared;
@@ -99,6 +102,7 @@ service.register("status", function (message) {
     addHookFields(base, hookStaleness(profile, p, w25ExpectedInitMd5()));
     addPayloadFields(base, payloadStaleness(profile, p));
     addDtsxFields(base, p);
+    addWifiFields(base, p);
     base.cleaningUp = p.CLEANING_UP === "1";
     logDiagnostic("status", base, p);
 
@@ -179,7 +183,8 @@ service.register("status", function (message) {
         base.truehdAtmosAvailable = kv.THD_ATMOS_KNOWN === "1";
         base.truehdAtmosOutputOk = base.truehdAtmosRequested && w25ThdAtmosOutput(kv.PT_OUT);
         base.passthroughHdReady = base.passthroughRequested && w25HdOutput(kv.PT_OUT) && kv.HD_READY === "1";
-        base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput);
+        base.passthroughHdTries = base.passthroughRequested && w25HdTries(kv);
+        base.passthroughHdReason = w25HdReason(kv.HD_REASON, base.passthroughOutput, base.passthroughHdTries);
         base.soundStuck = kv.HD_REASON === "sound-stuck";
         base.kmodKernel = p.KMOD_KERNEL || "";
         base.kmodRefusal = w25KmodReason(p.KMOD_REFUSAL, p.KMOD_KERNEL);
@@ -481,6 +486,7 @@ function runMechanism(message, action) {
 
     // A TV that gets the app's own reader drops what the MKV switch left before an update.
     var cleanup = mkvEligible(profile, d.probes || {}) ? "" : mkvCleanup() + "\n";
+    if (action === "uninstall") cleanup += wifiCleanup() + "\n";
     return rootExec(cleanup + builder()).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR) {

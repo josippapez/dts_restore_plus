@@ -851,7 +851,7 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
     // A tester's report lists it with the other opt-ins.
     var report = fs.readFileSync(path.join(ROOT, "webos25", "restore", "report-tv.sh"), "utf8");
     assert.match(report, /^for f in passthrough .* dv-hdr10\b[^;]*; do$/m);
-    assert.match(report, /^echo "report_version=20"$/m);
+    assert.match(report, /^echo "report_version=22"$/m);
     assert.ok(report.includes('echo "optin_dv-fel=on" || echo "optin_dv-fel=off"'));
     assert.ok(report.includes('echo "fel_live=$([ -e /run/dts25/fel ]'));
     assert.ok(report.includes("tail -n 40 /run/dts25/fel.log"));
@@ -990,10 +990,10 @@ test("HD readiness distinguishes sink builds, helper and eARC failures", functio
     var bounded = 'timeout() { shift; "$@"; }\n' + script;
     assert.match(sh(bounded).stdout, /HD_REASON=earc-unavailable\nHD_READY=0/);
     exe(path.join(dir, "lgroute-control"), "exit 0");
-    assert.match(sh(bounded).stdout, /HD_REASON=no-module\nHD_READY=0/);
+    assert.match(sh(bounded).stdout, /HD_REASON=no-module\nHD_READY=0\nHD_WITHOUT_MODULE=0/);
     assert.match(service.w25HdReason("no-module", "external_arc passThrough"), /kernel module is not loaded/);
     write(path.join(dir, "no-module"));
-    assert.match(sh(bounded).stdout, /HD_REASON=ready\nHD_READY=1/, "a TV that sends it without the module");
+    assert.match(sh(bounded).stdout, /HD_REASON=ready\nHD_READY=1\nHD_WITHOUT_MODULE=1/, "a TV that sends it without the module");
     fs.unlinkSync(path.join(dir, "no-module"));
     var loaded = bounded.split("/sys/module/earc_route").join(dir);
     assert.match(sh(loaded).stdout, /HD_REASON=ready\nHD_READY=1/);

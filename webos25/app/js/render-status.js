@@ -219,6 +219,11 @@ function renderStatus(s) {
   setSwitch("mkvFix", mkv.checked, !mkv.show || mkv.disabled);
   setSwitchState("sMkvFix", mkv.text, mkv.cls, mkv.note);
   $("btnMkvReport").hidden = !mkv.report;
+  // Slow Wi-Fi: any TV on Wi-Fi.
+  var wifi = V.wifiCheckView(s);
+  $("cardWifiCheck").hidden = !wifi.show;
+  setSwitch("wifiCheck", wifi.checked, !wifi.show);
+  setSwitchState("sWifiCheck", wifi.text, wifi.cls);
   // TrueHD on LG's own route: the opt-in marker truehdmat reads when TrueHD starts (issue #101).
   var thdNative = V.truehdNativeView(s);
   $("cardThdNative").hidden = !thdNative.show;

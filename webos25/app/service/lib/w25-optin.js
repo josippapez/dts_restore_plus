@@ -41,8 +41,8 @@ var W25_P7_DV = require("./constants").W25_P7_DV;
  * so it changes what a connected AVR is told about this TV. That is a
  * broader claim than "decode DTS in our own pipeline" and gets its own
  * consent. The boot script sets the value live as root (W25_APPDTS=on|off,
- * see "App DTS opt-in" there); the marker makes its boot hook set it again
- * after every restart, because the live value is not saved.
+ * see "App DTS opt-in" there) and configd keeps it over a restart. The marker
+ * makes the boot hook check it each time.
  * ===================================================================== */
 var W25_APPDTS_FLAG = W25_DEST + "/appdts.enabled";
 
@@ -152,11 +152,18 @@ function w25HdReadinessSteps() {
     '  elif [ ! -d /sys/module/earc_route ] && [ ! -e ' + W25_PT_RUN + '/no-module ]; then HD_REASON=no-module; fi',
     'fi',
     'echo "HD_REASON=$HD_REASON"',
-    'echo "HD_READY=$([ "$HD_REASON" = ready ] && echo 1 || echo 0)"'
+    'echo "HD_READY=$([ "$HD_REASON" = ready ] && echo 1 || echo 0)"',
+    'echo "HD_WITHOUT_MODULE=$([ -e ' + W25_PT_RUN + '/no-module ] && echo 1 || echo 0)"'
   ].join("\n");
 }
 
-function w25HdReason(reason, output) {
+/** Without the kernel module, lgroute.c tries DTS-HD on Auto too: a C6 or G6 can say Auto
+ * while Pass Through is on (lgroute_control_receiver). */
+function w25HdTries(kv) {
+  return kv.HD_READY === "1" && kv.HD_WITHOUT_MODULE === "1" && kv.PT_OUT === "external_arc auto";
+}
+
+function w25HdReason(reason, output, tries) {
   if (reason === "sound-stuck") return "The TV's sound has stopped responding. Unplug the TV for a minute.";
   // Optical can never carry HD, so say that before any eARC readiness detail.
   if (/^external_optical /.test(output || "")) return "DTS-HD needs eARC. Optical carries only the DTS core.";
@@ -164,6 +171,7 @@ function w25HdReason(reason, output) {
   if (reason === "missing-helper") return "The eARC helper is missing. Press Apply to install it.";
   if (reason === "earc-unavailable") return "eARC is unavailable or its audio controls could not be verified.";
   if (reason === "no-module") return "The DTS-HD kernel module is not loaded. Open the receiver log.";
+  if (tries) return "The TV says Digital Sound Output is on Auto. DTS-HD needs Pass Through, so set it while a film plays. This TV can keep saying Auto after that, so films try DTS-HD anyway.";
   if (!w25HdOutput(output)) return "Waiting for Digital Sound Output on Pass Through. LG saves it for each input, so set it while a film plays.";
   return reason === "ready" ? "" : "HD readiness could not be verified.";
 }
@@ -429,6 +437,7 @@ module.exports = {
   w25RouteLogSteps: w25RouteLogSteps,
   w25HdReadinessSteps: w25HdReadinessSteps,
   w25HdReason: w25HdReason,
+  w25HdTries: w25HdTries,
   w25HdOutput: w25HdOutput,
   w25PassthroughSteps: w25PassthroughSteps,
   w25MultichSteps: w25MultichSteps,

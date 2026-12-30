@@ -46,6 +46,18 @@ static void status (const gchar *codec)
   g_free (text);
 }
 
+#ifdef __linux__
+/* LG's sink opens its renderer again at our restart's STREAM_START, now with the bypass. */
+static gboolean bypass_at_restart (GstPad *pad, GstObject *parent, GstEvent *event)
+{
+  if (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START) {
+    renderer (FALSE, FALSE); renderer (TRUE, TRUE);
+    aren_tail = 0x04230035;
+  }
+  return accept_event (pad, parent, event);
+}
+#endif
+
 static void no_module_tests (void)
 {
 #ifdef __linux__
@@ -72,32 +84,145 @@ static void no_module_tests (void)
   status ("PCM");
   g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
   g_assert_true (last_silent);
+  /* The converter is set again as the carrier starts to pass: LG's switch can reset it. */
+  g_assert_cmpint (formats, ==, formats_before + 1);
   status ("Pass-Through");
   g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
-  g_assert_false (last_silent);
+  g_assert_false (last_silent); g_assert_cmpint (formats, ==, formats_before + 2);
+  g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
+  g_assert_cmpint (formats, ==, formats_before + 2);
 
-  /* LG takes it into its mixer again: silence, and after a second the decoder. The
-   * lease is never asked for, nor is LG's output type written. */
+  /* LG takes it into its mixer again: silence, and once both renderer restarts are used
+   * up, the decoder after a second. The lease is never asked for, nor is LG's output
+   * type written. */
   status ("PCM"); route.next_check = 0;
   g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
   g_assert_true (last_silent); g_assert_false (route.failed);
+  g_assert_cmpint (formats, ==, formats_before + 2);
+  route.restarts = 2;
   route.mixed_since -= G_TIME_SPAN_SECOND;
   g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_DROP);
   g_assert_cmpstr (route.reason, ==, "LG keeps the carrier in its mixer");
   g_assert_cmpint (lease_writes, ==, leases_before); g_assert_cmpint (unmixes, ==, unmixes_before);
   lgroute_disarm (&route);
 
-  /* The same with LG's mix word on. */
+  /* The same with LG's mix word on. LG gets four seconds: two TVs passed the carrier on
+   * only after the first one, and with no lease to take, that would have been core DTS. */
   status ("Pass-Through");
+  for (int late = 0; late < 2; late++) {
+    start_without_module (&route); renderer (TRUE, TRUE);
+    unmixed_result = 0;
+    g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
+    g_assert_true (last_silent);
+    route.mixed_since -= 2 * G_TIME_SPAN_SECOND;
+    g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
+    g_assert_true (last_silent); g_assert_false (route.failed);
+    if (late) {
+      unmixed_result = 1;
+      g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
+      g_assert_false (last_silent);
+    } else {
+      route.mixed_since -= 2 * G_TIME_SPAN_SECOND;
+      g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_DROP);
+      g_assert_cmpstr (route.reason, ==, "LG keeps eARC mixing on");
+    }
+    g_assert_cmpint (lease_writes, ==, leases_before); g_assert_cmpint (unmixes, ==, unmixes_before);
+    lgroute_disarm (&route);
+  }
+
+  /* A TV that says Digital Sound Out is on Auto. If that's true the word never clears, so
+   * the decoder gets the film a second after LG took our label, but not before it did. */
+  gchar *no_report = g_build_filename (luna_dir, "no-report", NULL);
+  g_assert_true (g_file_set_contents (no_report, "", 0, NULL));
   start_without_module (&route); renderer (TRUE, TRUE);
-  unmixed_result = 0;
+  receiver = LGROUTE_READS_AUTO; unmixed_result = 0;
   g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
-  g_assert_true (last_silent);
-  route.mixed_since -= G_TIME_SPAN_SECOND;
+  drain ();
+  route.mixed_since -= 2 * G_TIME_SPAN_SECOND;
+  g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
+  g_assert_true (last_silent); g_assert_false (route.failed);
+  drain ();
+  g_unlink (no_report); g_free (no_report);
+  route.next_check = 0;
+  g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
+  drain ();
+  g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_OK);
+  g_assert_false (route.failed);
+  route.session->grace -= G_TIME_SPAN_SECOND;
   g_assert_cmpint (carrier (&route, FALSE), ==, GST_PAD_PROBE_DROP);
   g_assert_cmpstr (route.reason, ==, "LG keeps eARC mixing on");
-  g_assert_cmpint (lease_writes, ==, leases_before); g_assert_cmpint (unmixes, ==, unmixes_before);
   lgroute_disarm (&route);
+  /* If it isn't, the word clears and the carrier passes. */
+  start_without_module (&route); renderer (TRUE, TRUE);
+  receiver = LGROUTE_READS_AUTO;
+  g_assert_cmpint (carrier (&route, TRUE), ==, GST_PAD_PROBE_OK);
+  g_assert_false (last_silent);
+  lgroute_disarm (&route);
+
+  /* A start where LG's sink opened its renderer without the PCM bypass, one in fifty on a
+   * G6: silence, and half a second later the renderer restarts and has it. After a track
+   * switch that is the restart the switch needs too. */
+  {
+    GstPad *pad, *source;
+    status ("Pass-Through");
+    renderer (FALSE, FALSE);
+    reset (&route);
+    route.no_module = route.switched = TRUE; graph_ok = FALSE; aren_tail = 0x04230034;
+    wire (&route, &pad, &source);
+    gst_pad_set_event_function (pad, bypass_at_restart);
+    gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, after_route, NULL, NULL);
+    gst_element_set_state (route.sink, GST_STATE_PLAYING);
+    renderer (TRUE, FALSE);
+    gint64 start = g_get_monotonic_time ();
+    pushed_byte = 1;
+    push_carrier (source);
+    g_assert_false (route.failed); g_assert_cmpint (pushed_byte, ==, 0);
+    g_assert_cmpint (route.restart_after - start, >=, 500 * G_TIME_SPAN_MILLISECOND);
+    push_carrier (source);
+    g_assert_cmpuint (route.restarts, ==, 0); g_assert_cmpint (pushed_byte, ==, 0);
+    route.restart_after = 0;
+    push_carrier (source);
+    g_assert_cmpuint (route.restarts, ==, 1); g_assert_false (route.restart_pending);
+    g_assert_cmpstr (route.converter, ==, "04260026"); g_assert_cmpint (pushed_byte, ==, 0x5a);
+    unwire (&route, pad, source);
+  }
+
+  /* LG's kernel keeps the carrier in its mixer while its word reads unmixed: the renderer
+   * restarts, as a new stream, and then it passes. Our label turns the mix word on for a
+   * moment each time, so it isn't sent again while only the kernel has to follow. */
+  {
+    GstPad *pad, *source;
+    status ("PCM");
+    renderer (FALSE, FALSE);
+    reset (&route);
+    route.no_module = TRUE; graph_ok = FALSE; aren_tail = 0x04230035;
+    wire (&route, &pad, &source);
+    gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, after_route, NULL, NULL);
+    gst_element_set_state (route.sink, GST_STATE_PLAYING);
+    renderer (TRUE, TRUE);
+    push_carrier (source);
+    drain ();
+    int labels = luna_count ("setAudioInputInfo");
+    route.next_check = 0;
+    push_carrier (source);
+    drain ();
+    g_assert_cmpint (luna_count ("setAudioInputInfo"), ==, labels);
+    g_assert_true (route.configured); g_assert_cmpint (pushed_byte, ==, 0);
+    formats_before = formats;
+    route.mixed_since -= G_TIME_SPAN_SECOND;
+    push_carrier (source);
+    g_assert_false (route.failed); g_assert_cmpint (pushed_byte, ==, 0);
+    push_carrier (source);
+    g_assert_cmpuint (route.restarts, ==, 1); g_assert_cmpint (formats, ==, formats_before + 1);
+    g_assert_cmpint (pushed_byte, ==, 0);
+    gchar *id = pad_stream_id (pad);
+    g_assert_cmpstr (id, ==, "movie/lgroute-restart1");
+    g_free (id);
+    status ("Pass-Through");
+    push_carrier (source);
+    g_assert_false (route.failed); g_assert_cmpint (pushed_byte, ==, 0x5a);
+    unwire (&route, pad, source);
+  }
 
   /* A replay on the renderer LG kept: nothing is new, the converter is the last one. */
   start_without_module (&route); renderer (TRUE, TRUE);
@@ -121,9 +246,10 @@ static void no_module_tests (void)
   g_assert_cmpstr (route.converter, ==, "04260026");
   lgroute_disarm (&route);
 
-  /* Whatever leaves the converter in doubt decodes and sets none up. */
+  /* Whatever leaves the converter in doubt, after both restarts too, decodes and sets none up. */
   for (int doubt = 0; doubt < 5; doubt++) {
     start_without_module (&route);
+    route.restarts = 2;
     renderer (TRUE, doubt != 0);
     if (doubt == 0) aren_tail = 0x04230034;   /* LG built no PCM bypass for it */
     if (doubt == 1) aren_tail = 0;            /* the kernel doesn't name our lipsync */
@@ -153,13 +279,13 @@ static void no_module_tests (void)
     g_assert_cmpint (g_unlink (LGROUTE_LEASE), ==, 0);
     for (int allowed = 0; allowed < 2; allowed++) {
       g_unlink (ROUTE_LOG);
-      if (allowed) g_assert_true (g_file_set_contents (NO_MODULE, "", 0, NULL));
+      if (allowed) g_assert_true (g_file_set_contents (LGROUTE_NO_MODULE, "", 0, NULL));
       g_assert_false (lgroute_arm (&fresh));
       g_assert_true (g_file_get_contents (ROUTE_LOG, &log, NULL, NULL));
       g_assert_nonnull (strstr (log, allowed ? "not armed: 0 verified LG sinks" : "not armed: earc_route is not loaded"));
       g_free (log);
     }
-    g_unlink (NO_MODULE);
+    g_unlink (LGROUTE_NO_MODULE);
     g_assert_true (g_file_set_contents (LGROUTE_LEASE, "", -1, NULL));
     gst_object_unref (pipeline);
   }

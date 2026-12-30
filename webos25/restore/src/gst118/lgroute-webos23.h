@@ -25,6 +25,9 @@
 #endif
 #define LGROUTE_NO_WATCHER
 #define LGROUTE_ES_FLAG (1u << 17)
+/* With Send DTS to the receiver on, LG's output word can still name the last film's DTS-HD MA
+ * (10) or DTS:X (11) when a TrueHD film opens. */
+#define LGROUTE_LAST_CODEC 11
 
 /* LG lists TrueHD as TrueHD here, so its own name for the track is the one that gets the
  * bitstream output. That also leaves nothing to put back afterwards. */

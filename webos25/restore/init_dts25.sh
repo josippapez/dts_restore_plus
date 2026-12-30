@@ -195,9 +195,12 @@ EXPECT_GST=1.24
 #   99 the guard sees a removed app within 10 s instead of 30, and waits while an
 #      install runs.
 #   104 the log says that a receiver without DTS-HD gets plain DTS on webOS 25 (dtsdec decides).
-#   106 no-module: DTS-HD and TrueHD without the kernel module on a TV that refuses it,
+#   108 apps that ask the web engine, such as Plex, see DTS from the TV's start again.
+#   109 HDMI inputs keep an eARC receiver's sound list when eim restarts, and a short eARC
+#      drop no longer reconnects the HDMI devices.
+#  110 no-module: DTS-HD and TrueHD without the kernel module on a TV that refuses it,
 #      with the LG audio sink of the C6 and G6 (w25_hd_no_module).
-W25_GATE_VERSION=106
+W25_GATE_VERSION=110
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -324,6 +327,8 @@ EARC_OPTICAL=/sys/module/earc_route/parameters/optical
 # $HDMI_DTS_PENDING/<HDMI number> ("<port folder> <picture>") until its picture was the same
 # twice, 5 s apart.
 HDMI_DTS_PENDING=/run/dts25/hdmi-dts-pending
+# What the last 5 s look wanted on the list (1/0).
+HDMI_DTS_HELD=/run/dts25/hdmi-dts-held
 HDMI_PORTS=/proc/lg/hdmi20
 # Prints off (nothing connected), asleep (no picture) or the picture's clock and start time.
 # The clock is measured and wobbles (594000, 594040), so it is rounded to 10 MHz.
@@ -365,6 +370,7 @@ w25_hdmi_pending() {
 w25_hdmi_dts_set() {
   [ ! -e "$EARC_OPTICAL" ] || [ "$(cat "$EARC_OPTICAL" 2>/dev/null)" = "$2" ] || echo "$2" > "$EARC_OPTICAL"
   hdmi_todo=
+  [ "${3:-}" != now ] || rm -f "$HDMI_DTS_HELD"
   if [ "$1" = 1 ] && [ ! -e "$HDMI_DTS_LIST" ]; then
     : > "$HDMI_DTS_LIST" || return 1
     hdmi_todo=1
@@ -386,16 +392,30 @@ w25_hdmi_dts_set() {
   for hdmi_n in 1 2 3 4; do [ -f "$HDMI_DTS_PENDING/$hdmi_n" ] || w25_hdmi_refresh "$hdmi_n"; done
   w25_log "HDMI devices are offered basic DTS: $([ "$1" = 1 ] && echo yes || echo no)"
 }
-# The watcher calls this when the sound output changes and every 5 s, so it also follows
-# the module and the receiver's list. No PT_OUT (no watcher, no subscription) means off.
+# The watcher calls this when the sound output changes and, with "look", every 5 s, so it also
+# follows the module and the receiver's list. No PT_OUT (no watcher, no subscription) means off.
+# The list changes only once two looks in a row want it. An HDMI hotplug can make eARC drop to
+# the TV's speakers for 1.5 s, and each change is a new hotplug: on a G5 a PC lost its picture
+# about once a minute. What may go to optical follows at once.
 w25_hdmi_dts_sync() {
   hdmi_list=0
   hdmi_optical=0
+  hdmi_have=0
+  [ ! -e "$HDMI_DTS_LIST" ] || hdmi_have=1
   if [ -f "$HDMI_DTS_FLAG" ] && [ -e "$EARC_OPTICAL" ]; then
     case $(cut -d' ' -f2- "$PT_OUT" 2>/dev/null) in
       'external_optical passThrough') hdmi_list=1; hdmi_optical=1 ;;
       'external_arc passThrough') [ -f "$RX_NODTS" ] || hdmi_list=1 ;;
     esac
+    hdmi_held=$(cat "$HDMI_DTS_HELD" 2>/dev/null)
+    if [ "$hdmi_list" = "$hdmi_have" ] || [ -z "$hdmi_held" ] || [ "${1:-}" = look ]; then
+      echo "$hdmi_list" > "$HDMI_DTS_HELD"
+    fi
+    if [ -n "$hdmi_held" ] && { [ "${1:-}" != look ] || [ "$hdmi_held" != "$hdmi_list" ]; }; then
+      hdmi_list=$hdmi_have
+    fi
+  else
+    rm -f "$HDMI_DTS_HELD"
   fi
   w25_hdmi_dts_set "$hdmi_list" "$hdmi_optical"
 }
@@ -1292,7 +1312,7 @@ w25_pt_reread_loop() {
   while w25_pt_wanted && [ ! -e "$PT_RUN/stopping" ]; do
     sleep 5
     w25_pt_reread "$1"
-    w25_hdmi_dts_sync
+    w25_hdmi_dts_sync look
     w25_hdmi_pending
   done
 }
@@ -1373,8 +1393,10 @@ w25_pt_start() {
 # restarted configd instead, which could leave the TV without sound, volume or
 # Home keys until the next restart.
 #
-# The app can go without Off, so the saved value must not stay: w25_edid_unsave takes it
-# out of the file again while the live one stays, and each boot sets it anew.
+# It has to stay saved while the switch is on: LG's web app manager reads it once, as it
+# starts, so an app that asks the web engine (Plex) never sees a value set later in the boot
+# (gates 90 to 104, issue #134). Off, Remove, a refused start and the guard put the factory
+# value back.
 #
 # luna-send prints its reply only to a terminal; script(1) gives it one.
 w25_edid_get() {
@@ -1388,16 +1410,34 @@ w25_edid_set() {
 }
 # The factory value, which Off restores.
 w25_edid_stock() { grep -o '"edidType":"[^"]*"' "$LLS" 2>/dev/null | head -n1 | sed 's/.*:"//; s/"$//'; }
-# configd reads $CFG_USER only at boot. Dropped when edidType is all it holds; next to
-# other values it gets the factory value.
+# configd reads $CFG_USER only at boot.
+w25_edid_saved() {
+  case $(w25_edid_stock) in ''|*dts*) return 1 ;; esac
+  grep -q '"edidType" *: *"[^"]*dts' "$CFG_USER" 2>/dev/null
+}
+# $1: the live value, which gates 90 to 104 took out of the file. Setting it again would
+# make every HDMI input reconnect. In a file that doesn't name it, the next boot saves it.
+w25_edid_save() {
+  w25_edid_saved && return 0
+  if [ ! -s "$CFG_USER" ]; then
+    ( umask 077; echo "{\"com.webos.service.config\":{\"usrDefined\":[\"tv.model.edidType\"]},\"tv.model\":{\"edidType\":\"$1\"}}" > "$CFG_USER" )
+  else
+    w25_edid_write "$1"
+  fi
+  sync
+}
+w25_edid_write() {
+  sed "s/\(\"edidType\" *: *\)\"[^\"]*\"/\1\"$1\"/" "$CFG_USER" > "$CFG_USER.dts25" && cat "$CFG_USER.dts25" > "$CFG_USER"
+  rm -f "$CFG_USER.dts25"
+}
+# Dropped when edidType is all it holds; next to other values it gets the factory value.
 w25_edid_unsave() {
   STOCK=$(w25_edid_stock)
   [ -n "$STOCK" ] || return 0
   if tr -d ' \t\n' < "$CFG_USER" 2>/dev/null | grep -q '^{"com.webos.service.config":{"usrDefined":\["tv.model.edidType"\]},"tv.model":{"edidType":"[^"]*"}}$'; then
     rm -f "$CFG_USER"
   elif grep -q '"edidType" *: *"[^"]*dts' "$CFG_USER" 2>/dev/null; then
-    sed "s/\(\"edidType\" *: *\)\"[^\"]*\"/\1\"$STOCK\"/" "$CFG_USER" > "$CFG_USER.dts25" && cat "$CFG_USER.dts25" > "$CFG_USER"
-    rm -f "$CFG_USER.dts25"
+    w25_edid_write "$STOCK"
   fi
   sync
 }
@@ -1419,8 +1459,7 @@ w25_appdts_report() {
 # unit reads $EIM_ENV, whose LD_PRELOAD replaces the unit's own, so LG's preload
 # is listed again. $EIM_ENV links to a file in W25_HOME, so eim has the hook from boot
 # and loses it with the app (the unit ignores a missing file). Changing it
-# needs an eim restart, which restarts arccontroller too. Devices already plugged
-# in re-read the EDID only on a replug or a TV restart.
+# needs an eim restart (w25_eim_restart), which restarts arccontroller too on webOS 25.
 EIM_ENV=/var/systemd/system/env/eim.env
 EIM_UNIT=/etc/systemd/system/eim.service
 MYEDID=$W25_HOME/dts25/libedidaudio.so
@@ -1444,6 +1483,35 @@ w25_eim_env() {
   # A G5 on webOS 26 (43.21.77) has LG's unit but not its env folder.
   w25_env_on "$EIM_ENV" "LD_PRELOAD=$MYEDID${LGPRE:+:$LGPRE}"
 }
+# A new eim doesn't know the eARC receiver's sound list. LG's HDMI service
+# (extinput-integration) gave it to the old one and doesn't send the same list twice, so
+# devices were offered stereo PCM until the TV restarted (seen on a C5 on 33.31.68). That
+# service still tells what it gave each input: ctrlType 2 is an eARC receiver's list. Those
+# inputs get it again with LG's own call, once eim is back on the bus.
+w25_eim_restart() {
+  systemctl restart eim
+  i=0
+  while [ "$i" -lt 20 ]; do
+    hdmi_lists=$(w25_luna luna://com.webos.service.extinputs.hdmi/getProperties '{"property":"edidInfo"}' </dev/null |
+      tr '{' '\n' | grep '"ctrlType" *: *2 *[,}]' | grep '"sads" *: *"[0-9a-fA-F]')
+    [ -n "$hdmi_lists" ] || return 0
+    if echo "$hdmi_lists" | while read -r hdmi_l; do
+      hdmi_n=$(echo "$hdmi_l" | sed -n 's/.*"inputPort" *: *\([1-4]\).*/\1/p')
+      hdmi_sads=$(echo "$hdmi_l" | sed -n 's/.*"sads" *: *"\([0-9a-fA-F]*\)".*/\1/p')
+      hdmi_sadb=$(echo "$hdmi_l" | sed -n 's/.*"sadb" *: *"\([0-9a-fA-F]*\)".*/\1/p')
+      hdmi_has=true
+      [ -n "$hdmi_sadb" ] || hdmi_has=false
+      w25_luna luna://com.webos.service.eim/updateEdid "{\"id\":\"HDMI_$hdmi_n\",\"values\":\"{\\\"hpd_reset\\\":true,\\\"is_earc\\\":true,\\\"earc_audio\\\":\\\"$hdmi_sads\\\",\\\"earc_speaker_allocation\\\":\\\"$hdmi_sadb\\\",\\\"is_earc_speaker_allocation\\\":$hdmi_has}\"}" </dev/null |
+        grep -q '"returnValue" *: *true' || exit 1
+    done; then
+      w25_log "app-dts: HDMI inputs have the eARC receiver's sound list again"
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  w25_log "app-dts: WARN the HDMI inputs did not get the eARC receiver's sound list back"
+}
 w25_hdmi_hook_on() {
   [ -f "$MYEDID" ] || return 1
   if [ -e "$EIM_ENV" ] && ! w25_env_ours "$EIM_ENV" libedidaudio; then
@@ -1453,7 +1521,7 @@ w25_hdmi_hook_on() {
   w25_eim_env || return 1
   if ! w25_eim_hooked || w25_eim_stale; then
     rm -f "$EDID_STATE"
-    systemctl restart eim
+    w25_eim_restart
   fi
   # The hook writes its verdict the first time eim builds an EDID.
   i=0
@@ -1466,7 +1534,7 @@ w25_hdmi_hook_off() {
   [ ! -f "$HDMI_DTS_FLAG" ] || return 0
   w25_env_ours "$EIM_ENV" libedidaudio || return 0
   rm -f "$EIM_ENV" "$W25_HOME/dts25/eim.env"
-  if w25_eim_hooked; then systemctl restart eim; fi
+  if w25_eim_hooked; then w25_eim_restart; fi
   return 0
 }
 # Appended to the "on" message when the HDMI inputs could not be kept DTS-free.
@@ -1491,10 +1559,9 @@ w25_appdts_apply() {
       # A factory value with dts means LG says this TV plays DTS from HDMI, so
       # its inputs keep listing it. Only DTS we added is kept off them.
       case $(w25_edid_stock) in
-        *dts*) ;;
-        *) w25_hdmi_hook_on || NOTE=$HDMI_NOTE ;;
+        *dts*) w25_edid_unsave ;;
+        *) w25_hdmi_hook_on || NOTE=$HDMI_NOTE; w25_edid_save "$CUR" ;;
       esac
-      w25_edid_unsave
       w25_appdts_report on "DTS tracks are on for apps.$NOTE"; return 0 ;;
   esac
   T=$(w25_appdts_target "$CUR")
@@ -1505,12 +1572,8 @@ w25_appdts_apply() {
   # The hook goes in first, so the EDID eim rebuilds for "+dts" never lists DTS.
   NOTE=; w25_hdmi_hook_on || NOTE=$HDMI_NOTE
   if w25_edid_set "$T"; then
-    # configd saves it a moment later.
-    i=0
-    while [ "$i" -lt 10 ] && ! grep -q "\"$T\"" "$CFG_USER" 2>/dev/null; do i=$((i + 1)); sleep 1; done
-    w25_edid_unsave
     if [ -n "${APPDTS_QUIET:-}" ]; then
-      w25_appdts_report on "DTS tracks are on for apps. Reopen Stremio if it was already open. Kodi 22 can't play DTS while this is on.$NOTE"
+      w25_appdts_report on "DTS tracks are on for apps. Reopen Stremio if it was already open. Plex needs a TV restart. Kodi 22 can't play DTS while this is on.$NOTE"
     else
       w25_appdts_report on "DTS tracks are on for apps.$NOTE"
     fi
@@ -1543,9 +1606,14 @@ w25_appdts_off_report() {
   fi
 }
 # What an install in another folder left outside it. Runs once ours is up, so an apply
-# that fails leaves that install whole. Releases up to 2.113 also left edidType saved.
+# that fails leaves that install whole. Gates 90 to 104 didn't keep edidType saved.
 w25_take_over() {
-  if [ -n "${W25_NO_APPDTS:-}" ] && [ -f "$APPDTS_FLAG" ]; then w25_edid_unsave; fi
+  if [ -n "${W25_NO_APPDTS:-}" ] && [ -f "$APPDTS_FLAG" ]; then
+    case $(w25_edid_stock) in
+      ''|*dts*) ;;
+      *) CUR=$(w25_edid_get); case $CUR in *dts*) w25_edid_save "$CUR" ;; esac ;;
+    esac
+  fi
   if [ -f "$MYEDID" ] && w25_env_ours "$EIM_ENV" libedidaudio; then w25_eim_env; fi
   [ -f "$W25_HOME/dts25/libearcdtsx.so" ] && w25_env_ours "$ARC_ENV" libearcdtsx || return 0
   [ "$(readlink "$ARC_ENV")" != "$W25_HOME/dts25/arccontroller.env" ] || return 0
@@ -1687,7 +1755,7 @@ w25_self_heal() {
   w25_refresh_media_workers
   # What the app's switches changed outside our folders, which nothing else undoes
   # once the app is gone. Detached like the apply: this runs before configd is up.
-  if [ -f "$APPDTS_FLAG" ] || w25_env_ours "$EIM_ENV" libedidaudio; then
+  if [ -f "$APPDTS_FLAG" ] || w25_env_ours "$EIM_ENV" libedidaudio || w25_edid_saved; then
     rm -f "$HDMI_DTS_FLAG"
     ( w25_wait_boot; w25_appdts_off ) </dev/null >/dev/null 2>&1 &
   fi
@@ -1698,6 +1766,13 @@ w25_self_heal() {
   rm -f "$FEL_LIVE" "$P7_DV" "$HOOK" /run/dts25/home
   toast "DTS Enabler is gone: DTS/TrueHD overrides reverted and the boot hook removed."
   return 0
+}
+# Every refused start: apps aren't told about DTS that can't play. The switch stays on, so
+# the next good start tells them again.
+w25_refuse() {
+  w25_stand_down
+  [ -z "${W25_NO_APPDTS:-}" ] && w25_edid_saved || return 0
+  ( w25_wait_boot; w25_appdts_off ) </dev/null >/dev/null 2>&1 &
 }
 # One compound command on purpose: the shell has finished parsing the whole
 # `if` (and both function bodies) before w25_self_heal deletes the directory
@@ -1764,7 +1839,7 @@ w25_hb_permission
 # optional; missing those is a normal MKV-only install, not a fault.
 if ! w25_core_staged; then
   w25_log "REFUSED: core payload incomplete (dtsdec present=$([ -f "$MYDTS" ] && echo 1 || echo 0), libav present=$([ -f "$MYLIBAV" ] && echo 1 || echo 0), adecswitch present=$([ -f "$MYSWITCH" ] && echo 1 || echo 0)); binding nothing, install left intact"
-  w25_stand_down
+  w25_refuse
   toast "DTS Enabler: the installed files are incomplete, so nothing was applied. Re-open DTS Enabler (or re-run install.sh) to repair."
   echo "REFUSED=payload"
   echo "REASON=the staged DTS/TrueHD core payload is incomplete; nothing was bound and nothing was removed"
@@ -1779,7 +1854,7 @@ if ! w25_gst_ok; then
   # ours live would be worst: our plugins may not even exist any more after a
   # major firmware change. w25_stand_down handles that -- it rebuilds from LG's
   # plugin directories only.
-  w25_stand_down
+  w25_refuse
   toast "DTS/TrueHD paused: TV firmware changed (GStreamer $GST_MM_NOW). Re-open DTS Enabler to update."
   echo "REFUSED=drift"
   echo "REASON=GStreamer $GST_MM_NOW is not the $EXPECT_GST this payload was built for; a firmware update changed the plugin ABI"
@@ -1791,14 +1866,14 @@ case "$VERDICT" in
   verified|forced) w25_log "gate: $VERDICT -- $REASON${LABEL:+ [$LABEL]}" ;;
   drift)
     w25_log "REFUSED: drift -- $REASON"
-    w25_stand_down
+    w25_refuse
     toast "DTS/TrueHD stopped: this TV changed since it was last verified, so nothing was applied. In DTS Enabler, press Remove from TV, then Turn on."
     echo "REFUSED=drift"
     echo "REASON=$REASON"
     exit 0 ;;
   *)
     w25_log "REFUSED: $VERDICT -- $REASON"
-    w25_stand_down
+    w25_refuse
     toast "DTS Enabler: this TV is not on the verified list, so nothing was changed. Open DTS Enabler to try anyway."
     echo "REFUSED=$VERDICT"
     echo "REASON=$REASON"
@@ -1807,7 +1882,7 @@ esac
 # --- GATE 2a) loader resolution ---------------------------------------------
 if ! w25_loader_ok; then
   w25_log "REFUSED: loader -- $LOADER_MISS"
-  w25_stand_down
+  w25_refuse
   toast "DTS Enabler: the payload cannot load on this TV ($LOADER_MISS); nothing was changed."
   echo "REFUSED=loader"
   echo "REASON=$LOADER_MISS"
@@ -1816,7 +1891,7 @@ fi
 # --- LG's registry on disk first --------------------------------------------
 if ! w25_disk_registry; then
   w25_log "REFUSED: LG's plugin registry could not be put back on disk"
-  w25_stand_down
+  w25_refuse
   toast "DTS Enabler could not put LG's plugin list back, so nothing was applied. Restart the TV, then open the app and press Apply or Turn on."
   echo "REFUSED=pipeline"
   echo "REASON=LG's plugin registry could not be put back on disk. Restart the TV, then try again"
@@ -1861,7 +1936,7 @@ if w25_p7_parser_ready; then
     mount -n --bind -o ro "$MYPARSE" "$LGPARSE" 2>>$LOG || w25_log "P7 parser bind failed; using the stock parser"
   fi
 elif [ "$(w25_bound "$LGPARSE")" = 1 ] && ! w25_umount "$LGPARSE"; then
-  w25_stand_down
+  w25_refuse
   echo "REFUSED=pipeline"
   echo "REASON=could not detach the inactive P7 parser override"
   exit 0
@@ -1948,7 +2023,7 @@ else
   REG_FAILURE="the regenerated plugin registry failed validation ($REG_MISS)"
 fi
 w25_log "REFUSED: $REG_FAILURE. Standing down."
-w25_stand_down
+w25_refuse
 toast "DTS Enabler could not apply the overrides ($REG_FAILURE)."
 echo "REFUSED=pipeline"
 echo "REASON=$REG_FAILURE"

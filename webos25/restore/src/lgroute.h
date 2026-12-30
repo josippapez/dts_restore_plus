@@ -10,9 +10,6 @@
 #ifndef LGROUTE_ES_FLAG
 #define LGROUTE_ES_FLAG (1u << 21)   /* LG's sink: this buffer is a bitstream */
 #endif
-#ifndef LGROUTE_NO_MODULE
-#define LGROUTE_NO_MODULE LGROUTE_RUN "/no-module"
-#endif
 #ifndef LGROUTE_LABEL                /* how LG is told about the carrier */
 #define LGROUTE_LABEL "8-channel PCM"
 #define LGROUTE_INPUT_QUERY input_query

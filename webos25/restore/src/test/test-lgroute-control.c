@@ -42,7 +42,6 @@ static int fake_ioctl(int fd, unsigned long command, ...)
   else memcpy(value->value.integer.value,output,sizeof output);
   return 0;
 }
-#define LGROUTE_CONTROL_OUTPUT
 #define LGROUTE_PT LGROUTE_RUN "/passthrough"
 #define LGROUTE_HD LGROUTE_RUN "/passthrough-hd"
 #define ioctl fake_ioctl
@@ -66,9 +65,17 @@ int main(void)
   assert(!memcmp(values,output,sizeof values));
   unsupported=1;assert(lgroute_control_read(3,"Sndout EARC Outputtype",values,5)<0);unsupported=0;
   FILE *pt=fopen(LGROUTE_PT,"w"), *hd=fopen(LGROUTE_HD,"w");assert(pt&&hd);fclose(pt);fclose(hd);
-  sound_output("auto");assert(!lgroute_control_receiver());
-  sound_output("pcm");assert(!lgroute_control_receiver());
-  sound_output("passThrough");assert(lgroute_control_receiver());
+  sound_output("auto");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  sound_output("pcm");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  sound_output("passThrough");assert(lgroute_control_receiver()==LGROUTE_PASS_THROUGH);
+  /* A TV without earc_route can say Auto on Pass Through, so there it is tried. */
+  FILE *none=fopen(LGROUTE_NO_MODULE,"w");assert(none);fclose(none);
+  assert(lgroute_control_receiver()==LGROUTE_PASS_THROUGH);
+  sound_output("auto");assert(lgroute_control_receiver()==(WEBOS25?LGROUTE_READS_AUTO:LGROUTE_NO_RECEIVER));
+  sound_output("pcm");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  sound_output_on("external_optical","auto");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  sound_output_on("tv_speaker_external_arc","auto");assert(lgroute_control_receiver()==LGROUTE_NO_RECEIVER);
+  unlink(LGROUTE_NO_MODULE);sound_output("passThrough");
   long state[5];char why[LGROUTE_WHY];
   output[4]=1;assert(ready(3,state,why)&&state[4]==1);
   output[4]=0;assert(ready(3,state,why)&&state[4]==0);
@@ -77,6 +84,10 @@ int main(void)
   assert(!strcmp(why,"Sndout EARC OnOff is 0, not on"));
   output[2]=99;assert(!ready(3,state,why));output[2]=0;
   assert(!strcmp(why,"Sndout EARC Outputtype is 2,1,99,0,0, not a known output type"));
+  /* Two testers' DTS-HD films opened with 10 and weren't sent. Neither number is Dolby. */
+  output[1]=10;assert(ready(3,state,why)==DTSHD);
+  output[1]=11;assert(ready(3,state,why)==DTSHD&&lgroute_control_dolby()<0);
+  output[1]=12;assert(!ready(3,state,why));output[1]=1;
   missing="Sndout EARC OnOff";assert(!ready(3,state,why));
   assert(!strcmp(why,"Sndout EARC OnOff could not be read: No such file or directory"));
   missing="Sndout EARC Outputtype";assert(!ready(3,state,why));missing=NULL;
@@ -102,6 +113,7 @@ int main(void)
   unsupported=1;assert(lgroute_control_unmix()<0&&writes==2);unsupported=0;
   output[2]=99;assert(lgroute_control_unmix()<0&&writes==2);
   memcpy(output,expected,sizeof output);
+#ifdef LGROUTE_CONTROL_OUTPUT
   /* The whole word, for webOS 6's dtsddp: read and written as it is, garbage neither way. */
   long word[5],dd[5]={2,5,0,0,0},bad[5]={2,0,0,0,0};
   assert(!lgroute_control_get_output(word)&&!memcmp(word,expected,sizeof word));
@@ -113,6 +125,7 @@ int main(void)
   output[1]=0;assert(lgroute_control_get_output(word)<0);
   open_fails=1;assert(lgroute_control_get_output(word)<0&&lgroute_control_set_output(dd)<0&&writes==4);open_fails=0;
   memcpy(output,expected,sizeof output);
+#endif
   sound_output("auto");char mode[64];assert(lgroute_sound_output(mode)&&!strcmp(mode,"auto"));
   assert(lgroute_core_output(mode)&&!strcmp(mode,"auto"));
   /* Optical carries the DTS core, never the HD carrier. */

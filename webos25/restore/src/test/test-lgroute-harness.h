@@ -199,14 +199,17 @@ static void set_property (GObject *object, guint id, const GValue *value, GParam
 }
 static void get_property (GObject *object, guint id, GValue *value, GParamSpec *spec)
 {
-  (void) id; (void) spec;
-  g_value_set_boolean (value, ((TestSink *) object)->pcm);
+  (void) spec;
+  if (id == 2) g_value_set_uint (value, 1);   /* ADEC1 */
+  else g_value_set_boolean (value, id == 1 && ((TestSink *) object)->pcm);
 }
 static void test_sink_class_init (TestSinkClass *klass)
 {
   GObjectClass *object = G_OBJECT_CLASS (klass);
   object->set_property = set_property; object->get_property = get_property;
   g_object_class_install_property (object, 1, g_param_spec_boolean ("pcm-multi-ch", "pcm", "pcm", FALSE, G_PARAM_READWRITE));
+  g_object_class_install_property (object, 2, g_param_spec_uint ("index", "index", "index", 0, 8, 0, G_PARAM_READABLE));
+  g_object_class_install_property (object, 3, g_param_spec_boolean ("mixer", "mixer", "mixer", FALSE, G_PARAM_READABLE));
   gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "test sink", "Sink/Audio", "stands in for LG's sink", "test");
 }
 static void test_sink_init (TestSink *self) { (void) self; }

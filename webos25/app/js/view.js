@@ -17,6 +17,7 @@
   var TURN_ON_FIRST = "Turn on DTS first.";
   var TRY_RISK = " Press twice to try it at your own risk.";
   var TRYING = "Trying it: not tested on this TV.";
+  var TURNED_DOWN = "Press again once the receiver is turned down";
 
   var HOW_TO = "On the remote: Settings > Sound > Advanced Settings > Digital Sound Output > " +
     "Pass Through. It is only listed while the receiver is the sound output.";
@@ -36,6 +37,9 @@
   }
 
   function isWebos26(s) { return /^11\./.test((s && s.webosVersion) || ""); }
+
+  /** webOS 6 TVs with the LM21U chip. A B1 (#130) and a QNED91 both play DTS as noise at the receiver, cause unknown. */
+  function isLm21u(s) { return /_W21U_/.test((s && s.otaId) || ""); }
 
   /** Plain DTS is loud noise at the receiver on webOS 26, so dtsdec decodes it there until the
    * second press on DTS. Right after an app update, until Apply, the old decoder still sends it. */
@@ -123,7 +127,8 @@
       return [
         row("DTS on the TV", s.verified ? "ok" : "warn",
           s.verified ? "Works on this firmware" : "Not tested on this TV yet"),
-        row("DTS to a receiver", "ok", "Works on a C1"),
+        isLm21u(s) ? row("DTS to a receiver", "warn", "Loud noise on a B1 and a QNED91, which have the same chip")
+          : row("DTS to a receiver", "ok", "Works on a C1"),
         row("DTS-HD to a receiver", s.hd44Available ? "ok" : "warn",
           s.hd44Available ? "Works on a C1 with a Denon and a Pioneer receiver" : "Tested on firmware 03.53.45 only")
       ];
@@ -226,6 +231,11 @@
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC. The receiver shows DTS-HD HI RES.");
     var enabled = !!s.hookInstalled && !!s.payloadStaged;
     var ch = choiceOf(s);
+    if (isLm21u(s)) {
+      dts.note = "Loud noise on a B1 and a QNED91 with this TV's chip. "
+        + (ch === "dts" ? "If you hear it, pick Let the TV decode it." : "To try it, turn the receiver down and press twice.");
+      dts.noteKind = "warn";
+    }
     if (!enabled && ch !== "dts") {
       dts.disabled = true; dts.note = TURN_ON_FIRST; dts.noteKind = "warn";
     }
@@ -328,7 +338,8 @@
           : "TrueHD goes to the receiver. The TV decodes DTS, because the receiver doesn't take DTS-HD.", cls: "ok" };
       }
       if (s.passthroughToReceiver && ch === "dtshd" && !s.passthroughHdReady && plainDtsHeld(s)) {
-        return { text: "DTS-HD isn't ready, so the TV decodes DTS and TrueHD.", cls: "warn" };
+        return { text: s.passthroughHdTries ? "DTS-HD and TrueHD go to the receiver only if Digital Sound Output is on Pass Through."
+          : "DTS-HD isn't ready, so the TV decodes DTS and TrueHD.", cls: "warn" };
       }
       if (s.passthroughToReceiver) {
         return { text: ch === "dtshd" && s.passthroughHdReady ? "DTS-HD and TrueHD go to the receiver." : "DTS goes to the receiver.", cls: "ok" };
@@ -438,18 +449,22 @@
     }, s.active ? "" : TURN_ON_FIRST);
   }
 
+  var HDMI_NEEDS_APPDTS = "On, but the TV stays silent. Turn on Show DTS tracks in apps too";
+
   /** Receiver extras: basic DTS from HDMI devices, for optical and normal ARC. Hidden on TVs that
-   * list DTS on their HDMI inputs from the factory. arm is the label for a second press. */
+   * list DTS on their HDMI inputs from the factory. arm is the label for a second press.
+   * LG's HDMI service only plays DTS while edidType has it, which is Show DTS tracks in apps. */
   function hdmiDtsView(s) {
     var on = s.hdmiDtsRequested === true;
     return lock({
       show: kind(s) === "w25" && (s.hdmiDtsAvailable === true || on),
       checked: on,
       text: !on ? "Off"
-        : s.hdmiDtsListed ? "On. HDMI devices can send DTS"
+        : s.hdmiDtsListed ? (s.appDtsActive ? "On. HDMI devices can send DTS" : HDMI_NEEDS_APPDTS)
         : !s.kmodLoaded ? "On, but the kernel module isn't loaded"
+        : !s.appDtsActive ? HDMI_NEEDS_APPDTS
         : "On, waiting for an optical or ARC receiver as the only sound output, on Pass Through",
-      cls: on ? (s.hdmiDtsListed ? "ok" : "warn") : null,
+      cls: on ? (s.hdmiDtsListed && s.appDtsActive ? "ok" : "warn") : null,
       arm: on ? "" : s.kmodCanTry ? "Press again to load it on a TV nobody has tested"
         : s.kmodCrashed ? "The TV restarted when it was loading. Press again to retry" : ""
     }, !s.passthroughRequested ? "Pick DTS or DTS-HD on the Sound screen first."
@@ -764,6 +779,27 @@
     };
   }
 
+  function whenText(at) {
+    var m = /^\d+-(\d\d)-(\d\d) (\d\d:\d\d)$/.exec(at);
+    return m ? +m[2] + " " + "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[m[1] - 1] + ", " + m[3] : at;
+  }
+
+  /** Fix slow Wi-Fi (service/lib/wifi-check.js): shown on Wi-Fi, or while on. */
+  function wifiCheckView(s) {
+    s = s || {};
+    var on = s.wifiCheckRequested === true, last = s.wifiCheckLast, fixed = s.wifiCheckFixed;
+    var bad = !!last && (last.state === "slow" || last.state === "lost");
+    var text = !on ? "Off"
+      : !last ? "On. No result yet"
+      : last.state === "fine" ? "On. Fine at the last check, " + whenText(last.at)
+      : last.state === "slow" ? "On. Still slow after a reconnect: " + (last.after === null ? last.before : last.after) + " KB/s"
+      : last.state === "lost" ? "On. The last reconnect didn't work"
+      : last.state === "none" ? "On. The last check got no answer from GitHub"
+      : "On";
+    if (on && fixed) text += ". Reconnected " + whenText(fixed.at) + ", when it was at " + fixed.before + " KB/s";
+    return { show: on || s.wifiCheckAvailable === true, checked: on, text: text, cls: !on ? null : bad ? "warn" : "ok" };
+  }
+
   /** Everything the Sound screen shows. show:false hides the card. */
   function receiver(s) {
     s = s || {};
@@ -819,7 +855,7 @@
       if (to === "dts") {
         var w26 = isWebos26(s);
         return { steps: [{ method: "setPassthrough", params: w26 ? { enabled: true, hd: false, tryPlainDts: true } : { enabled: true, hd: false } }],
-          arm: w26 ? "Press again once the receiver is turned down" : "" };
+          arm: w26 ? TURNED_DOWN : "" };
       }
       if (to === "dtshd") {
         var hdOn = { method: "setPassthrough", params: { enabled: true, hd: true } };
@@ -854,7 +890,7 @@
       if (s.hd44Requested) steps.push({ method: "setHd44Passthrough", params: { enabled: false } });
       if (to === "dts" && !s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: true } });
       if (to === "off" && s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: false } });
-      return { steps: steps, arm: "" };
+      return { steps: steps, arm: to === "dts" && isLm21u(s) ? TURNED_DOWN : "" };
     }
     return { steps: [], arm: "" };
   }
@@ -1076,6 +1112,7 @@
     dvFelView: dvFelView,
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
+    wifiCheckView: wifiCheckView,
     truehdNativeView: truehdNativeView,
     truehdAtmosView: truehdAtmosView,
     isWebos26: isWebos26,

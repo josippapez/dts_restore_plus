@@ -183,7 +183,10 @@ function doHdmiDts(on) {
   armedChoice = "";
   var params = { enabled: on };
   if (arm && lastStatus.kmodCanTry) params.tryUnverified = true;
-  runPlan([{ method: "setHdmiDts", params: params }],
+  var steps = [{ method: "setHdmiDts", params: params }];
+  // LG's HDMI service refuses DTS without it. Off leaves it on, the user may want it for apps.
+  if (on && !lastStatus.appDtsActive) steps.unshift({ method: "setAppDts", params: { enabled: true } });
+  runPlan(steps,
     on ? "Offering DTS to HDMI devices…" : "Turning off DTS from HDMI devices…");
 }
 

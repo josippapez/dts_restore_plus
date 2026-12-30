@@ -562,7 +562,8 @@ main (int argc, char **argv)
     passes = FALSE;
     p = play (&clip, want, "stereo\n", 1);
     logs (&p);
-    CHECK (p.heard == 0 && p.bursts < 100 && p.sink->pieces->len == 1 && right_place (&clip, &p, 0)
+    /* 1 s, and 1 s after each of the two times the route has LG's renderer set up again. */
+    CHECK (p.heard == 0 && p.bursts < 200 && p.sink->pieces->len == 1 && right_place (&clip, &p, 0)
         && !p.multi_after && count (p.log, "LG keeps the carrier in its mixer") > 0,
         "LG keeps it in its mixer: no noise, then our own stereo");
     p = play (&clip, want, "5.1\n", 1);

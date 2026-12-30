@@ -12,8 +12,9 @@
 #include <glib/gstdio.h>
 #include <gst/gst.h>
 
-static int fake_unmixed (void) { return -1; }
-static int fake_receiver (void) { return 0; }
+static gint receiver, unmixed = -1;
+static int fake_unmixed (void) { return unmixed; }
+static int fake_receiver (void) { return receiver; }
 static gint library;
 static int fake_get_codec_type (gpointer decoder, guint *codec);
 static guint mat = 21;          /* MAT in this library */
@@ -622,6 +623,18 @@ main (int argc, char **argv)
   on (LGROUTE_OUTPUT, TRUE, "1 external_arc passThrough\n");
   track ("arc", TRUEHD ",x=2");
   g_assert_cmpstr (self->decoder_factory, ==, "avdec_truehd");
+  /* A C6 or G6 that reads Auto may still pass the track on. LG's decoder comes first if it's on. */
+  GstCaps *caps = gst_caps_from_string (TRUEHD);
+  on (LGROUTE_OUTPUT, TRUE, "1 external_arc auto\n");
+  receiver = LGROUTE_READS_AUTO;
+  unmixed = 0;
+  g_assert_cmpstr (gst_adecswitch_factory_for_caps (caps), ==, "decproxy");
+  on (TRUEHD_LG_MARKER, FALSE, NULL);
+  g_assert_cmpstr (gst_adecswitch_factory_for_caps (caps), ==, "truehdmat");
+  on (TRUEHD_LG_MARKER, TRUE, "");
+  receiver = 0;
+  unmixed = -1;
+  gst_caps_unref (caps);
   on (LGROUTE_OUTPUT, TRUE, SPEAKERS);
   track ("96k", "audio/x-true-hd,rate=96000,channels=6");
   g_assert_cmpstr (self->decoder_factory, ==, "avdec_truehd");

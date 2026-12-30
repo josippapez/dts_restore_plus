@@ -66,17 +66,15 @@ GST_DEBUG_CATEGORY_STATIC (lgroute_debug);
 #ifndef LGROUTE_LEASE
 #define LGROUTE_LEASE "/dev/earc_route"
 #endif
-/* The boot script's word that this TV only loads LG's own kernel modules and
- * that its LG sink is one this route is written for (the C6 and G6). LG's PCM
- * bypass carries the bitstream there without earc_route. The method is from Kodi's
- * pull request 30556 (Redgrave961, on a C5) and
- * https://github.com/samuelncui/webos-earc-passthrough (on a G6). */
-#define NO_MODULE LGROUTE_NO_MODULE
 /* How long LG may keep the PCM carrier mixed before earc_route takes the route:
  * the second after which webos25-2.79 decoded instead, so every stream 2.79
  * played runs without the lease. LG's brief re-mixes (about 15 ms every 3 s on
  * a G5) and a relabel LG takes late never reach it. */
 #define LEASE_AFTER G_TIME_SPAN_SECOND
+/* How long LG may keep its mix word on where there is no lease to take, as in samuelncui's
+ * plugin. A G5 took our label only 1.5 s after a resume (#66), and a C2 still mixed the
+ * carrier 0.9 s after it had (#123). Only the lease got those two going. */
+#define NO_MODULE_WAIT (4 * G_TIME_SPAN_SECOND)
 
 /* How often the restore below looks whether the carrier is gone, and for how
  * long it must have been. */
@@ -126,7 +124,8 @@ void lgroute_log (const gchar *format, ...)
  * ordered worker sends every request. A request owns copies of what it needs
  * and shares only the session, so it never touches an LgRoute. */
 struct LgSession {
-  gint refs, reporting;
+  gint refs, reporting, accepted;   /* accepted: LG took our last label */
+  gint64 grace;   /* until when LG got more time, see mixed_from */
   gchar pipeline[64], codec[32], immersive[16];   /* LG's own report, written by the worker only */
 };
 
@@ -235,12 +234,15 @@ static void run_request (gpointer data, gpointer unused)
           LGROUTE_INPUT_SET (session->pipeline, request->resource, session->codec, NULL, session->immersive)
           ? "accepted" : "refused");
   } else {
+    gboolean accepted = FALSE;
     if (!session->pipeline[0] && !LGROUTE_INPUT_QUERY (session))
       lgroute_log ("LG does not report this pipeline, " LGROUTE_LABEL " not described");
-    else
+    else {
+      accepted = LGROUTE_INPUT_SET (session->pipeline, request->resource, "pcm", "8", "none");
       lgroute_log ("described %s to LG as " LGROUTE_LABEL ": %s", request->resource,
-          LGROUTE_INPUT_SET (session->pipeline, request->resource, "pcm", "8", "none")
-          ? "accepted" : "refused");
+          accepted ? "accepted" : "refused");
+    }
+    g_atomic_int_set (&session->accepted, accepted);
     g_atomic_int_set (&session->reporting, 0);
   }
   session_unref (session);
@@ -294,6 +296,24 @@ static void report_pcm (LgRoute *route)
     queue_request (session, resource, FALSE);
   else
     session_unref (session);
+}
+
+/* From when the second counts in which LG has to pass the carrier on. Without earc_route
+ * LG gets more time while its mixer word is on, up to NO_MODULE_WAIT. On a TV that reads
+ * Auto, which can be true, only until it took our label: Pass Through would have cleared
+ * the word by then. */
+static gint64 mixed_from (LgRoute *route, gboolean word_on, gboolean reads_auto, gint64 now)
+{
+  gint64 from = route->mixed_since;
+  g_mutex_lock (&route_lock);
+  LgSession *session = route->no_module ? route->session : NULL;
+  if (session) {
+    if (word_on && !(reads_auto && g_atomic_int_get (&session->accepted)))
+      session->grace = now;
+    from = MAX (from, session->grace);
+  }
+  g_mutex_unlock (&route_lock);
+  return from;
 }
 
 /* The boot script hashes SINK_PLUGIN once and writes LGROUTE_SINK_OK on a match. */
@@ -1097,8 +1117,17 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
     set_pcm (route, FALSE);
     route->configured = configure_converter (route);
     if (!route->configured) {
-      route_fail (route, "bypass converter missing, ambiguous, or not configurable");
-      return GST_PAD_PROBE_DROP;
+      if (!route->no_module || !restart_wanted (route, "LG built no PCM bypass")) {
+        route_fail (route, "bypass converter missing, ambiguous, or not configurable");
+        return GST_PAD_PROBE_DROP;
+      }
+      /* About one start in fifty on samuelncui's G6: LG's sink had opened its renderer without
+       * the bypass, and set up again it had one. This restart waits like the one for a track
+       * switch below and stands in for it. event_probe redoes only a configured route. */
+      route->restart_after = g_get_monotonic_time () + RESTART_SETTLE;
+      route->draining = route->switched = FALSE;
+      route->configured = TRUE;
+      return silence (info);
     }
     GST_INFO_OBJECT (route->element, "lgroute: bypass transport verified, first carrier buffer");
     route->configured_at = g_get_monotonic_time ();
@@ -1150,7 +1179,8 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
   /* Read on every buffer: LG can switch eARC back to mixed at any time, and a mixed
    * eARC plays the carrier as noise. It is one cheap ALSA ioctl read. */
   char why[LGROUTE_WHY] = "sound output is not a receiver";
-  int unmixed = lgroute_control_receiver () ? lgroute_control_unmixed_why (why) : -1;
+  int receiver = lgroute_control_receiver ();
+  int unmixed = receiver ? lgroute_control_unmixed_why (why) : -1;
   /* LG mixes a codec the receiver does not list; with the lease, earc_route keeps
    * LG from setting the mix word again once this clears it. */
   if (unmixed == 0 && route->lease_fd >= 0 && lgroute_control_unmix () == 0)
@@ -1174,7 +1204,7 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
     route->in_mixer = route->no_module ? bypassing <= 0 : bypassing == 0 && !access (BYPASS_SEEN, F_OK);
     status_mixed = bypassing == 0;
   }
-  gboolean in_mixer = unmixed > 0 && route->in_mixer;
+  gboolean in_mixer = unmixed > 0 && route->in_mixer, word_on = unmixed == 0;
   /* After a track switch LG keeps the previous track's mixer route; rewriting
    * the output type makes it run _set_output again, where the lease bypasses.
    * On the first play after boot LG's renderer opened while Digital Sound Out
@@ -1201,8 +1231,10 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
   else if (!route->mixed_since)
     route->mixed_since = now;
   if (unmixed == 0 && !route->native_es) {
-    /* LG's pipeline can re-report the real codec; describe the carrier again. */
-    if (due)
+    /* LG's pipeline can re-report the real codec; describe the carrier again. Each label
+     * turns the word on for a moment, so once it is off and only LG's kernel has to follow,
+     * a TV without earc_route is left alone. */
+    if (due && (word_on || !route->no_module))
       report_pcm (route);
     if (!route->no_module && route->lease_fd < 0 && now - route->mixed_since >= LEASE_AFTER) {
       if ((route->lease_fd = app_lease (route->lease)) < 0) {
@@ -1216,6 +1248,9 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
   }
   route->unmixed = unmixed > 0;
   if (route->unmixed != was_unmixed) {
+    /* A G6 lost the converter's setting each time LG switched eARC (samuelncui's plugin). */
+    if (route->unmixed && route->no_module)
+      set_converter (route->converter);
     GST_INFO_OBJECT (route->element, "lgroute: eARC now %s (reading %d)",
         route->unmixed ? "unmixed, carrier passes" : "mixed or unavailable, sending silence", unmixed);
     gchar *lg = lg_output ();
@@ -1227,7 +1262,12 @@ static GstPadProbeReturn buffer_probe (GstPad *pad, GstPadProbeInfo *info, gpoin
     g_free (lg);
   }
   /* LG's policy rewrites can mix briefly; only a lasting mix means TV sound overlays the carrier. */
-  if (route->mixed_since && now - route->mixed_since >= G_TIME_SPAN_SECOND) {
+  if (route->mixed_since && (now - route->mixed_since >= NO_MODULE_WAIT
+      || now - mixed_from (route, word_on, receiver == LGROUTE_READS_AUTO, now) >= G_TIME_SPAN_SECOND)) {
+    /* A tester's TV kept a switched track in LG's mixer like this. With earc_route, asking LG
+     * to route it again (above) moves it; without, LG connects a new renderer anew. */
+    if (in_mixer && route->no_module && restart_wanted (route, "LG keeps the carrier in its mixer"))
+      return silence (info);
     if (unmixed < 0)
       g_snprintf (route->unavailable, sizeof route->unavailable, "eARC Pass Through unavailable (%s)", why);
     route_fail (route, unmixed < 0 ? route->unavailable
@@ -1431,12 +1471,13 @@ gboolean lgroute_arm (LgRoute *route)
     lgroute_log ("not armed: gave up earlier on this track (%s)", route->reason ? route->reason : "?");
     return FALSE;
   }
-  if (!lgroute_control_receiver ()) {
+  int receiver = lgroute_control_receiver ();
+  if (!receiver) {
     lgroute_log ("not armed: %s", not_receiver_why ());
     return FALSE;
   }
   gboolean module = !access (LGROUTE_LEASE, W_OK);
-  if (!module && access (NO_MODULE, F_OK)) {
+  if (!module && access (LGROUTE_NO_MODULE, F_OK)) {
     lgroute_log ("not armed: earc_route is not loaded");
     return FALSE;
   }
@@ -1523,8 +1564,10 @@ gboolean lgroute_arm (LgRoute *route)
   /* What LG's renderer is set up for when a track switch arms the route. */
   GstCaps *playing = gst_pad_get_current_caps (pad);
   gchar *was = playing && !route->first ? gst_caps_to_string (playing) : NULL;
-  lgroute_log ("armed on %s%s%s%.200s", resource[0] ? resource : "LG sink",
-      route->no_module ? " without earc_route" : "", was ? ", sink has " : "", was ? was : "");
+  lgroute_log ("armed on %s%s%s%s%.200s", resource[0] ? resource : "LG sink",
+      route->no_module ? " without earc_route" : "",
+      receiver == LGROUTE_READS_AUTO ? ", Digital Sound Out reads Auto" : "",
+      was ? ", sink has " : "", was ? was : "");
   g_free (was);
   if (playing) gst_caps_unref (playing);
   return TRUE;
