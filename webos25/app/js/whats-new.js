@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.126.903", items: [
+      { type: "new", text: "Test version. Fixes for starts that ended in decoded sound when DTS-HD or TrueHD should go to an eARC receiver, mostly on a C6 or G6. No C6 or G6 has run it yet, so turn the volume down first.", tvs: ["w25"] }
+    ] },
     { version: "2.126.0", items: [
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },
