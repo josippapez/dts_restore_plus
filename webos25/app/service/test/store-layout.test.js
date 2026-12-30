@@ -8,7 +8,7 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var zlib = require("node:zlib");
-var {ROOT, HOME_PRELUDE, service, sh, write, exe} = require("./helpers");
+var {ROOT, HOME_PRELUDE, service, sh, write, rmTree, exe} = require("./helpers");
 
 var APP = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
 var NEW = APP + "/installed", OLD = "var/lib/webosbrew";
@@ -31,7 +31,7 @@ function tv(t) {
   };
   t.after(function () {
     stopGuards();
-    fs.rmSync(r, {recursive: true, force: true, maxRetries: 5});
+    rmTree(r);
   });
   ["tmp", "run", "proc", "var/preferences", "mnt/flash", ENVS, OLD + "/init.d", APP].forEach(function (d) { fs.mkdirSync(at(d), {recursive: true}); });
   ["libgstlibav", "libgstisomp4", "libgstmpegtsdemux", "libgstmatroska", "libgstmpegpsdemux", "libgstvideoparsersbad"]
@@ -82,7 +82,9 @@ function tv(t) {
 
   var place = function (s) {
     return s.replace(/(^|[^\w.*}"\/-]|\$\(|")\/(var|run|proc|media|usr\/lib\/gstreamer|usr\/lib\/librpu|usr\/bin\/gst|usr\/palm|etc|mnt|sys|tmp|lib)(?=[\/-])/gm, function (m, pre, d) { return pre + r + "/" + d; })
-      .replace("read -r P _ < " + r + "/proc/self/stat", "P=$(exec sh -c 'echo $PPID'); echo \"$P\" >> " + r + "/guards")
+      .replace("read -r P _ < " + r + "/proc/self/stat", "P=$(exec sh -c 'echo $PPID')")
+      // Noted by its parent, so that stopGuards also stops one that has only just started.
+      .replace("( w25_guard ) </dev/null >/dev/null 2>&1 &", "$&\n  echo $! >> " + r + "/guards")
       .replace("( w25_pt_watch )", "( : )");
   };
   var boot = place(service.w25InitScriptBody());
@@ -125,7 +127,7 @@ function tv(t) {
         fs.renameSync(p + ".under", p);
       });
       write(at("proc/mounts"), "");
-      fs.rmSync(at("run"), {recursive: true, force: true, maxRetries: 5});
+      rmTree(at("run"));
       fs.mkdirSync(at("run"));
       // LG's own service scans when the file or its stamp is gone.
       if (!read(REG) || !fs.readdirSync(at("mnt/lg/flash/data")).some(function (f) { return /\.done\./.test(f); })) lgScan();
@@ -133,7 +135,7 @@ function tv(t) {
       this.services();
       return this.has(HOOK) ? run('sh "' + at(HOOK) + '"') : null;
     },
-    removeApp: function () { fs.rmSync(at(APP), {recursive: true, force: true, maxRetries: 5}); },
+    removeApp: function () { rmTree(at(APP)); },
     // Every file and link outside the app's folder and the TV's memory.
     outside: function () {
       var out = {};

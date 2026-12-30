@@ -64,7 +64,7 @@ test("a C1 on 03.53.45 offers DTS-HD and shows it on", function () {
 
 test("the C1's full-rate DTS-HD switch shows only while DTS-HD is picked", function () {
   var s = fx("c1-03.53.45-hd44");
-  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, desc: "Keeps 96/24 tracks in DTS-HD. Works on a C1.", text: "Off", cls: null, disabled: false, note: "" });
+  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, desc: "Keeps 96/24 tracks in DTS-HD and sends TrueHD to the receiver. Works on a C1.", text: "Off", cls: null, disabled: false, note: "" });
   var on = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: true })).hbr;
   assert.deepStrictEqual([on.checked, on.text, on.cls], [true, "On", "ok"]);
   var waiting = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: false })).hbr;
@@ -118,7 +118,7 @@ test("webOS 26 warns about DTS noise on the DTS tile and the tested list", funct
   assert.strictEqual(V.testedRows(with_(s, { kmodRefusal: "Not on this TV.", kmodCanTry: false }))[1].note, "Loud noise on webOS 26");
   assert.strictEqual(tile(V.receiver(s), "dtshd").desc, "DTS, DTS-HD and TrueHD tracks over eARC.");
   assert.strictEqual(V.testedRows(s)[2].state, "ok");
-  assert.strictEqual(V.testedRows(s)[2].note, "Works on a C2, C3, C4, G3 and G5");
+  assert.strictEqual(V.testedRows(s)[2].note, "Works on a C2, C3, C4, G3, G4 and G5");
   for (var v of ["10.3.1", "6.5.0", "unknown"]) {
     assert.strictEqual(tile(V.receiver(with_(s, { webosVersion: v })), "dts").note, "", v);
   }
@@ -302,13 +302,14 @@ test("C1 choices: DTS-HD asks for a second press, and leaving it turns it off fi
   assert.deepStrictEqual(calls(with_(dts, { passthroughRequested: false }), "dts"), ["setPassthrough true"]);
 });
 
-test("a webOS 6 TV with the LM21U chip warns about DTS noise and takes a second press", function () {
+test("a webOS 6 TV with the LM21U chip points to Dolby Digital 5.1, and DTS takes a second press there", function () {
   var c1 = fx("c1-03.21.05");
   var b1 = with_(c1, { otaId: "HE_DTV_W21U_AFADATAA" });
   var b1Off = with_(b1, { passthroughRequested: false });
-  assert.match(tile(V.receiver(b1Off), "dts").note, /Loud noise on a B1 and a QNED91.*press twice/);
-  assert.match(tile(V.receiver(b1), "dts").note, /pick Let the TV decode it/);
-  assert.deepStrictEqual(V.testedRows(b1)[1].state, "warn");
+  assert.match(tile(V.receiver(b1Off), "dts").note, /QNED91 is silent with it.*press twice/);
+  assert.match(tile(V.receiver(b1Off), "dd").note, /Works on a B1 and a QNED91/);
+  assert.match(tile(V.receiver(b1), "dts").note, /Pick Dolby Digital 5\.1/);
+  assert.deepStrictEqual([V.testedRows(b1)[1].state, V.testedRows(b1)[1].note], ["ok", "Works as Dolby Digital 5.1 on a B1 and a QNED91"]);
   assert.match(V.planChoice(b1Off, "dts").arm, /Press again/);
   assert.deepStrictEqual(V.planChoice(b1Off, "dts").steps, [{ method: "setPassthrough", params: { enabled: true } }]);
   assert.strictEqual(V.planChoice(b1, "off").arm, "");

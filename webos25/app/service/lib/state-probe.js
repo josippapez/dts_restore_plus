@@ -27,6 +27,7 @@ var W25_THD_DEST = require("./constants").W25_THD_DEST;
 var W25_TSD_LIVE = require("./constants").W25_TSD_LIVE;
 var C1_GAINS = require("./cx-constants").C1_GAINS;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
+var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_THD_FLAG = require("./cx-constants").C1_THD_FLAG;
 var CX_DIRS_NOW = require("./cx-constants").CX_DIRS_NOW;
@@ -156,6 +157,7 @@ function cxStatusProbe(cx) {
     'echo "LIBSTAGED=$([ -d "' + CX_GST + '" ] && echo 1 || echo 0)"',
     // C1 passthrough, same contract as webOS 25: the output only while the watcher is alive.
     'echo "PT_FLAG=$([ -f "' + C1_PT_FLAG + '" ] && echo 1 || echo 0)"',
+    'echo "PT_DD=$([ -f "' + C1_PT_DD_FLAG + '" ] && echo 1 || echo 0)"',
     'P=$(cat ' + C1_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + C1_PT_RUN + '/sound-output 2>/dev/null)"',
     'echo "THD_FLAG=$([ -f "' + C1_THD_FLAG + '" ] && echo 1 || echo 0)"',
     c1TrueHdProbe(),

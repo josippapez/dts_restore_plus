@@ -261,7 +261,7 @@ function w25HdmiDtsSteps(on, tryUnverified) {
   lines.push('if ' + W25_PT_WANTED + '; then\n' + W25_PT_START + '\nfi');
   // The watcher follows the module within 5 s, and an input with a device up to 10 s later.
   // On any other output, such as the TV speakers, nothing gets listed.
-  if (on) lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_optical passThrough"|"external_arc passThrough")\n' +
+  if (on) lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_optical passThrough"|"external_arc passThrough"|"tv_speaker_external_arc passThrough")\n' +
     'i=0; while [ "$i" -lt 15 ] && ! grep -q listed ' + W25_PT_RUN + '/hdmi-dts-core 2>/dev/null; do sleep 1; i=$((i + 1)); done ;; esac');
   lines.push(w25HdmiDtsState());
   lines.push('echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"');

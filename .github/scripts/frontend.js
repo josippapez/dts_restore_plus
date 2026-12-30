@@ -9,6 +9,7 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { spawn } = require("node:child_process");
 const CDP = require("chrome-remote-interface");
+const postcss = require("postcss");
 const mockWebOS = require("../../webos25/app/service/test/mock-webos");
 const root = path.resolve("webos25/app");
 const [chrome, isolation] = process.argv.slice(2);
@@ -46,12 +47,44 @@ async function readProfile() {
   return window.lastStatus && window.lastStatus.profile;
 }
 
+// Parse the source because the browser discards unsupported declarations.
+async function reportUnsupportedCSS(Runtime) {
+  const file = "webos25/app/css/style.css";
+  const lines = new Map();
+  const isFallback = (a, b) => a?.type === "decl" && b?.type === "decl" &&
+    a.prop === "-webkit-" + b.prop && a.value === b.value && a.important === b.important;
+  postcss.parse(fs.readFileSync(file, "utf8"), { from: file }).walkDecls(decl => {
+    const { prop, value, source, parent } = decl;
+    if (prop.startsWith("--")) return;
+    const declaration = `${prop}: ${value}`;
+    const guard = parent.parent;
+    if (guard?.type === "atrule" && guard.name === "supports" && guard.params === `(${declaration})`) return;
+    if (isFallback(decl.prev(), decl)) return;
+    const next = decl.next();
+    const condition = isFallback(decl, next) ? `(${declaration}) or (${next.prop}: ${value})` : `(${declaration})`;
+    if (!lines.has(condition)) lines.set(condition, []);
+    lines.get(condition).push(source.start.line);
+  });
+  const { result, exceptionDetails } = await Runtime.evaluate({
+    expression: `${JSON.stringify([...lines.keys()])}.filter(d => !CSS.supports(d))`,
+    returnByValue: true
+  });
+  if (exceptionDetails) throw Error(exceptionDetails.text);
+  for (const condition of result.value) {
+    const locations = lines.get(condition);
+    const message = condition.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+    const also = locations.length > 1 ? ` (lines ${locations.join(", ")})` : "";
+    console.log(`::error file=${file},line=${locations[0]}::Unsupported CSS: ${message}${also}`);
+  }
+  return result.value.length;
+}
+
 async function check({ Page, Runtime, Emulation }) {
   const [width, height] = resolution.split("x").map(Number);
   await Emulation.setDeviceMetricsOverride({ width, height, deviceScaleFactor: 1, mobile: false });
   await Page.enable();
   await Runtime.enable();
-  let failed = false;
+  let failed = (await reportUnsupportedCSS(Runtime)) > 0;
   const errors = [];
   Runtime.exceptionThrown(({ exceptionDetails: e }) => errors.push(e.exception?.description || e.text));
 

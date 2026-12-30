@@ -174,7 +174,7 @@ export G_DEBUG=fatal-criticals
 # Only that abort is retried.
 GL() { local n
        for n in 1 2 3 4 5 6; do
-         qemu-arm /opt/armel/gst-launch-1.0 -q "$@" 2>/tmp/gl.err && break
+         qemu-arm /opt/armel/gst-launch-1.0 ${QUIET--q} "$@" 2>/tmp/gl.err && break
          grep -q "futex facility" /tmp/gl.err && [ $n -lt 6 ] && { echo "(qemu futex abort, run again)"; continue; }
          tail -n 5 /tmp/gl.err; return 1
        done
@@ -187,6 +187,19 @@ for e in dtsdec51 truehddec51; do
   qemu-arm /opt/armel/gst-inspect-1.0 $e > /tmp/inspect.txt || fail "gst-inspect could not load $e"
   grep -E "Version|Rank|Long-name|Klass" /tmp/inspect.txt
 done
+
+# LG's decodebin3 starts a decoder under the lock it takes for a latency message: one that posts
+# such a message then waits for itself, and the film never opens (#61). Debian's does not.
+echo "--- neither posts a latency message when it starts"
+no_latency() {
+  QUIET= GL -m filesrc "location=/testfiles/$1" ! "$2" ! "$3" ! fakesink > /tmp/messages.txt \
+    || fail "$3 did not play"
+  grep -q "\"$3-0\" (state-changed)" /tmp/messages.txt || fail "no messages from $3"
+  ! grep "\"$3-0\" (latency)" /tmp/messages.txt || fail "$3 posts a latency message"
+  echo "$3: none"
+}
+no_latency TrueHD-5.1.mkv matroskademux truehddec51
+no_latency DTS-in-mp4.mp4 qtdemux dtsdec51
 
 # There is no eARC receiver here, so both decoders mix to stereo. The 5.1 output, its
 # timing and the switch between the two are tested by src/test/run-pcm51.sh.

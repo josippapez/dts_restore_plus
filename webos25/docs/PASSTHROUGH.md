@@ -244,7 +244,8 @@ out, and stays fixed until it is disarmed.
 default, issue #101) puts TrueHD on native ES on any TV while DTS-HD and TrueHD is
 on. truehdmat reads `/run/dts25/home/dts25/truehd-native-es` when it starts,
 after the boot's `native-es`, and the route log says `truehd: native ES, opted in`.
-DTS keeps its route.
+DTS keeps its route. On a C4 (OLED77C47LA, 43.21.96) the TV then showed its Atmos notice and the
+soundbar reported Dolby Atmos (issue #161).
 
 How LG turns the flag into a notification, across 15 firmware releases, is in
 [ATMOS-REPORTING.md](ATMOS-REPORTING.md).

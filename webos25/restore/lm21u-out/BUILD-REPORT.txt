@@ -1,0 +1,124 @@
+=== webOS 6 LM21U (GStreamer 1.16) dtsdec build ===
+toolchain: arm-linux-gnueabi-gcc (Ubuntu/Linaro 7.5.0-3ubuntu1~18.04) 7.5.0
+sysroot glibc: 2.27
+gstreamer headers: 1.16.2 / base 1.16.2
+glib headers: 2.58.3
+
+===== libgstdtsdec.so =====
+
+=== ELF header (must be ARM, 0x5000200 soft-float) ===
+  Class:                             ELF32
+  Machine:                           ARM
+  Flags:                             0x5000200, Version5 EABI, soft-float ABI
+
+=== dynamic section (no RPATH/RUNPATH) ===
+ 0x00000001 (NEEDED)                     Shared library: [libgstaudio-1.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libgstbase-1.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libgstreamer-1.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libgobject-2.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libglib-2.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libm.so.6]
+ 0x00000001 (NEEDED)                     Shared library: [libpthread.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libc.so.6]
+ 0x00000001 (NEEDED)                     Shared library: [ld-linux.so.3]
+
+=== GLIBC symbol versions (max must be <= 2.17) ===
+     81 GLIBC_2.4
+      2 GLIBC_2.7
+      1 GLIBC_2.17
+max GLIBC_2.17
+
+=== exported symbols (plugin entry points only; 0 FFmpeg) ===
+__bss_end__
+__bss_start
+__bss_start__
+__end__
+_bss_end__
+_edata
+_end
+_fini
+_init
+gst_dtsdec_get_type
+gst_dtsdec_lm_get_type
+gst_plugin_dtsdec_get_desc
+gst_plugin_dtsdec_register
+
+=== GStreamer/glib imports (all must exist in 1.16.2 / glib 2.40+) ===
+g_byte_array_append g_byte_array_free g_byte_array_new g_byte_array_set_size g_enum_register_static g_free g_get_monotonic_time g_get_real_time g_getenv g_intern_static_string g_log g_malloc_n g_object_class_install_property g_once_init_enter g_once_init_leave g_param_spec_enum g_realloc_n g_snprintf g_strcmp0 g_strdup g_strlcat g_strlcpy g_type_check_class_cast g_type_check_instance_cast g_type_class_adjust_private_offset g_type_class_peek_parent g_type_name g_type_register_static_simple g_value_get_enum g_value_set_enum gst_adapter_available gst_adapter_map gst_adapter_unmap gst_audio_decoder_allocate_output_buffer gst_audio_decoder_finish_frame gst_audio_decoder_get_type gst_audio_decoder_merge_tags gst_audio_decoder_negotiate gst_audio_decoder_set_estimate_rate gst_audio_decoder_set_output_caps gst_audio_decoder_set_output_format gst_audio_decoder_set_use_default_pad_acceptcaps gst_audio_info_init gst_audio_info_set_format gst_buffer_copy_region gst_buffer_extract gst_buffer_get_size gst_buffer_map gst_buffer_memset gst_buffer_new_allocate gst_buffer_unmap gst_caps_features_new gst_caps_get_structure gst_caps_intersect_full gst_caps_new_simple gst_caps_set_features gst_core_error_quark gst_debug_log gst_element_class_add_static_pad_template gst_element_class_set_static_metadata gst_element_get_type gst_element_message_full gst_element_register gst_event_parse_stream_start gst_library_error_quark gst_mini_object_replace gst_mini_object_unref gst_pad_get_pad_template_caps gst_pad_peer_query_accept_caps gst_pad_set_chain_function_full gst_plugin_register_static gst_stream_error_quark gst_structure_has_name gst_tag_list_new gst_util_uint64_scale 
+
+fa510f6ba6a565f711f2b6fac45c3df7109eba83b8a3666541bf132911ca801c  /out/libgstdtsdec.so
+-rwxr-xr-x 1 root root 912460 Dec 30  2026 /out/libgstdtsdec.so
+
+=== qemu-arm tests (GStreamer 1.16.2, soft-float) ===
+--- t1
+  Rank                     primary (256)
+  Description              DTS or Dolby Digital for the DSP of an LM21U TV, or stereo decode
+  Description              DTS passthrough/decoder for webOS 6
+  Version                  1.16.2-webos6lm21u
+--- t2
+348 frames, 1403436 bytes, identical to the stream: dts-native forced, accepted by the sink
+--- t3
+/test/lm21u-tests.sh: line 36:   161 Aborted                 $GST_LAUNCH -q "$@" 2> "$T/gl.err"
+(qemu futex abort, run again)
+core stream identical; core-only switch: 700176 of 1403436 bytes
+--- t4
+  Stream #0:0: Audio: ac3, 48000 Hz, 5.1(side), fltp, 640 kb/s
+channel 0: follows 0 (1.000), own 1.000, level -0.01 dB
+channel 1: follows 1 (1.000), own 1.000, level -0.01 dB
+channel 2: follows 2 (1.000), own 1.000, level -0.01 dB
+channel 3: silent in the reference, quiet
+channel 4: follows 4 (0.998), own 0.998, level -0.01 dB
+channel 5: follows 5 (0.999), own 0.999, level -0.00 dB
+dolby-digital forced, 5.1(side) 48000 Hz at 640 kb/s, accepted by the sink
+--- t5
+  Stream #0:0: Audio: ac3, 48000 Hz, stereo, fltp, 320 kb/s
+channel 0: follows 0 (0.997), own 0.997, level -0.02 dB
+channel 1: follows 1 (0.992), own 0.992, level +0.01 dB
+  Stream #0:0: Audio: ac3, 44100 Hz, 5.1(side), fltp, 640 kb/s
+/test/lm21u-tests.sh: line 36:   276 Aborted                 $GST_LAUNCH -q "$@" 2> "$T/gl.err"
+(qemu futex abort, run again)
+24 kHz: decode not a DTS core at 32, 44.1 or 48 kHz
+--- t6
+caps refused -> decode DTS caps refused
+sink refused -> decode the sink refused the bitstream caps, 1 frames lost
+caps refused -> decode Dolby Digital caps refused
+sink refused -> decode the sink refused the bitstream caps, 3 frames lost
+new rate mid-play -> decode stream changed mid-play, decoding instead
+--- t7
+PCM-only downstream, bitstream forced: the stereo decode, no bursts
+--- t8
+no opt-in      -> decode passthrough not enabled
+no watcher     -> decode no sound-output watcher
+ARC+PT         -> dts-native external_arc, passThrough, accepted by the sink
+ARC+PT, DD     -> dolby-digital external_arc, passThrough, 5.1(side) 48000 Hz at 640 kb/s, accepted by the sink
+DD flag alone  -> decode passthrough not enabled
+tv speakers    -> decode sound output is tv_speaker
+ARC+Auto       -> decode Digital Sound Output is auto
+dead watcher   -> decode watcher not running
+--- t9
+dts-native: 2.5 s after switching to TV speakers -> decode sound output is tv_speaker, 659456 bytes of PCM follow
+passthrough-dd: 2.5 s after switching to TV speakers -> decode sound output is tv_speaker, 661504 bytes of PCM follow
+--- t10
+57 buffers before the seek, first after it 0.0 ms from the new position, played to 3.71 s
+17 buffers before the seek, first after it -4.0 ms from the new position, played to 3.71 s
+--- t11
+decodebin: dts-native forced, accepted by the sink
+playbin, native-audio: dts-native forced, accepted by the sink
+LM21U TESTS PASSED: t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11
+
+=== the tests fail on broken code ===
+the header gives a wrong frame size -> FAIL: t2: pipeline
+the core-only switch is ignored -> FAIL: t3: the core-only switch did not send the cores alone
+neighbouring channels are swapped on the way to the encoder -> FAIL: t4: channels
+a sink that refuses the caps is not answered with the decode -> FAIL: t6: pipeline
+the C1 code is left to decide (its IEC 61937 bursts) -> FAIL: t7: 348 IEC 61937 bursts in the PCM
+the watcher is not checked again -> FAIL: t9: 2.5 s after the switch: dts-native external_arc, passThrough, accepted by the sink
+
+=== CPU cost under qemu (user+system seconds for the 3.71 s clip) ===
+no decoder (qemu and GStreamer start)  0.15 s
+stereo decode, as on a C1              0.51 s
+dts-native                             0.16 s
+dolby-digital                          0.37 s
+without the start: decode 0.36 s, dts-native 0.01 s, dolby-digital 0.22 s = 0.61 x the decode
+
+ALL QEMU TESTS PASSED

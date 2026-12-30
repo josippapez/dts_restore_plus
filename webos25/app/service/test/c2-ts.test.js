@@ -118,6 +118,20 @@ test("C2 uninstall after a firmware upgrade leaves the new rootfs and webOS 25 s
   untouched.forEach(function (file, i) { assert.equal(fs.readFileSync(file, "utf8"), before[i], file); });
 });
 
+// The app downloads the clips one by one, and the TS and M2TS ones only when they are asked for.
+test("C2 self-test leaves out a clip that isn't on the TV", function () {
+  var f = fixture(), o = f.overrides(), ts = "libgstmpegtsdemux.so";
+  write(path.join(f.payloadts, ts), "payload-" + ts);
+  write(path.join(f.target, ts), "stock-" + ts);
+  ok(run(f, service.c2Enable(true, o)), "enable with the TS demuxer");
+  function results() { return run(f, service.c2SelfTest(o)).stdout.trim().split("\n"); }
+  assert.deepEqual(results(), ["mp4=PASS:100001", "ts=PASS:100001", "m2ts=PASS:100001"]);
+  fs.unlinkSync(path.join(o.clips, "DTS-HD-MA-5.1.ts"));
+  assert.deepEqual(results(), ["mp4=PASS:100001", "m2ts=PASS:100001"]);
+  fs.unlinkSync(path.join(o.clips, "DTS-in-mp4.mp4"));
+  assert.deepEqual(results(), ["mp4=MISSING:0"]);
+});
+
 test("C2 uninstall rejects TS symlinks and directories before mutation", function () {
   var f = fixture(), o = f.overrides(), ts = "libgstmpegtsdemux.so";
   write(path.join(f.payloadts, ts), "payload-" + ts);

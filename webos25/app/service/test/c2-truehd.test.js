@@ -136,6 +136,8 @@ test("C2 self-test decodes the TrueHD sample only while the decoder is registere
   assert.doesNotMatch(run(f, service.c2SelfTest(f.o)).stdout, /truehd=/);
   ok(f.set(true), "on");
   assert.match(run(f, service.c2SelfTest(f.o)).stdout, /^truehd=PASS:\d+$/m);
+  fs.unlinkSync(path.join(f.o.clips, "TrueHD-5.1.mkv"));
+  assert.doesNotMatch(run(f, service.c2SelfTest(f.o)).stdout, /truehd=/, "the clip isn't on the TV");
 });
 
 test("setC1TrueHd on a C2 runs the refresh only for an install that is ours and unchanged", async function () {
