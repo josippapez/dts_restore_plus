@@ -155,9 +155,9 @@ or the docs say that it doesn't and why.
   `src/test/mkv-gaps/run.py` on the file it makes, and update the docs that list the TVs.
 - **A new fix goes the other way:** apply it to every committed copy of that file (`git ls-files
   '*libgstmatroska.so'` for the MKV reader). Then add a row here.
-- **A TV that has the app already must be told.** The app asks for **Apply** when a staged file
-  differs from the one it ships. A new file needs its `w25_pd_cmp` line in
-  `app/service/lib/detect.js`, and a test like "an app update with a new MKV reader asks for Apply" in
+- **A TV that has the app already must get it.** After an update the app runs Enable by itself when a
+  staged file differs from the one it ships. A new file needs its `w25_pd_cmp` line in
+  `app/service/lib/detect.js`, or such a TV keeps the old one, and a test like "an app update with a new MKV reader asks for Apply" in
   `app/service/test/app-folder.test.js`.
 - **Describe it for that TV too:** the file's row in `app/licenses/NOTICE.md`, the TV's section in
   `app/README.md`, and `webos25/README.md`, with what has run on a real TV and what hasn't.

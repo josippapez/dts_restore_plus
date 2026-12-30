@@ -7,8 +7,9 @@ stock GStreamer plugin registry if it was replaced. Unverified configurations
 require an explicit experimental opt-in. See the verified TV sets under
 [Compatibility gate, reversibility, and self-heal](#compatibility-gate-reversibility-and-self-heal).
 
-In this file **Enable**, **Disable** and **Uninstall** are the app's **Turn on** (or **Apply** after an
-update), **Turn off** and **Remove from TV**.
+In this file **Enable**, **Disable** and **Uninstall** are the app's **Turn on**, **Turn off** and
+**Remove from TV**. After an app update Enable runs
+[by itself](app/README.md#after-an-app-update) while DTS is on.
 
 ## Contents
 
@@ -128,7 +129,7 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`).
 with `dts25/`, `truehd/`, `demux25/`, `fel25/` and `log/` in it. `install.sh` keeps the same
 folders in `/var/lib/webosbrew/`, and so did the app up to 2.113. On the TV
 `/run/dts25/home` always links to the one in use, so this page uses that path. An app update
-changes nothing by itself: **Apply** moves an older install and its settings, and removes the
+alone changes nothing there: Enable moves an older install and its settings, and removes the
 old folders once the new ones work. If that fails, the older install goes on. The app and
 `install.sh` take over from each other the same way.
 
@@ -812,7 +813,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   webOS 26 plays the stereo stream that carries the core, and isn't known in detail. So
   `dtsdec` decodes DTS there instead of sending the core, also when **DTS-HD and TrueHD** is
   picked but its route isn't ready. The route log says `dts: plain DTS is noise on webOS 26,
-  decoding`. An update does this for a TV that already had **DTS** picked, once **Apply** has
+  decoding`. An update does this for a TV that already had **DTS** picked, once Enable has
   put the new decoder on it.
   - On eARC, pick **DTS-HD and TrueHD**. It sends plain DTS tracks too, inside the DTS-HD
     carrier: a C2 on webOS 26 with an LG S95TR showed DTS for a DTS 5.1 track (issue #97).
