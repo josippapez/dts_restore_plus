@@ -60,7 +60,7 @@ store for rooted LG TVs.
    on this TV. No speakers are needed. **More test clips** has short samples to play.
 6. Play a DTS or TrueHD file from USB in LG's Media Player.
 
-While DTS is on, the TV finishes an app update by itself: about ten seconds after the app closes, a
+While DTS is on, the TV finishes an app update by itself: within half a minute after the app closes, a
 message says the new version is in use. If you update from the Homebrew Channel, open the app once.
 If the home card says one more step is needed, press **Apply**.
 

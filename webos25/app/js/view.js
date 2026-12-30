@@ -668,7 +668,7 @@
     }
     if (finishing) {
       return { state: "cleaning", title: "Finishing the update",
-        text: "The TV is switching to the new version. It takes about ten seconds." };
+        text: "The TV is switching to the new version. It takes up to half a minute." };
     }
     if (verdict === "native") {
       return { state: "native", title: "This TV plays DTS by itself", text: s.mkvFixShow

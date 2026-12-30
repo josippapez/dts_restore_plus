@@ -197,6 +197,9 @@ The service method `finishUpdate` then runs Enable, and it is called from three 
 
 The home card asks for **Apply** when it didn't work, and where `updateWaiting` is false.
 
+Tried on an OLED77C51LA (webOS 10.3.1): the new files were in use 16 seconds after an install with the
+app closed, and 19 seconds after opening the app. No other TV has run it yet.
+
 ### `webos22-o22-gst118`: C2, G2 and CS (opt-in)
 
 For OLED C2, G2 and CS TVs before webOS 25, and the `75UR91006LA` class, which has the
