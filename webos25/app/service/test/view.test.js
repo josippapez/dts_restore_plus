@@ -64,7 +64,7 @@ test("a C1 on 03.53.45 offers DTS-HD and shows it on", function () {
 
 test("the C1's full-rate DTS-HD switch shows only while DTS-HD is picked", function () {
   var s = fx("c1-03.53.45-hd44");
-  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, desc: "Keeps 96/24 tracks in DTS-HD. Works on a C1.", text: "Off", cls: null, disabled: false, note: "" });
+  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, desc: "Keeps 96/24 tracks in DTS-HD and sends TrueHD to the receiver. Works on a C1.", text: "Off", cls: null, disabled: false, note: "" });
   var on = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: true })).hbr;
   assert.deepStrictEqual([on.checked, on.text, on.cls], [true, "On", "ok"]);
   var waiting = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: false })).hbr;

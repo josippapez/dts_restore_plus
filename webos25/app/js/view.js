@@ -576,7 +576,7 @@
     return lock({
       show: true,
       checked: s.hd44HbrRequested === true,
-      desc: "Keeps 96/24 tracks in DTS-HD. " +
+      desc: "Keeps 96/24 tracks in DTS-HD and sends TrueHD to the receiver. " +
         (k === "cx" ? "On a CX, the receiver switches modes a few times at the start." : "Works on a C1."),
       text: !s.hd44HbrRequested ? "Off" : s.hd44HbrReady ? "On" : "On, waiting for the kernel module. Use Restart TV in More settings.",
       cls: s.hd44HbrRequested ? (s.hd44HbrReady ? "ok" : "warn") : null
