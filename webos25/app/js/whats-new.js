@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.125.901", items: [
+      { type: "fix", text: "Test version. With Full Dolby Vision (FEL) on, some films stuttered the whole way through, because the TV ran out of room for their pictures. Now they play smoothly on a C5. A G4, a G5 and TVs on webOS 26 get extra room too, and no such TV has run it yet.", tvs: ["w25", "c1"] },
+      { type: "better", text: "Films with 50 or 60 pictures a second now play without the second Dolby Vision layer. The TV can't keep up with it at that speed.", tvs: ["w25", "c1"] }
+    ] },
     { version: "2.125.0", items: [
       { type: "new", text: "A B1, a QNED91 and other webOS 6 TVs with the same chip can now send DTS to the receiver as Dolby Digital 5.1. Pick it on the Sound screen. Works on a B1 and a QNED91.", tvs: ["c1"] },
       { type: "new", text: "DTS from HDMI devices now also works while the TV's speakers and a soundbar play together (WOW Orchestra). Tried on a G5 with an LG soundbar.", tvs: ["w25"] },
