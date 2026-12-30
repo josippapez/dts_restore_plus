@@ -488,7 +488,7 @@ and DTS in MKV are unaffected.
     on webOS 26. A second C2 (OLED48C24LA, same firmware) played it together with **Full-frame
     Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
     FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
-    A C4 (OLED77C47LA, 43.21.96) played Kodi's FEL test clips with five skips forward and back (issue #161). A G4
+    A C4 (OLED77C47LA, 43.21.96) played Kodi's FEL test clips in Plex, with five skips forward and back (issue #161). A G4
     (OLED65G48LW, 43.21.96) plays FEL films, but a very heavy one of 90 Mbit/s showed only 21.9 pictures a
     second, and played smoothly with the switch off (issue #163).
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
@@ -747,7 +747,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | G3 OLED65G33LA | 43.21.71 | Sonos Arc | TrueHD Atmos. It takes no DTS-HD, so the TV decodes DTS, as 5.1 PCM with **5.1 when the TV decodes** on (issue #140) |
   | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
-  | C4 OLED77C47LA | 43.21.96 | not given | TrueHD Atmos with **TrueHD on LG's own route** on, with the TV's own notice (issue #161) |
+  | C4 OLED77C47LA | 43.21.96 | LG SN8Y | TrueHD Atmos with **TrueHD on LG's own route** on, with the TV's own notice (issue #161) |
   | G4 OLED77G45LW | 33.23.05 | not given | TrueHD, after **try anyway** (issue #153) |
   | G4 OLED55G42LW | 43.21.73 | Samsung HW-Q930D | DTS-HD, TrueHD (issue #160) |
   | G4 OLED77G45LW | 43.21.96 | Denon AVR-X6700H | TrueHD (issue #157) |
