@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.914", items: [
+      { type: "fix", text: "Test version for the C9: TrueHD in stereo and Dolby Vision for profile 7 and 8 MKV films, as a switch in More settings. It has only run in an emulator so far.", tvs: ["native"] }
+    ] },
     { version: "2.124.4", items: [
       { type: "fix", text: "Films with very large subtitle fonts in the file, like some anime, stopped with a playback error when they were streamed. Now they play. Tried on a C5, not on a C1 yet.", tvs: ["w25", "c1"] },
       { type: "fix", text: "With 5.1 when the TV decodes on, films with DTS or TrueHD didn't open. Now they should, no TV has run it yet.", tvs: ["c2"] },
