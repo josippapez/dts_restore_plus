@@ -77,8 +77,19 @@ service.register("detect", function (message) {
   });
 });
 
+/* After an app update the TV keeps the files Enable last put in place. True when Enable can swap them
+ * without a question: DTS is on, and the TV is one it accepts (a refusal would turn DTS off). */
+function updateWaiting(s) {
+  return !!s.active && !!(s.hookStale || s.payloadStale) && !s.hookNewer && !s.soundStuck && !s.cleaningUp &&
+    (!s.verdict || s.verdict === "verified" || s.verdict === "forced");
+}
+
 /* status: detect, then check whether the matched mechanism is currently active. */
-service.register("status", function (message) {
+function status(message) {
+  var respond = function (base) {
+    base.updateWaiting = updateWaiting(base);
+    message.respond(base);
+  };
   detectProfile().then(function (d) {
     var profile = d.profile;
     var p = d.probes || {};
@@ -198,7 +209,7 @@ service.register("status", function (message) {
         var last = /^(\d+) (\S+) (.*)$/.exec(kv.APPDTS_LAST || "");
         base.appDtsLast = last ? { at: +last[1], result: last[2], message: last[3] } : null;
         base.verified = c.verdict === "verified";
-        message.respond(base);
+        respond(base);
       });
     }
 
@@ -247,7 +258,7 @@ service.register("status", function (message) {
         base.hd44Match = kv.HD44_MATCH === "1";
         // Try anyway is in effect only where the analysed lists do not already take the libraries.
         base.hd44Forced = kv.HD44_TRY === "1" && !base.hd44Match;
-        message.respond(base);
+        respond(base);
       });
     }
 
@@ -286,7 +297,7 @@ service.register("status", function (message) {
         base.soundOutputNow = kv.SOUND_OUT || "";
         base.ownershipRefusal = kv.INSPECT !== "1" ? (kv.REASON || "ambiguous C2 ownership") : "";
         base.verified = false;
-        message.respond(base);
+        respond(base);
       });
     }
 
@@ -296,18 +307,35 @@ service.register("status", function (message) {
     base.verified = false;
     if (mkvEligible(profile, p)) {
       return rootExec(mkvStatusProbe()).then(function (r) {
-        message.respond(addMkvFields(base, parseKv(r.stdout)));
+        respond(addMkvFields(base, parseKv(r.stdout)));
       });
     }
-    message.respond(base);
+    respond(base);
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });
-});
+}
+service.register("status", status);
 
 /* enable: detect, branch to the matched mechanism, refuse on unknown. */
 service.register("enable", function (message) {
   runMechanism(message, "enable");
+});
+
+/* finishUpdate: Enable, if an app update still waits for it. The app calls it when it opens, and
+ * finishAfterInstall as soon as the new version is there. The later of two calls finds nothing left to do. */
+var lastFinish = Promise.resolve();
+service.register("finishUpdate", function (message) {
+  lastFinish = lastFinish.then(function () {
+    return new Promise(function (done) {
+      function answer(res) { message.respond(res); done(); }
+      status({ respond: function (s) {
+        if (s.returnValue === false) answer(s);
+        else if (!s.updateWaiting) answer({ returnValue: true, finished: false });
+        else runMechanism({ respond: function (r) { answer(Object.assign(r, { finished: r.returnValue })); } }, "enable");
+      } });
+    });
+  });
 });
 
 /* disable: detect, branch, refuse on unknown. */
