@@ -250,7 +250,8 @@ unload is reported. On a C1 it loads with **DTS-HD**, on a CX only with
 
 **DTS from HDMI devices** needs the module too and keeps it loaded while DTS-HD is off. The
 boot script sets `optical` for it: see
-[`../README.md`](../README.md#dts-from-hdmi-devices-opt-in).
+[`../README.md`](../README.md#dts-from-hdmi-devices-opt-in). The C1's switch of that name is another one:
+it needs DTS-HD on and sets `hdmi` ([Kernel 4.4](#kernel-44-webos-6)).
 
 ## Design
 
@@ -681,8 +682,10 @@ formats out of that list. `libedidhdmi.so` (`../restore/src/edidhdmi.c`), preloa
 them for the input that `hdmi` names, and only to the list LG copies from an eARC receiver on Pass
 Through. If LG's 256-byte EDID has no room for both DTS and DTS-HD, it lists DTS alone, or nothing.
 After a restart of `eim`, restart `extinput-integration` too: it hands `eim` the receiver's list only
-when it starts, and every input keeps LG's basic list until then. Nothing in the app sets `hdmi` or
-loads that library yet.
+when it starts, and every input keeps LG's basic list until then. The app's experimental switch **DTS from
+HDMI devices** sets `hdmi`, loads the library and restarts both services
+([how](../app/README.md#dts-from-hdmi-devices-on-a-c1-or-g1-opt-in)). It is offered only on the 03.53.45
+kernel, the one the tests run on. No TV has run that switch yet.
 
 Status: on one C1 (03.53.45, HDMI 1, one eARC receiver) Kodi's DTS, DTS-HD MA and DTS:X play with
 no LG file patched: films, pauses up to 90 seconds and jumps, and a change to and from TrueHD and DD+.

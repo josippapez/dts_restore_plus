@@ -35,6 +35,8 @@ webos25/restore/edid-out/    libedidaudio.so                     (eim hook: DTS 
                               libearcdtsx.so                      (arccontroller hook: DTS:X for a
                               receiver that lists DTS-HD without it, the app's DTS:X switch;
                               with dts25/earc-mat, MAT on its TrueHD SAD)
+                              libedidhdmi.so                      (eim hook on a C1/G1: DTS on the one HDMI
+                              input that earc_route plays; experimental opt-in, off by default, no TV has run it)
 webos25/restore/demux-out/   libgstisomp4.so, libgstmpegtsdemux.so (MP4/TS/M2TS DTS and TrueHD,
                               MP4/M2TS Dolby Vision profile 7), libgstmatroska.so (MKV DV profile 7)
                               libgstmpegpsdemux.so (DTS in .vob; not verified on a TV yet)
@@ -239,6 +241,8 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   **Full-rate DTS-HD** on, a Denon showed DTS-HD MSTR on an OLED77C1PUB. The file of app
   2.115.0 played DTS-HD MA to a receiver on an OLED65C14LB. The committed one differs from it only in
   the names of local symbols.
+- **C1, DTS from HDMI devices.** `edid-out/libedidhdmi.so` goes into `payload/4.4/` too. No TV has run it from
+  the app. The module's HDMI part ran on one C1 (03.53.45, HDMI 1) as its author's own build.
 - **CX.** The same `dtsdec` runs on kernel `4.4.84-219.jcl4tvmr.6` without the module: on an
   OLED55CX6LA (04.64.00) a tester's Denon showed DTS-HD. `earc_route-4.4-cx.ko` is the CX's own
   build of the module, loaded only with **Full-rate DTS-HD** on. The module and `libgstdtsdec.so`
@@ -543,7 +547,7 @@ mkdir -p payload/cx-dts
 cp -f  ../restore/gst114-out/libgstdtsdec.so                           payload/cx-dts/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
-       ../restore/kmod-out/earc_route-4.4-cx.ko \
+       ../restore/kmod-out/earc_route-4.4-cx.ko ../restore/edid-out/libedidhdmi.so \
        ../kmod/earc-route-load.sh ../restore/init_4.4.sh                payload/4.4/
 mkdir -p payload/report
 cp -f  ../restore/report-tv.sh                                         payload/report/
