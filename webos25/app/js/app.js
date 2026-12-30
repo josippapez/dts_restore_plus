@@ -88,6 +88,7 @@ function init() {
   wireSwitch("httpsFast", doHttpsFast);
   wireSwitch("mkvFix", doMkvFix);
   wireSwitch("c9Films", doC9Films);
+  wireSwitch("wifiCheck", doWifiCheck);
   $("btnMkvReport").addEventListener("click", function () { openReport(this); });
   wireSwitch("thdNative", doThdNative);
   wireSwitch("thdAtmos", doThdAtmos);

@@ -182,6 +182,7 @@ var C2_DTS_FLAG    = C2_STATE + "/dts-send.on";   // Send DTS to the receiver
 var C2_RUN         = "/run/dtsc2";   // where the 5.1 decoders write 51.log, and the DTS watcher's pid and log
 var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
 var MKV_HOOK       = "/var/lib/webosbrew/init.d/restore_dts_mkv";
+var WIFI_HOOK      = "/var/lib/webosbrew/init.d/restore_dts_wifi";
 /* Accepted C2/G2 stock artifact SETS. Each entry is one exact firmware -- the gate
  * stays exact-match; this is a list of known sets, NOT a loosened check.
  *
@@ -299,6 +300,7 @@ module.exports = {
   C2_RUN: C2_RUN,
   C2_HOOK: C2_HOOK,
   MKV_HOOK: MKV_HOOK,
+  WIFI_HOOK: WIFI_HOOK,
   C2_EXPECTED_SETS: C2_EXPECTED_SETS,
   C2_NATIVE_SETS: C2_NATIVE_SETS,
   c2MatchSet: c2MatchSet,

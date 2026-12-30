@@ -441,6 +441,11 @@ and DTS in MKV are unaffected.
   speed. The readers for the C1, the CX and the C2, G2 and CS have the same change, checked in QEMU only.
   TVs that keep LG's own reader get it from an app switch that patches their own file
   ([app README](app/README.md#smoother-mkv-films-tvs-that-keep-lgs-own-reader)), also checked in QEMU only.
+- **MKV films with very large subtitle fonts:** LG's `matroskademux` gives up on a web stream with
+  over 50 MB of fonts in it, and apps show "Fail To Demultiplex". An anime episode with 42 styled
+  subtitle tracks had 615 MB. Ours (`patch-mkv-large-fonts.py`) jumps over them, and that
+  episode plays on a C5. The C1's reader has the same change, checked in QEMU only. The CX, C2, G2
+  and CS don't have it.
 - With normalization active, each P7 stream starts with a full-frame active area and
   applies its own RPU offsets. On an LG G3 (firmware 33.31.68), P7 FEL played after
   a cold boot and after P5, P8 and P7 MEL titles. Tests covered single-layer MKV
@@ -483,6 +488,9 @@ and DTS in MKV are unaffected.
     on webOS 26. A second C2 (OLED48C24LA, same firmware) played it together with **Full-frame
     Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
     FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
+    A C4 (OLED77C47LA, 43.21.96) played Kodi's FEL test clips in Plex, with five skips forward and back (issue #161). A G4
+    (OLED65G48LW, 43.21.96) plays FEL films, but a very heavy one of 90 Mbit/s showed only 21.9 pictures a
+    second, and played smoothly with the switch off (issue #163).
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
     fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
     test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
@@ -629,7 +637,8 @@ library also sets that bit. It needs the DTS:X switch on, and turning that off r
 the file too. The verdict gets a second line: `mat 677f00->677f01` or `mat: the receiver
 lists no TrueHD`. Verified with the file on a C2 (33.31.68) with a Q700A: an Xbox Series X
 and a PS5 Pro on an HDMI input both offered Dolby Atmos on Pass Through, and the bar
-showed Dolby Atmos.
+showed Dolby Atmos. On a G1 (OLED55G13LA, 03.53.45) with a Q900A the PS5 sends MAT and
+the TV passes it on (`2,7,0,0,0`), but the bar doesn't show Dolby Atmos. The cause isn't known (#143).
 
 The DTS:X library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
 C1 on 03.53.45 has glibc 2.28, and a build that needed `GLIBC_2.34` never loaded there.
@@ -739,7 +748,9 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | G3 OLED65G33LA | 43.21.71 | Sonos Arc | TrueHD Atmos. It takes no DTS-HD, so the TV decodes DTS, as 5.1 PCM with **5.1 when the TV decodes** on (issue #140) |
   | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
+  | C4 OLED77C47LA | 43.21.96 | LG SN8Y | TrueHD Atmos with **TrueHD on LG's own route** on, with the TV's own notice (issue #161) |
   | G4 OLED77G45LW | 33.23.05 | not given | TrueHD, after **try anyway** (issue #153) |
+  | G4 OLED55G42LW | 43.21.73 | Samsung HW-Q930D | DTS-HD, TrueHD (issue #160) |
   | G4 OLED77G45LW | 43.21.96 | Denon AVR-X6700H | TrueHD (issue #157) |
   | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
   | G5 OLED65G53LS | 43.21.77 | Denon AVR-X4400H | DTS-HD MA and TrueHD, also after skipping. Atmos and plain DTS play, but the receiver calls both TrueHD (Discord) |
@@ -863,10 +874,10 @@ GStreamer major.minor version:
 | LG B4 OLED55B46LA (firmware 43.22.79) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `4ecaf3c54aeeb62549eab2b1e24876b9` | `f1eb4c9aa6989487493ac58eb9543afa` |
 | LG B6 OLED55B62LA (firmware 43.22.31) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C6 OLED77C6HUP (firmware 43.21.98) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
-| LG C4 OLED77C47LA (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
+| LG C4 OLED77C47LA, G4 OLED77G45LW (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
 | LG B3 OLED55B33LA, A2 OLED55A29LA (webOS 10.3.2, firmware 33.31.75) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG C3 OLED55C35LA (webOS 10.3.1, firmware 33.31.68) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
-| LG C3 OLED65C31LA, G3 OLED65G33LA (webOS 11.2.0, firmware 43.21.71) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
+| LG C3 OLED65C31LA, G3 OLED65G33LA (webOS 11.2.0, firmware 43.21.71), G4 OLED55G42LW (43.21.73) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
 
 A TV whose stock hashes are **not** in the table is refused by default — Enable/the boot
 hook show the probed values so they can be reported for a future entry — with an explicit

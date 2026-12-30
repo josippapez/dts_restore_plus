@@ -118,7 +118,7 @@
         row("DTS-HD and TrueHD to a receiver", hd,
           hd === "no" ? "Not possible on this TV"
             : s.kmodCanTry ? "Not tested on this TV yet. You can try it on the Sound screen"
-            : w26 ? "Works on a C2, C3, C4, G3 and G5"
+            : w26 ? "Works on a C2, C3, C4, G3, G4 and G5"
             : "Works on a C2, C3, CS, G2, G3 and G5"),
         row("5.1 PCM to a receiver", "ok", "Works on a G5 with a Sonos")
       ];
@@ -502,7 +502,7 @@
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
         (c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
-          : /^OLED\d+(C2|G3)/.test(s.model || "") ? "Works on a C2 and a G3." : "Not tested on this TV yet."),
+          : /^OLED\d+(C[24]|G[34])/.test(s.model || "") ? "Works on a C2, C4, G3 and G4." : "Not tested on this TV yet."),
       text: !on ? "Off"
         : apply ? "On. It starts after Apply"
         : c1 && s.dvFelRefusal ? "On, not used. " + s.dvFelRefusal
@@ -775,6 +775,27 @@
       cls: !on ? null : s.c9FilmsActive && !s.c9FilmsOld ? "ok" : "warn",
       note: !on && s.c9FilmsForeign ? "Something else on this TV has already replaced LG's media files." : ""
     };
+  }
+
+  function whenText(at) {
+    var m = /^\d+-(\d\d)-(\d\d) (\d\d:\d\d)$/.exec(at);
+    return m ? +m[2] + " " + "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[m[1] - 1] + ", " + m[3] : at;
+  }
+
+  /** Fix slow Wi-Fi (service/lib/wifi-check.js): shown on Wi-Fi, or while on. */
+  function wifiCheckView(s) {
+    s = s || {};
+    var on = s.wifiCheckRequested === true, last = s.wifiCheckLast, fixed = s.wifiCheckFixed;
+    var bad = !!last && (last.state === "slow" || last.state === "lost");
+    var text = !on ? "Off"
+      : !last ? "On. No result yet"
+      : last.state === "fine" ? "On. Fine at the last check, " + whenText(last.at)
+      : last.state === "slow" ? "On. Still slow after a reconnect: " + (last.after === null ? last.before : last.after) + " KB/s"
+      : last.state === "lost" ? "On. The last reconnect didn't work"
+      : last.state === "none" ? "On. The last check got no answer from GitHub"
+      : "On";
+    if (on && fixed) text += ". Reconnected " + whenText(fixed.at) + ", when it was at " + fixed.before + " KB/s";
+    return { show: on || s.wifiCheckAvailable === true, checked: on, text: text, cls: !on ? null : bad ? "warn" : "ok" };
   }
 
   /** Everything the Sound screen shows. show:false hides the card. */
@@ -1088,6 +1109,7 @@
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
     c9FilmsView: c9FilmsView,
+    wifiCheckView: wifiCheckView,
     truehdNativeView: truehdNativeView,
     truehdAtmosView: truehdAtmosView,
     isWebos26: isWebos26,

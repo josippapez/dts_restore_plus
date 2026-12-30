@@ -8,6 +8,7 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var h = require("./helpers");
+var wifiCleanup = require("../lib/wifi-check").wifiCleanup;
 var c9 = require("../lib/c9-films");
 var V = require("../../js/view");
 
@@ -206,7 +207,7 @@ test("only a C9 gets the switch, in place of the MKV one, and Remove turns it of
   assert.equal(r.errorText, c9.C9_ERRORS.sample);
   seen = [];
   assert.equal((await call(service(KV, "OK\n", seen), "uninstall")).returnValue, true);
-  assert.equal(seen[0], c9.c9FilmsSteps(false));
+  assert.equal(seen[0], wifiCleanup() + "\n" + c9.c9FilmsSteps(false));
   for (var other of [{HARDWARE_ID: "HE_DTV_W19H_AFADABAA"}, {HARDWARE_ID: "HE_DTV_W20O_AFABABAA", WEBOS_RELEASE: "5.4.0", GST_VERSION: "1.14.4"}, {FLOAT_ABI: "hard"}, {GST_VERSION: "1.16.2"}]) {
     var kv = Object.assign({}, KV, other);
     seen = [];

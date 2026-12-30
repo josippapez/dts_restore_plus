@@ -827,7 +827,8 @@ gst_pcm51dec_start (GstAudioDecoder * bdec)
   /* An elementary stream arrives in a byte segment, which the base class only takes when it
    * may estimate the bitrate. */
   gst_audio_decoder_set_estimate_rate (bdec, TRUE);
-  gst_audio_decoder_set_latency (bdec, PCM51_GATHER, PCM51_GATHER);
+  /* No gst_audio_decoder_set_latency: it posts a message, and LG's decodebin3 starts its decoders
+   * under the lock it takes for that message. On webOS 23 the film then never opened (#61). */
   self->out = g_byte_array_new ();
   self->pending = 0;
   self->rate = 0;

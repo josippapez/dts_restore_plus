@@ -499,6 +499,17 @@
             </button>
           </section>
 
+          <section class="card card--switch" id="cardWifiCheck" aria-labelledby="h-wificheck" hidden>
+            <button id="wifiCheck" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-wificheck">
+              <span class="sw__text">
+                <span id="h-wificheck" class="sw__title">Fix slow Wi-Fi <span class="tag">Experimental</span></span>
+                <span class="sw__desc">For Wi-Fi that sometimes gets very slow until the TV reconnects. Checks the speed every 10 minutes and reconnects if it's very slow, which takes about 5 seconds. That downloads about 2 MB an hour from GitHub.</span>
+                <span id="sWifiCheck" class="sw__state"></span>
+              </span>
+              <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+            </button>
+          </section>
+
           <section class="card card--switch" id="cardThdNative" aria-labelledby="h-thdnative" hidden>
             <button id="thdNative" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-thdnative">
               <span class="sw__text">
@@ -540,7 +551,7 @@
               <button id="dtsSend" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">Send DTS to the receiver <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">Sends DTS, DTS-HD and DTS:X untouched to an eARC receiver. Set Digital Sound Output to Pass Through. It worked on one CS with a test script. No TV has run this switch yet.</span>
+                  <span class="sw__desc">Sends DTS, DTS-HD and DTS:X untouched to an eARC receiver. Set Digital Sound Output to Pass Through. Works on a CS with a Samsung soundbar.</span>
                   <span id="sDtsSend" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>

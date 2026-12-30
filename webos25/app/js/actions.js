@@ -227,6 +227,14 @@ function doC9Films(on) {
   }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
 }
 
+function doWifiCheck(on) {
+  toast(on ? "Turning on and checking your Wi-Fi\u2026" : "Turning off\u2026", "busy");
+  callService("setWifiCheck", { enabled: on }).then(function (res) {
+    toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
+    return refreshStatus();
+  }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+}
+
 function doDvFel(on) {
   toast(on ? "Turning on…" : "Turning off…", "busy");
   callService("setDvFel", { enabled: on }).then(function (res) {
