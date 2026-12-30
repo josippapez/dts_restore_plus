@@ -5,7 +5,7 @@
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var {service, loadService, sh, write, APP_DIR, INSTALLED} = require("./helpers");
+var {service, loadService, sh, write, rmTree, APP_DIR, INSTALLED} = require("./helpers");
 
 var VDEC = "25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b"; // 03.53.45
 var NETTLE = "66ca0f290efb265c22765543506703722fe08115fcb02f882b592969793f2943"; // 03.53.45
@@ -27,7 +27,7 @@ function call(profile, stdout, method, payload) {
 
 function c1Tv(t, profile) {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-c1-"))), bin = path.join(r, "bin"), reg = path.join(r, "lg/registry.bin");
-  t.after(function () { fs.rmSync(r, {recursive: true, force: true, maxRetries: 5}); });
+  t.after(function () { rmTree(r); });
   var cx = INSTALLED + "/cx";
   function move(s) {
     return s.split(r).join("\0").replace(C1_PATHS, function (p, x, at, all) {

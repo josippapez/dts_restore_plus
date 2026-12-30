@@ -8,7 +8,7 @@ var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var {service, loadService, sh, write, exe, fixture, run, ok} = require("./helpers");
+var {service, loadService, sh, write, rmTree, exe, fixture, run, ok} = require("./helpers");
 var CX_DIRS = require("../lib/cx-constants").CX_DIRS;
 
 var APP = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
@@ -25,7 +25,7 @@ function tv(t) {
     var pids = [];
     try { pids = fs.readFileSync(path.join(r, "guards"), "utf8").split("\n").filter(Boolean); } catch (e) { /* none ran */ }
     pids.forEach(function (pid) { try { process.kill(Number(pid)); } catch (e) { /* it ended */ } });
-    fs.rmSync(r, {recursive: true, force: true, maxRetries: 5});
+    rmTree(r);
   });
   var p = function (f) { return path.join(r, f); };
   var gst = p("usr/lib/gstreamer-1.0"), reg = p("lg/registry.bin"), mounts = p("proc/mounts");

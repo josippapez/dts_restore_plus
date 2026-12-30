@@ -5,7 +5,7 @@ var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var {service, sh, write, exe, loadService, bindStack, ROOT, APP_DIR, INSTALLED} = require("./helpers");
+var {service, sh, write, rmTree, exe, loadService, bindStack, ROOT, APP_DIR, INSTALLED} = require("./helpers");
 var CX_DIRS = require("../lib/cx-constants").CX_DIRS;
 var {ZERO, aaudio, oldGuard, until} = require("./renderer-tv");
 
@@ -101,7 +101,7 @@ function tv(kind, c1Kill) {
     },
     read: function (p) { return fs.existsSync(path.join(r, p)) ? fs.readFileSync(path.join(r, p), "utf8") : null; },
     // A watcher that just started may still write there.
-    done: function () { fs.rmSync(r, {recursive: true, force: true, maxRetries: 10}); }
+    done: function () { rmTree(r); }
   };
 }
 

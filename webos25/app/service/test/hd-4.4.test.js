@@ -1104,8 +1104,8 @@ var CX_ARC = '"soundOutput":"external_arc","soundOutputDigital":"passThrough"';
 test("cx-dts-test.sh sends plain DTS only with the noise guard running, then turns it all off", function () {
   var t = cxTestTv(CX_ARC);
   try {
-    // What dtsdec would see during the watch.
-    exe(path.join(t.r, "bin/sleep"), 'd="' + t.dir + '"; [ -f "$d/enabled" ] && [ -f "' + t.r + '/run/dts25/renderer.pid" ] && [ -f "$d/ddp-test" ] && cat "$d/ddp-test" > "' + t.r + '/seen"; exec /bin/sleep "$@"');
+    // What dtsdec would see during the watch. The guard sleeps with it too, also while ddp-test goes away.
+    exe(path.join(t.r, "bin/sleep"), 'd="' + t.dir + '"; [ -f "$d/enabled" ] && [ -f "' + t.r + '/run/dts25/renderer.pid" ] && cp "$d/ddp-test" "' + t.r + '/seen.$$" 2>/dev/null && mv "' + t.r + '/seen.$$" "' + t.r + '/seen"; exec /bin/sleep "$@"');
     var res = t.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /renderer is there[\s\S]*LOWEST volume[\s\S]*NOW PLAY[\s\S]*Turned off/);

@@ -72,6 +72,16 @@ function pathWithoutGst() {
     return !fs.existsSync(path.join(d, "gst-inspect-1.0"));
   }).join(path.delimiter);
 }
+/* Deletes a folder that a script still running in the background may write into. rmSync's own maxRetries
+ * doesn't help there on Node 20: it only tries the empty-folder step again, not the file that just came in. */
+function rmTree(dir) {
+  for (var i = 0; ; i++) {
+    try { fs.rmSync(dir, {recursive: true, force: true}); return; } catch (e) {
+      if (e.code !== "ENOTEMPTY" || i === 40) throw e;
+      spawnSync("sleep", ["0.05"]);
+    }
+  }
+}
 function write(file, text, mode) {
   fs.mkdirSync(path.dirname(file), {recursive: true});
   fs.writeFileSync(file, text || "");
@@ -221,4 +231,4 @@ function bindStack(r, bin, live) {
   };
 }
 
-module.exports = {HOME_PRELUDE: HOME_PRELUDE, APP_DIR, INSTALLED, bindStack, ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, exe, tempDir, fixture, run, ok, initFn};
+module.exports = {HOME_PRELUDE: HOME_PRELUDE, APP_DIR, INSTALLED, bindStack, ROOT, SERVICE, serviceSource: serviceLoader.serviceSource, loadService, service, C, sh, pathWithoutGst, write, rmTree, exe, tempDir, fixture, run, ok, initFn};
