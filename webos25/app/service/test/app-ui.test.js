@@ -81,8 +81,8 @@ async function render(status, homeNav, opts) {
   var sandbox = { document: document, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
     setInterval: function () { return 0; }, clearInterval: function () {},
     addEventListener: function (type, fn) { if (type === "focus") winFocus.push(fn); } };
-  // The page's "look again in 5 s", for the test to run by hand.
-  if (opts.later) sandbox.setTimeout = function (fn, ms) { return ms === 5000 ? opts.later.push(fn) : setTimeout(fn, ms); };
+  // The page's "look again in 5 s", or another wait (laterMs), for the test to run by hand.
+  if (opts.later) sandbox.setTimeout = function (fn, ms) { return ms === (opts.laterMs || 5000) ? opts.later.push(fn) : setTimeout(fn, ms); };
   sandbox.window = sandbox;
   if (opts.screen) {
     // The screen that shows, with its scroll place and size. resized() is the browser saying it changed.
@@ -1248,6 +1248,23 @@ test("volume saves on its own a moment after the last press, with no Save button
   await sleep(900);
   assert.deepStrictEqual(serviceCalls(page), ['setMakeupGain {"dts":1,"truehd":0,"presetDts":"off","presetThd":"light","centerDts":0,"centerThd":0}']);
   assert.match(page.els.gainSaved.textContent, /^Saved/);
+});
+
+test("the message about a playing clip goes away by itself", async function () {
+  var later = [], half = { rendered: true, url: "a.wav", label: "A, no DRC" };
+  var page = await render(fx("w25-c5"), [], { later: later, laterMs: 5200,
+    answers: { test: { returnValue: true, pass: true, summary: "ok", results: {} }, abPreview: { returnValue: true, a: half, b: half } } });
+  await click(page, "btnCheck");
+  await click(page, "btnAb");
+  for (var press of [["btnPlayTrueHd", /^Playing truehd sample/], ["btnAbA", /^Playing A, no DRC/]]) {
+    later.length = 0;
+    await click(page, press[0]);
+    assert.match(page.els.toast.textContent, press[1]);
+    assert.strictEqual(page.els.toast.hidden, false);
+    assert.strictEqual(later.length, 1, press[0]);
+    later[0]();
+    assert.strictEqual(page.els.toast.hidden, true);
+  }
 });
 
 test("the A/B render saves a pending volume change first", async function () {
