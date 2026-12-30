@@ -110,7 +110,7 @@ void lgroute_log (const gchar *format, ...)
   if (!log)
     return;
   GDateTime *now = g_date_time_new_now_local ();
-  gchar *when = g_date_time_format (now, "%T.%f");
+  gchar *when = LGROUTE_WHEN (now);
   g_date_time_unref (now);
   fprintf (log, "%.12s ", when);
   va_list args;

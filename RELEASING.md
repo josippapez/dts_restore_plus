@@ -190,13 +190,15 @@ result against the unpatched nettle with `src/test/https/gcm-compare.c`. The boo
 so both get these files. An OLED55CX6LA loaded them while it played a 58 Mbps film (#86). With the switch
 off the film stopped once or twice a minute, with it on not at all, and the player used about 40 % less CPU time. After a rebuild, have a C1 play a large film over https.
 
-**The C2/G2/CS 5.1 decoders are an opt-in no TV has run.** `gst118-out/libgstdtsdec51.so` and
+**The C2/G2/CS 5.1 decoders are an opt-in no TV has played with.** A CS with 13.30.50 ran an earlier build, and no
+film opened (#61). `gst118-out/libgstdtsdec51.so` and
 `libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. Its QEMU
 tests cover the stereo output on a 1.18.4 core, bit-exact against FFmpeg. The 5.1 output, its
 timing and the fall back to stereo are tested on the host by `src/test/run-pcm51.sh`, against a
 stand-in for LG's sink. Neither shows what a receiver plays. The same goes for sending TrueHD, which
-`libgsttruehddec51.so` does with `lgroute.c`: a change there means a rebuild with `build-gst118.sh` too. Its stereo
-output is the same under QEMU on the system files of a CS with 13.30.50.
+`libgsttruehddec51.so` does with `lgroute.c`: a change there means a rebuild with `build-gst118.sh` too. Both
+play through LG's own `decodebin3` under QEMU, on the system files of 13.30.50 and 23.25.55. After a
+rebuild repeat that: Debian's `decodebin3` in `build-gst118.sh` doesn't hang where LG's does.
 
 **The kernel 4.4 DTS-HD binaries run on testers' C1 and CX TVs, not on the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4*.ko` go into `payload/4.4/` with

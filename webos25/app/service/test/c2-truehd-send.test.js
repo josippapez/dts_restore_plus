@@ -64,7 +64,7 @@ test("C2 send TrueHD: with Send DTS on, LG keeps decoding DTS", function () {
 });
 
 test("C2 send TrueHD: a decoder that fails leaves the stereo one", function () {
-  ["CANNOT_LOAD", "NOT_REGISTERED", "BREAKS_SCAN"].forEach(function (how) {
+  ["CANNOT_LOAD", "NOT_REGISTERED", "BREAKS_SCAN", "HANGS"].forEach(function (how) {
     var f = box(), env = {};
     env[how] = "truehddec51";
     ok(f.enable(), "enable");
@@ -75,6 +75,7 @@ test("C2 send TrueHD: a decoder that fails leaves the stereo one", function () {
     assert.doesNotMatch(r.stdout, /^MC_SKIP/m, how);
     assert.deepEqual(f.staged(), how === "BREAKS_SCAN" ? [] : ["libgsttruehddec.so"], how);
     assert.equal(send(f.status())[1], "0", how);
+    if (how === "HANGS") assert.doesNotMatch(fs.readFileSync(f.registrySource, "utf8"), /truehddec51/, "the player no longer finds it");
     assert.equal(service.c2StatusBindsComplete(f.status()), true, how);
   });
 });

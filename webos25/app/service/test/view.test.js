@@ -155,7 +155,7 @@ test("a C2 shows Decode TrueHD and 5.1 only where the service offers them", func
 
   var offered = with_(s, { c1TrueHdAvailable: true, multichAvailable: true });
   var r = V.receiver(offered);
-  assert.deepStrictEqual([r.c1TrueHd.text, r.c1TrueHd.desc], ["Off", "Plays TrueHD as stereo. Not tested on a TV yet."]);
+  assert.deepStrictEqual([r.c1TrueHd.text, r.c1TrueHd.desc], ["Off", "Plays TrueHD as stereo. Works on a CS with webOS 23."]);
   assert.deepStrictEqual([r.multich.text, r.multich.checked, r.multich.disabled, r.multich.desc],
     ["Off", false, false, "Needs eARC. 7.1 is mixed down to 5.1. Not tested on a TV yet."]);
 

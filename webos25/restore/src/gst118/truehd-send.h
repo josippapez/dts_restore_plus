@@ -56,6 +56,18 @@ pcm51_send_stop (GstPcm51Dec * self, gint next)
   self->send = next;
 }
 
+/* Decodes from here on. The route stays until the decoded sound's caps reach the sink, see above. */
+static void
+pcm51_send_give_up (GstPcm51Dec * self, const gchar * why)
+{
+  pcm51_note ("decoding instead: %s", why);
+  pcm51_mux_close (self);
+  self->route.failed = TRUE;
+  self->route.reason = why;
+  self->send = SEND_OFF;
+  self->deaf = 0;
+}
+
 /* Why this track cannot go out as it is, NULL when it can. */
 static const gchar *
 pcm51_send_start (GstPcm51Dec * self, const guint8 * sync)
@@ -111,13 +123,12 @@ pcm51_send (GstPcm51Dec * self, GstBuffer * input, GstFlowReturn * result)
   guint8 *burst = NULL;
   gint size, ret;
 
-  if (self->send == SEND_ON && self->route.failed) {
-    pcm51_note ("decoding instead: %s", self->route.reason);
-    pcm51_mux_close (self);
+  if (self->send == SEND_ON && self->route.failed)
+    pcm51_send_give_up (self, self->route.reason);
+  if (self->send == SEND_ASK && access (LGROUTE_HD, F_OK) != 0) {
+    pcm51_note ("not sent to the receiver: the switch is off");
     self->send = SEND_OFF;
   }
-  if (self->send == SEND_ASK && access (LGROUTE_HD, F_OK) != 0)
-    self->send = SEND_OFF;
   if (self->send == SEND_OFF || !gst_buffer_map (input, &map, GST_MAP_READ))
     return FALSE;
   if (self->send == SEND_ASK) {
@@ -135,13 +146,13 @@ pcm51_send (GstPcm51Dec * self, GstBuffer * input, GstFlowReturn * result)
     self->send = SEND_ON;
   }
 
-  self->pending++;
   *result = GST_FLOW_OK;
   if ((self->mux == NULL && !pcm51_mux_open (self)) || avio_open_dyn_buf (&self->mux->pb) < 0) {
     gst_buffer_unmap (input, &map);
-    *result = GST_FLOW_ERROR;
-    return TRUE;
+    pcm51_send_give_up (self, "FFmpeg cannot pack it any more");
+    return FALSE;
   }
+  self->pending++;
   packet.data = map.data;
   packet.size = (int) map.size;
   packet.pts = packet.dts = AV_NOPTS_VALUE;
@@ -151,10 +162,11 @@ pcm51_send (GstPcm51Dec * self, GstBuffer * input, GstFlowReturn * result)
   gst_buffer_unmap (input, &map);
   if (ret < 0 || size <= 0) {
     av_free (burst);
-    if (ret < 0)
-      GST_AUDIO_DECODER_ERROR (self, 1, STREAM, DECODE, (NULL), ("cannot pack: %d", ret), *result);
+    if (ret < 0 && ++self->deaf == PCM51_DEAF)
+      pcm51_send_give_up (self, "FFmpeg cannot pack this track");
     return TRUE;
   }
+  self->deaf = 0;
   output = gst_buffer_new_wrapped_full (0, burst, size, 0, size, burst, av_free);
   if (self->lead < SEND_LEAD) {
     self->lead += size / SEND_FRAME;
@@ -163,7 +175,9 @@ pcm51_send (GstPcm51Dec * self, GstBuffer * input, GstFlowReturn * result)
   GST_BUFFER_FLAG_SET (output, LGROUTE_ES_FLAG);
   ret = self->pending;
   self->pending = 0;
-  *result = gst_audio_decoder_finish_frame (GST_AUDIO_DECODER (self), output, ret);
+  pcm51_step (self, STEP_OUTPUT);
+  *result = pcm51_pushed (self,
+      gst_audio_decoder_finish_frame (GST_AUDIO_DECODER (self), output, ret));
   return TRUE;
 }
 

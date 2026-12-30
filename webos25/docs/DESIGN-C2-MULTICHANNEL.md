@@ -1,6 +1,6 @@
 # DESIGN — 5.1 PCM to an eARC receiver on the C2/G2/CS profile
 
-Status: **built, not run on a TV yet.** It is the switch **5.1 when the TV decodes** in the app, off
+Status: **built, no TV has played with it yet.** It is the switch **5.1 when the TV decodes** in the app, off
 by default. On an `OLED55CS6LA` (webOS 24, firmware `23.25.55`, GStreamer `1.18.5`) DTS decodes,
 but it reaches the soundbar as **2.0 PCM** (issue #1). This is about output quality (2.0 to 5.1),
 not about which files play.
@@ -58,9 +58,31 @@ It follows eARC going on and off during a film, and asks again if LG goes back t
 sink's property off again when it stops, unless the next track's decoder has taken the sink over.
 `/run/dtsc2/51.log` has one line per change.
 
+## A film has to open
+
+LG's player on webOS 23 and 24 builds its decoders with LG's own `decodebin3`, which differs from
+GStreamer's in two ways that matter here:
+
+- **It starts a decoder while it holds the lock it takes for a latency message.** A decoder that
+  posts one from its start waits for itself. The film never opens, and after 60 seconds LG's Media
+  Player says "This file cannot be recognized". Up to the build for issue #61, `gstpcm51dec.c` did
+  that with `gst_audio_decoder_set_latency`. The first test of **Send TrueHD to the receiver** on a CS ended there. Under
+  QEMU, with LG's files of `13.30.50` and `23.25.55`, TrueHD and DTS both hang on the old decoders and
+  play with the new ones, so **5.1 when the TV decodes** had the same fault. Debian's `decodebin3` never
+  hangs, so the tests check for the message itself.
+- **It takes only the decoder with the highest rank**, and tries no other one when that fails.
+
+So the boot script and the app play a short clip through LG's `decodebin3` with each of the two
+decoders before the player gets them. One that doesn't finish in 30 seconds is left out, and the
+stereo decoder below it plays.
+
+`/run/dtsc2/51.log` has a line for every way a track can fail. When nothing has played 5 seconds
+after the start, it says how far the film got, for example "nothing played yet: the player has not
+finished starting the decoder" for the hang above.
+
 ## TrueHD as it is
 
-**Send TrueHD to the receiver** (built, not run on a TV yet) is a second mode of `truehddec51`
+**Send TrueHD to the receiver** (built, no TV has played with it yet) is a second mode of `truehddec51`
 (`gst118/truehd-send.h`). Read from the firmware of a CS, `13.30.50`, webOS 23:
 
 - LG's kernel sends a stream untouched when eARC is on, nothing is mixed in, and LG's player has built

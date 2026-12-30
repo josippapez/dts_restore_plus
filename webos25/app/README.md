@@ -199,7 +199,7 @@ optional sets of decoders, with its own state, boot hook and recovery.
 |---|---|---|
 | OLED55CS6LA | 23.25.55 (webOS 9.2.2) | MP4, TS and M2TS play and pass the self-test. Disable, Uninstall and a new Enable work (issue #1) |
 | OLED55CS9LA | 13.30.56 (webOS 8.3.0) | DTS plays, also after a restart (issue #37) |
-| OLED77CSPSA | 13.30.50 (webOS 8.3.0) | DTS plays (issue #61) |
+| OLED77CSPSA | 13.30.50 (webOS 8.3.0) | DTS plays. With **Decode TrueHD** on, TrueHD in MKV plays as stereo in LG's own player (issue #61) |
 | OLED48C24LA | 13.30.85 (webOS 8.3.0) | DTS, DTS-HD and DTS:X play on the TV speakers and over optical, also after restarts and a full power-off (issue #139) |
 | 75UR91006LA | 23.25.55 (webOS 9.2.2) | Passed the app's tests. Real files not confirmed (issue #78) |
 
@@ -231,8 +231,8 @@ Details:
 - **Disable and Uninstall** still work if the TV's identity changes after the install. They
   remove only mounts and files the app owns.
 - **Decode TrueHD** (experimental, off by default) is under **More settings**, the same switch
-  a CX has. It plays TrueHD in MKV as stereo. TrueHD in TS, M2TS or MP4 doesn't play. It uses
-  the CX's decoder file unchanged, `payload/cx-truehd/libgsttruehddec.so` (built into
+  a CX has. It plays TrueHD in MKV as stereo, and works on one CS (`OLED77CSPSA`, 13.30.50). TrueHD in
+  TS, M2TS or MP4 doesn't play. It uses the CX's decoder file unchanged, `payload/cx-truehd/libgsttruehddec.so` (built into
   `webos25/restore/gst114-out/`).
 - **5.1 when the TV decodes** (experimental, off by default) is under **More settings**,
   **Receiver extras**. Decoded DTS, and TrueHD with **Decode TrueHD** on, goes to an eARC receiver
@@ -242,7 +242,8 @@ Details:
   - Digital Sound Output has to be on Auto or Pass Through, not PCM.
   - Without an eARC receiver, or when the TV keeps the receiver on stereo, the decoders mix to
     stereo. DTS is then quieter than with the switch off, by about 7 dB in an offline test.
-  - They log to `/run/dtsc2/51.log`, which **Make the full report** includes.
+  - They log to `/run/dtsc2/51.log`, which **Make the full report** includes. When nothing has played
+    5 seconds after a film starts, the log says how far it got.
 - **Send DTS to the receiver** (experimental, off by default, webOS 23
   only) is under **More settings**, **Receiver extras**. It sends DTS, DTS-HD MA and DTS:X
   untouched to an eARC receiver. Digital Sound Output has to be on Pass Through, which the app
@@ -259,7 +260,7 @@ Details:
   - webOS 22 has no DTS output, and webOS 24 also needs a kernel change, so neither has it.
 - **Send TrueHD to the receiver** (experimental, off by default, webOS 23 with firmware 13.30.50) is under
   **More settings**, **Receiver extras**. It sends TrueHD untouched, Atmos included, to an eARC
-  receiver. **No TV has run it yet.** It needs **Decode TrueHD** on and Digital Sound Output on Pass
+  receiver. **No TV has played with it yet.** It needs **Decode TrueHD** on and Digital Sound Output on Pass
   Through, which the app doesn't change for you. Only TrueHD in MKV, like **Decode TrueHD**.
   - It uses the TrueHD decoder of `payload/c2-51/` and LG's own path to the receiver, without a kernel
     module, the way a C6 does it. [How it works](../docs/DESIGN-C2-MULTICHANNEL.md#truehd-as-it-is).
@@ -272,13 +273,17 @@ Details:
   decoder (for 5.1, also only if LG's sound output has the multichannel setting). The choices
   are the markers `truehd.on` and `multich.on` in `installed/c2`, and the
   decoders are staged in `decoders/` there. If one can't load or breaks the plugin registry, it is
-  dropped and DTS keeps working. **Turn off** keeps the choices, **Remove from TV** deletes them.
+  dropped and DTS keeps working. A decoder from `payload/c2-51/` also has to play a short clip through LG's
+  `decodebin3`, on each press and at each start of the TV. One that hangs or fails there is left out, and
+  the decoder below it plays: TrueHD as stereo, DTS as with the switch off. The clips take about a
+  second each. **Turn off** keeps the choices, **Remove from TV** deletes them.
   Turn both off before you install an app version older than 2.110.0, which refuses to remove a
   setup that has these files. The same goes for **Send DTS to the receiver** and **Send TrueHD
   to the receiver** and a version older than the one that added them.
-  - **Not tested on a TV yet.** Both ran offline on the real `23.25.55` (webOS 24) system files
-    under QEMU: install, switches on, reboot, playback through LG's `decodebin`, switches off
-    and uninstall. They haven't run against `13.30.5x` or `04.40.93` system files.
+  - **Decode TrueHD** works on one CS. **5.1 when the TV decodes** has not played on a TV yet. Both ran
+    offline on the real `13.30.50` (webOS 23) and `23.25.55` (webOS 24) system files under QEMU: install,
+    switches on, reboot, playback through LG's `decodebin3` and uninstall. They haven't run against
+    `04.40.93` system files.
   - Another project, [webos-lghd](https://github.com/File48/webos-lghd), plays TrueHD and sends
     5.1 PCM on an `OLED55C24LA` with `23.25.55`.
 - **MKV films with many silent tracks** (dozens of subtitles) no longer flood the player: the CX's
@@ -660,7 +665,7 @@ service for all root work.
 | Profile | TVs | What it does | Tested |
 |---|---|---|---|
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
-| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23), Send TrueHD to the receiver (13.30.50) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet. DTS to a receiver works on one CS. No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
+| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23), Send TrueHD to the receiver (13.30.50) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet. DTS to a receiver works on one CS, and so does Decode TrueHD. No TV has played with the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD, Smoother films over HTTPS on 04.64.00 | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs. Smoother films over HTTPS stopped the stutter on one CX |
 | `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. A G1 is untested |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |

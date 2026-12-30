@@ -326,6 +326,41 @@ test_mix (void)
   gst_object_unref (sink);
 }
 
+/* LG's decodebin3 starts a decoder under the lock it takes for a latency message. One that posts
+ * such a message from its start waits for itself, and the film never opens (#61). */
+static void
+test_start (void)
+{
+  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstElement *decoder = gst_element_factory_make (PCM51_NAME, NULL);
+  GstBus *bus = gst_element_get_bus (pipeline);
+  GstMessage *message;
+  gint latency = 0;
+  gchar *text = NULL;
+
+  g_unlink (PCM51_LOG);
+  receiver_is (2);
+  gst_bin_add (GST_BIN (pipeline), decoder);
+  gst_element_set_state (pipeline, GST_STATE_READY);
+  while ((message = gst_bus_pop (bus)) != NULL)
+    gst_message_unref (message);
+  gst_element_set_state (decoder, GST_STATE_PAUSED);
+  while ((message = gst_bus_pop (bus)) != NULL) {
+    latency += GST_MESSAGE_TYPE (message) == GST_MESSAGE_LATENCY;
+    gst_message_unref (message);
+  }
+  CHECK (latency == 0, "the start posts no latency message");
+
+  g_usleep (PCM51_STALL_US + 10 * PCM51_POLL_US);
+  g_file_get_contents (PCM51_LOG, &text, NULL, NULL);
+  CHECK (count (text, "nothing played yet: the decoder runs, the player has not told it the format") == 1,
+      "a film that gets no further says so in the log, once");
+  g_free (text);
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  gst_object_unref (bus);
+  gst_object_unref (pipeline);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -363,6 +398,7 @@ main (int argc, char **argv)
   }
 
   test_mix ();
+  test_start ();
   stereo = clip_load (argv[3]);
 
   p = play (&clip, -1, TRUE, NULL, FALSE);
@@ -376,6 +412,7 @@ main (int argc, char **argv)
       "eARC: WAV order until LG sends 5.1, then the LFE first (from sample %d)", lfe_first_from);
   CHECK (p.calls6 == 1 && p.calls2 == 0 && !p.multi_after,
       "eARC: LG is asked once, and its sink is put back afterwards");
+  CHECK (count (p.log, "nothing played yet") == 0, "a film that plays does not say it stalled");
   g_print ("%s", p.log ? p.log : "(no log)\n");
 
   p = play (&clip, 2, TRUE, NULL, TRUE);

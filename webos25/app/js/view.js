@@ -597,7 +597,7 @@
     return {
       show: true,
       checked: s.c1TrueHdRequested === true,
-      desc: "Plays TrueHD as stereo. " + (kind(s) === "cx" ? "Works on a CX." : kind(s) === "c2" ? "Not tested on a TV yet." : "Not tested yet."),
+      desc: "Plays TrueHD as stereo. " + (kind(s) === "cx" ? "Works on a CX." : kind(s) === "c2" ? "Works on a CS with webOS 23." : "Not tested yet."),
       text: !s.c1TrueHdRequested ? "Off" : s.c1TrueHdReady ? "On" : "On, not registered yet. Use Restart TV in More settings.",
       cls: s.c1TrueHdRequested ? (s.c1TrueHdReady ? "ok" : "warn") : null
     };

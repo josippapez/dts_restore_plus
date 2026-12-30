@@ -3,8 +3,27 @@
  * a CS (13.30.50). What the sink plays is compared with FFmpeg's own IEC 61937 bursts, and with
  * its decode after a fall back.
  *
- * usage: test-truehd-send <work dir> <5.1 TrueHD, 6 s> [1-4, one part] -scom.webos.pipeline._test */
+ * usage: test-truehd-send <work dir> <5.1 TrueHD, 6 s> [1-5, one part] -scom.webos.pipeline._test */
 
+#include <glib.h>
+#include <libavformat/avformat.h>
+
+/* FFmpeg's packer, which fails for good after this many access units. */
+static gint packs = G_MAXINT, opens = G_MAXINT;
+static int
+test_write_frame (AVFormatContext * mux, AVPacket * packet)
+{
+  return packs-- > 0 ? av_write_frame (mux, packet) : AVERROR_INVALIDDATA;
+}
+
+static int
+test_open_dyn_buf (AVIOContext ** io)
+{
+  return opens-- > 0 ? avio_open_dyn_buf (io) : AVERROR (ENOMEM);
+}
+
+#define av_write_frame test_write_frame
+#define avio_open_dyn_buf test_open_dyn_buf
 #include "../gst118/gstpcm51dec.c"
 
 #include <errno.h>
@@ -568,7 +587,25 @@ main (int argc, char **argv)
     unmixed = 1;
     p = play (&clip, want, NULL, 1);
     CHECK (p.bursts == 0 && p.sink->pieces->len >= 1 && p.route == NULL && right_place (&clip, &p, 0)
-        && g_array_index (p.sink->pieces, Piece, 0).channels == 8, "the switch off: 5.1 PCM as before");
+        && g_array_index (p.sink->pieces, Piece, 0).channels == 8
+        && count (p.log, "not sent to the receiver: the switch is off") == 1,
+        "the switch off: 5.1 PCM as before, and the log says why");
+  }
+
+  if (only == 0 || only == 5) {
+    packs = 2400;               /* 2 s */
+    p = play (&clip, want, "stereo\n", 1);
+    logs (&p);
+    CHECK (p.wrong == 0 && p.heard > 0 && p.sink->pieces->len == 1 && right_place (&clip, &p, 0)
+        && !p.multi_after && count (p.log, "decoding instead: FFmpeg cannot pack this track") == 1,
+        "the packer fails while it plays: our own stereo from there");
+    packs = G_MAXINT;
+    opens = 2400;
+    p = play (&clip, want, "stereo\n", 1);
+    logs (&p);
+    CHECK (p.wrong == 0 && p.heard > 0 && p.sink->pieces->len == 1 && right_place (&clip, &p, 0)
+        && !p.multi_after && count (p.log, "decoding instead: FFmpeg cannot pack it any more") == 1,
+        "the packer cannot be opened again: the same");
   }
 
   g_print ("%s\n", failed ? "FAILED" : "all good");

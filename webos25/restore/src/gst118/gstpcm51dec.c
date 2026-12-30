@@ -109,10 +109,27 @@ GST_DEBUG_CATEGORY_STATIC (pcm51_debug);
 #define PCM51_TRIES 3
 /* LG describes the pipeline itself when it starts: ours has to be the last word. */
 #define PCM51_FIRST_US (4 * PCM51_POLL_US)
+/* A film where nothing played this long after the start says in the log how far it got. */
+#ifndef PCM51_STALL_US
+#define PCM51_STALL_US (5 * G_TIME_SPAN_SECOND)
+#endif
+/* Frames in a row without sound before that is worth a line. More than the 128 there can be
+ * between two places where a TrueHD track can be entered. */
+#define PCM51_DEAF 200
 
 #define PCM51_SLOTS 8
 
 enum { MODE_NONE, MODE_STEREO, MODE_MULTI, MODE_SEND };
+
+/* How far a film got, and what the log says when it got no further. */
+enum { STEP_START, STEP_STARTED, STEP_CAPS, STEP_DATA, STEP_OUTPUT, STEP_PLAYED };
+static const gchar *const pcm51_steps[] = {
+  "the player has not finished starting the decoder",
+  "the decoder runs, the player has not told it the format",
+  "the player told the decoder the format, but sent no data",
+  "data comes in, no sound came out of it",
+  "the player has not taken the first sound"
+};
 
 typedef struct { guint8 in, out; gint32 weight; } Pcm51Route;    /* weight in Q16 */
 #define PCM51_ROUTES 32
@@ -148,6 +165,8 @@ typedef struct _GstPcm51Dec
   gint pushed;                  /* atomic: buffers sent */
   gint want;                    /* atomic: the receiver can have 5.1 */
   gint live;                    /* atomic: LG sends it 5.1 */
+  gint step;                    /* atomic, STEP_... */
+  guint deaf;                   /* frames in a row without sound */
   gboolean stereo_only;         /* 5.1 when the TV decodes is off */
   gboolean lfe_first;           /* what `routes` was built for */
 
@@ -207,6 +226,13 @@ pcm51_note (const gchar * format, ...)
   g_free (when);
   g_date_time_unref (now);
   fclose (log);
+}
+
+static void
+pcm51_step (GstPcm51Dec * self, gint step)
+{
+  if (g_atomic_int_get (&self->step) < step)
+    g_atomic_int_set (&self->step, step);
 }
 
 /* ---------------------------------------------------------------------------
@@ -269,8 +295,8 @@ static gpointer
 pcm51_monitor (gpointer data)
 {
   GstPcm51Dec *self = data;
-  gint tries = 0, last_pushed = 0;
-  gint64 multi_since = 0, next = 0;
+  gint tries = 0, last_pushed = 0, step;
+  gint64 multi_since = 0, next = 0, stall = g_get_monotonic_time () + PCM51_STALL_US;
   gboolean gave_up = FALSE;
   gchar word[64], last_word[64] = "";
 
@@ -286,6 +312,11 @@ pcm51_monitor (gpointer data)
     g_mutex_unlock (&self->lock);
 
     now = g_get_monotonic_time ();
+    if (stall != 0 && now >= stall) {
+      stall = 0;
+      if ((step = g_atomic_int_get (&self->step)) < STEP_PLAYED)
+        pcm51_note ("nothing played yet: %s", pcm51_steps[step]);
+    }
     receiver = pcm51_receiver (word);
     if (strcmp (word, last_word)) {
       pcm51_note ("LG's eARC output: %s", word);
@@ -369,6 +400,7 @@ pcm51_look_at (GstPcm51Dec * self, GstElement * element)
     g_mutex_lock (&self->lock);
     self->sink_stereo = TRUE;
     g_mutex_unlock (&self->lock);
+    pcm51_note ("LG's sink has no 5.1 PCM, stereo");
     g_atomic_int_set (&self->want, FALSE);
     return;
   }
@@ -655,6 +687,17 @@ pcm51_mix (GstPcm51Dec * self, const AVFrame * f, gboolean multi)
  * Output
  * ------------------------------------------------------------------------- */
 
+/* What the player said to a buffer. */
+static GstFlowReturn
+pcm51_pushed (GstPcm51Dec * self, GstFlowReturn ret)
+{
+  if (ret < GST_FLOW_EOS)
+    pcm51_note ("the player did not take the sound: %s", gst_flow_get_name (ret));
+  else if (ret == GST_FLOW_OK && g_atomic_int_get (&self->step) == STEP_OUTPUT)
+    pcm51_step (self, STEP_PLAYED);
+  return ret;
+}
+
 static GstFlowReturn
 pcm51_push (GstPcm51Dec * self)
 {
@@ -668,9 +711,11 @@ pcm51_push (GstPcm51Dec * self)
     gst_buffer_fill (buffer, 0, self->out->data, self->out->len);
     g_byte_array_set_size (self->out, 0);
     g_atomic_int_inc (&self->pushed);
+    pcm51_step (self, STEP_OUTPUT);
   }
   self->pending = 0;
-  return gst_audio_decoder_finish_frame (GST_AUDIO_DECODER (self), buffer, frames);
+  return pcm51_pushed (self,
+      gst_audio_decoder_finish_frame (GST_AUDIO_DECODER (self), buffer, frames));
 }
 
 static void
@@ -718,6 +763,7 @@ pcm51_negotiate (GstPcm51Dec * self, const AVFrame * f, guint64 layout, gint mod
   gst_audio_info_set_format (&info, multi ? GST_AUDIO_FORMAT_S32LE : GST_AUDIO_FORMAT_S16LE,
       f->sample_rate, multi ? PCM51_SLOTS : 2, multi ? slots : NULL);
   if (!gst_audio_decoder_set_output_format (bdec, &info)) {
+    pcm51_note ("no output of %d channels at %d Hz", f->channels, f->sample_rate);
     GST_ELEMENT_ERROR (self, CORE, NEGOTIATION, (NULL), (NULL));
     return GST_FLOW_NOT_NEGOTIATED;
   }
@@ -744,6 +790,7 @@ pcm51_output (GstPcm51Dec * self, const AVFrame * f)
     case AV_SAMPLE_FMT_FLTP:
       break;
     default:
+      pcm51_note ("unexpected sample format %d", f->format);
       GST_ELEMENT_ERROR (self, STREAM, DECODE, (NULL),
           ("unexpected FFmpeg sample format %d", f->format));
       return GST_FLOW_ERROR;
@@ -803,6 +850,7 @@ gst_pcm51dec_set_format (GstAudioDecoder * bdec, GstCaps * caps)
   self->codec_id = gst_structure_has_name (gst_caps_get_structure (caps, 0), "audio/x-mlp")
       ? AV_CODEC_ID_MLP : AV_CODEC_ID_TRUEHD;
 #endif
+  pcm51_step (self, STEP_CAPS);
   pcm51_close (self);
   codec = avcodec_find_decoder (self->codec_id);
   if (codec) {
@@ -811,6 +859,7 @@ gst_pcm51dec_set_format (GstAudioDecoder * bdec, GstCaps * caps)
     self->pkt = av_packet_alloc ();
   }
   if (!self->avctx || !self->frame || !self->pkt) {
+    pcm51_note ("FFmpeg has no decoder for it");
     GST_ELEMENT_ERROR (self, LIBRARY, INIT, (NULL),
         ("FFmpeg has no decoder for %" GST_PTR_FORMAT, caps));
     return FALSE;
@@ -821,6 +870,7 @@ gst_pcm51dec_set_format (GstAudioDecoder * bdec, GstCaps * caps)
   self->avctx->request_channel_layout = AV_CH_LAYOUT_5POINT1;
 #endif
   if (avcodec_open2 (self->avctx, codec, NULL) < 0) {
+    pcm51_note ("FFmpeg's decoder does not open");
     GST_ELEMENT_ERROR (self, LIBRARY, INIT, (NULL), ("could not open FFmpeg's decoder"));
     return FALSE;
   }
@@ -837,9 +887,11 @@ gst_pcm51dec_start (GstAudioDecoder * bdec)
   /* An elementary stream arrives in a byte segment, which the base class only takes when it
    * may estimate the bitrate. */
   gst_audio_decoder_set_estimate_rate (bdec, TRUE);
-  gst_audio_decoder_set_latency (bdec, PCM51_GATHER, PCM51_GATHER);
+  /* No gst_audio_decoder_set_latency: it posts a message, and LG's decodebin3 starts its decoders
+   * under the lock it takes for that message. On webOS 23 the film then never opened (#61). */
   self->out = g_byte_array_new ();
   self->pending = 0;
+  self->deaf = 0;
   self->rate = 0;
 #ifdef PCM51_TRUEHD
   self->send = SEND_ASK;
@@ -1058,6 +1110,7 @@ gst_pcm51dec_handle_frame (GstAudioDecoder * bdec, GstBuffer * buffer)
     return pcm51_push (self);
   if (!self->avctx)
     return GST_FLOW_NOT_NEGOTIATED;
+  pcm51_step (self, STEP_DATA);
 #ifdef PCM51_TRUEHD
   if (self->send != SEND_OFF && pcm51_send (self, buffer, &result))
     return result;
@@ -1073,6 +1126,7 @@ gst_pcm51dec_handle_frame (GstAudioDecoder * bdec, GstBuffer * buffer)
   }
   if (self->pktbuf == NULL) {
     gst_buffer_unmap (buffer, &map);
+    pcm51_note ("no memory for %" G_GSIZE_FORMAT " bytes", need);
     return GST_FLOW_ERROR;
   }
   memcpy (self->pktbuf, map.data, map.size);
@@ -1087,10 +1141,13 @@ gst_pcm51dec_handle_frame (GstAudioDecoder * bdec, GstBuffer * buffer)
     ret = avcodec_receive_frame (self->avctx, self->frame);
   if (ret < 0) {
     self->pending++;            /* no sound from this one: its time goes to the next */
+    if (++self->deaf == PCM51_DEAF)
+      pcm51_note ("no sound from %d frames in a row, FFmpeg says %d", PCM51_DEAF, ret);
     if (ret != AVERROR (EAGAIN))
       GST_AUDIO_DECODER_ERROR (self, 1, STREAM, DECODE, (NULL), ("frame error %d", ret), result);
     return result;
   }
+  self->deaf = 0;
   result = pcm51_output (self, self->frame);
   av_frame_unref (self->frame);
   return result;
@@ -1138,6 +1195,7 @@ gst_pcm51dec_change_state (GstElement * element, GstStateChange transition)
     g_atomic_int_set (&self->mode, MODE_NONE);
     g_atomic_int_set (&self->live, FALSE);
     g_atomic_int_set (&self->want, FALSE);
+    g_atomic_int_set (&self->step, STEP_START);
     self->stereo_only = pcm51_stereo_only ();
     /* Only LG's player has a pipeline LG can be asked about. */
     if (pcm51_pipeline_id (pipeline)) {
@@ -1145,9 +1203,16 @@ gst_pcm51dec_change_state (GstElement * element, GstStateChange transition)
       pcm51_find_sink (self);
       self->running = TRUE;
       self->monitor = g_thread_new (PCM51_NAME, pcm51_monitor, self);
+    } else {
+      pcm51_note ("not in LG's player, stereo");
     }
   }
   ret = GST_ELEMENT_CLASS (gst_pcm51dec_parent_class)->change_state (element, transition);
+  if (transition == GST_STATE_CHANGE_READY_TO_PAUSED) {
+    pcm51_step (self, STEP_STARTED);
+    if (ret == GST_STATE_CHANGE_FAILURE)
+      pcm51_note ("the decoder did not start");
+  }
   if (transition == GST_STATE_CHANGE_PAUSED_TO_READY
       || (transition == GST_STATE_CHANGE_READY_TO_PAUSED && ret == GST_STATE_CHANGE_FAILURE)) {
     g_mutex_lock (&self->lock);

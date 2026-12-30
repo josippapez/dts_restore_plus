@@ -65,6 +65,13 @@ test("C2 5.1 PCM: its decoders come and go with both switches, and nothing is le
   assert.match(r.stdout, /^MC_SKIP=this TV cannot load the decoder$/m);
   assert.deepEqual(f.staged(), ["libgstdtsdec51.so", "libgsttruehddec.so"]);
 
+  // One that LG's player hangs with: a film must open, so LG's own decoder plays.
+  r = f.boot({HANGS: "dtsdec51"});
+  assert.match(r.stdout, /^MC_REG=0$/m, r.stdout);
+  assert.match(r.stdout, /^MC_SKIP=a test clip did not play with the decoder$/m);
+  assert.match(r.stdout, /^OK$/m);
+  assert.deepEqual(f.staged(), ["libgsttruehddec.so", "libgsttruehddec51.so"]);
+
   ok(f.multich(false), "off");
   assert.deepEqual(f.staged(), ["libgsttruehddec.so"]);
   assert.deepEqual(mc(f.status()), ["0", "0", "1"]);

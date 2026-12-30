@@ -32,6 +32,9 @@
 #define LGROUTE_INPUT_QUERY(session) webos23_query ((session)->pipeline, (session)->codec)
 #define LGROUTE_INPUT_SET(pipeline, resource, codec, channel, immersive) \
     webos23_label (pipeline, resource)
+/* GLib is 2.62 there, and %f needs 2.66. */
+#define LGROUTE_WHEN(now) g_strdup_printf ("%02d:%02d:%06.3f", g_date_time_get_hour (now), \
+    g_date_time_get_minute (now), g_date_time_get_seconds (now))
 /* gstpcm51dec.c took the sink for 5.1 PCM. */
 #define PCM51_OWNER "dts-restore-pcm51-owner"
 #define LGROUTE_MULTI_TAKEN(sink) (g_object_get_data (G_OBJECT (sink), PCM51_OWNER) != NULL)

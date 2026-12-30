@@ -18,6 +18,9 @@
 #define LGROUTE_INPUT_QUERY input_query
 #define LGROUTE_INPUT_SET input_set
 #endif
+#ifndef LGROUTE_WHEN                 /* the time of a log line */
+#define LGROUTE_WHEN(now) g_date_time_format (now, "%T.%f")
+#endif
 #ifndef LGROUTE_MULTI_TAKEN          /* another decoder has the sink's pcm-multi-ch now */
 #define LGROUTE_MULTI_TAKEN(sink) FALSE
 #endif

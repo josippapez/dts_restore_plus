@@ -20,7 +20,7 @@ one() {
     -DPCM51_"$2" -DVERSION='"test"' -DPACKAGE='"test"' -DGST_PACKAGE_NAME='"test"' \
     -DGST_PACKAGE_ORIGIN='"test"' -DPCM51_LOG="\"$WORK/$1/log\"" -DPCM51_TEST="\"$WORK/$1/earc\"" \
     -DLUNA_SEND="\"$WORK/$1/luna-send\"" -DPCM51_POLL_US=30000 -DPCM51_SETTLE_US=300000 \
-    -I"$HERE/.." -o "$WORK/$1/test" "$HERE/test-pcm51dec.c" "$HERE/../lgroute-control.c" $route $FLAGS -lm
+    -DPCM51_STALL_US=1000000 -I"$HERE/.." -o "$WORK/$1/test" "$HERE/test-pcm51dec.c" "$HERE/../lgroute-control.c" $route $FLAGS -lm
   ffmpeg -v error -y -f lavfi -i "$tone" -c:a "$4" -strict -2 "$WORK/$1/stereo.mkv"
   export G_DEBUG=fatal-criticals ASAN_OPTIONS=detect_leaks=0
   "$WORK/$1/test" "$WORK/$1" "$3" "$WORK/$1/stereo.mkv" -scom.webos.pipeline._test
@@ -52,7 +52,7 @@ send() {
   mkdir "$WORK/send"
   ffmpeg -v error -y -f lavfi -i "aevalsrc=0.2*sin(440*2*PI*t)|0.2*sin(550*2*PI*t)|0.1*random(0)|0.2*sin(60*2*PI*t)|0.1*random(1)|0.2*sin(660*2*PI*t):c=5.1:s=48000:d=6" \
     -c:a truehd -strict -2 -f truehd "$WORK/send/clip.thd" </dev/null
-  all scenario "$WORK/send" 1 2 3 4
+  all scenario "$WORK/send" 1 2 3 4 5
 }
 # all FUNCTION LOG_DIR ARG...: the function with each argument, at the same time.
 all() {
