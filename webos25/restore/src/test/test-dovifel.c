@@ -21,7 +21,21 @@ static gint failed;
 
 /* --- the stand-in for LG's decoder ------------------------------------------------------ */
 
-typedef struct { GstElement parent; GstPad *sink; gchar *layer; GPtrArray *buffers; GstCaps *caps; gint ncaps; gboolean eos; } Decoder;
+/* How many more buffers the decoder was asked for last, -1 if it wasn't asked. */
+static gint
+buffers_asked (void)
+{
+  gchar *text = NULL;
+  gint more = -1, end = 0;
+
+  if (g_file_get_contents (DOVIFEL_DECODER_COMMAND, &text, NULL, NULL)
+      && sscanf (text, "param:ed_delay_count=%d:module/vpu/parameters/vx_user_param\n%n", &more, &end) == 1)
+    g_assert (end > 0 && text[end] == '\0');
+  g_free (text);
+  return more;
+}
+
+typedef struct { GstElement parent; GstPad *sink; gchar *layer; GPtrArray *buffers; GstCaps *caps; gint ncaps, more; gboolean eos; } Decoder;
 typedef struct { GstElementClass parent; } DecoderClass;
 static GType decoder_get_type (void);
 G_DEFINE_TYPE (Decoder, decoder, GST_TYPE_ELEMENT)
@@ -49,7 +63,8 @@ decoder_event (GstPad * pad, GstObject * parent, GstEvent * event)
   if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
     gst_event_parse_caps (event, &caps);
     gst_caps_replace (&self->caps, caps);
-    self->ncaps++;
+    if (self->ncaps++ == 0)     /* it opens now */
+      self->more = buffers_asked ();
   } else if (GST_EVENT_TYPE (event) == GST_EVENT_EOS) {
     self->eos = TRUE;
     g_cond_signal (&cond);
@@ -152,14 +167,15 @@ caps_known (GstPad * pad, GParamSpec * spec, gpointer user_data)
 }
 
 static Player *
-player_new (void)
+player_with_rate (gint num, gint denom)
 {
   Player *player = g_new0 (Player, 1);
   GstElement *parse = gst_element_factory_make ("dovifelparse", NULL);
   GstCaps *caps = gst_caps_from_string ("video/x-h265, stream-format=byte-stream, alignment=au, "
-      "width=3840, height=2160, framerate=24000/1001, dolby-vision=(boolean)true, "
-      "dolby-vision-profile=7");
+      "width=3840, height=2160, dolby-vision=(boolean)true, dolby-vision-profile=7");
   GstPad *pad;
+
+  gst_caps_set_simple (caps, "framerate", GST_TYPE_FRACTION, num, denom, NULL);
 
   player->pipeline = gst_pipeline_new (NULL);
   player->source = gst_element_factory_make ("appsrc", NULL);
@@ -172,6 +188,12 @@ player_new (void)
   gst_object_unref (pad);
   gst_element_set_state (player->pipeline, GST_STATE_PLAYING);
   return player;
+}
+
+static Player *
+player_new (void)
+{
+  return player_with_rate (24000, 1001);
 }
 
 static void
@@ -355,6 +377,61 @@ seek (Player * player, guint wait_for)
   g_mutex_unlock (&lock);
 }
 
+static Player *
+player_play (GArray * film, gint num, gint denom)
+{
+  Player *player = player_with_rate (num, denom);
+
+  player_push (player, film, 0, film->len);
+  player_wait (player);
+  return player;
+}
+
+static void
+more_buffers (GArray * film, GArray * refused)
+{
+  static const struct { const gchar *pools; gint more; } tv[] = {
+    { "0x0000000056c00000\t0x12c00000\tVDEC_VPB0_hma\n0x0000000056c00000\t0x12c00000\tvpb\n0x0000000069800000\t0x9400000\tvpb8k\n", 2 },
+    { "0x0000000056c00000\t0x10200000\tvpb\n", 2 },     /* 258 MB */
+    { "0x0000000056c00000\t0x10100000\tvpb\n", 1 },
+    { "0x0000000056c00000\t0xf000000\tvpb\n", 1 },      /* 240 MB */
+    { "0x0000000056c00000\t0xef00000\tvpb\n", -1 },
+    { "0x0000000056c00000\t0x8000000\tvpb\n", -1 },
+    { "0x0000000069800000\t0x12c00000\tvpb8k\n", -1 },
+    { NULL, -1 },
+  };
+  gint two = dovifel_webos26 () ? 2 : -1, none = dovifel_webos26 () ? 0 : -1;
+  Player *player, *next;
+
+  for (guint i = 0; i < G_N_ELEMENTS (tv); i++) {
+    gint want = dovifel_webos26 () ? tv[i].more : -1;
+
+    remove (DOVIFEL_DECODER_COMMAND);
+    remove (DOVIFEL_MEMORY_POOLS);
+    if (tv[i].pools)
+      g_file_set_contents (DOVIFEL_MEMORY_POOLS, tv[i].pools, -1, NULL);
+    player = player_play (film, 24000, 1001);
+    CHECK (player->decoder->more == want, "TV %u: the decoder opens with %d more buffers", i, player->decoder->more);
+    player_free (player);
+    CHECK (buffers_asked () == (want > 0 ? 0 : -1), "and after the film it is %d", buffers_asked ());
+  }
+
+  g_file_set_contents (DOVIFEL_MEMORY_POOLS, tv[0].pools, -1, NULL);
+  remove (DOVIFEL_DECODER_COMMAND);
+  player_free (player_play (refused, 24000, 1001));
+  player_free (player_play (film, 50, 1));
+  player = player_new ();
+  CHECK (buffers_asked () == -1, "none for films with one layer, or before the decoder opens");
+  player_free (player);
+
+  player = player_play (film, 24000, 1001);
+  next = player_play (film, 24000, 1001);
+  player_free (player);
+  CHECK (next->decoder->more == two && buffers_asked () == two, "the next film keeps them when the last one goes");
+  player_free (next);
+  CHECK (buffers_asked () == none, "and gives them back");
+}
+
 int
 main (int argc, char **argv)
 {
@@ -429,10 +506,23 @@ main (int argc, char **argv)
       "a film felshvc refuses: all %u of %u frames as they are, one layer", player->decoder->buffers->len, refused->len);
   player_free (player);
 
+  for (guint i = 0; i < 3; i++) {
+    static const gint rate[][2] = { { 30, 1 }, { 50, 1 }, { 60000, 1001 } };
+    gboolean fel;
+
+    player = player_play (film, rate[i][0], rate[i][1]);
+    fel = !g_strcmp0 (player->decoder->layer, "el");
+    CHECK (fel == (i == 0) && (fel || player->decoder->buffers->len == film->len),
+        "a film with %d/%d pictures a second: %s", rate[i][0], rate[i][1], fel ? "both layers" : "all of it with one layer");
+    player_free (player);
+  }
+
   player = player_new ();
   gst_element_set_state (player->pipeline, GST_STATE_NULL);
   CHECK (TRUE, "stopped before the first frame");
   player_free (player);
+
+  more_buffers (film, refused);
 
   g_print ("%s\n", failed ? "FAILED" : "all good");
   return failed != 0;

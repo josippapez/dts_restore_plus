@@ -201,7 +201,7 @@ function init() {
   if (cached) renderStatus(cached);
   var start = homeStart();
   setFocus(start);
-  refreshStatus().then(function () {
+  refreshStatus().then(finishUpdate).then(function () {
     if (start.classList.contains("is-focused")) setFocus(homeStart());
     return checkUpdate();
   });

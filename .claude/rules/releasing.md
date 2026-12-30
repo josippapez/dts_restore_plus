@@ -23,7 +23,7 @@ it does **not** rebuild from source. Three obligations follow:
      `gstdovip7.c` and `dovi-rpu-normalize.h` (Dolby Vision Profile 7 RPU normalization;
      `p7-114-out/` verified on a C1), `gstdovifel.c`, `felshvc.c`, `felshvc.h` (the off-by-default
      Full Dolby Vision (FEL) plugin in `fel-out/`, verified on a C5; the form of the stream it
-     makes on webOS 26 is confirmed on one tester's C2: re-verify it there, not on the C5; its C1/G1 build in
+     makes on webOS 26 is confirmed on testers' C2 and C4, the C4 with the extra picture buffers: re-verify it there, not on the C5; its C1/G1 build in
      `fel-114-out/` adds `compat-fel-114.h` and two C1s have run an earlier build of it, see RELEASING.md), `https/gstsoupfast.c` and
      `https/nettle-2.7.1-armv8.patch` (the off-by-default https speed-up in `https-out/`, verified on one
      C1 and one CX: re-verify it there, not on the C5)

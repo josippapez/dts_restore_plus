@@ -27,6 +27,8 @@ var W25_THD_DEST = require("./constants").W25_THD_DEST;
 var W25_THD_LIBS = require("./constants").W25_THD_LIBS;
 var C2_HOOK = require("./cx-constants").C2_HOOK;
 var C2_OLD_STATE = require("./cx-constants").C2_OLD_STATE;
+var C1_FEL = require("./cx-constants").C1_FEL;
+var C1_FEL_FLAG = require("./cx-constants").C1_FEL_FLAG;
 var CX_DIRS = require("./cx-constants").CX_DIRS;
 var CX_GST = require("./cx-constants").CX_GST;
 var C1_GST = require("./cx-constants").C1_GST;
@@ -344,10 +346,9 @@ var DETECT_PROBE = [
   "# bundle under the app dir, the staged copy under $W25_HOME), so the",
   "# comparison is a local md5 of two files: no hash has to be embedded in the app.",
   "#",
-  "# Read-only by construction: it measures and reports. It deliberately does NOT",
-  "# re-stage -- that is Enable's job, and silently re-staging because someone",
-  "# opened the app would re-apply a mechanism a user may have chosen to Disable",
-  "# (the same reason PROBE 7 only reports).",
+  "# Read-only by construction: it measures and reports. Re-staging is Enable's job,",
+  "# and finishUpdate runs that only while DTS is on, so nothing a user disabled",
+  "# comes back.",
   "PD_DRIFT=",
   "PD_MISSING=",
   "PD_PRESENT=0",
@@ -377,11 +378,12 @@ var DETECT_PROBE = [
   "# The ffmpeg libs move as a set with libgstlibav.so, so one representative is",
   "# enough to detect a TrueHD payload swap without hashing a dozen files.",
   "w25_pd_cmp \"" + PAYLOAD_W25_THD + "/libavcodec.so.58\" \"" + W25_THD_LIBS + "/libavcodec.so.58\" libavcodec.so.58",
-  "# webOS 5, 6 and 22-24: the MKV reader, while DTS is on.",
+  "# webOS 5, 6 and 22-24: the MKV reader, while DTS is on. A C1 also the Full Dolby Vision plugin.",
   "MKV=libgstmatroska.so",
   "case \"$PROFILE\" in",
   "  " + PROFILE_CX + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV ;;",
   "  " + PROFILE_C1 + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV",
+  "    [ ! -e " + CX_HOOK + " ] || [ ! -f \"" + C1_FEL_FLAG + "\" ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/libgstdovifel.so\" \"" + C1_FEL + "/libgstdovifel.so\" libgstdovifel.so",
   "    # An LM21U TV that got the C1 dtsdec from an older version needs Apply for its own.",
   "    case \"$HARDWARE_ID\" in *_W21U_*) [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdtsdec.so\" \"" + C1_GST + "/libgstdtsdec.so\" libgstdtsdec.so ;; esac ;;",
   "  " + PROFILE_C2 + ") [ ! -e " + C2_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"$C2_GST/$MKV\" $MKV ;;",
@@ -453,8 +455,8 @@ function addCompatFields(res, c) {
  * is already enabled keeps enforcing the OLD gate -- including its old
  * verified-sets table -- while the app's embedded probe judges with the new one.
  * In that window the two genuinely disagree, so it is reported rather than
- * papered over. Refreshing it is a privileged write and stays behind the user's
- * explicit Enable; opening the app is not consent.
+ * papered over. Refreshing it is Enable's job, which finishUpdate runs after an
+ * app update while DTS is on.
  *
  * The stamp is the primary signal. The md5 is a cross-check that catches the case
  * the stamp cannot: a script whose behaviour changed without the stamp being
@@ -565,11 +567,10 @@ function addHookFields(res, h) {
  * detect/status contract.
  *
  * Reports only. Re-staging is Enable's job: doing it here would re-apply a
- * mechanism the user may have deliberately Disabled, the same trap hookStaleness()
- * documents for the hook-version nag.
+ * mechanism the user may have deliberately Disabled. finishUpdate runs it while DTS is on.
  *
- * On the other profiles only the MKV reader is compared, and the missing files are
- * webOS 25's. While it matches this returns null, and the caller omits the fields.
+ * On the other profiles only the MKV reader is compared (on a C1 also the Full Dolby Vision
+ * plugin), and the missing files are webOS 25's. While it matches this returns null, and the caller omits the fields.
  */
 function payloadStaleness(profile, kv) {
   var drift = (kv.PAYLOAD_DRIFT_FILES || "").split(/\s+/).filter(Boolean);
