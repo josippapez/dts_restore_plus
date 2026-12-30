@@ -11,6 +11,11 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.4", items: [
+      { type: "fix", text: "Films with very large subtitle fonts in the file, like some anime, stopped with a playback error when they were streamed. Now they play. Tried on a C5, not on a C1 yet.", tvs: ["w25", "c1"] },
+      { type: "fix", text: "With 5.1 when the TV decodes on, films with DTS or TrueHD didn't open. Now they should, no TV has run it yet.", tvs: ["c2"] },
+      { type: "better", text: "A G4 on firmware 43.21.73 or 43.21.96 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["w25"] }
+    ] },
     { version: "2.124.3", items: [
       { type: "fix", text: "On webOS 5 and 6 the app never offered new versions or test versions. Now it does.", tvs: ["cx", "c1"] }
     ] },
