@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.125.904", items: [
+      { type: "new", text: "Test version. Fixes for starts that ended in decoded sound when DTS-HD or TrueHD should go to an eARC receiver, mostly on a C6 or G6. No C6 or G6 has run it yet, so turn the volume down first.", tvs: ["w25"] }
+    ] },
     { version: "2.125.0", items: [
       { type: "new", text: "A B1, a QNED91 and other webOS 6 TVs with the same chip can now send DTS to the receiver as Dolby Digital 5.1. Pick it on the Sound screen. Works on a B1 and a QNED91.", tvs: ["c1"] },
       { type: "new", text: "DTS from HDMI devices now also works while the TV's speakers and a soundbar play together (WOW Orchestra). Tried on a G5 with an LG soundbar.", tvs: ["w25"] },
