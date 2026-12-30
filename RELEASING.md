@@ -95,6 +95,8 @@ Never edit a generated `payload/**` binary.
   same change from `webos25/restore/patch-cx-mkv-gaps.py`, so change both together. LG's own readers
   get it on the TV from `webos25/app/service/lib/mkv-readers.json` (`patch-lg-mkv-gaps.py`): no
   binary of theirs is committed
+- the MKV patch for fonts over 50 MB in `webos25/restore/patch-mkv-large-fonts.py`, used by the same
+  two scripts: rebuild both and run `src/test/mkv-fonts/run.py`. The CX and C2 family don't have it
 - the M2TS Dolby Vision profile 7 patch in `webos25/restore/patch-m2ts-p7.py` and
   `webos25/restore/src/tsdemux-p7.h`
 - the dual-track MP4 Dolby Vision profile 7 patch in `webos25/restore/patch-mp4-p7.py` and
@@ -187,6 +189,10 @@ off the film stopped once or twice a minute, with it on not at all, and the play
 tests cover the stereo output on a 1.18.4 core, bit-exact against FFmpeg. The 5.1 output, its
 timing and the fall back to stereo are tested on the host by `src/test/run-pcm51.sh`, against a
 stand-in for LG's sink. Neither shows what a receiver plays.
+
+Both also play a clip through LG's own `decodebin3` under QEMU, on the system files of 13.30.50 and
+23.25.55. Repeat that after a rebuild: a decoder that hangs LG's player can still pass
+`build-gst118.sh`, which has Debian's `decodebin3`.
 
 **The kernel 4.4 DTS-HD binaries run on testers' C1 and CX TVs, not on the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4*.ko` go into `payload/4.4/` with

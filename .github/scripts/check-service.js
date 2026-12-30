@@ -22,6 +22,11 @@ commands.forEach(function (command) {
 // Exercise Buffer and zlib while generating the script, without executing it.
 assert.ok(service.get("w25Enable")(false).length > 0);
 
+// The update check fails quietly in the app, so a call this Node doesn't know has to show here.
+var update = service.get("httpsGetText")("https://github.com/", 1, 1000).then(function () {}, function (e) {
+  if (/^TypeError/.test(e.name)) { console.error(e); process.exit(1); }
+});
+
 // get-clip.js is a program of its own. On this Node, too, it has to follow a redirect, notice a
 // download that breaks off, and save a whole one.
 var body = crypto.randomBytes(200000);
@@ -43,6 +48,8 @@ var server = http.createServer(function (req, res) {
     return getClip(dir, clip, opts);
   }).then(function () {
     assert.ok(fs.readFileSync(path.join(dir, "clip")).equals(body));
+    return update;
+  }).then(function () {
     process.exit(0);
   }).catch(function (e) {
     console.error(e);

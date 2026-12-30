@@ -118,7 +118,7 @@
         row("DTS-HD and TrueHD to a receiver", hd,
           hd === "no" ? "Not possible on this TV"
             : s.kmodCanTry ? "Not tested on this TV yet. You can try it on the Sound screen"
-            : w26 ? "Works on a C2, C3, C4, G3 and G5"
+            : w26 ? "Works on a C2, C3, C4, G3, G4 and G5"
             : "Works on a C2, C3, CS, G2, G3 and G5"),
         row("5.1 PCM to a receiver", "ok", "Works on a G5 with a Sonos")
       ];
@@ -502,7 +502,7 @@
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
         (c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
-          : /^OLED\d+(C2|G3)/.test(s.model || "") ? "Works on a C2 and a G3." : "Not tested on this TV yet."),
+          : /^OLED\d+(C[24]|G[34])/.test(s.model || "") ? "Works on a C2, C4, G3 and G4." : "Not tested on this TV yet."),
       text: !on ? "Off"
         : apply ? "On. It starts after Apply"
         : c1 && s.dvFelRefusal ? "On, not used. " + s.dvFelRefusal

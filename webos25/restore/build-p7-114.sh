@@ -110,6 +110,8 @@ echo "=== DV7 matroska patch OK ==="
 
 # Fewer GAP events for silent tracks, the same change as in build-demux.sh.
 python3 "$HERE/patch-mkv-gaps.py" "$MKVDEMUX"
+# Jump over more than 50 MB of fonts in a web stream, also in build-demux.sh.
+python3 "$HERE/patch-mkv-large-fonts.py" "$MKVDEMUX"
 
 # ---------------------------------------------------------------------------
 # LG meson bug (build-system only -- NOT a source patch): gst/isomp4_1_8

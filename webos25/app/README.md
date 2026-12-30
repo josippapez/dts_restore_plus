@@ -268,7 +268,8 @@ Details:
   than the one that added it.
   - **Not tested on a TV yet.** Both ran offline on the real `23.25.55` (webOS 24) system files
     under QEMU: install, switches on, reboot, playback through LG's `decodebin`, switches off
-    and uninstall. They haven't run against `13.30.5x` or `04.40.93` system files.
+    and uninstall. The 5.1 decoders also play through LG's `decodebin3`, the one in its player, on the
+    `13.30.50` and `23.25.55` files. Nothing has run against `04.40.93` system files.
   - Another project, [webos-lghd](https://github.com/File48/webos-lghd), plays TrueHD and sends
     5.1 PCM on an `OLED55C24LA` with `23.25.55`.
 - **MKV films with many silent tracks** (dozens of subtitles) no longer flood the player: the CX's

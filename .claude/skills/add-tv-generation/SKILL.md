@@ -138,6 +138,7 @@ or the docs say that it doesn't and why.
 | Fix | What it does | Where it is | How to check it |
 |---|---|---|---|
 | Silent MKV tracks | LG's `matroskademux` sends a GAP event for each silent track on nearly every sound block. A TrueHD film with 40 subtitle tracks then plays at a fraction of its speed | built from source: `patch-mkv-gaps.py`, called by `build-demux.sh` and `build-p7-114.sh`. Prebuilt `gst/libgstmatroska.so` (CX, C2, G2, CS): `patch-cx-mkv-gaps.py`. LG's own reader, patched on the TV by an app switch: `app/service/lib/mkv-readers.json` (below) | `src/test/mkv-gaps/run.py` fails on LG's file and passes on ours |
+| MKV fonts over 50 MB | LG's `matroskademux` gives up on a web stream whose fonts are over 50 MB ("Fail To Demultiplex"). Ours jumps over them | built from source: `patch-mkv-large-fonts.py`, called by `build-demux.sh` and `build-p7-114.sh`. Not in the prebuilt `gst/libgstmatroska.so` (CX, C2, G2, CS), and TVs with LG's own reader don't have it | `src/test/mkv-fonts/run.py` |
 | Dolby Vision profile 7 | MKV, MP4 and M2TS play as Dolby Vision, only while our RPU parser is bound | the same build scripts, `patch-m2ts-p7.py`, `gstdovip7.c` | a profile 7 MKV shows the Dolby Vision badge, an 8.1 one still does |
 | TrueHD and DTS in the readers | tracks that LG hides | `build-demux.sh`, `patch-hdmv-truehd-ac3.py`, `patch-mp4-truehd.py` | the app's self-tests |
 

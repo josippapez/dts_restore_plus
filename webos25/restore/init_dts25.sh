@@ -198,7 +198,8 @@ EXPECT_GST=1.24
 #   108 apps that ask the web engine, such as Plex, see DTS from the TV's start again.
 #   109 HDMI inputs keep an eARC receiver's sound list when eim restarts, and a short eARC
 #      drop no longer reconnects the HDMI devices.
-W25_GATE_VERSION=109
+#   115 verified sets for the G4 on 43.21.73 (issue #160) and 43.21.96 (issue #157).
+W25_GATE_VERSION=115
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -877,6 +878,11 @@ w25_verdict() {
 # G3 on webOS 11.2 (43.21.71): the same stock plugins again. An OLED65G33LA sent TrueHD Atmos
 # to a Sonos Arc and played a profile 7 FEL film after opting in (#140).
 1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*G3*|LG G3 OLED65G33LA (webOS 11.2.0, GStreamer 1.24.10)
+# G4 on webOS 26: on 43.21.73 the same stock plugins as the C3 and G3 on 43.21.71, on 43.21.96 as
+# the C4 (owner reports). After opting in, an OLED55G42LW on 43.21.73 sent DTS-HD and TrueHD to a
+# Samsung HW-Q930D (#160), and an OLED77G45LW on 43.21.96 TrueHD to a Denon AVR-X6700H (#157).
+1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*G4*|LG G4 OLED55G42LW (webOS 11.2.0, GStreamer 1.24.10)
+1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*G4*|LG G4 OLED77G45LW (firmware 43.21.96, GStreamer 1.24.10)
 W25_SETS
   [ "$VERDICT" = verified ] && return 0
   # A hash match on an untested model leaves VERDICT=unverified + CANFORCE=1 and must
