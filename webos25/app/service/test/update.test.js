@@ -109,6 +109,118 @@ test("updateStatus follows what the Homebrew Channel reports, and a second insta
   assert.strictEqual((await call(svc, "updateStatus")).finished, true);
 });
 
+/* ---- Finishing an update ---- */
+// Runs the helper an install leaves behind, with a TV whose answers to luna-send come from `answers`, one per call and method.
+// The last one of a method answers from then on. Returns what it called, once the last expected call is there.
+async function helper(command, answers, last) {
+  var dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "finish-")), log = path.join(dir, "calls");
+  h.exe(path.join(dir, "sleep"), "exit 0");
+  h.exe(path.join(dir, "setsid"), 'exec "$@"');
+  h.exe(path.join(dir, "luna-send"), [
+    'for a; do case "$a" in luna://*) U=$a;; {*) P=$a;; esac; done; M=${U##*/}',
+    'echo "$U $P" >> "' + log + '"',
+    'n=$(cat "' + dir + '/$M.n" 2>/dev/null || echo 1); [ -f "' + dir + '/$M.$((n + 1))" ] && echo $((n + 1)) > "' + dir + '/$M.n"',
+    'cat "' + dir + '/$M.$n" 2>/dev/null'].join("\n"));
+  Object.keys(answers).forEach(function (m) { answers[m].forEach(function (a, i) { fs.writeFileSync(path.join(dir, m + "." + (i + 1)), a); }); });
+  function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function calls() { return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : []; }
+  try {
+    assert.strictEqual(h.sh(command, { PATH: dir + ":" + process.env.PATH }).stdout, "", "the exec call isn't held up");
+    for (var i = 0; i < 200 && !last.test(calls().pop()); i++) await pause(25);
+    await pause(200);   // a call too many comes right after
+    return calls();
+  } finally { h.rmTree(dir); }
+}
+function info(version) { return '{"appInfo":{"id":"' + APP_ID + '","version":"' + version + '"},"returnValue":true}'; }
+
+test("an update leaves a helper that finishes it once the TV has the new version", async function () {
+  var ran = [], installs = [];
+  var svc = h.loadService({ __dirname: SERVICE_DIR, httpsGetText: function () { return Promise.resolve(manifest("99.0.1")); },
+    rootExec: function (c) { ran.push(c); assert.strictEqual(installs.length, 0, "before the install, which kills the service"); return Promise.reject({ errorText: "no exec" }); },
+    hbcInstall: function (a) { installs.push(a); } });
+  assert.strictEqual((await call(svc, "installUpdate", { ipkUrl: "https://evil.example/a.ipk", ipkHash: SHA })).returnValue, false);
+  assert.strictEqual(ran.length, 0, "a refused update leaves nothing behind");
+  var offer = await call(svc, "checkUpdate");
+  assert.strictEqual((await call(svc, "installUpdate", { ipkUrl: offer.ipkUrl, ipkHash: offer.ipkHash })).returnValue, true);
+  assert.deepStrictEqual([ran.length, installs.length], [1, 1], "the install goes on without the helper too");
+
+  // The TV names the old version, then none while the package is replaced. The new service isn't on the bus at first.
+  var FINISH = "luna://" + APP_ID + ".service/finishUpdate {}", INFO = 'luna://com.webos.applicationManager/getAppInfo {"id":"' + APP_ID + '"}';
+  var calls = await helper(ran[0], { getAppInfo: [info(CURRENT), '{"returnValue":false,"errorText":"Cannot find"}', info("99.0.1")],
+    finishUpdate: ["", '{"returnValue":true,"finished":true}'] }, /createToast/);
+  assert.deepStrictEqual(calls, [INFO, INFO, INFO, FINISH, FINISH, "luna://com.webos.notification/createToast " +
+    '{"sourceId":"' + APP_ID + '","message":"DTS Enabler 99.0.1 is in use now"}']);
+  // DTS is off, or the app was opened first: nothing to say.
+  calls = await helper(ran[0], { getAppInfo: [info("99.0.1")], finishUpdate: ['{"returnValue":true,"finished":false}'] }, /finishUpdate/);
+  assert.deepStrictEqual(calls, [INFO, FINISH]);
+  // Enable said no: the app asks for Apply, a second try right after wouldn't help.
+  calls = await helper(ran[0], { getAppInfo: [info("99.0.1")], finishUpdate: ['{"returnValue":false,"finished":false,"errorText":"No room"}'] }, /finishUpdate/);
+  assert.deepStrictEqual(calls, [INFO, FINISH]);
+});
+
+test("a test version is finished the same way", async function () {
+  var ran = [];
+  var svc = h.loadService({ __dirname: SERVICE_DIR, httpsGetText: function () { return Promise.resolve(JSON.stringify([release("test-a-1", "99.0.901")])); },
+    rootExec: function (c) { ran.push(c); return Promise.resolve({ stdout: "" }); }, hbcInstall: function () {} });
+  var item = offered("test-a-1", "99.0.901");
+  assert.strictEqual((await call(svc, "installTestVersion", { ipkUrl: item.ipkUrl, ipkHash: item.ipkHash })).returnValue, true);
+  assert.match(ran[0], /finishUpdate/);
+  assert.ok(ran[0].indexOf("99.0.901") < 0, "nothing from the network goes into a root command");
+});
+
+// The status of a C1 whose app was updated, and how often Enable ran.
+function updated(over, enable) {
+  over = over || {};
+  var s = { enables: 0, stale: true };
+  s.svc = h.loadService({
+    detectProfile: function () { return Promise.resolve({ profile: "webos6-armel-gst116", probes: {} }); },
+    compatVerdict: function () { return { verdict: over.verdict || "verified", canForce: false }; },
+    hookStaleness: function () { return { hookStale: false, hookNewer: !!over.hookNewer }; },
+    payloadStaleness: function () { return s.stale ? { payloadStale: true, payloadStaleFiles: ["libgstdovifel.so"], payloadStaleReason: "" } : null; },
+    cxStatusProbe: function () { return "PROBE"; },
+    cxEnable: function () { return "ENABLE"; },
+    rootExec: function (c) {
+      if (c === "PROBE") return Promise.resolve({ stdout: over.off ? "HOOK=0\n" : "HOOK=1\nMOUNTS=4\nRANK=290\n" });
+      if (!/ENABLE$/.test(c)) return Promise.resolve({ stdout: "" });   // the service's own log
+      s.enables++;
+      return new Promise(function (r) { setTimeout(r, 30); }).then(function () {
+        if (enable) return enable();
+        s.stale = false;
+        return { stdout: "OK\n", stderr: "" };
+      });
+    }
+  });
+  return s;
+}
+
+test("finishUpdate runs Enable once, also when the app and the helper ask at the same time", async function () {
+  var s = updated();
+  assert.strictEqual((await call(s.svc, "status")).updateWaiting, true);
+  var both = await Promise.all([call(s.svc, "finishUpdate"), call(s.svc, "finishUpdate")]);
+  assert.deepStrictEqual(both.map(function (r) { return [r.returnValue, r.finished]; }), [[true, true], [true, false]]);
+  assert.strictEqual(s.enables, 1);
+  assert.strictEqual((await call(s.svc, "status")).updateWaiting, false);
+});
+
+test("finishUpdate leaves a TV alone where DTS is off, Enable would refuse, or the script on it is newer", async function () {
+  for (var over of [{ off: true }, { verdict: "drift" }, { verdict: "unverified" }, { hookNewer: true }]) {
+    var s = updated(over);
+    assert.strictEqual((await call(s.svc, "status")).updateWaiting, false, JSON.stringify(over));
+    assert.deepStrictEqual(await call(s.svc, "finishUpdate"), { returnValue: true, finished: false });
+    assert.strictEqual(s.enables, 0);
+  }
+  var forced = updated({ verdict: "forced" });
+  assert.strictEqual((await call(forced.svc, "finishUpdate")).finished, true, "a TV the user already opted in");
+});
+
+test("a finishUpdate that fails says why, and the next one tries again", async function () {
+  var tries = 0;
+  var s = updated({}, function () { return { stdout: ++tries === 1 ? "ERROR=No room\n" : "OK\n", stderr: "" }; });
+  var first = await call(s.svc, "finishUpdate");
+  assert.deepStrictEqual([first.returnValue, first.finished, first.errorText], [false, false, "No room"]);
+  assert.strictEqual((await call(s.svc, "finishUpdate")).finished, true);
+});
+
 /* ---- Test versions ---- */
 var GH = "https://github.com/josippapez/dts_restore_plus/releases/download/";
 // A GitHub pre-release as its API answers it.

@@ -658,7 +658,7 @@
 
   /** The big card on the home screen. state: on, off, refresh, unsupported, cleaning or native.
    * canForce and the stale notes are shown by the card itself. */
-  function hero(s) {
+  function hero(s, finishing) {
     s = s || {};
     var supported = !!s.supported;
     var verdict = s.verdict || (supported ? "verified" : "unverified");
@@ -666,6 +666,10 @@
     if (s.cleaningUp) {
       return { state: "cleaning", title: "One moment, the TV is cleaning up",
         text: "DTS Enabler was just removed, so the TV is putting LG's own files back. It takes up to half a minute. After that you can turn DTS on here." };
+    }
+    if (finishing) {
+      return { state: "cleaning", title: "Finishing the update",
+        text: "The TV is switching to the new version. It takes up to half a minute." };
     }
     if (verdict === "native") {
       return { state: "native", title: "This TV plays DTS by itself", text: s.mkvFixShow

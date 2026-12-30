@@ -309,7 +309,7 @@ tail -n 40 /run/dts25/fel.log 2>/dev/null
 # On a C1 it comes so often that only the last seconds are left in the kernel log: there the
 # decoder status above and the FEL log say more.
 video_log() {
-  dmesg | grep -a "vmcu:" | grep -a -E "init_codec|_PodiOpen|display_picture|monitor .*VDISP|close vdisp| ERR | WAR " |
+  dmesg | grep -a "vmcu:" | grep -a -E "init_codec|_PodiOpen|display_picture|monitor .*VDISP|close vdisp|ed_delay_count|vx_user_param| ERR | WAR " |
     grep -a -v "\] overread" | cut -c1-240 | awk '/ ERR / { if (++e > 12) next } / WAR / { if (++w > 12) next } { print } END { print "decoder errors: " e + 0 ", warnings: " w + 0 }' | tail -n 80
 }
 echo "Video decoder log (last plays):"
