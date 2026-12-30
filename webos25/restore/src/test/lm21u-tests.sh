@@ -30,13 +30,20 @@ NOW=setup
 
 fail() { echo "FAIL: $NOW: $*"; exit 1; }
 # qemu-user sometimes aborts a pipeline with "The futex facility returned an
-# unexpected error code", also with none of our plugins in it. Only that abort
-# is retried. A CRITICAL or WARNING on stderr is a failure.
-GL() { local n
+# unexpected error code", also with none of our plugins in it, and sometimes
+# crashes without a word. A crash of the program it runs always leaves "uncaught
+# target signal" on stderr. Only those two are retried. A CRITICAL or WARNING on
+# stderr is a failure.
+GL() { local n r
        for n in 1 2 3 4 5 6; do
-         $GST_LAUNCH -q "$@" 2>"$T/gl.err" && break
-         grep -q "futex facility" "$T/gl.err" && [ $n -lt 6 ] && { echo "(qemu futex abort, run again)" >&2; continue; }
-         grep -m1 "ERROR: AddressSanitizer" "$T/gl.err" >&2; tail -n 5 "$T/gl.err" >&2; return 1
+         r=0; $GST_LAUNCH -q "$@" 2>"$T/gl.err" || r=$?
+         [ $r != 0 ] || break
+         if [ $n -lt 6 ]; then
+           grep -q "futex facility" "$T/gl.err" && { echo "(qemu futex abort, run again)" >&2; continue; }
+           case $GST_LAUNCH in qemu-*)
+             [ $r -gt 128 ] && [ ! -s "$T/gl.err" ] && { echo "(qemu itself crashed, status $r, run again)" >&2; continue; };; esac
+         fi
+         grep -m1 "ERROR: AddressSanitizer" "$T/gl.err" >&2; tail -n 5 "$T/gl.err" >&2; echo "exit status $r" >&2; return 1
        done
        ! grep -qE "CRITICAL|WARNING|ERROR: AddressSanitizer|LeakSanitizer" "$T/gl.err" || { head -n 40 "$T/gl.err" >&2; return 1; }; }
 FF() { "$FFMPEG" -nostdin -v error -y "$@"; }
