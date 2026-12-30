@@ -276,7 +276,7 @@ Details:
   dropped and DTS keeps working. A decoder from `payload/c2-51/` also has to play a short clip through LG's
   `decodebin3`, on each press and at each start of the TV. One that hangs or fails there is left out, and
   the decoder below it plays: TrueHD as stereo, DTS as with the switch off. The clips take about a
-  second each. **Turn off** keeps the choices, **Remove from TV** deletes them.
+  second each. A decoder whose clip isn't on the TV isn't checked, and stays. **Turn off** keeps the choices, **Remove from TV** deletes them.
   Turn both off before you install an app version older than 2.110.0, which refuses to remove a
   setup that has these files. The same goes for **Send DTS to the receiver** and **Send TrueHD
   to the receiver** and a version older than the one that added them.

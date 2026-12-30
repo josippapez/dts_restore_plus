@@ -74,7 +74,7 @@ GStreamer's in two ways that matter here:
 
 So the boot script and the app play a short clip through LG's `decodebin3` with each of the two
 decoders before the player gets them. One that doesn't finish in 30 seconds is left out, and the
-stereo decoder below it plays.
+stereo decoder below it plays. Without its clip on the TV a decoder is not checked, and stays.
 
 `/run/dtsc2/51.log` has a line for every way a track can fail. When nothing has played 5 seconds
 after the start, it says how far the film got, for example "nothing played yet: the player has not

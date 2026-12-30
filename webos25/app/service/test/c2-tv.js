@@ -43,6 +43,7 @@ function tv(opts) {
   write(path.join(f.payload51, "libgsttruehddec51.so"), "truehddec51");
   write(path.join(f.target, "libgstlgaudiosink.so"), opts.oldSink ? "sink" : "sink pcm-multi-ch");
   f.o = f.overrides();
+  ["TrueHD-5.1.mkv", "DTS-in-mp4.mp4"].forEach(function (clip) { write(path.join(f.o.clips, clip), "clip"); });
   f.decoder = path.join(f.dec, THD);
   f.staged = function () { return fs.existsSync(f.dec) ? fs.readdirSync(f.dec).sort() : []; };
   f.enable = function (env) { return run(f, service.c2Enable(true, f.o), env); };

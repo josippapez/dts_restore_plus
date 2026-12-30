@@ -72,6 +72,13 @@ test("C2 5.1 PCM: its decoders come and go with both switches, and nothing is le
   assert.match(r.stdout, /^OK$/m);
   assert.deepEqual(f.staged(), ["libgsttruehddec.so", "libgsttruehddec51.so"]);
 
+  // Without the clips there is nothing to try them with, so both stay.
+  fs.rmSync(f.o.clips, {recursive: true});
+  r = f.boot();
+  assert.match(r.stdout, /^MC_REG=1$/m, r.stdout);
+  assert.doesNotMatch(r.stdout, /MC_SKIP/);
+  assert.deepEqual(f.staged(), ["libgstdtsdec51.so", "libgsttruehddec.so", "libgsttruehddec51.so"]);
+
   ok(f.multich(false), "off");
   assert.deepEqual(f.staged(), ["libgsttruehddec.so"]);
   assert.deepEqual(mc(f.status()), ["0", "0", "1"]);
