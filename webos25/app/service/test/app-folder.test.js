@@ -109,9 +109,9 @@ function tv(t) {
     }
   };
   // What the status check says about the files a profile runs from.
-  self.payload = function (profile) {
+  self.payload = function (profile, chip) {
     var P = service.DETECT_PROBE, at = P.indexOf("# --- PROBE 8"), kvs;
-    kvs = kv(self.press([CX_DIRS, 'C2_GST="$DTS_HOME/c2/gst"', /^w25_md5\(\).*$/m.exec(P)[0], "PROFILE=" + profile,
+    kvs = kv(self.press([CX_DIRS, 'C2_GST="$DTS_HOME/c2/gst"', /^w25_md5\(\).*$/m.exec(P)[0], "PROFILE=" + profile, "HARDWARE_ID=" + (chip || "unknown"),
       P.slice(at, P.indexOf("# --- PROBE 9", at))].join("\n")));
     return service.payloadStaleness(profile, kvs);
   };
@@ -256,6 +256,13 @@ test("an app update with a new MKV reader asks for Apply, which puts it in use",
     assert.match(s.press(service.cxDisable()), /^OK$/m);
     assert.equal(s.payload(c[0]), null, "Turn off is not undone");
   });
+  // The LM21U chip's own dtsdec, over the C1's that an older version staged.
+  var b1 = tv(t), LM21U = "HE_DTV_W21U_AFADATAA";
+  assert.match(b1.press(service.cxEnable(true)), /^OK$/m);
+  assert.equal(b1.payload(C1, LM21U), null, "this app has none");
+  b1.write(APP + "/payload/c1-lm21u/libgstdtsdec.so", "LM21U dtsdec");
+  assert.deepEqual(Array.from(b1.payload(C1, LM21U).payloadStaleFiles), ["libgstdtsdec.so"]);
+  assert.equal(b1.payload(C1, "HE_DTV_W21O_AFABATAA"), null);
   var s = tv(t);
   s.write(INST + "/c2/gst/" + MKV, "DTS old");
   assert.equal(s.payload(C2), null, "off");

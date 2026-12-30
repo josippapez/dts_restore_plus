@@ -294,13 +294,14 @@ test("C1 choices: DTS-HD asks for a second press, and leaving it turns it off fi
   assert.deepStrictEqual(calls(with_(dts, { passthroughRequested: false }), "dts"), ["setPassthrough true"]);
 });
 
-test("a webOS 6 TV with the LM21U chip warns about DTS noise and takes a second press", function () {
+test("a webOS 6 TV with the LM21U chip points to Dolby Digital 5.1, and DTS takes a second press there", function () {
   var c1 = fx("c1-03.21.05");
   var b1 = with_(c1, { otaId: "HE_DTV_W21U_AFADATAA" });
   var b1Off = with_(b1, { passthroughRequested: false });
-  assert.match(tile(V.receiver(b1Off), "dts").note, /Loud noise on a B1 and a QNED91.*press twice/);
-  assert.match(tile(V.receiver(b1), "dts").note, /pick Let the TV decode it/);
-  assert.deepStrictEqual(V.testedRows(b1)[1].state, "warn");
+  assert.match(tile(V.receiver(b1Off), "dts").note, /QNED91 is silent with it.*press twice/);
+  assert.match(tile(V.receiver(b1Off), "dd").note, /Works on a B1 and a QNED91/);
+  assert.match(tile(V.receiver(b1), "dts").note, /Pick Dolby Digital 5\.1/);
+  assert.deepStrictEqual([V.testedRows(b1)[1].state, V.testedRows(b1)[1].note], ["ok", "Works as Dolby Digital 5.1 on a B1 and a QNED91"]);
   assert.match(V.planChoice(b1Off, "dts").arm, /Press again/);
   assert.deepStrictEqual(V.planChoice(b1Off, "dts").steps, [{ method: "setPassthrough", params: { enabled: true } }]);
   assert.strictEqual(V.planChoice(b1, "off").arm, "");

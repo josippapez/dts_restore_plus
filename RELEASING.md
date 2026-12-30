@@ -51,6 +51,8 @@ webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16
                               installer and C1 app profile)
                              libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
                               experimental opt-in, off by default)
+webos25/restore/lm21u-out/   libgstdtsdec.so                     (GStreamer 1.16 dtsdec for webOS 6 TVs with
+                              the LM21U chip, run on a B1 and a QNED91)
 webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14.4 TrueHD/MLP decoder, CX
                               and C2/G2/CS: experimental opt-in, off by default)
                              libgstdtsdec.so                     (GStreamer 1.14.4 dtsdec, Realtek webOS 5 TVs:
@@ -83,8 +85,8 @@ Never edit a generated `payload/**` binary.
   with firmware 33.31.68 and a C6 with 43.21.98, the other rows of `lg_decoders[]` have run on no TV); `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
   `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5, and
-  included by the next one, so both change); `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
-  `gst114-out/`, see below);
+  included by the next two, so all three change); `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
+  `gst114-out/`, see below); `gst116/gstdtsdeclm21u.c` (the LM21U dtsdec in `lm21u-out/`, see below);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
   `gst114-out/`, see below); `gst118/gstpcm51dec.c` (both files in `gst118-out/`, see below)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
@@ -112,7 +114,7 @@ Never edit a generated `payload/**` binary.
 - the https files in `https-out/`: `gstsoupfast.c` and `nettle-2.7.1-armv8.patch` in
   `webos25/restore/src/https/`, built by `build-https.sh`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`, which `gstadecswitch.c` uses too)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -159,6 +161,21 @@ other gain turns the bitstream into loud noise. The two talk through `/run/dtsc1
 `/run/dtsc1/gains-ok`, so change both together. `build-gst114.sh` tests the plugin's side and
 `realtek.test.js` the watcher's. After a change, have a Realtek TV play a film from its start, after a seek,
 a pause and a second film, and check that its own speakers sound right afterwards.
+
+**The LM21U dtsdec has run on two TVs.** On webOS 6 TVs with the LM21U chip (an OLED55B16LA, #130,
+and an 86QNED919PA) the C1's DTS passthrough is loud noise at the receiver.
+`lm21u-out/libgstdtsdec.so` is `gstdtsdeclm21u.c`, which includes the C1's `gstdtsdec116.c` unchanged
+and never lets its IEC 61937 bursts out. With the same opt-in and the same live check it hands LG's
+own sink the DTS frame in the form LG's own decoders use there (`dts-native`), or, with the flag
+`passthrough-dd` next to `passthrough`, the DTS core encoded again as Dolby Digital at 640 kb/s
+(`dolby-digital`). Anything unexpected is decoded to stereo as on a C1. `build-lm21u.sh` builds it
+with the toolchain and sysroot of `build-gst116.sh` and runs `src/test/lm21u-tests.sh` under QEMU
+against `src/test/gstlmfakesink.c`, a stand-in that reads buffers as LG's sink does, and then
+builds six broken copies of the source and requires that the test for each fails.
+`sh src/test/run-lm21u-host.sh` runs the same tests on a host build with AddressSanitizer. With `passthrough-dd` both TVs play DTS on an eARC soundbar, which shows Dolby. With `passthrough`
+alone the QNED91 is silent and the B1's soundbar shows PCM. Nobody has reported a seek, a pause or a
+second film yet. After a change, have a tester play a DTS and a DTS-HD film from the start, after each
+of those, and switch to the TV speakers mid-play.
 
 **The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by two testers.**
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
@@ -446,6 +463,8 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/fel-114-out/libgstdovifel.so \
        ../restore/https-out/libnettle-fast.so \
        ../restore/https-out/libgstsoup.so                             payload/c1/
+mkdir -p payload/c1-lm21u
+cp -f  ../restore/lm21u-out/libgstdtsdec.so                           payload/c1-lm21u/
 mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
 mkdir -p payload/cx-dts
