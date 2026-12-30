@@ -196,7 +196,7 @@ alone the QNED91 is silent and the B1's soundbar shows PCM. Nobody has reported 
 second film yet. After a change, have a tester play a DTS and a DTS-HD film from the start, after each
 of those, and switch to the TV speakers mid-play.
 
-**The webOS 5 Dolby Digital Plus converter is an opt-in that one BX has run, with test clips.**
+**The webOS 5 Dolby Digital Plus converter is an opt-in that one BX has run, with test clips and one film.**
 `gst114-out/libgstdtseac3.so` is `gst114/gstdtseac3.c`, built by `build-gst114.sh` with a static
 FFmpeg of its own (the dca decoder and the eac3 encoder, with NEON). It goes into
 `payload/cx-eac3/`, and the app stages it only while **DTS as Dolby Digital Plus 5.1** is on. The

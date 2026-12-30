@@ -277,9 +277,10 @@ meant for a receiver or soundbar that doesn't play DTS.
 - While **DTS** or **DTS-HD** is picked on the **Sound** screen the receiver gets that instead.
 - It is off by default. The app offers it only after the TV's own GStreamer has loaded the
   converter. Turn it off and restart the TV to take it away.
-- Tested on an OLED55BX6LB (firmware 04.64.00) with a Sonos Arc, with test clips only: DTS 5.1 and
+- Tested on an OLED55BX6LB (firmware 04.64.00) with a Sonos Arc. With test clips, DTS 5.1 and
   DTS-HD MA 7.1 arrive as Dolby Digital Plus 5.1, also after skips and a pause, and the player uses
-  about a quarter of one CPU core. No whole film yet, and no CX.
+  about a quarter of one CPU core. A 4K film with a DTS 5.1 and a DTS stereo track sounded right
+  too. Not tested on a CX.
 
 ### OLED C1/G1 (webOS 6): DTS to an optical or ARC receiver
 
