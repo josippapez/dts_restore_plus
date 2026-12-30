@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.913", items: [
+      { type: "fix", text: "Test version. With Send TrueHD to the receiver on, a TrueHD film did not open. Now it should play, and on firmware 13.30.50 (webOS 23) go to an eARC receiver untouched, with Dolby Atmos. No TV has run it yet, so start with a low volume.", tvs: ["c2"] }
+    ] },
     { version: "2.124.3", items: [
       { type: "fix", text: "On webOS 5 and 6 the app never offered new versions or test versions. Now it does.", tvs: ["cx", "c1"] }
     ] },
