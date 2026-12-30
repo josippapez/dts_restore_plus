@@ -22,12 +22,12 @@ function cachedStatus() {
 }
 
 function holdUntilLive(e) {
-  if (statusLive) return;
+  if (statusLive && !finishing) return;
   var el = e.target && e.target.closest ? e.target.closest("[data-nav]") : null;
   if (!el || (usedBefore && ONLY_OPENS.test(el.id))) return;
   e.preventDefault();
   e.stopPropagation();
-  toast("Checking this TV, one moment…", "busy");
+  toast(finishing ? "Finishing the update, one moment…" : "Checking this TV, one moment…", "busy");
 }
 
 // quiet keeps the toast of the change that asked for this refresh on screen.
@@ -46,6 +46,27 @@ function refreshStatus(quiet) {
     toast("Status failed: " + errText(err), "err");
     setVal("stActive", "Couldn't check", "warn");
     $("heroTitle").textContent = "Couldn't check this TV";
+  });
+}
+
+/* After an app update the TV keeps the old files until Enable runs again. Where nothing stands in its
+ * way (updateWaiting), that happens by itself: when the app opens, and before a switch is turned on.
+ * Answers whether the TV uses the app's files now. If it didn't work, the home card offers Apply. */
+var finishing = false;
+function finishUpdate() {
+  if (!lastStatus.updateWaiting) return Promise.resolve(true);
+  finishing = true;
+  renderStatus(lastStatus);
+  toast("Finishing the update…", "busy");
+  return callService("finishUpdate", {}).then(function () {
+    finishing = false;
+    toast("The update is in use now", "ok");
+    return refreshStatus(true).then(function () { return true; });
+  }, function (e) {
+    finishing = false;
+    renderStatus(lastStatus);
+    toast("The update isn't in use yet: " + errText(e), "err");
+    return false;
   });
 }
 

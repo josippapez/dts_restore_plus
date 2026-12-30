@@ -4,7 +4,9 @@
 
 var APP_ID = require("./constants").APP_ID;
 var GITHUB_HOSTS = require("./constants").GITHUB_HOSTS;
+var PKG_ID = require("./constants").PKG_ID;
 var SERVICE_DIR = require("./constants").SERVICE_DIR;
+var rootExec = require("./root-exec").rootExec;
 var service = require("./runtime").service;
 
 /* ---- Update check and one-press update ----
@@ -150,6 +152,27 @@ function hbcInstall(args, onMsg) {
   sub.on("cancel", function () { onMsg({ cancelled: true }); });
 }
 
+/* Replacing the package kills this service, so a root shell of its own waits until the TV has another
+ * version than this one and asks its service to finish the update (finishUpdate). Without this the TV
+ * would keep the old files until somebody opens the app again. It gives up after 15 minutes. */
+function finishAfterInstall() {
+  var wait = [
+    'n=0',
+    'while :; do',
+    '  V=$(luna-send -n 1 -w 5000 luna://com.webos.applicationManager/getAppInfo "{\\"id\\":\\"' + APP_ID + '\\"}" | sed -n "s/.*\\"version\\":\\"\\([0-9.]*\\)\\".*/\\1/p")',
+    '  [ -n "$V" ] && [ "$V" != ' + installedVersion() + ' ] && break',
+    '  n=$((n + 1)); [ "$n" -lt 300 ] || exit 0; sleep 3',
+    'done',
+    'for n in 1 2 3 4 5; do',
+    '  R=$(luna-send -n 1 -w 180000 luna://' + PKG_ID + '/finishUpdate "{}")',
+    '  case "$R" in *\\"finished\\":*) break;; esac; sleep 3',
+    'done',
+    'case "$R" in *\\"finished\\":true*) luna-send -n 1 luna://com.webos.notification/createToast "{\\"sourceId\\":\\"' + APP_ID +
+      '\\",\\"message\\":\\"DTS Enabler $V is in use now\\"}";; esac'
+  ].join("\n");
+  return rootExec("S=; command -v setsid >/dev/null 2>&1 && S=setsid\n$S sh -c '" + wait + "' </dev/null >/dev/null 2>&1 &");
+}
+
 /* {ipkUrl, ipkHash} must be exactly what a fresh fetch offers now. It answers once the install
  * has started. The install runs on, and updateStatus reports it for as long as this service is
  * alive (HBC kills it when the package is replaced). */
@@ -166,6 +189,8 @@ function startInstall(message, fetchOffers) {
       return;
     }
     updateState = { running: true, statusText: "Starting…" };
+    // If this fails, the app finishes the update when it opens.
+    finishAfterInstall().catch(function () {});
     try {
       hbcInstall(offer, function (r) {
         if (r.returnValue === false || r.cancelled && !updateState.finished) {
