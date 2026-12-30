@@ -31,6 +31,12 @@ INIT_STUB=$INIT_DIR/restore_dts   # must NOT end in .sh (run-parts skips dotted 
 # webOS 6 (OLED C1/G1, GStreamer 1.16) only: a dtsdec that decodes DTS or, with
 # --passthrough, sends it to an optical/ARC receiver. The flag path is compiled in.
 GST116_SO=$SCRIPT_DIR/webos25/restore/gst116-out/libgstdtsdec.so
+# webOS 6 TVs with the LM21U chip (B1, QNED91) play DTS packed as PCM as noise at the receiver. Their own
+# dtsdec sends it LG's way or, with --dolby-digital, as Dolby Digital 5.1, which works on both.
+LM21U=0
+case "$(nyx-cmd DeviceInfo query hardware_id 2>/dev/null)" in
+  *_W21U_*) LM21U=1; GST116_SO=$SCRIPT_DIR/webos25/restore/lm21u-out/libgstdtsdec.so ;;
+esac
 # webOS 6 has no TrueHD decoder either: with --truehd this one decodes TrueHD and
 # MLP to stereo. Experimental: no C1 has run it yet.
 THD116_SO=$SCRIPT_DIR/webos25/restore/gst116-out/libgsttruehddec.so
@@ -43,10 +49,12 @@ FEL_SO=$SCRIPT_DIR/webos25/restore/fel-114-out/libgstdovifel.so
 # Faster decryption of https:// films, with --https. Experimental. init_dts.sh checks the TV.
 HTTPS_OUT=$SCRIPT_DIR/webos25/restore/https-out
 PT_FLAG=/var/lib/webosbrew/dtsc1/passthrough
+PT_DD_FLAG=/var/lib/webosbrew/dtsc1/passthrough-dd
 
 # --- Options ---
 ASSUME_YES=0
 PASSTHROUGH=0
+DOLBY_DIGITAL=0
 TRUEHD=0
 FEL=0
 HTTPS=0
@@ -54,10 +62,11 @@ for arg in "$@"; do
   case "$arg" in
     -y|--yes) ASSUME_YES=1 ;;
     --passthrough) PASSTHROUGH=1 ;;
+    --dolby-digital) PASSTHROUGH=1; DOLBY_DIGITAL=1 ;;
     --truehd) TRUEHD=1 ;;
     --fel) FEL=1 ;;
     --https) HTTPS=1 ;;
-    -h|--help) echo "Usage: install.sh [-y|--yes] [--passthrough] [--truehd] [--fel] [--https]"; exit 0 ;;
+    -h|--help) echo "Usage: install.sh [-y|--yes] [--passthrough] [--dolby-digital] [--truehd] [--fel] [--https]"; exit 0 ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -211,6 +220,11 @@ if [ "$PASSTHROUGH" -eq 1 ] && [ "$GST116" -eq 1 ]; then
 else
   [ "$PASSTHROUGH" -eq 1 ] && echo "WARNING: --passthrough needs webOS 6 (GStreamer 1.16) - ignored"
   rm -f "$PT_FLAG"
+fi
+if [ -f "$PT_FLAG" ] && [ "$DOLBY_DIGITAL:$LM21U" = 1:1 ]; then : > "$PT_DD_FLAG"
+else
+  [ "$DOLBY_DIGITAL:$LM21U" != 1:0 ] || echo "WARNING: --dolby-digital needs a webOS 6 TV with the LM21U chip - ignored"
+  rm -f "$PT_DD_FLAG"
 fi
 
 # User-editable downmix coefficients, preserved across reinstalls.

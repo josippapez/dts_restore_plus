@@ -118,6 +118,8 @@ docker run --rm -i \
       $CF /tmp/ffdca/lib/libavformat.a /tmp/ffdca/lib/libavcodec.a \
       /tmp/ffdca/lib/libavutil.a $LB -lm \
       -Wl,--exclude-libs,ALL -Wl,--no-undefined
+    # FFmpeg's debug info is three quarters of the file.
+    arm-linux-gnueabi-strip --strip-unneeded /out/libgstdtsdec.so
 
     echo "=== BUILT (must be ARM, 0x5000200 soft-float) ==="
     arm-linux-gnueabi-readelf -h /out/libgstdtsdec.so | grep -E "Machine|Flags"

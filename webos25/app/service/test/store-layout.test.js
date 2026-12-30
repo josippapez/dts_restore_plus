@@ -8,7 +8,7 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var zlib = require("node:zlib");
-var {ROOT, HOME_PRELUDE, service, sh, write, exe} = require("./helpers");
+var {ROOT, HOME_PRELUDE, service, sh, write, rmTree, exe} = require("./helpers");
 
 var APP = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
 var NEW = APP + "/installed", OLD = "var/lib/webosbrew";
@@ -31,7 +31,7 @@ function tv(t) {
   };
   t.after(function () {
     stopGuards();
-    fs.rmSync(r, {recursive: true, force: true, maxRetries: 5});
+    rmTree(r);
   });
   ["tmp", "run", "proc", "var/preferences", "mnt/flash", ENVS, OLD + "/init.d", APP].forEach(function (d) { fs.mkdirSync(at(d), {recursive: true}); });
   ["libgstlibav", "libgstisomp4", "libgstmpegtsdemux", "libgstmatroska", "libgstmpegpsdemux", "libgstvideoparsersbad"]
@@ -127,7 +127,7 @@ function tv(t) {
         fs.renameSync(p + ".under", p);
       });
       write(at("proc/mounts"), "");
-      fs.rmSync(at("run"), {recursive: true, force: true, maxRetries: 5});
+      rmTree(at("run"));
       fs.mkdirSync(at("run"));
       // LG's own service scans when the file or its stamp is gone.
       if (!read(REG) || !fs.readdirSync(at("mnt/lg/flash/data")).some(function (f) { return /\.done\./.test(f); })) lgScan();
@@ -135,7 +135,7 @@ function tv(t) {
       this.services();
       return this.has(HOOK) ? run('sh "' + at(HOOK) + '"') : null;
     },
-    removeApp: function () { fs.rmSync(at(APP), {recursive: true, force: true, maxRetries: 5}); },
+    removeApp: function () { rmTree(at(APP)); },
     // Every file and link outside the app's folder and the TV's memory.
     outside: function () {
       var out = {};

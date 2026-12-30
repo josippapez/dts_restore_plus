@@ -13,6 +13,9 @@ T=$(mktemp -d /tmp/silent-decoder.XXXXXX) || exit 1
 H=$(readlink /run/dts25/home) || H=/var/lib/webosbrew   # up to 2.113
 D=$H/dts25
 APP=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/payload/testfiles
+for f in DTS-in-mp4.mp4 DTS-HD-MA-5.1.ts DTS-HD-MA-5.1.m2ts TrueHD-5.1.mkv; do
+  [ -f "$APP/$f" ] || { echo "$f is not on the TV: press Run self-test in the app once"; rmdir "$T"; exit 1; }
+done
 cp "$1" "$T/old.so" && cp "$2" "$T/new.so" || exit 1
 mount --make-rprivate / || exit 1
 mkdir "$T/dts25" "$T/run" && ln -s "$H" "$T/run/home" && cp -a $D/. "$T/dts25/" || exit 1

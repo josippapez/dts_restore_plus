@@ -603,6 +603,51 @@ the same line number everywhere, the code before and after it is byte for byte t
     size        : 4089088 bytes
     sha256      : cf59f795a0c08d3eb8f1f9328a73a033531f173394d6bfbe9f88364cd896b9f6
 
+The next switch-out build starts LG's decoder on a silent DD+ frame when a DD+ track with an AC-3 core and no
+Atmos goes to a receiver (issue #162: chopped clicks and about 1000 eARC underruns a second on an OLED65C5ELB,
+33.31.68, Marantz SR6012). LG's sound chip picks AC-3 or DD+ bursts by the first frame and sent such a track in
+AC-3 bursts, a quarter of the data. Run on a PC, the C5's own chip code (33.31.68) does that, and with the
+silent frame it makes DD+ bursts with both frames of the track in them; Dolby's part was a stand-in. The same
+C5 has run it (test build 2.124.912): clean from the start, after a jump and a pause, and the Marantz shows Dolby
+Digital Plus. Rebuilding main's source (ba46417) reproduced switch-out/libgstadecswitch.so (923cda0b) byte for
+byte, so the change comes from the source alone.
+  switch-out/libgstadecswitch.so
+    size        : 59712 bytes
+    sha256      : c547a4112f6e058ca87055f6f3518f4222fa3f578416f3e859cbb3d37ca93c7e
+
+The next 4.4-out build has dtsdec wait for the noise guard before it sends plain DTS (issue #48): it names
+the stream in lgroute.log and sends the core only once init_4.4.sh has set LG's PCM renderer to metadata type
+0 and answered with that name in /run/dts25/renderer-ok. Without the answer it decodes after 2 seconds. The
+guard no longer reads files below /proc/aaudio that make the audio DSP print, which crashed a C5's DSP. The
+wait is a subclass in src/gstdtsddp.c with src/gst116/renderer-gate.h, so src/gstdtsdec.c and
+out/libgstdtsdec.so are unchanged. gst116-out/libgstdtsdec.so has the same wait (src/gst116/gstdtsdec-c1.c, its
+own report is in gst116-out/). Only these two files change. Host and QEMU tests pass. An OLED55C11LB
+(03.53.45) has run both in test build 2.124.910: with DTS picked, DTS after an MP3 reached a Denon as DTS,
+and with DTS-HD picked, DTS-HD films played as DTS-HD. A plain DTS track with 4.4-out, a G1 and a CX are pending.
+  4.4-out/libgstdtsdec.so
+    size        : 4093800 bytes
+    sha256      : 3697392651c9b81d08b06dcdfd1932ce11f57fb404ab7c76874fb4d654278766
+    max GLIBC   : GLIBC_2.28   [the webOS 6 cap]
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
+                  libpthread.so.0 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The next out and 4.4-out builds have no debug info: build.sh and build-4.4.sh now strip the plugin, as the
+other build scripts did already. The source is the same. Each rebuild is byte for byte the file before it,
+stripped with the strip of its own image (Binutils 2.40 and 2.31.1), and all the bytes that a process maps
+are the same as before, apart from the ELF header's fields about the section table. Under qemu both decode
+DTS-in-mp4.mp4 to the same samples before and after. On an OLED C5 (33.31.68) the out/ file gives the same
+samples as the one before it and plays all four test clips. The 4.4-out/ file below has the wait for the noise
+guard too: it is byte for byte the file the C1 ran in 2.124.910, stripped. lgroute-control rebuilt
+byte-identically.
+  out/libgstdtsdec.so
+    size        : 925128 bytes
+    sha256      : 2441de85939b7a0396f2bdcb5c9a06923b071299a2c271d0af2df1afeaca4d74
+  4.4-out/libgstdtsdec.so
+    size        : 1003088 bytes
+    sha256      : 872510ad68fca39b1cb420bab0f1bef95435382a7658c73e163e04bf96d50a8c
+
 The next out build no longer reads LG's module graph (/proc/aaudio/dot_module_connection) when a DTS-HD or
 TrueHD route starts. Printing it takes LG's module list lock before each module's own, and LG's connecting takes
 them the other way round, so the two can lock LG's sound driver until a restart (read in LG's kernels, and seen on
@@ -613,5 +658,14 @@ rebuilt byte-identically.
   out/libgstdtsdec.so
     size        : 3483076 bytes
     sha256      : 0dba3390e0b91e823ef9994a26cf2d87dca8c2f84baa2f41b888ca2c9370e0b3
+    max GLIBC   : GLIBC_2.35
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+Merged with release 2.125.0: out/ was rebuilt from the merged sources. It is byte for byte this branch's library
+above, stripped with the strip of its image, as the release's build.sh now does. lgroute-control rebuilt
+byte-identically. No TV has run this file.
+  out/libgstdtsdec.so
+    size        : 925124 bytes
+    sha256      : 3545476baf29c8416f0e40cfbebb82e2f6e0ceb375d91471273cdbbe368be814
     max GLIBC   : GLIBC_2.35
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols

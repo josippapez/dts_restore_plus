@@ -37,12 +37,12 @@ the binaries when the DSP code itself changes.
      without a discrete front-centre channel.
 4. **Quick objective check — in-app A/B compare.** Before or after the by-ear
    pass above, press **Render A/B**, then **Play A (off)** and
-   **Play B (saved)**: it renders the bundled
-   DTS sample twice (DRC off/0 dB vs. your currently-saved settings, via
+   **Play B (saved)**: it renders a
+   DTS test clip twice (DRC off/0 dB vs. your currently-saved settings, via
    `dtsdec` properties — `gain.conf` is never touched) and reports the
    measured dB delta between them, so you have a number confirming the
    preset is doing something even before — or in addition to — trusting
-   your ears. It exercises the DTS decoder path only (the bundled sample is
+   your ears. It exercises the DTS decoder path only (the clip is
    DTS) and does not replace the by-ear pass, which is still how you judge
    the *dialogue-vs-effects balance* rather than raw level. See
    [`../app/README.md#ab-compare-hear-the-drc-on-the-same-clip`](../app/README.md#ab-compare-hear-the-drc-on-the-same-clip).

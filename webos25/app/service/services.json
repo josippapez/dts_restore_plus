@@ -11,11 +11,12 @@
         { "name": "enable",    "description": "Apply the DTS-restore mechanism matching the detected profile" },
         { "name": "disable",   "description": "Remove the boot hook + best-effort unmount for the detected profile" },
         { "name": "uninstall", "description": "Disable + remove all on-device state for the detected profile" },
-        { "name": "test",      "description": "Decode the bundled DTS samples supported by the detected profile through its owned media registry; report PASS/FAIL" },
-        { "name": "testfiles", "description": "Return on-device paths of the bundled DTS samples for in-app play-by-ear" },
+        { "name": "test",      "description": "Decode the test clips that are on the TV through the detected profile's own media registry; report PASS/FAIL" },
+        { "name": "getClip",   "description": "Download one test clip from the project's GitHub release into the app folder, unless it is there" },
+        { "name": "testfiles", "description": "Return the on-device paths of the test clips" },
         { "name": "setMakeupGain", "description": "Write both gain.conf files: per-codec make-up gain, DRC preset and dialogue boost" },
         { "name": "getMakeupGain", "description": "Read both gain.conf files back so the UI can show the saved settings" },
-        { "name": "abPreview",     "description": "Render the bundled DTS sample twice (DRC off vs the saved settings), measure both, and return playable paths" },
+        { "name": "abPreview",     "description": "Render the DTS test clip twice (DRC off vs the saved settings), measure both, and return playable paths" },
         { "name": "abCleanup",     "description": "Delete the rendered A/B clips from the app directory" }
       ]
     }
