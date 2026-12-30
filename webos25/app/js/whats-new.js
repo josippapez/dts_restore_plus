@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.911", items: [
+      { type: "new", text: "Test version. With 5.1 when the TV decodes on, a 7.1 track now goes to an eARC receiver that takes 8-channel PCM as 7.1. No TV has run it yet, so start with a low volume.", tvs: ["w25"] }
+    ] },
     { version: "2.124.3", items: [
       { type: "fix", text: "On webOS 5 and 6 the app never offered new versions or test versions. Now it does.", tvs: ["cx", "c1"] }
     ] },
