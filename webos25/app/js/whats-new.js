@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.910", items: [
+      { type: "fix", text: "Test version. The protection against loud noise with DTS to a receiver no longer makes the sound chip print its state, which has crashed a chip on another TV. DTS goes out only once the TV has confirmed it is ready; otherwise the TV decodes it. No C1, G1 or CX has run it yet, so turn the receiver down first.", tvs: ["c1", "cx"] }
+    ] },
     { version: "2.124.3", items: [
       { type: "fix", text: "On webOS 5 and 6 the app never offered new versions or test versions. Now it does.", tvs: ["cx", "c1"] }
     ] },
