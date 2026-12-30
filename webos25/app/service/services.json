@@ -9,6 +9,7 @@
         { "name": "detect",    "description": "Run the read-only detection probe; return the target profile + raw probes" },
         { "name": "status",    "description": "Detect + report model/webOS/GStreamer and whether the matched patch is active" },
         { "name": "enable",    "description": "Apply the DTS-restore mechanism matching the detected profile" },
+        { "name": "finishUpdate", "description": "Run enable once if an app update still waits for it and DTS is on" },
         { "name": "disable",   "description": "Remove the boot hook + best-effort unmount for the detected profile" },
         { "name": "uninstall", "description": "Disable + remove all on-device state for the detected profile" },
         { "name": "test",      "description": "Decode the test clips that are on the TV through the detected profile's own media registry; report PASS/FAIL" },

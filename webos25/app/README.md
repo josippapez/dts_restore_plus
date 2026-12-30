@@ -6,7 +6,8 @@ generation, and offers **Turn on**, **Turn off** and **Remove from TV**, a self-
 and the sound settings. No SSH and no hand-edited files.
 
 In this file **Enable**, **Disable** and **Uninstall** are those three buttons and the
-service methods behind them. After an app update the Enable button is called **Apply**.
+service methods behind them. After an app update Enable runs by itself while DTS is on
+([how](#after-an-app-update)). Where it couldn't, the button is called **Apply**.
 
 > Wraps the on-device work in `../restore/` (verified webOS-25 mechanism) and
 > [`dts_restore`](https://github.com/lgstreamer/dts_restore) by Pete Batard (CX
@@ -157,13 +158,13 @@ gate, `stock.fp` drift stand-down, and the self-heal-on-removal boot behaviour a
 in the one canonical `init_dts25.sh` this app mirrors, they apply identically whether
 the mechanism was installed via this app or via the CLI `restore/install.sh`.
 
-With one timing caveat worth knowing: the script *installed on the TV* is only rewritten
-by Enable (or the CLI installer), so a set enabled under an older app keeps that script —
-and its verified-sets table — until Enable is pressed again. Rather than silently
-rewriting a privileged script during a read-only detect, the service compares the
-installed gate-version stamp against the one this build ships and reports `hookStale`,
-`hookStaleReason`, `hookGateVersion`, `appGateVersion` and `hookScriptInstalled`; the home
-card then asks the user to press **Apply**. It also md5-compares what Enable would
+#### After an app update
+
+The script *installed on the TV* is only rewritten by Enable (or the CLI installer), so a set
+enabled under an older app keeps that script and its verified-sets table until Enable runs
+again. The service compares the installed gate-version stamp against the one this build ships
+and reports `hookStale`, `hookStaleReason`, `hookGateVersion`, `appGateVersion` and
+`hookScriptInstalled`. It also md5-compares what Enable would
 write against what is installed, so an un-bumped stamp is still caught. The other
 profiles have no gate version. There `hookStale` means the files are still in the folders that
 2.113 and older used.
@@ -174,18 +175,27 @@ with. The binaries carry no version stamp. Both copies live on
 the TV (the bundle in `payload/` and the staged copy in `installed/`, or in `/var/lib/webosbrew/` before Apply),
 so the detect probe md5s them against each other — no hash has to be embedded in the app.
 It reports `payloadStale`, `payloadStaleReason` and `payloadStaleFiles`, naming the files
-that differ, and the home card asks the user to press **Apply**.
+that differ.
 
 Our decoders, demuxers, HEVC parser and helpers are compared (the `w25_pd_cmp` lines in
 `service/lib/detect.js`). `libavcodec.so.58` stands for the whole ffmpeg set, because those
 libs move together. On webOS 5, 6 and 22-24 only the MKV reader (`libgstmatroska.so`) is
-compared, and only while DTS is on. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
+compared, on a C1 also the Full Dolby Vision (FEL) plugin, and only while DTS is on. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
 stage, e.g. a TV enabled under a build that shipped no demuxers), and a TV with nothing
 staged at all is reported as neither — it was simply never enabled.
 
-Like the hook-version check this **only reports**. It deliberately does not re-stage on
-detect: doing so would re-apply a mechanism the user may have chosen to Disable, which is
-the same reason the gate-version nag never rewrites the script by itself.
+Both checks **only report**. `updateWaiting` in the status says that Enable can finish the update
+without a question: DTS is on, the TV is one Enable accepts, and the script on it isn't newer than
+the app. So what a user turned off stays off, and no TV is refused, which would turn DTS off there.
+The service method `finishUpdate` then runs Enable, and it is called from three places:
+
+- **Right after an update from the app.** Replacing the package kills the service. So
+  `finishAfterInstall` in `service/lib/methods-update.js` leaves a root shell that waits until the
+  TV names another app version, then calls the new service and shows a message when it's done.
+- **When the app opens**, for an update from the Homebrew Channel or if the first way failed.
+- **Before a switch is turned on** or another choice is picked, if both failed.
+
+The home card asks for **Apply** when it didn't work, and where `updateWaiting` is false.
 
 ### `webos22-o22-gst118`: C2, G2 and CS (opt-in)
 
@@ -323,8 +333,8 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   `init_dts.sh`; make the boot hook `/var/lib/webosbrew/init.d/restore_dts` a link to it;
   apply now. All of it is staged beside the live files and swapped in at the end, so a failed copy
   changes nothing. If no plugin could be bound, it goes back to stock.
-- **From 2.113 or older:** an app update alone changes nothing, and the home card asks for
-  **Apply**. That (or any switch) moves the settings from `/var/lib/webosbrew/{dtsenabler/cx,dtsc1,dts25/4.4}`
+- **From 2.113 or older:** an app update alone changes nothing. Enable, which then runs
+  [by itself](#after-an-app-update), or any switch moves the settings from `/var/lib/webosbrew/{dtsenabler/cx,dtsc1,dts25/4.4}`
   and then deletes those folders. The root installer's `dts_restore` folder is left alone. Apply and
   Turn off also move the DTS:X hook out of `/var/lib/webosbrew/dts25`, on a C2, G2 or CS too.
 - **At boot** the script bind-mounts (read-only) the demuxer/libav libs over
@@ -699,7 +709,7 @@ service for all root work.
 
 **Test versions:** builds with a change that somebody still has to try. **More settings**,
 **This TV**, **Test versions** lists the ones for your TV and installs the one you pick through the
-Homebrew Channel, like an update. After it, open the app and press **Apply** or **Turn on**. The list
+Homebrew Channel, like an update, so it is [finished by itself](#after-an-app-update) too. The list
 comes from this repo's GitHub pre-releases, shows only builds newer than the installed version, and
 the service installs nothing that isn't in it. To go back, press **Turn off**, remove the app and
 install it again from the Homebrew Channel. How a build gets on the list:
