@@ -637,7 +637,8 @@ library also sets that bit. It needs the DTS:X switch on, and turning that off r
 the file too. The verdict gets a second line: `mat 677f00->677f01` or `mat: the receiver
 lists no TrueHD`. Verified with the file on a C2 (33.31.68) with a Q700A: an Xbox Series X
 and a PS5 Pro on an HDMI input both offered Dolby Atmos on Pass Through, and the bar
-showed Dolby Atmos.
+showed Dolby Atmos. On a G1 (OLED55G13LA, 03.53.45) with a Q900A the PS5 sends MAT and
+the TV passes it on (`2,7,0,0,0`), but the bar doesn't show Dolby Atmos. The cause isn't known (#143).
 
 The DTS:X library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
 C1 on 03.53.45 has glibc 2.28, and a build that needed `GLIBC_2.34` never loaded there.
