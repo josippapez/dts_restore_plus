@@ -269,7 +269,7 @@ When a webOS 5 TV decodes DTS, a receiver or soundbar gets stereo. **DTS as Dolb
 [build script](webos25/restore/build-gst114.sh)), which LG sends on like any Dolby track. It is
 meant for a receiver or soundbar that doesn't play DTS.
 
-- The sound is decoded and encoded again, so DTS-HD is no longer lossless. 6.1 and 7.1 become 5.1,
+- The sound is decoded and encoded again, so it isn't lossless, not even from DTS-HD. 6.1 and 7.1 become 5.1,
   and the heights of DTS:X are lost.
 - A mono or stereo DTS track goes out as Dolby Digital Plus 2.0 at 448 kbit/s, so the receiver
   knows it is stereo and can spread it to the surrounds.
