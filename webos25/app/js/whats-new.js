@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.125.903", items: [
+      { type: "fix", text: "Test version for the C9: TrueHD in stereo and Dolby Vision for profile 7 and 8 MKV films, as a switch in More settings. It has only run in an emulator so far.", tvs: ["native"] }
+    ] },
     { version: "2.125.0", items: [
       { type: "new", text: "A B1, a QNED91 and other webOS 6 TVs with the same chip can now send DTS to the receiver as Dolby Digital 5.1. Pick it on the Sound screen. Works on a B1 and a QNED91.", tvs: ["c1"] },
       { type: "new", text: "DTS from HDMI devices now also works while the TV's speakers and a soundbar play together (WOW Orchestra). Tried on a G5 with an LG soundbar.", tvs: ["w25"] },
