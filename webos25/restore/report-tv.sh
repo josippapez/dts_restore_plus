@@ -520,8 +520,52 @@ grep -a -E "Set_RestartHPD|__HDMI21_HAL_Rx_Set_HPD|Set_EDID|SCDC TMDS Config Cha
 
 echo
 echo "--- audio DSP crashes ---"
-{ zcat /var/log/audio_dspdump_dmesg0.gz 2>/dev/null; cat /var/log/legacy-log 2>/dev/null; } \
-  | grep -a -E "Exception: cause|eform_flush|is DEAD" | cut -c1-300 | tail -n 10
+# LG saves the kernel log of a crash per sound chip, and legacy-log rotates within minutes. A CS's report
+# said that chip 2 was dead, but this read only chip 0's log, so not why (#61). For each crash: what LG's
+# eARC output was set to from a second before the first sign of trouble on, where the chip failed if it
+# says so, and its end.
+dsp_crashes() {
+  for f in /var/log/audio_dspdump_dmesg*.gz /var/log/legacy-log /var/log/legacy-log.*; do
+    [ -f "$f" ] || continue
+    case "$f" in *.gz) zcat < "$f" ;; *) cat "$f" ;; esac 2>/dev/null |
+      grep -a -E "Earc Output Type|heartbeat count not changed|Exception: cause|\] pc [0-9a-f]+ |back trace:|Backtrace: sp|\] +[0-9]+: 0x|is DEAD" |
+      awk -v file="${f##*/}" '
+        function text(s, i) { while ((i = index(s, "] "))) s = substr(s, i + 2); return s }
+        function line(s) { return substr(sprintf("%s[%.3f] %s", clock, t, s), 1, 200) "\n" }
+        function crash(end, from, i, out) {
+          from = failed ? failed_at : t
+          if (stuck && stuck_at < from) from = stuck_at
+          for (i = words > 12 ? words - 11 : 1; i <= words; i++)
+            if (at[i % 12] >= from - 1 && at[i % 12] <= t) out = out word[i % 12]
+          found[++crashes % 2] = out failed stuck end
+          failed = stuck = ""
+        }
+        { t = 0; clock = "" }
+        match($0, /\[ *[0-9]+\.[0-9]+\]/) { t = substr($0, RSTART + 1, RLENGTH - 2) + 0 }
+        match($0, /^[^T ]*T[0-9:.]+Z/) { clock = substr($0, 1, RLENGTH) " " }
+        failed && t - failed_at > 5 { crash("") }
+        stuck && t - stuck_at > 5 { stuck = "" }
+        /Earc Output Type/ { sub(/.*[0-9]+: /, ""); words++; at[words % 12] = t; word[words % 12] = line($0); next }
+        /heartbeat count not changed/ { if (!stuck) { sub(/.*[0-9]+: dsp/, "dsp"); stuck = line($0); stuck_at = t } next }
+        /Exception: cause/ {
+          if (failed) crash("")
+          chip = match($0, /aud[0-9]+ /) ? substr($0, RSTART, RLENGTH) : ""
+          failed = line(chip text($0)); failed_at = t; tasks = frames = 0
+          next
+        }
+        /is DEAD/ { sub(/.*[0-9]+: dsp/, "dsp"); crash(line($0)); next }
+        !failed { next }
+        /Backtrace: sp/ { tasks++; next }
+        /\] +[0-9]+: 0x/ { if (tasks == 1 && ++frames <= 12) failed = failed "  " substr(text($0), 1, 120) "\n"; next }
+        /back trace:|\] pc [0-9a-f]+ / { if (tasks == 0) failed = failed "  " substr(text($0), 1, 160) "\n" }
+        END {
+          if (failed) crash("")
+          if (crashes) print file ", " crashes " in it, the last " (crashes > 1 ? 2 : 1) ":"
+          for (i = crashes > 1 ? crashes - 1 : 1; i <= crashes; i++) printf "%s", found[i % 2]
+        }'
+  done
+}
+bounded dsp_crashes | head -n 150
 
 # Printed before the driver reads below, so it survives one of them hanging: the
 # kernel stacks name the lock a stuck task waits for. LG's kernel threads idle in
