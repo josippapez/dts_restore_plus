@@ -7,8 +7,9 @@ stock GStreamer plugin registry if it was replaced. Unverified configurations
 require an explicit experimental opt-in. See the verified TV sets under
 [Compatibility gate, reversibility, and self-heal](#compatibility-gate-reversibility-and-self-heal).
 
-In this file **Enable**, **Disable** and **Uninstall** are the app's **Turn on** (or **Apply** after an
-update), **Turn off** and **Remove from TV**.
+In this file **Enable**, **Disable** and **Uninstall** are the app's **Turn on**, **Turn off** and
+**Remove from TV**. After an app update Enable runs
+[by itself](app/README.md#after-an-app-update) while DTS is on.
 
 ## Contents
 
@@ -128,7 +129,7 @@ verbatim and symlinked from `/var/lib/webosbrew/init.d/restore_dts25`).
 with `dts25/`, `truehd/`, `demux25/`, `fel25/` and `log/` in it. `install.sh` keeps the same
 folders in `/var/lib/webosbrew/`, and so did the app up to 2.113. On the TV
 `/run/dts25/home` always links to the one in use, so this page uses that path. An app update
-changes nothing by itself: **Apply** moves an older install and its settings, and removes the
+alone changes nothing there: Enable moves an older install and its settings, and removes the
 old folders once the new ones work. If that fails, the older install goes on. The app and
 `install.sh` take over from each other the same way.
 
@@ -495,8 +496,8 @@ and DTS in MKV are unaffected.
     Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
     FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
     A C4 (OLED77C47LA, 43.21.96) played Kodi's FEL test clips in Plex, with five skips forward and back (issue #161). A G4
-    (OLED65G48LW, 43.21.96) plays FEL films, but a very heavy one of 90 Mbit/s showed only 21.9 pictures a
-    second, and played smoothly with the switch off (issue #163).
+    (OLED65G48LW, 43.21.96) plays FEL films, but two of them stuttered up to app 2.125.0 and played
+    smoothly with the switch off (issue #163). The fix below hasn't run on that TV yet.
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
     fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
     test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
@@ -526,8 +527,19 @@ and DTS in MKV are unaffected.
   - webOS 26: the 4K layer gets 8 buffers, whatever the stream asks for, and one more reference
     than the stream declares drops the picture. So no grey picture holds a buffer there, and the
     stream declares level 6. The decoder shows the enhancement layer whenever a frame's 4K picture
-    is hidden, so all pictures of that layer are marked as not for display. A film that uses all
-    six reference pictures the format allows may still stop.
+    is hidden, so all pictures of that layer are marked as not for display.
+  - Some films keep six pictures for the ones after them, and up to app 2.125.0 the decoder ran out of
+    picture buffers with them: a C5 dropped 33 pictures in 38 seconds of one. The bitrate isn't the
+    reason, a film of 99 Mbit/s that keeps fewer played fine. The plugin now takes a picture out of
+    the list as soon as nothing uses it any more, and the C5 plays two such films without a drop.
+  - webOS 26: the plugin also asks LG's decoder for two more buffers while a film plays, with a
+    setting the decoder has for that (`ed_delay_count`). It leaves the setting alone when the video
+    memory (`vpb` in `/proc/hma/status`) is too small for them. In LG's decoder code on a computer,
+    one of those films stops without them and plays with them. The C4 above dropped 299 of 3,338
+    pictures of such a film with app 2.125.0. With the fix it dropped none of 9,843, skips included (issue #161).
+  - Films with more than 30 pictures a second play without their enhancement layer. The decoder draws
+    four pictures for each of the film's, and a C5 dropped 12 % of a clip with 50 a second and 11 % of
+    one with 60.
   - It logs to `/run/dts25/fel.log`: whether a film uses its enhancement layer, and why not.
     If the picture breaks, send the [full report](#reporting-a-tv) right after playing the file.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
@@ -812,7 +824,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   webOS 26 plays the stereo stream that carries the core, and isn't known in detail. So
   `dtsdec` decodes DTS there instead of sending the core, also when **DTS-HD and TrueHD** is
   picked but its route isn't ready. The route log says `dts: plain DTS is noise on webOS 26,
-  decoding`. An update does this for a TV that already had **DTS** picked, once **Apply** has
+  decoding`. An update does this for a TV that already had **DTS** picked, once Enable has
   put the new decoder on it.
   - On eARC, pick **DTS-HD and TrueHD**. It sends plain DTS tracks too, inside the DTS-HD
     carrier: a C2 on webOS 26 with an LG S95TR showed DTS for a DTS 5.1 track (issue #97).

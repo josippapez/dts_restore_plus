@@ -22,7 +22,11 @@ function realtek(t, cards) {
   tv.write("proc/asound/cards", cards || MARS);
   tv.write("proc/self/stat", "999999 (sh) S\n");
   tv.gains = function (in0, in1, arc) {
-    if (in0 !== undefined) { tv.write("mixer/in0", in0); tv.write("mixer/in1", in1); tv.write("mixer/arc", arc); }
+    // A sound card's gain is never empty, and a file being written is for a moment.
+    if (in0 !== undefined) [["in0", in0], ["in1", in1], ["arc", arc]].forEach(function (gain) {
+      tv.write("mixer/new", gain[1]);
+      fs.renameSync(tv.path("mixer/new"), tv.path("mixer/" + gain[0]));
+    });
     return [tv.read("mixer/in0"), tv.read("mixer/in1"), tv.read("mixer/arc")].join(" ");
   };
   tv.gains(U, U, U);

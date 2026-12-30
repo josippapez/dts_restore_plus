@@ -997,7 +997,7 @@ test("a newer version shows only the Update pill; the warning shows once it is p
   assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
   await click(page, "btnUpdate");
   assert.strictEqual(page.els.updateBanner.hidden, false);
-  assert.match(HTML, /The app closes while it updates\. Open it again afterwards and press <strong>Apply<\/strong> or <strong>Turn on<\/strong>/);
+  assert.match(HTML, /The app closes while it updates\. While DTS is on, the TV finishes the update by itself and says when it's done\./);
   assert.strictEqual(page.els.btnUpdate.hidden, false);
   assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
   assert.match(HTML, /id="btnUpdate"[^>]* data-nav/);
@@ -1167,6 +1167,47 @@ test("the home card maps the status: on, off, refresh, unsupported", async funct
   await sleep(50);
   assert.deepStrictEqual(heroOf(cleaning), { state: "off", title: "DTS and TrueHD sound is off", buttons: ["btnEnable"] });
   assert.strictEqual(later.length, 2);
+});
+
+test("an app update is finished by itself when the app opens", async function () {
+  var waiting = Object.assign({}, fx("w25-c5"), { payloadStale: true, payloadStaleFiles: ["libgstdovifel.so"], updateWaiting: true });
+  var done, answers = { finishUpdate: new Promise(function (r) { done = r; }) };
+  var status = Object.assign({}, waiting);
+  var page = await render(status, ["tileMore"], { answers: answers });
+  assert.deepStrictEqual(heroOf(page), { state: "cleaning", title: "Finishing the update", buttons: [] });
+  assert.deepStrictEqual(serviceCalls(page), ["finishUpdate {}"]);
+  await press(page, "btnTest");
+  assert.strictEqual(page.els.toast.textContent, "Finishing the update, one moment…", "nothing that changes the TV runs meanwhile");
+  // The TV uses the new files now.
+  Object.assign(status, { payloadStale: false, payloadStaleFiles: [], updateWaiting: false });
+  done({ returnValue: true, finished: true });
+  await settle();
+  assert.strictEqual(heroOf(page).state, "on");
+  assert.strictEqual(page.els.toast.textContent, "The update is in use now");
+  await page.focus();
+  assert.deepStrictEqual(serviceCalls(page), ["finishUpdate {}"], "once");
+
+  // Nothing to finish by itself: DTS is off, or the TV would refuse. The card asks, as before.
+  page = await render(Object.assign({}, waiting, { active: false, updateWaiting: false }));
+  assert.deepStrictEqual([heroOf(page).state, serviceCalls(page)], ["refresh", []]);
+});
+
+test("an update that could not be finished keeps Apply, and turning a switch on tries it again first", async function () {
+  var status = Object.assign({}, fx("w25-c5"), { payloadStale: true, payloadStaleFiles: ["libgstdovifel.so"], updateWaiting: true,
+    dvFelAvailable: true, dvFelRequested: false });
+  var no = { returnValue: false, errorText: "No room" };
+  var mock = { finishUpdate: [no, no, { returnValue: true, finished: true }] };
+  var page = await render(status, [], { answers: mock });
+  assert.deepStrictEqual(heroOf(page), { state: "refresh", title: "One more step to finish the update", buttons: ["btnEnable", "btnDisable"] });
+  assert.strictEqual(page.els.toast.textContent, "The update isn't in use yet: No room");
+  await click(page, "dvFel");
+  assert.deepStrictEqual(serviceCalls(page), ["finishUpdate {}", "finishUpdate {}"], "the switch waits for it");
+  await click(page, "dvFel");
+  assert.deepStrictEqual(serviceCalls(page).slice(2), ["finishUpdate {}", 'setDvFel {"enabled":true}']);
+  // Turning one off needs no new files.
+  page = await render(Object.assign({}, status, { dvFelRequested: true, dvFelReady: true }), [], { answers: { finishUpdate: no } });
+  await click(page, "dvFel");
+  assert.deepStrictEqual(serviceCalls(page), ["finishUpdate {}", 'setDvFel {"enabled":false}']);
 });
 
 test("the home tiles open their screens, and Back puts the focus on the tile that opened it", async function () {
