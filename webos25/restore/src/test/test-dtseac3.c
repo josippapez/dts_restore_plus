@@ -1,6 +1,7 @@
 /* Host test of ../gst114/gstdtseac3.c. run-dtseac3.sh makes the files and runs it:
- *   test-dtseac3 NOISE.dts STEREO.dts
- * NOISE.dts has 5.1 with a different noise on every channel. What the element sends is decoded
+ *   test-dtseac3 NOISE.dts STEREO.dts MONO.dts
+ * NOISE.dts has 5.1 with a different noise on every channel, STEREO.dts a tone on the left and
+ * a higher one on the right. What the element sends is decoded
  * again, put at its time in the film and compared with FFmpeg's own decode of the DTS. */
 #include "../gst114/gstdtseac3.c"
 
@@ -29,7 +30,8 @@ static GstPad *src, *sink;
 static GstElement *element;
 static AVCodecContext *eac3;
 static GstFlowReturn answer = GST_FLOW_OK;
-static int buffers, wrong_size, failures;
+static int buffers, frame_size, wrong_size, failures, channels;
+static gboolean caps_first;
 static GstClockTime first, end;
 
 static void
@@ -125,12 +127,28 @@ receive (GstPad * pad, GstObject * parent, GstBuffer * buf)
     first = GST_BUFFER_PTS (buf);
   end = GST_BUFFER_PTS (buf) + GST_BUFFER_DURATION (buf);
   gst_buffer_map (buf, &map, GST_MAP_READ);
-  wrong_size += map.size != 3840;     /* 960 kbit/s */
+  wrong_size += (int) map.size != frame_size;
   decode_to (eac3, map.data, map.size, got,
       gst_util_uint64_scale_round (GST_BUFFER_PTS (buf), RATE, GST_SECOND));
   gst_buffer_unmap (buf, &map);
   gst_buffer_unref (buf);
   return answer;
+}
+
+/* What the pads downstream are told: the caps, and before the segment. */
+static gboolean
+listen (GstPad * pad, GstObject * parent, GstEvent * event)
+{
+  GstCaps *caps;
+
+  if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
+    gst_event_parse_caps (event, &caps);
+    gst_structure_get_int (gst_caps_get_structure (caps, 0), "channels", &channels);
+    caps_first = TRUE;
+  } else if (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT && channels == 0)
+    caps_first = FALSE;
+  gst_event_unref (event);
+  return TRUE;
 }
 
 static void
@@ -153,6 +171,10 @@ forget (void)
   eac3 = decoder (AV_CODEC_ID_EAC3);
 }
 
+/* A pad without a template takes only the first caps it was given. */
+static GstStaticPadTemplate anything = GST_STATIC_PAD_TEMPLATE ("sink", GST_PAD_SINK,
+    GST_PAD_ALWAYS, GST_STATIC_CAPS_ANY);
+
 static void
 start (const char *caps)
 {
@@ -161,8 +183,12 @@ start (const char *caps)
   element = gst_element_factory_make ("dtseac3parse", NULL);
   g_assert (element != NULL);
   src = gst_pad_new ("src", GST_PAD_SRC);
-  sink = gst_pad_new ("sink", GST_PAD_SINK);
+  sink = gst_pad_new_from_static_template (&anything, "sink");
   gst_pad_set_chain_function (sink, receive);
+  gst_pad_set_event_function (sink, listen);
+  channels = 0;
+  caps_first = FALSE;
+  frame_size = 3840;            /* 960 kbit/s */
   GstPad *in = gst_element_get_static_pad (element, "sink");
   GstPad *out = gst_element_get_static_pad (element, "src");
   g_assert (gst_pad_link (src, in) == GST_PAD_LINK_OK && gst_pad_link (out, sink) == GST_PAD_LINK_OK);
@@ -329,15 +355,59 @@ autoplug (const char *path)
   gst_object_unref (pipe);
 }
 
+/* How much of a tone there is in a second of what came out, 0 to 1. */
+static double
+tone (int channel, double hz)
+{
+  double re = 0, im = 0, all = 1e-12;
+
+  for (int i = RATE; i < 2 * RATE; i++) {
+    double v = got[channel][i];
+    re += v * cos (2 * G_PI * hz * i / RATE);
+    im += v * sin (2 * G_PI * hz * i / RATE);
+    all += v * v;
+  }
+  return 2 * (re * re + im * im) / RATE / all;
+}
+
+/* A mono or a stereo track, from start to end and after a seek. */
+static void
+two_channels (const char *what, const Track * t, double left, double right)
+{
+  double length = (double) t->n * t->samples / t->rate;
+  char line[160];
+
+  start ("audio/x-dts, channels=(int)6");       /* a header that is wrong */
+  frame_size = 1792;            /* 448 kbit/s */
+  feed (t, 0, t->n);
+  gst_pad_push_event (src, gst_event_new_eos ());
+  snprintf (line, sizeof line, "%s goes out as stereo, and the caps say so first", what);
+  check (channels == 2 && caps_first && wrong_size == 0 && eac3->channels == 2, line);
+  snprintf (line, sizeof line, "%s keeps its length at 48 kHz", what);
+  check (fabs (end / 1e9 - length) < 0.040, line);
+  snprintf (line, sizeof line, "%s has the right sound on each side (%.3f, %.3f)", what,
+      tone (0, left), tone (1, right));
+  check (tone (0, left) > 0.99 && tone (1, right) > 0.99, line);
+  gst_pad_push_event (src, gst_event_new_flush_start ());
+  gst_pad_push_event (src, gst_event_new_flush_stop (TRUE));
+  forget ();
+  segment ();
+  feed (t, 0, t->n);
+  snprintf (line, sizeof line, "%s stays so after a seek", what);
+  check (buffers > 50 && wrong_size == 0 && channels == 2 && tone (1, right) > 0.99, line);
+  stop ();
+}
+
 int
 main (int argc, char **argv)
 {
-  Track noise, stereo;
+  Track noise, stereo, mono;
+  GstCaps *hd;
   double length;
   int second, not_linked = 0;
 
   gst_init (NULL, NULL);
-  g_assert (argc == 3);
+  g_assert (argc == 4);
   g_assert (gst_plugin_register_static (GST_VERSION_MAJOR, GST_VERSION_MINOR, "dtseac3", "test",
           plugin_init, "1", "LGPL", "test", "test", "test"));
   for (int c = 0; c < 6; c++) {
@@ -356,6 +426,7 @@ main (int argc, char **argv)
   compare ("a whole track", 0.5, length);
   check (first == 0 && fabs (end / 1e9 - length) < 0.040, "it starts and ends with the track");
   check (wrong_size == 0, "every frame is 960 kbit/s");
+  check (channels == 6 && caps_first, "5.1 goes out as 5.1, and the caps say so first");
   /* A seek back after the end. */
   gst_pad_push_event (src, gst_event_new_flush_start ());
   gst_pad_push_event (src, gst_event_new_flush_stop (TRUE));
@@ -395,19 +466,26 @@ main (int argc, char **argv)
 
   stereo = load (argv[2]);
   g_assert (stereo.rate == 44100);
+  two_channels ("44.1 kHz stereo", &stereo, 300, 700);
+  mono = load (argv[3]);
+  two_channels ("mono", &mono, 300, 300);
+
+  /* A track changed for one with other channels, and one with nothing in it. */
   start ("audio/x-dts");
-  feed (&stereo, 0, stereo.n);
+  frame_size = 1792;
+  feed (&mono, 0, mono.n);
+  check (channels == 2 && buffers > 50 && wrong_size == 0, "a mono track, then");
+  hd = gst_caps_new_empty_simple ("audio/x-dtsh");
+  gst_pad_push_event (src, gst_event_new_caps (hd));
+  gst_caps_unref (hd);
+  forget ();
+  frame_size = 3840;
+  feed (&noise, 0, second);
+  check (channels == 6 && wrong_size == 0 && buffers > 20, "a 5.1 one on the same pad");
+  stop ();
+  start ("audio/x-dts");
   gst_pad_push_event (src, gst_event_new_eos ());
-  check (fabs (end / 1e9 - (double) stereo.n * stereo.samples / stereo.rate) < 0.040,
-      "44.1 kHz stereo keeps its length at 48 kHz");
-  {
-    double level[6] = { 0 };
-    for (int c = 0; c < 6; c++)
-      for (int i = RATE; i < 3 * RATE; i++)
-        level[c] += fabs (got[c][i]) / (2 * RATE);
-    check (level[0] > 0.01 && level[1] > 0.01 && level[2] + level[3] + level[4] + level[5] < 1e-3,
-        "stereo stays in the front two channels");
-  }
+  check (channels == 6 && caps_first && buffers == 0, "an empty track still says what it is");
   stop ();
 
   printf (failures ? "%d FAILED\n" : "all passed\n", failures);

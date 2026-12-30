@@ -270,6 +270,8 @@ meant for a receiver or soundbar that doesn't play DTS.
 
 - The sound is decoded and encoded again, so DTS-HD is no longer lossless. 6.1 and 7.1 become 5.1,
   and the heights of DTS:X are lost.
+- A mono or stereo DTS track goes out as Dolby Digital Plus 2.0 at 448 kbit/s, so the receiver
+  knows it is stereo and can spread it to the surrounds.
 - *Digital Sound Output* has to be on **Pass Through** or **Auto**. On PCM the TV decodes the
   Dolby track and sends stereo.
 - While **DTS** or **DTS-HD** is picked on the **Sound** screen the receiver gets that instead.

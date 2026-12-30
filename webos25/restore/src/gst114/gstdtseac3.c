@@ -29,6 +29,8 @@
  *
  * What goes in:
  *   - 6.1 and 7.1 are asked of the decoder as 5.1, which uses the mix the disc carries;
+ *   - mono and stereo go out as stereo. In a 5.1 with four silent channels a receiver would
+ *     find nothing to spread to the surrounds, as it does with a stereo track;
  *   - the rate is converted to 48 kHz, the highest E-AC-3 has;
  *   - anything beyond DTS-HD MA (the heights of DTS:X) is lost.
  */
@@ -52,11 +54,12 @@ GST_DEBUG_CATEGORY_STATIC (dtseac3_debug);
 #define GST_CAT_DEFAULT (dtseac3_debug)
 
 #define OUT_RATE 48000
-#define OUT_CHANNELS 6
+#define MAX_CHANNELS 6
 #define OUT_FRAME 1536          /* samples in an E-AC-3 frame */
 /* FFmpeg's encoder has room for 3840 bytes a frame (AC3_MAX_CODED_FRAME_SIZE), which is this
  * rate at 1536 samples. Above it the encoder aborts, and LG's player with it. */
 #define OUT_BITRATE 960000
+#define OUT_BITRATE_STEREO 448000
 
 /* Matroska rounds times to the millisecond: a smaller difference is not a gap. */
 #define SYNC_TOLERANCE (20 * GST_MSECOND)
@@ -76,6 +79,8 @@ typedef struct _GstDtsEac3Parse
   guint64 swr_layout;
   gint swr_format, swr_rate;
   AVAudioFifo *fifo;            /* decoded samples that don't fill a frame yet */
+  gint channels;                /* what goes out, 2 or 6: 0 until the track's first frame */
+  GList *held;                  /* events that must follow the caps, which wait for `channels` */
 
   gboolean need_time;           /* the next frame's time is where the output starts again */
   GstClockTime base;
@@ -100,7 +105,7 @@ static GstStaticPadTemplate sink_factory = GST_STATIC_PAD_TEMPLATE ("sink",
 static GstStaticPadTemplate src_factory = GST_STATIC_PAD_TEMPLATE ("src",
     GST_PAD_SRC, GST_PAD_ALWAYS,
     GST_STATIC_CAPS ("audio/x-eac3, framed = (boolean) true, "
-        "rate = (int) 48000, channels = (int) 6"));
+        "rate = (int) 48000, channels = (int) { 2, 6 }"));
 
 GType gst_dtseac3parse_get_type (void);
 G_DEFINE_TYPE (GstDtsEac3Parse, gst_dtseac3parse, GST_TYPE_ELEMENT);
@@ -128,79 +133,121 @@ dtseac3_close (GstDtsEac3Parse * self)
   self->skip = 0;
 }
 
+/* The encoder, for the number of channels in `channels`. */
 static gboolean
-dtseac3_open (GstDtsEac3Parse * self)
+dtseac3_open_encoder (GstDtsEac3Parse * self)
 {
-  const AVCodec *dca = avcodec_find_decoder (AV_CODEC_ID_DTS);
   const AVCodec *eac3 = avcodec_find_encoder (AV_CODEC_ID_EAC3);
+  gboolean stereo = self->channels == 2;
 
-  dtseac3_close (self);
-  if (dca == NULL || eac3 == NULL) {
-    GST_ERROR_OBJECT (self, "FFmpeg has no DTS decoder or no E-AC-3 encoder");
-    return FALSE;
-  }
-
-  self->parser = av_parser_init (AV_CODEC_ID_DTS);
-  self->dec = avcodec_alloc_context3 (dca);
   self->enc = avcodec_alloc_context3 (eac3);
-  self->decpkt = av_packet_alloc ();
   self->encpkt = av_packet_alloc ();
-  self->decframe = av_frame_alloc ();
   self->encframe = av_frame_alloc ();
-  self->fifo = av_audio_fifo_alloc (AV_SAMPLE_FMT_FLTP, OUT_CHANNELS, 4 * OUT_FRAME);
-  if (self->parser == NULL || self->dec == NULL || self->enc == NULL ||
-      self->decpkt == NULL || self->encpkt == NULL || self->decframe == NULL ||
-      self->encframe == NULL || self->fifo == NULL)
-    goto fail;
-
-  self->dec->request_channel_layout = AV_CH_LAYOUT_5POINT1;
-  if (avcodec_open2 (self->dec, dca, NULL) < 0)
+  self->fifo = av_audio_fifo_alloc (AV_SAMPLE_FMT_FLTP, self->channels, 4 * OUT_FRAME);
+  if (eac3 == NULL || self->enc == NULL || self->encpkt == NULL || self->encframe == NULL ||
+      self->fifo == NULL)
     goto fail;
 
   self->enc->sample_rate = OUT_RATE;
-  self->enc->channel_layout = AV_CH_LAYOUT_5POINT1;
-  self->enc->channels = OUT_CHANNELS;
+  self->enc->channel_layout = stereo ? AV_CH_LAYOUT_STEREO : AV_CH_LAYOUT_5POINT1;
+  self->enc->channels = self->channels;
   self->enc->sample_fmt = AV_SAMPLE_FMT_FLTP;
-  self->enc->bit_rate = OUT_BITRATE;
+  self->enc->bit_rate = stereo ? OUT_BITRATE_STEREO : OUT_BITRATE;
   if (avcodec_open2 (self->enc, eac3, NULL) < 0)
     goto fail;
 
   self->encframe->nb_samples = OUT_FRAME;
   self->encframe->format = AV_SAMPLE_FMT_FLTP;
-  self->encframe->channel_layout = AV_CH_LAYOUT_5POINT1;
-  self->encframe->channels = OUT_CHANNELS;
+  self->encframe->channel_layout = self->enc->channel_layout;
+  self->encframe->channels = self->channels;
   self->encframe->sample_rate = OUT_RATE;
   if (av_frame_get_buffer (self->encframe, 0) < 0)
     goto fail;
   return TRUE;
 
 fail:
-  GST_ERROR_OBJECT (self, "could not open the DTS decoder and the E-AC-3 encoder");
+  GST_ERROR_OBJECT (self, "could not open the E-AC-3 encoder");
+  return FALSE;
+}
+
+static gboolean
+dtseac3_open (GstDtsEac3Parse * self)
+{
+  const AVCodec *dca = avcodec_find_decoder (AV_CODEC_ID_DTS);
+
+  dtseac3_close (self);
+  self->parser = av_parser_init (AV_CODEC_ID_DTS);
+  self->dec = avcodec_alloc_context3 (dca);
+  self->decpkt = av_packet_alloc ();
+  self->decframe = av_frame_alloc ();
+  if (dca == NULL || self->parser == NULL || self->dec == NULL || self->decpkt == NULL ||
+      self->decframe == NULL)
+    goto fail;
+
+  self->dec->request_channel_layout = AV_CH_LAYOUT_5POINT1;
+  if (avcodec_open2 (self->dec, dca, NULL) < 0)
+    goto fail;
+  /* After a seek the track is still the same one. */
+  if (self->channels != 0 && !dtseac3_open_encoder (self))
+    goto fail;
+  return TRUE;
+
+fail:
+  GST_ERROR_OBJECT (self, "could not open the DTS decoder");
   dtseac3_close (self);
   return FALSE;
 }
 
-/* The conversion from what the decoder gives to 5.1 at 48 kHz, in floats. */
+/* Decides what goes out, for the whole track, and tells it downstream. */
+static gboolean
+dtseac3_start_output (GstDtsEac3Parse * self, gint channels)
+{
+  GstCaps *caps;
+  gboolean ok;
+  GList *held, *l;
+
+  self->channels = channels;
+  if (!dtseac3_open_encoder (self))
+    return FALSE;
+  caps = gst_caps_new_simple ("audio/x-eac3", "framed", G_TYPE_BOOLEAN, TRUE,
+      "rate", G_TYPE_INT, OUT_RATE, "channels", G_TYPE_INT, channels, NULL);
+  ok = gst_pad_set_caps (self->srcpad, caps);
+  gst_caps_unref (caps);
+  held = self->held;
+  self->held = NULL;
+  for (l = held; l != NULL; l = l->next)
+    gst_pad_push_event (self->srcpad, GST_EVENT (l->data));
+  g_list_free (held);
+  return ok;
+}
+
+/* The conversion from what the decoder gives to what goes out, at 48 kHz and in floats. */
 static gboolean
 dtseac3_convert_from (GstDtsEac3Parse * self, const AVFrame * f)
 {
   guint64 in = f->channel_layout != 0 ? f->channel_layout :
       (guint64) av_get_default_channel_layout (f->channels);
-  guint64 out = AV_CH_LAYOUT_5POINT1;
+  guint64 out;
   gchar name[64];
 
   if (self->swr != NULL && in == self->swr_layout && f->format == self->swr_format &&
       f->sample_rate == self->swr_rate)
     return TRUE;
 
+  if (self->channels == 0 && !dtseac3_start_output (self, f->channels <= 2 ? 2 : 6))
+    return FALSE;
   /* Side or back surrounds are the same six slots: 5.1 goes through unmixed. */
-  if (in == AV_CH_LAYOUT_5POINT1_BACK)
+  if (self->channels == 2)
+    out = AV_CH_LAYOUT_STEREO;
+  else if (in == AV_CH_LAYOUT_5POINT1_BACK)
     out = AV_CH_LAYOUT_5POINT1_BACK;
+  else
+    out = AV_CH_LAYOUT_5POINT1;
   swr_free (&self->swr);
   self->swr = swr_alloc_set_opts (NULL, out, AV_SAMPLE_FMT_FLTP, OUT_RATE,
       in, f->format, f->sample_rate, 0, NULL);
   if (self->swr == NULL || swr_init (self->swr) < 0) {
-    GST_ERROR_OBJECT (self, "could not set up the conversion to 5.1");
+    GST_ERROR_OBJECT (self, "could not set up the conversion");
     swr_free (&self->swr);
     return FALSE;
   }
@@ -208,9 +255,9 @@ dtseac3_convert_from (GstDtsEac3Parse * self, const AVFrame * f)
   self->swr_format = f->format;
   self->swr_rate = f->sample_rate;
   av_get_channel_layout_string (name, sizeof name, f->channels, in);
-  GST_INFO_OBJECT (self, "%s, %s, %d Hz to E-AC-3 5.1",
+  GST_INFO_OBJECT (self, "%s, %s, %d Hz to E-AC-3 %s",
       GST_STR_NULL (av_get_profile_name (self->dec->codec, self->dec->profile)),
-      name, f->sample_rate);
+      name, f->sample_rate, self->channels == 2 ? "2.0" : "5.1");
   return TRUE;
 }
 
@@ -246,6 +293,8 @@ dtseac3_encode (GstDtsEac3Parse * self, gboolean all)
   GstFlowReturn ret = GST_FLOW_OK;
   gint have;
 
+  if (self->fifo == NULL)       /* no frame has come yet */
+    return GST_FLOW_OK;
   while (ret == GST_FLOW_OK && (have = av_audio_fifo_size (self->fifo)) > 0 &&
       (all || have >= OUT_FRAME)) {
     gint n = MIN (have, OUT_FRAME);
@@ -254,7 +303,7 @@ dtseac3_encode (GstDtsEac3Parse * self, gboolean all)
         av_audio_fifo_read (self->fifo, (void **) self->encframe->data, n) != n)
       return GST_FLOW_ERROR;
     if (n < OUT_FRAME)
-      av_samples_set_silence (self->encframe->data, n, OUT_FRAME - n, OUT_CHANNELS,
+      av_samples_set_silence (self->encframe->data, n, OUT_FRAME - n, self->channels,
           AV_SAMPLE_FMT_FLTP);
     if (avcodec_send_frame (self->enc, self->encframe) < 0)
       return GST_FLOW_ERROR;
@@ -272,10 +321,10 @@ dtseac3_silence (GstDtsEac3Parse * self, gint n)
   uint8_t **planes = NULL;
   gboolean ok;
 
-  if (av_samples_alloc_array_and_samples (&planes, NULL, OUT_CHANNELS, n,
+  if (av_samples_alloc_array_and_samples (&planes, NULL, self->channels, n,
           AV_SAMPLE_FMT_FLTP, 0) < 0)
     return GST_FLOW_ERROR;
-  av_samples_set_silence (planes, 0, n, OUT_CHANNELS, AV_SAMPLE_FMT_FLTP);
+  av_samples_set_silence (planes, 0, n, self->channels, AV_SAMPLE_FMT_FLTP);
   ok = av_audio_fifo_write (self->fifo, (void **) planes, n) == n;
   av_freep (&planes[0]);
   av_freep (&planes);
@@ -335,18 +384,18 @@ dtseac3_frame (GstDtsEac3Parse * self, AVFrame * f)
   room = swr_get_out_samples (self->swr, f->nb_samples);
   if (room <= 0)
     return GST_FLOW_OK;
-  if (av_samples_alloc_array_and_samples (&planes, NULL, OUT_CHANNELS, room,
+  if (av_samples_alloc_array_and_samples (&planes, NULL, self->channels, room,
           AV_SAMPLE_FMT_FLTP, 0) < 0)
     return GST_FLOW_ERROR;
 
   n = swr_convert (self->swr, planes, room, (const uint8_t **) f->extended_data,
       f->nb_samples);
   if (n > 0) {
-    void *from[OUT_CHANNELS];
+    void *from[MAX_CHANNELS];
 
     drop = MIN (self->skip, n);
     self->skip -= drop;
-    for (c = 0; c < OUT_CHANNELS; c++)
+    for (c = 0; c < self->channels; c++)
       from[c] = planes[c] + drop * sizeof (gfloat);
     if (n > drop)
       ok = av_audio_fifo_write (self->fifo, from, n - drop) == n - drop;
@@ -433,34 +482,62 @@ dtseac3_drain (GstDtsEac3Parse * self)
   dtseac3_encode (self, TRUE);
 }
 
+/* Drops what is held. A flush keeps what a pad would: every sticky event but the segment. */
+static void
+dtseac3_forget_held (GstDtsEac3Parse * self, gboolean flush)
+{
+  GList *l, *next;
+
+  for (l = self->held; l != NULL; l = next) {
+    GstEvent *event = GST_EVENT (l->data);
+
+    next = l->next;
+    if (flush && GST_EVENT_IS_STICKY (event) && GST_EVENT_TYPE (event) != GST_EVENT_SEGMENT)
+      continue;
+    gst_event_unref (event);
+    self->held = g_list_delete_link (self->held, l);
+  }
+}
+
 static gboolean
 dtseac3_sink_event (GstPad * pad, GstObject * parent, GstEvent * event)
 {
   GstDtsEac3Parse *self = GST_DTSEAC3PARSE (parent);
 
   switch (GST_EVENT_TYPE (event)) {
-    case GST_EVENT_CAPS:{
-      GstCaps *caps = gst_static_pad_template_get_caps (&src_factory);
-      gboolean ok = gst_pad_set_caps (self->srcpad, caps);
-
-      gst_caps_unref (caps);
+    case GST_EVENT_CAPS:
+      /* The caps that go out wait for the first frame: a file's header can be wrong about
+       * the channels, or say nothing. */
+      if (self->channels != 0) {
+        dtseac3_drain (self);
+        self->channels = 0;
+        dtseac3_open (self);
+        self->need_time = TRUE;
+      }
       gst_event_unref (event);
-      return ok;
-    }
+      return TRUE;
     case GST_EVENT_SEGMENT:
       self->need_time = TRUE;
       break;
     case GST_EVENT_FLUSH_STOP:
       self->need_time = TRUE;
+      dtseac3_forget_held (self, TRUE);
       dtseac3_open (self);
       break;
     case GST_EVENT_EOS:
       dtseac3_drain (self);
+      if (self->channels == 0)  /* nothing in it could be decoded */
+        dtseac3_start_output (self, 6);
       /* A drained decoder takes no more data, and a seek back can still come. */
       dtseac3_open (self);
       break;
     default:
       break;
+  }
+  if (self->channels == 0 && GST_EVENT_IS_SERIALIZED (event) &&
+      GST_EVENT_TYPE (event) > GST_EVENT_CAPS) {
+    self->held = g_list_append (self->held, event);
+    return TRUE;
   }
   return gst_pad_event_default (pad, parent, event);
 }
@@ -475,12 +552,15 @@ dtseac3_change_state (GstElement * element, GstStateChange transition)
     self->need_time = TRUE;
     self->base = GST_CLOCK_TIME_NONE;
     self->samples = 0;
+    self->channels = 0;
     if (!dtseac3_open (self))
       return GST_STATE_CHANGE_FAILURE;
   }
   ret = GST_ELEMENT_CLASS (gst_dtseac3parse_parent_class)->change_state (element, transition);
-  if (transition == GST_STATE_CHANGE_PAUSED_TO_READY)
+  if (transition == GST_STATE_CHANGE_PAUSED_TO_READY) {
     dtseac3_close (self);
+    dtseac3_forget_held (self, FALSE);
+  }
   return ret;
 }
 
@@ -488,6 +568,7 @@ static void
 dtseac3_finalize (GObject * object)
 {
   dtseac3_close (GST_DTSEAC3PARSE (object));
+  dtseac3_forget_held (GST_DTSEAC3PARSE (object), FALSE);
   G_OBJECT_CLASS (gst_dtseac3parse_parent_class)->finalize (object);
 }
 
@@ -502,7 +583,7 @@ gst_dtseac3parse_class_init (GstDtsEac3ParseClass * klass)
   gst_element_class_add_static_pad_template (element_class, &src_factory);
   gst_element_class_set_static_metadata (element_class, "DTS to Dolby Digital Plus 5.1",
       "Codec/Parser/Audio",
-      "Decodes DTS and encodes it as E-AC-3 5.1, ahead of LG's Dolby decoder",
+      "Decodes DTS and encodes it as E-AC-3, 5.1 or stereo, ahead of LG's Dolby decoder",
       "dts_restore_plus contributors");
 }
 

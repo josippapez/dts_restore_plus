@@ -414,7 +414,14 @@ ffmpeg -v error -y -i /tmp/noise.dts -f f32le /tmp/noise.want
 ffmpeg -v error -y -drc_scale 0 -f eac3 -i /tmp/noise.eac3 -f f32le /tmp/noise.got
 python3 /likeness.py /tmp/noise.want /tmp/noise.got || fail "the channels are not those of the DTS track"
 
-echo "--- 14. decodebin goes on with Dolby Digital Plus, as LG's player does"
+echo "--- 14. stereo stays stereo, at 448 kbit/s"
+ffmpeg -v error -y -f lavfi -i "sine=f=300:d=4:r=48000,aformat=channel_layouts=stereo" -c:a dca -strict -2 -b:a 755k -f dts /tmp/stereo.dts
+GL filesrc location=/tmp/stereo.dts blocksize=1000 ! "audio/x-dts" ! dtseac3parse ! filesink location=/tmp/stereo.eac3
+got=$(ffprobe -v error -f eac3 -show_entries stream=codec_name,channels,channel_layout,sample_rate,bit_rate -of csv=p=0 /tmp/stereo.eac3)
+echo "$got, $(stat -c%s /tmp/stereo.eac3) bytes"
+[ "$got" = "eac3,48000,2,stereo,448000" ] || fail "not E-AC-3 stereo at 448 kbit/s"
+
+echo "--- 15. decodebin goes on with Dolby Digital Plus, as LG's player does"
 GL filesrc location=/tmp/noise.dts ! "audio/x-dts" ! decodebin caps=audio/x-eac3 ! filesink location=/tmp/auto.eac3
 cmp /tmp/noise.eac3 /tmp/auto.eac3 || fail "decodebin did not use dtseac3parse"
 echo "identical"

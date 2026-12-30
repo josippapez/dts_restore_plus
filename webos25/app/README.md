@@ -359,7 +359,7 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   The [C2/G2/CS profile](#webos22-o22-gst118-c2-g2-and-cs-opt-in) uses the same file.
 - **DTS as Dolby Digital Plus 5.1** (experimental) stages `payload/cx-eac3/libgstdtseac3.so`, only
   after the TV's own GStreamer loads it. Its `dtseac3parse` decodes DTS and encodes E-AC-3 5.1 at
-  960 kbit/s. It is registered as a parser, which GStreamer tries before any decoder, so LG's own
+  960 kbit/s, or 2.0 at 448 kbit/s for a mono or stereo track. It is registered as a parser, which GStreamer tries before any decoder, so LG's own
   Dolby decoder takes over from there and no rank in `gstcool.conf` is needed. DTS or
   DTS-HD to the receiver takes its place: the boot script leaves the plugin out of the registry
   while the Realtek `dtsdec` passes DTS through, and `init_4.4.sh` out of its own. This build has

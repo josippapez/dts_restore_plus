@@ -202,7 +202,7 @@ FFmpeg of its own (the dca decoder and the eac3 encoder, with NEON). It goes int
 `payload/cx-eac3/`, and the app stages it only while **DTS as Dolby Digital Plus 5.1** is on. The
 status probe offers the switch only where the TV's own GStreamer loads the file. The script's QEMU
 tests check the shipped file (format, rate, every channel in its place, decodebin picks it), and
-`webos25/restore/src/test/run-dtseac3.sh` tests the source for seeks, gaps and damaged frames. After
+`webos25/restore/src/test/run-dtseac3.sh` tests the source for seeks, gaps, damaged frames and mono and stereo tracks. After
 changing the source, rebuild, commit the binary and the report with it, and have it played on a
 webOS 5 TV with a receiver.
 
