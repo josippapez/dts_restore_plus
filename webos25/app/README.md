@@ -841,7 +841,8 @@ The boot-script side is `restore/init_dts25.sh`.
     metadata type is above 1 (#48). So `dtsdec` waits up to 2 seconds at such a track's start until
     `init_4.4.sh` has set it to 0 and written the stream's name to `/run/dts25/renderer-ok`. Without
     that answer the TV decodes. No TV has played a plain DTS track with this version yet. The C1's own
-    `dtsdec` does the same with the boot script and `/run/dtsc1/renderer-ok`, and works on a C1 (#151).
+    `dtsdec` does the same with the boot script and `/run/dtsc1/renderer-ok`, and works on a C1 (#151)
+    and a G1 (#143).
   - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`) is the C1's DTS-HD without
     the kernel module, which a CX loads only for Full-rate. Firmware 04.64.00's LG libraries are on the
     analysed list since a tester's Denon showed DTS-HD (#86); others take the second press.

@@ -166,8 +166,9 @@ change all of them together. It must never read a `status`, `lstatus` or `prop` 
 `/proc/aaudio`: that makes the audio DSP print, which has crashed one. `build-gst116.sh` and step 17 of
 `run-tests.sh` test the decoder's side, `c1.test.js` and `hd-4.4.test.js` the watcher's. After a
 change, have a C1 or G1 (`gst116-out/`) and a C1 and a CX (`4.4-out/`) play DTS after an MP3 or Dolby
-Atmos, with the receiver turned down. A C1 has run the `gst116-out/` side: DTS after an MP3 reached a
-Denon as DTS (#151). Nobody has played a plain DTS track with the `4.4-out/` side yet, or tried a G1 or a CX.
+Atmos, with the receiver turned down. A C1 and a G1 have run the `gst116-out/` side: DTS after an MP3
+reached a Denon as DTS (#151), and DTS after Dolby Atmos had no noise on a G1 (#143). Nobody has
+played a plain DTS track with the `4.4-out/` side yet, or tried a CX.
 
 **The Realtek webOS 5 DTS passthrough is an opt-in that three TVs have run** (#129, a 55NANO916NA on 04.63.25, #145, an OLED55BX6LB on 04.64.00, and #156, a 65NANO79VND on 04.64.00). It is offered only
 where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's

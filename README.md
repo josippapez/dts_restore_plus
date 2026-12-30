@@ -281,7 +281,8 @@ In the app, pick **DTS** on the **Sound** screen.
   until the watcher has set the type to 0. Without that answer within 2 seconds the TV decodes DTS,
   for example while one of LG's own decoders for Atmos or MP3 is still open. The watcher logs both
   to `/tmp/dts_restore.log` (`/tmp/dtsenabler.log` for the app). On an OLED55C11LB (03.53.45) a Denon
-  shows DTS for a film played right after an MP3 (#151).
+  shows DTS for a film played right after an MP3 (#151). On an OLED55G13LA a DTS film right after a
+  Dolby Atmos one plays without noise (#143).
 - **Don't read `status`, `lstatus` or `prop` files below `/proc/aaudio`** on these TVs. That makes the
   audio chip print its state, which has crashed one: no sound until a restart. The watcher doesn't.
 - **Tested** on one OLED65C17LB (firmware 03.53.45) with an optical receiver: LG Media Player
