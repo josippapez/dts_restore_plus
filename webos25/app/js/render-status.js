@@ -424,7 +424,7 @@ function renderTestResults(res) {
     // A native C2 install only checks that the demuxer hands out DTS.
     var label = verdict === "PASS" ? (v.demuxOnly ? "PASS (DTS demuxed)" : "PASS (decoded)")
               : verdict === "FAIL" ? (v.demuxOnly ? "FAIL (no DTS stream)" : "FAIL (no audio)")
-              : verdict === "MISSING" ? "sample missing" : "Not run yet";
+              : verdict === "MISSING" ? "Not downloaded yet" : "Not run yet";
     setVal(pair[1], label, cls);
   });
 }

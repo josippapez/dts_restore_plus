@@ -206,6 +206,20 @@ gst_adecswitch_truehd_passthrough (const GstStructure * caps)
 #define LG_BUFFER_RAW 0x1000000         /* and what went in, not decoded */
 #define LG_RESTART_SETTLE_US (100 * G_TIME_SPAN_MILLISECOND)
 #define LG_RESTART_MAX_HOLD_US G_TIME_SPAN_SECOND
+/* What the decoder was started on, or is packing for by now (gst_adecswitch_lg_first_frame). */
+enum
+{
+  LG_FRESH,                     /* nothing yet since its start or a flush */
+  LG_ON_AC3,
+  LG_ON_DDP,
+  LG_ON_SILENCE                 /* DD+, a silent frame of ours */
+};
+enum
+{
+  LG_LOOK_NO,
+  LG_LOOK_FIRST,
+  LG_LOOK_NEXT                  /* the frame after a first AC-3 one */
+};
 
 typedef struct
 {
@@ -1269,6 +1283,8 @@ gst_adecswitch_lg_probe (GstPad * pad, GstPadProbeInfo * info, gpointer user_dat
   GstCaps *caps;
 
   if (gst_adecswitch_lg_starts (info)) {
+    g_atomic_int_set (&self->lg_started, LG_FRESH);
+    g_atomic_int_set (&self->lg_look, LG_LOOK_FIRST);
     g_mutex_lock (&self->lock);
     if (self->lg_restarting) {  /* not after a reset of the chip, on another thread */
       self->lg_fed_at = 0;
@@ -1508,6 +1524,241 @@ gst_adecswitch_lg_silence (GstAdecSwitch * self, GstElement * decoder)
   gst_object_unref (sink);
 }
 
+/* ---------------------------------------------------------------------------
+ * DD+ for a receiver from a Blu-ray style track without Atmos.
+ *
+ * LG's sound chip also packs the track for the receiver. It picks AC-3 or DD+ bursts
+ * once, by the first frame after its start or a flush, and such a track starts with an
+ * AC-3 frame. So it sent whole DD+ units as AC-3 bursts, a quarter of the data eARC wants
+ * for DD+, and the receiver played chopped clicks (GitHub #162). Atmos objects turn it to
+ * DD+, so tracks with Atmos are right. Read in the C5's chip firmware (33.31.68, the same
+ * code in 43.21.96), and the same when it runs on a PC. The C2, C3 and C4 get the frames one
+ * by one and pick DD+ by themselves (read only). No TV has run the change below yet.
+ *
+ * With a receiver, the first AC-3 frame is swapped for a silent DD+ one. The dependent
+ * frame after it stays, so the channels are the track's from the start. That frame also
+ * tells what kind of track it is, so the AC-3 frame is held until the next one is here.
+ *
+ * LG's element restarts its decoder for a new track only when the rate, the channels or
+ * the stream-format change. Where the bursts would be wrong for the new track, it gets
+ * the caps with a stream-format of ours, as for TrueHD (gst_adecswitch_lg_caps).
+ * ------------------------------------------------------------------------- */
+/* A silent 5.1 frame of 1536 samples. Our own encode:
+ *   ffmpeg -f lavfi -i anullsrc=r=48000:cl=5.1 -t 1 -c:a eac3 -b:a 96k -f eac3 silence51.eac3
+ * Not in eac3-silence.h: a change there also renames symbols in 4.4-out/libgstdtsdec.so. */
+static const guint8 eac3_silence_51[384] = {
+  0x0b, 0x77, 0x00, 0xbf, 0x3f, 0x87, 0xc0, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
+  0x03, 0xb0, 0x1f, 0x00, 0x04, 0x04, 0x04, 0x01, 0x01, 0x01, 0x00, 0x40, 0x40, 0x40, 0x10, 0x10,
+  0x10, 0x04, 0x04, 0x04, 0x18, 0xf9, 0xf3, 0xe7, 0xcf, 0x9f, 0x3e, 0x7c, 0xf9, 0xf3, 0xe7, 0xdf,
+  0xf3, 0xab, 0xe7, 0xcf, 0x9f, 0x3e, 0x7c, 0xf9, 0xf3, 0xe7, 0xc7, 0xfc, 0xea, 0xf9, 0xf3, 0xe7,
+  0xcf, 0x9f, 0x3e, 0x7c, 0xf9, 0xf1, 0xff, 0x3a, 0xbe, 0x7c, 0xf9, 0xf3, 0xe7, 0xcf, 0x9f, 0x3e,
+  0x7c, 0x7f, 0xce, 0xaf, 0x9f, 0x3e, 0x7c, 0xf9, 0xf3, 0xe7, 0xcf, 0x9f, 0x1f, 0xf3, 0xab, 0xe7,
+  0xcf, 0x9f, 0x3e, 0x7c, 0xf9, 0xf3, 0xe7, 0xc7, 0xfc, 0xea, 0x00, 0x00, 0x00, 0x36, 0xb5, 0xad,
+  0x6b, 0x5a, 0xd7, 0xc0, 0x00, 0x01, 0xb5, 0xad, 0x6b, 0x5a, 0xd7, 0xc0, 0x00, 0x01, 0xb5, 0xad,
+  0x6b, 0x5a, 0xd7, 0xc0, 0x00, 0x01, 0xb5, 0xad, 0x6b, 0x5a, 0xd6, 0xbe, 0x00, 0x00, 0x0d, 0xad,
+  0x6b, 0x5a, 0xd6, 0xbe, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x1b, 0x5a, 0xd6, 0xb5, 0xad, 0x6b,
+  0xe0, 0x00, 0x00, 0xda, 0xd6, 0xb5, 0xad, 0x6b, 0xe0, 0x00, 0x00, 0xda, 0xd6, 0xb5, 0xad, 0x6b,
+  0xe0, 0x00, 0x00, 0xda, 0xd6, 0xb5, 0xad, 0x6b, 0x5f, 0x00, 0x00, 0x06, 0xd6, 0xb5, 0xad, 0x6b,
+  0x5f, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x0d, 0xad, 0x6b, 0x5a, 0xd6, 0xb5, 0xf0, 0x00, 0x00,
+  0x6d, 0x6b, 0x5a, 0xd6, 0xb5, 0xf0, 0x00, 0x00, 0x6d, 0x6b, 0x5a, 0xd6, 0xb5, 0xf0, 0x00, 0x00,
+  0x6d, 0x6b, 0x5a, 0xd6, 0xb5, 0xaf, 0x80, 0x00, 0x03, 0x6b, 0x5a, 0xd6, 0xb5, 0xaf, 0x80, 0x00,
+  0x03, 0x00, 0x00, 0x00, 0x06, 0xd6, 0xb5, 0xad, 0x6b, 0x5a, 0xf8, 0x00, 0x00, 0x36, 0xb5, 0xad,
+  0x6b, 0x5a, 0xf8, 0x00, 0x00, 0x36, 0xb5, 0xad, 0x6b, 0x5a, 0xf8, 0x00, 0x00, 0x36, 0xb5, 0xad,
+  0x6b, 0x5a, 0xd7, 0xc0, 0x00, 0x01, 0xb5, 0xad, 0x6b, 0x5a, 0xd7, 0xc0, 0x00, 0x01, 0x80, 0x00,
+  0x00, 0x03, 0x6b, 0x5a, 0xd6, 0xb5, 0xad, 0x7c, 0x00, 0x00, 0x1b, 0x5a, 0xd6, 0xb5, 0xad, 0x7c,
+  0x00, 0x00, 0x1b, 0x5a, 0xd6, 0xb5, 0xad, 0x7c, 0x00, 0x00, 0x1b, 0x5a, 0xd6, 0xb5, 0xad, 0x6b,
+  0xe0, 0x00, 0x00, 0xda, 0xd6, 0xb5, 0xad, 0x6b, 0xe0, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x01, 0xb5,
+  0xad, 0x6b, 0x5a, 0xd6, 0xbe, 0x00, 0x00, 0x0d, 0xad, 0x6b, 0x5a, 0xd6, 0xbe, 0x00, 0x00, 0x0d,
+  0xad, 0x6b, 0x5a, 0xd6, 0xbe, 0x00, 0x00, 0x0d, 0xad, 0x6b, 0x5a, 0xd6, 0xb5, 0xf0, 0x00, 0x00,
+  0x6d, 0x6b, 0x5a, 0xd6, 0xb5, 0xf0, 0x00, 0x00, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x68, 0x92,
+};
+
+static guint
+gst_adecswitch_bits (const guint8 * data, guint * at, guint count)
+{
+  guint value = 0;
+
+  for (; count > 0; count--, ++*at)
+    value = value << 1 | (data[*at / 8] >> (7 - *at % 8) & 1);
+  return value;
+}
+
+/* TRUE when @buffer is the dependent frame of a DD+ track, and whether it says that it
+ * has Atmos objects. The fields are the ones FFmpeg's ff_eac3_parse_header reads. */
+static gboolean
+gst_adecswitch_dependent_frame (GstBuffer * buffer, gboolean * atmos)
+{
+#define BITS(count) gst_adecswitch_bits (data, &at, count)
+  guint8 data[24];              /* the fields end within 20 bytes */
+  guint at = 32, rate, acmod, lfe;
+
+  if (gst_buffer_extract (buffer, 0, data, sizeof data) < sizeof data
+      || data[0] != 0x0b || data[1] != 0x77 || data[2] >> 6 != 1 || data[5] >> 3 <= 10)
+    return FALSE;
+  rate = BITS (2);
+  BITS (2);
+  acmod = BITS (3);
+  lfe = BITS (1);
+  BITS (5);
+  for (guint i = 0; i < (acmod == 0 ? 2 : 1); i++) {
+    BITS (5);
+    if (BITS (1))
+      BITS (8);
+  }
+  if (BITS (1))                 /* channel map */
+    BITS (16);
+  if (BITS (1)) {               /* mix levels */
+    if (acmod > 2)
+      BITS (acmod & 1 ? 8 : 2);
+    if (acmod & 4)
+      BITS (6);
+    if (lfe && BITS (1))
+      BITS (5);
+  }
+  if (BITS (1)) {               /* about the recording */
+    BITS (5);
+    if (acmod == 2)
+      BITS (4);
+    if (acmod >= 6)
+      BITS (2);
+    for (guint i = 0; i < (acmod == 0 ? 2 : 1); i++)
+      if (BITS (1))
+        BITS (8);
+    if (rate != 3)
+      BITS (1);
+  }
+  *atmos = BITS (1) && (BITS (6), BITS (7), BITS (1));  /* additional information */
+  return TRUE;
+#undef BITS
+}
+
+/* A receiver on HDMI, alone or with the TV's speakers. */
+static gboolean
+gst_adecswitch_arc (void)
+{
+  gchar output[64], mode[64];
+
+  return gst_adecswitch_output (output, mode) && g_str_has_suffix (output, "external_arc");
+}
+
+/* LG sends the segment after the caps, so the restarted decoder gets it again. */
+static void
+gst_adecswitch_lg_restart (GstAdecSwitch * self, GstPad * pad)
+{
+  GstCaps *caps = gst_pad_get_current_caps (pad);
+  GstEvent *segment = gst_pad_get_sticky_event (pad, GST_EVENT_SEGMENT, 0);
+  gchar *format = g_strdup_printf ("ddp%d", self->lg_unit);
+
+  caps = gst_caps_make_writable (caps);
+  gst_caps_set_simple (caps, "stream-format", G_TYPE_STRING, format, NULL);
+  gst_pad_send_event (pad, gst_event_new_caps (caps));
+  if (segment != NULL)
+    gst_pad_send_event (pad, segment);
+  g_atomic_int_set (&self->lg_look, LG_LOOK_NO);        /* we are at it */
+  gst_caps_unref (caps);
+  g_free (format);
+}
+
+/* A track or what comes after a flush started with an AC-3 frame, which is in `lg_core`
+ * with a receiver. @next is the frame after it, or NULL when there is none. */
+static void
+gst_adecswitch_lg_first_frame (GstAdecSwitch * self, GstPad * pad, GstBuffer * next)
+{
+  GstBuffer *core = g_steal_pointer (&self->lg_core);
+  gboolean atmos = FALSE, ddp = next != NULL && gst_adecswitch_dependent_frame (next, &atmos);
+  gint started = g_atomic_int_get (&self->lg_started);
+  guint8 head[7] = { 0 };
+  gboolean swap;
+
+  g_atomic_int_set (&self->lg_look, LG_LOOK_NO);
+  if (core != NULL)
+    gst_buffer_extract (core, 0, head, sizeof head);
+  /* Our silent frame is 48 kHz and 5.1, as the AC-3 of a Blu-ray. */
+  swap = ddp && !atmos && head[0] != 0 && head[4] >> 6 == 0 && (head[6] & 0xe1) == 0xe1;
+  if (core != NULL && ((swap && started == LG_ON_AC3) || (!ddp && started == LG_ON_SILENCE))) {
+    gst_adecswitch_lg_restart (self, pad);
+    started = g_atomic_int_get (&self->lg_started);
+  }
+  if (swap && started == LG_FRESH) {
+    GstBuffer *silence = gst_buffer_new_allocate (NULL, sizeof eac3_silence_51, NULL);
+
+    gst_buffer_fill (silence, 0, eac3_silence_51, sizeof eac3_silence_51);
+    gst_buffer_copy_into (silence, core, GST_BUFFER_COPY_FLAGS | GST_BUFFER_COPY_TIMESTAMPS, 0, -1);
+    gst_buffer_unref (core);
+    core = silence;
+    started = LG_ON_SILENCE;
+    gst_adecswitch_note ("Dolby Digital Plus with an AC-3 core: LG's decoder starts on a silent DD+ frame");
+  } else if (atmos && started != LG_ON_SILENCE) {
+    started = LG_ON_DDP;
+  } else if (started == LG_FRESH) {
+    started = LG_ON_AC3;
+  }
+  /* AC-3 bursts with a DD+ label are the clicks. With LG's own label a receiver gets
+   * stereo, so that one stays when there may be a receiver. */
+  if (ddp && !atmos && started == LG_ON_AC3) {
+    gchar output[64], mode[64];
+
+    if (core != NULL || !gst_adecswitch_output (output, mode))
+      g_atomic_int_set (&self->ddp_frames, FALSE);
+  }
+  g_atomic_int_set (&self->lg_started, started);
+  if (core != NULL)
+    gst_pad_chain (pad, core);
+}
+
+/* Everything on its way into LG's element. */
+static GstPadProbeReturn
+gst_adecswitch_lg_input (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
+{
+  GstAdecSwitch *self = GST_ADECSWITCH (user_data);
+  gint look = g_atomic_int_get (&self->lg_look);
+  GstBuffer *buffer;
+  guint8 head[6];
+
+  if (!(GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_BUFFER)) {
+    switch (GST_EVENT_TYPE (GST_PAD_PROBE_INFO_EVENT (info))) {
+      case GST_EVENT_FLUSH_STOP:
+        gst_clear_buffer (&self->lg_core);
+        g_atomic_int_set (&self->lg_started, LG_FRESH);
+        g_atomic_int_set (&self->lg_look, LG_LOOK_FIRST);
+        break;
+      case GST_EVENT_STREAM_START:
+      case GST_EVENT_CAPS:
+      case GST_EVENT_SEGMENT:
+      case GST_EVENT_GAP:
+      case GST_EVENT_EOS:
+        if (look == LG_LOOK_NEXT)
+          gst_adecswitch_lg_first_frame (self, pad, NULL);
+        if (GST_EVENT_TYPE (GST_PAD_PROBE_INFO_EVENT (info)) == GST_EVENT_STREAM_START)
+          g_atomic_int_set (&self->lg_look, LG_LOOK_FIRST);
+        break;
+      default:
+        break;
+    }
+    return GST_PAD_PROBE_OK;
+  }
+  buffer = GST_PAD_PROBE_INFO_BUFFER (info);
+  if (look == LG_LOOK_NEXT)
+    gst_adecswitch_lg_first_frame (self, pad, buffer);
+  if (look != LG_LOOK_FIRST || g_atomic_int_get (&self->lg_truehd)
+      || gst_buffer_extract (buffer, 0, head, sizeof head) < sizeof head
+      || head[0] != 0x0b || head[1] != 0x77)
+    return GST_PAD_PROBE_OK;
+  if (head[5] >> 3 > 10) {
+    if (head[2] >> 6 == 1)      /* the rest of a unit whose start is gone */
+      return GST_PAD_PROBE_OK;
+    g_atomic_int_compare_and_exchange (&self->lg_started, LG_FRESH, LG_ON_DDP);
+    g_atomic_int_set (&self->lg_look, LG_LOOK_NO);
+    return GST_PAD_PROBE_OK;
+  }
+  g_atomic_int_set (&self->lg_look, LG_LOOK_NEXT);
+  if (!gst_adecswitch_arc ())
+    return GST_PAD_PROBE_OK;
+  self->lg_core = buffer;
+  GST_PAD_PROBE_INFO_FLOW_RETURN (info) = GST_FLOW_OK;
+  return GST_PAD_PROBE_HANDLED;
+}
+
 static void
 gst_adecswitch_lg_element_added (GstBin * decproxy, GstElement * element, gpointer user_data)
 {
@@ -1521,6 +1772,9 @@ gst_adecswitch_lg_element_added (GstBin * decproxy, GstElement * element, gpoint
       | GST_PAD_PROBE_TYPE_BUFFER, gst_adecswitch_lg_probe, user_data, NULL);
   gst_object_unref (pad);
   pad = gst_element_get_static_pad (element, "sink");
+  if (pad != NULL)
+    gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH
+        | GST_PAD_PROBE_TYPE_BUFFER, gst_adecswitch_lg_input, user_data, NULL);
   if (pad != NULL && gst_adecswitch_lg_decoder () != NULL && GST_PAD_EVENTFUNC (pad) != NULL
       && GST_PAD_EVENTFULLFUNC (pad) == NULL && pad->eventdata == NULL) {
     LgSink *lg = g_new (LgSink, 1);
@@ -2047,8 +2301,10 @@ gst_adecswitch_change_state (GstElement * element, GstStateChange transition)
    * calls it (bin_bus_handler, gstbin.c). So the player must not be freed before
    * that is done. After the chain-up: with the pads down, no track switch can start
    * another one. */
-  if (transition == GST_STATE_CHANGE_PAUSED_TO_READY)
+  if (transition == GST_STATE_CHANGE_PAUSED_TO_READY) {
     gst_adecswitch_wait_sw_teardown (self);
+    gst_clear_buffer (&self->lg_core);
+  }
   return ret;
 }
 

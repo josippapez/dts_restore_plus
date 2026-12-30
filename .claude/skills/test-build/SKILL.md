@@ -62,7 +62,7 @@ gh release create test-<topic>-<N> <the .ipk> --prerelease --latest=false --veri
   luna-send -i luna://org.webosbrew.hbchannel.service/install '{"ipkUrl":"https://github.com/josippapez/dts_restore_plus/releases/download/<tag>/<file>.ipk","ipkHash":"<sha256>"}'
   ```
 
-  To go back: press **Turn off**, remove the app and install the current version from Homebrew Channel.
+  To go back: press **Turn off**, remove the app and install the current version from Homebrew Channel. That also resets the app's settings.
 - End the notes with `<!-- tvs: w25 -->`, which puts the build in the app's **Test versions** list on
   those TVs. The names are what `kind` in `webos25/app/js/view.js` returns: `w25` (webOS 25 and 26),
   `c1`, `c2`, `cx`, `native` (LG's own DTS works, like the C9), `none` (no profile yet). Several go with spaces:

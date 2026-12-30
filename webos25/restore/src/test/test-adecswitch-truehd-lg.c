@@ -68,10 +68,13 @@ static gint early;              /* flushes that came during a restart or right a
 static gboolean had_sound;      /* the decoder, since its start */
 static guint chip_crashes;      /* flushes of one that never had any; MAT doesn't mind */
 static guint silence;           /* silent frames of ours that LG's element got */
+static gint bursts = -1;        /* what LG's chip packs for a receiver: AC-3 (0), DD+ (1), or not decided yet */
 static gint sound_in;           /* since the last stream-start or flush, as LG counts it */
 static gint playing_out;        /* 1 while the last track plays out, when `slow` */
 static gint flushes;            /* flush-starts that LG's element was told of */
 static guint no_segment;        /* sound that came out without one */
+static gboolean based;          /* the decoder was told a segment since its start, and */
+static guint no_base;           /* frames it got before that */
 static gboolean mute;           /* the decoder takes sound and gives none yet */
 static GstClockTime out_start;  /* of the last segment that came out */
 static GPtrArray *late;         /* the segments LG kept and sent, two references each */
@@ -144,9 +147,12 @@ lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
   if (GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP) {
     if (!had_sound && started_codec != mat)
       chip_crashes++;
+    bursts = -1;
     g_atomic_int_set (&sound_in, 0);
     self->sent = FALSE;
   }
+  if (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT)
+    based = TRUE;
   /* Once it has sent sound, the next segment goes out after the next sound. */
   if (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT && self->sent) {
     gst_event_take (&self->segment, event);
@@ -194,12 +200,28 @@ lg_dec_event (GstPad *pad, GstObject *parent, GstEvent *event)
     gst_caps_set_simple (caps, "codec", G_TYPE_UINT, started_codec, NULL);
     gst_pad_push_event (self->src, gst_event_new_caps (caps));
     gst_caps_unref (caps);
-    had_sound = FALSE;
+    had_sound = based = FALSE;
+    bursts = -1;
     restart_over = g_get_monotonic_time ();
     g_atomic_int_set (&restarting, 0);
   }
   gst_event_unref (event);
   return TRUE;
+}
+
+/* The chip decides by the first frame after a start or a flush, and by Atmos objects. */
+static void
+pack (GstBuffer *buffer)
+{
+  guint8 head[24];
+  gboolean atmos = FALSE;
+
+  if (gst_buffer_extract (buffer, 0, head, sizeof head) < sizeof head || head[0] != 0x0b || head[1] != 0x77)
+    return;
+  if (bursts < 0)
+    bursts = head[5] >> 3 > 10;
+  if (gst_adecswitch_dependent_frame (buffer, &atmos) && atmos)
+    bursts = 1;
 }
 
 /* Decoded sound comes without a time: 20 ms per frame in two pieces, each after
@@ -215,9 +237,11 @@ lg_dec_chain (GstPad *pad, GstObject *parent, GstBuffer *buffer)
     gst_buffer_unref (buffer);
     return GST_FLOW_OK;
   }
+  pack (buffer);
   take (buffer);
   if (GST_IS_ELEMENT (parent) && !strcmp (G_OBJECT_TYPE_NAME (parent), "GstLgAudioDecAc3")) {
     had_sound = TRUE;
+    no_base += !based;
     if (mute)
       return GST_FLOW_OK;
     LgDec *self = (LgDec *) parent;
@@ -525,6 +549,182 @@ on (const gchar *path, gboolean yes, const gchar *text)
 
 #define TRUEHD "audio/x-true-hd,rate=48000,channels=8"
 #define SPEAKERS "1 tv_speaker auto\n"
+
+/* One 32 ms unit of a Dolby track, from @n on in time: an AC-3 frame, and after it the
+ * dependent DD+ frame of a Blu-ray style track. Kept in @all as well, if given. */
+enum { AC3, CORE, CORE_ATMOS, EAC3 };
+
+static void
+unit (guint kind, guint n, GByteArray *all)
+{
+  /* The start of each frame. The dependent one is from a real 7.1 track with Atmos, and
+   * the same without the bit that says so. */
+  static const guint8 ac3[] = { 0x0b, 0x77, 0, 0, 30, 8 << 3 | 2, 0xe1 },
+      eac3[] = { 0x0b, 0x77, 0, 0xbf, 0x3f, 0x87 },
+      atmos[] = { 0x0b, 0x77, 0x44, 0x7f, 0x3a, 0x87, 0xe1, 0xf1, 0xa0, 0x02, 0x08, 0x08, 0x60 },
+      plain[] = { 0x0b, 0x77, 0x44, 0x7f, 0x3a, 0x87, 0xe1, 0xf1, 0xa0, 0x02, 0x08, 0x00, 0x60 };
+
+  for (guint i = 0; i < (kind == CORE || kind == CORE_ATMOS ? 2 : 1); i++) {
+    GstBuffer *buffer = gst_buffer_new_allocate (NULL, 768, NULL);
+
+    gst_buffer_memset (buffer, 0, n + 1, 768);
+    gst_buffer_fill (buffer, 0, i == 0 ? kind == EAC3 ? eac3 : ac3 : kind == CORE ? plain : atmos,
+        i == 0 ? kind == EAC3 ? sizeof eac3 : sizeof ac3 : sizeof plain);
+    GST_BUFFER_PTS (buffer) = n * 32 * GST_MSECOND;
+    if (all != NULL) {
+      GstMapInfo map;
+      g_assert_true (gst_buffer_map (buffer, &map, GST_MAP_READ));
+      g_byte_array_append (all, map.data, map.size);
+      gst_buffer_unmap (buffer, &map);
+    }
+    g_assert_cmpint (gst_pad_push (upstream, buffer), ==, GST_FLOW_OK);
+  }
+}
+
+/* Three units of @kind reach LG's decoder as they are, or with a silent DD+ frame for the
+ * first one's AC-3, at its time. */
+static void
+units (guint kind, gboolean swapped)
+{
+  GByteArray *all = g_byte_array_new ();
+
+  forget ();
+  for (guint n = 0; n < 3; n++)
+    unit (kind, n, all);
+  if (swapped) {
+    g_byte_array_remove_range (all, 0, 768);
+    g_byte_array_prepend (all, eac3_silence_51, sizeof eac3_silence_51);
+  }
+  g_assert_cmpuint (taken->len, ==, all->len);
+  g_assert_cmpint (memcmp (taken->data, all->data, all->len), ==, 0);
+  for (guint i = 0; i < times->len; i++)
+    g_assert_cmpuint (g_array_index (times, GstClockTime, i), ==,
+        i / (kind == CORE || kind == CORE_ATMOS ? 2 : 1) * 32 * GST_MSECOND);
+  g_byte_array_unref (all);
+}
+
+/* A DD+ track whose first frame is AC-3. LG's chip then sent it to a receiver in AC-3
+ * bursts, and it played chopped clicks (GitHub #162). */
+static void
+dd_plus_with_a_core (GstAdecSwitch *self)
+{
+#define DD "audio/x-ac3,rate=48000,channels=6"
+  static const gchar *const arc[] = { "1 external_arc passThrough\n", "1 external_arc auto\n",
+      "1 tv_speaker_external_arc passThrough\n" };
+  static const gchar *const other[] = { SPEAKERS, "1 external_optical passThrough\n", NULL };
+  /* Every field there is before the Atmos bit, all of them ones. */
+  guint8 full[24] = { 0x0b, 0x77, 0x41, 0x7f, 0x3f, 0x87, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xf0, 0x40, 0x03, 0x00 };
+  GstBuffer *frame = gst_buffer_new_wrapped_full (0, full, sizeof full, 0, sizeof full, NULL, NULL);
+  gboolean atmos = TRUE;
+  GstSegment segment;
+  guint n;
+
+  g_assert_true (gst_adecswitch_dependent_frame (frame, &atmos));
+  g_assert_false (atmos);
+  full[16] = 0x43;
+  g_assert_true (gst_adecswitch_dependent_frame (frame, &atmos));
+  g_assert_true (atmos);
+  full[2] &= 0x3f;              /* not a dependent one */
+  g_assert_false (gst_adecswitch_dependent_frame (frame, &atmos));
+  gst_buffer_unref (frame);
+
+  no_base = 0;
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  for (guint i = 0; i < G_N_ELEMENTS (arc); i++) {
+    on (LGROUTE_OUTPUT, TRUE, arc[i]);
+    track ("stereo", "audio/x-ac3,rate=48000,channels=2");
+    track ("core", DD);
+    n = started;
+    units (CORE, TRUE);
+    g_assert_cmpint (bursts, ==, 1);
+    g_assert_true (g_atomic_int_get (&self->ddp_frames));       /* and LG's label says DD+ */
+    /* After a jump again. */
+    gst_pad_push_event (upstream, gst_event_new_flush_start ());
+    gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+    gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+    units (CORE, TRUE);
+    g_assert_cmpint (bursts, ==, 1);
+    g_assert_cmpuint (started, ==, n);
+    /* The next track has the same caps, so LG doesn't restart its decoder. Another one of
+     * the kind, or one with Atmos, plays on in the DD+ bursts. */
+    track ("core 2", DD);
+    units (CORE, FALSE);
+    track ("atmos", DD);
+    units (CORE_ATMOS, FALSE);
+    g_assert_cmpint (bursts, ==, 1);
+    g_assert_cmpuint (started, ==, n);
+    /* Plain AC-3 gets a decoder of its own, and not a frame is missing. */
+    track ("ac3", DD);
+    units (AC3, FALSE);
+    g_assert_cmpint (bursts, ==, 0);
+    g_assert_cmpuint (started, ==, n + 1);
+    g_assert_cmpuint (no_segment + no_base, ==, 0);
+    /* LG restarts it for the next one by itself. */
+    track ("ac3 2", DD);
+    n = started;
+    units (AC3, FALSE);
+    g_assert_cmpint (bursts, ==, 0);
+    track ("core 3", DD);
+    units (CORE, TRUE);
+    g_assert_cmpint (bursts, ==, 1);
+    g_assert_cmpuint (started, ==, n + 1);
+    g_assert_true (g_str_has_prefix (started_format, "ddp"));
+
+    /* What is right already stays: Atmos, and DD+ without a core. */
+    track ("stereo", "audio/x-ac3,rate=48000,channels=2");
+    track ("atmos", DD);
+    n = started;
+    units (CORE_ATMOS, FALSE);
+    g_assert_cmpint (bursts, ==, 1);
+    g_assert_true (g_atomic_int_get (&self->ddp_frames));
+    track ("ac3", DD);
+    units (AC3, FALSE);
+    g_assert_cmpuint (started, ==, n);
+    track ("eac3", "audio/x-eac3,rate=48000,channels=6");
+    n = started;
+    units (EAC3, FALSE);
+    g_assert_cmpint (bursts, ==, 1);
+    g_assert_cmpuint (started, ==, n);
+
+    /* A track that ends after one frame: it isn't kept. */
+    track ("one frame", "audio/x-ac3,rate=48000,channels=1");
+    unit (AC3, 0, NULL);
+    g_assert_cmpuint (taken->len, ==, 0);
+    gst_pad_push_event (upstream, gst_event_new_eos ());
+    g_assert_cmpuint (taken->len, ==, 768);
+    /* A jump right after the first frame: that one is gone with the rest. */
+    track ("jump", "audio/x-ac3,rate=48000,channels=2");
+    unit (AC3, 0, NULL);
+    gst_pad_push_event (upstream, gst_event_new_flush_start ());
+    gst_pad_push_event (upstream, gst_event_new_flush_stop (TRUE));
+    gst_pad_push_event (upstream, gst_event_new_segment (&segment));
+    units (AC3, FALSE);
+  }
+
+  /* No receiver: as LG has it, frame by frame, with the label as before. */
+  for (guint i = 0; i < G_N_ELEMENTS (other); i++) {
+    on (LGROUTE_OUTPUT, other[i] != NULL, other[i]);
+    track ("stereo", "audio/x-ac3,rate=48000,channels=2");
+    track ("core", DD);
+    n = started;
+    unit (CORE, 0, NULL);
+    g_assert_cmpuint (taken->len, ==, 2 * 768);
+    units (CORE, FALSE);
+    /* We don't know the output, so it may be a receiver: LG's own label stays. */
+    g_assert_cmpint (g_atomic_int_get (&self->ddp_frames), ==, other[i] != NULL);
+    track ("atmos", DD);
+    units (CORE_ATMOS, FALSE);
+    g_assert_true (g_atomic_int_get (&self->ddp_frames));
+    track ("ac3", DD);
+    unit (AC3, 0, NULL);
+    g_assert_cmpuint (taken->len, ==, 768);
+    units (AC3, FALSE);
+    g_assert_cmpuint (started, ==, n);
+  }
+  on (LGROUTE_OUTPUT, TRUE, SPEAKERS);
+  g_print ("ok    DD+ with an AC-3 core on a receiver: LG's decoder starts on DD+, also after a jump and between tracks\n");
+}
 
 int
 main (int argc, char **argv)
@@ -888,6 +1088,10 @@ main (int argc, char **argv)
     g_assert_true (had_sound);
     g_assert_cmpuint (silence, ==, before + !i);
   }
+  on (TRUEHD_LG_MARKER, TRUE, "");
+
+  on (TRUEHD_LG_MARKER, FALSE, NULL);
+  dd_plus_with_a_core (self);
   on (TRUEHD_LG_MARKER, TRUE, "");
 
   /* The decoder object isn't what we know: the same. */

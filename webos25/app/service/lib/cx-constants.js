@@ -126,6 +126,11 @@ var C1_THD          = CX_STATE + "/truehd116";
 var C1_THD_RANK     = "300";
 var C1_THD_FLAG     = "$DTS_HOME/dtsc1/truehd";
 var C1_PT_FLAG      = "$DTS_HOME/dtsc1/passthrough";
+/* webOS 6 TVs with the LM21U chip (a B1, #130, and a QNED91): DTS packed as PCM is noise at the receiver
+ * there. They get a dtsdec of their own, which hands LG's sink DTS frames, or with the second marker
+ * Dolby Digital 5.1 made from them. LM21U_SH is true on such a TV. */
+var LM21U_SH        = 'nyx-cmd DeviceInfo query hardware_id 2>/dev/null | grep -q _W21U_';
+var C1_PT_DD_FLAG   = "$DTS_HOME/dtsc1/passthrough-dd";
 var C1_PT_RUN       = "/run/dtsc1";
 /* C1/G1 Dolby Vision Profile 7: thin GstBin wrapper around stock h265parse.
  * Registered at GST_RANK_NONE; ranked in gstcool.conf above h265parse (128)
@@ -272,6 +277,8 @@ module.exports = {
   C1_THD_RANK: C1_THD_RANK,
   C1_THD_FLAG: C1_THD_FLAG,
   C1_PT_FLAG: C1_PT_FLAG,
+  C1_PT_DD_FLAG: C1_PT_DD_FLAG,
+  LM21U_SH: LM21U_SH,
   C1_PT_RUN: C1_PT_RUN,
   C1_DOVIP7: C1_DOVIP7,
   C1_DOVIP7_RANK: C1_DOVIP7_RANK,
