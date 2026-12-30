@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.908", items: [
+      { type: "new", text: "Test version. Fixes for starts that ended in decoded sound when DTS-HD or TrueHD should go to an eARC receiver, mostly on a C6 or G6. No C6 or G6 has run it yet, so turn the volume down first.", tvs: ["w25"] }
+    ] },
     { version: "2.124.3", items: [
       { type: "fix", text: "On webOS 5 and 6 the app never offered new versions or test versions. Now it does.", tvs: ["cx", "c1"] }
     ] },
