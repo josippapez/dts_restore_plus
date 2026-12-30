@@ -186,6 +186,12 @@ old folders once the new ones work. If that fails, the older install goes on. Th
    Atmos (which plain Dolby Digital cannot carry) to `eac3`, so LG passes the DD+
    Atmos bitstream through. Without Atmos the label is the same as for plain Dolby Digital, so the
    bin looks for a DD+ frame in the track's first buffers. The track still starts as PCM for a moment.
+   LG's sound chip also picks between Dolby Digital and DD+ for the receiver by the first frame it gets.
+   Without Atmos it sent such a track as Dolby Digital while eARC was set for DD+, and the receiver
+   played chopped clicks (issue #162, a C5 with a Marantz). So with a receiver the bin swaps the first
+   frame after a start, a jump or a track change for a silent DD+ one of 32 ms. If it can't, LG's label
+   stays and the receiver gets stereo PCM. With it that C5 plays the track clean from the start, after
+   a jump and after a pause.
 
    AAC isn't one of its families, so a change to or from an AAC track still makes `decodebin3`
    replace the whole bin. A seek in that moment starts its flush in the old decoder and ends it in

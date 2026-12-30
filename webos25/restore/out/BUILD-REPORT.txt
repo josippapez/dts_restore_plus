@@ -602,3 +602,15 @@ the same line number everywhere, the code before and after it is byte for byte t
   4.4-out/libgstdtsdec.so
     size        : 4089088 bytes
     sha256      : cf59f795a0c08d3eb8f1f9328a73a033531f173394d6bfbe9f88364cd896b9f6
+
+The next switch-out build starts LG's decoder on a silent DD+ frame when a DD+ track with an AC-3 core and no
+Atmos goes to a receiver (issue #162: chopped clicks and about 1000 eARC underruns a second on an OLED65C5ELB,
+33.31.68, Marantz SR6012). LG's sound chip picks AC-3 or DD+ bursts by the first frame and sent such a track in
+AC-3 bursts, a quarter of the data. Run on a PC, the C5's own chip code (33.31.68) does that, and with the
+silent frame it makes DD+ bursts with both frames of the track in them; Dolby's part was a stand-in. The same
+C5 has run it (test build 2.124.912): clean from the start, after a jump and a pause, and the Marantz shows Dolby
+Digital Plus. Rebuilding main's source (ba46417) reproduced switch-out/libgstadecswitch.so (923cda0b) byte for
+byte, so the change comes from the source alone.
+  switch-out/libgstadecswitch.so
+    size        : 59712 bytes
+    sha256      : c547a4112f6e058ca87055f6f3518f4222fa3f578416f3e859cbb3d37ca93c7e
