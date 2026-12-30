@@ -27,7 +27,7 @@ function call(profile, stdout, method, payload) {
 
 function c1Tv(t, profile) {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-c1-"))), bin = path.join(r, "bin"), reg = path.join(r, "lg/registry.bin");
-  t.after(function () { fs.rmSync(r, {recursive: true, force: true}); });
+  t.after(function () { fs.rmSync(r, {recursive: true, force: true, maxRetries: 5}); });
   var cx = INSTALLED + "/cx";
   function move(s) {
     return s.split(r).join("\0").replace(C1_PATHS, function (p, x, at, all) {
