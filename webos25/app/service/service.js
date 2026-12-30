@@ -48,7 +48,7 @@
  *
  *   webos6-armel-gst116   (OLED C1 class, GStreamer 1.16) -- UNVERIFIED by this
  *       project. Same demuxer-override mechanism and payload as CX. Upstream
- *       dts_restore 2.0, whose four plugins are byte-identical to payload/cx,
+ *       dts_restore 2.0, whose four plugins payload/cx is made from,
  *       was field-reported working on a C1 running 1.16.2 (issue #3). Adds a
  *       GStreamer 1.16 dtsdec (payload/c1) ranked above avdec_dca, with an
  *       optical/ARC passthrough opt-in a contributor verified on one C1.
@@ -124,6 +124,7 @@ if (!Object.assign) {
 }
 
 require("./lib/methods-core");
+require("./lib/methods-clips");
 require("./lib/methods-switches");
 require("./lib/methods-gain");
 require("./lib/methods-report");

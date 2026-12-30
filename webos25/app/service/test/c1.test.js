@@ -5,14 +5,15 @@ var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var {service, sh, write, exe, loadService, bindStack, ROOT, APP_DIR, INSTALLED} = require("./helpers");
+var {service, sh, write, rmTree, exe, loadService, bindStack, ROOT, APP_DIR, INSTALLED} = require("./helpers");
 var CX_DIRS = require("../lib/cx-constants").CX_DIRS;
+var {ZERO, aaudio, oldGuard, until} = require("./renderer-tv");
 
 /* The C1/G1 profile adds a GStreamer 1.16 dtsdec to the CX boot script. Both copies
  * of that script (the app's and the repo-root init_dts.sh) run here against a
  * temporary root: every absolute path they touch moves under it, and mount, umount,
  * chown and gst-inspect-1.0 are stubs that record what they were asked to do. */
-var TV_PATHS = /\/var\/lib\/webosbrew|\/media\/developer|\/run\/dtsc1|\/run\/dts25|\/usr\/lib\/librpu_m\.so|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/proc\/aaudio|\/proc\/\[0-9\]|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
+var TV_PATHS = /\/var\/lib\/webosbrew|\/media\/developer|\/run\/dtsc1|\/run\/dts25|\/usr\/lib\/librpu_m\.so|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/proc\/aaudio|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
 
 var SCRIPTS = {
   app: {
@@ -99,7 +100,8 @@ function tv(kind, c1Kill) {
       return res;
     },
     read: function (p) { return fs.existsSync(path.join(r, p)) ? fs.readFileSync(path.join(r, p), "utf8") : null; },
-    done: function () { fs.rmSync(r, {recursive: true, force: true}); }
+    // A watcher that just started may still write there.
+    done: function () { rmTree(r); }
   };
 }
 
@@ -481,125 +483,140 @@ Object.keys(SCRIPTS).forEach(function (kind) {
     } finally { t.done(); }
   });
 
-  /* LG's MS12 PCM renderer as the C1 shows it: /proc/aaudio/instances/03180001 is
-   * PCMREN_P0, whose status gives module id 39. Reading the first instance's prop
-   * never returns, as reported on these TVs (a FIFO without a writer). */
-  function renderer(type) {
-    var t = tv(kind), p = path.join(t.root, "proc"), a = path.join(p, "aaudio");
-    var body, flag = path.join(t.root, SCRIPTS[kind].pt), script = path.join(t.root, SCRIPTS[kind].dir, "init_dts.sh");
-    t.renderer = function (v) {
-      write(path.join(a, "module/PCMREN_P0/status"), "=== PCMREN_P0[PCMREN_P0](39) Info ===\n" +
-        "= Param   : metadata type    : " + v + "\n= Working : metadata type    : 1\n");
-    };
-    t.cmd = function () { return t.read("proc/aaudio/instances/03180001/cmd"); };
+  /* The noise guard: a watcher runs with LG's PCM renderer below it (renderer-tv.js). */
+  function renderer(before) {
+    var t = tv(kind), flag = path.join(t.root, SCRIPTS[kind].pt), script = path.join(t.root, SCRIPTS[kind].dir, "init_dts.sh");
+    var done = t.done;
+    t.ren = aaudio(t.root);
     t.decision = function (text) {
       write(path.join(t.root, "run/dtsc1/last-decision"), (t.at = (t.at || 1700000000) + 60) + " " + text + "\n");
     };
-    // The video's pipeline process has our dtsdec mapped until it exits.
-    t.pipeline = function (runs) {
-      if (runs) write(path.join(p, "4242/maps"), "b6f00000-b6f10000 r-xp 00000000 b3:37 99 " + t.gst116 + "/libgstdtsdec.so\n");
-      else fs.rmSync(path.join(p, "4242"), {recursive: true});
-    };
-    t.wait = function (what, expected) {
-      for (var i = 0; i < 200 && t.cmd() !== expected; i++) sh("sleep 0.05");
-      assert.equal(t.cmd(), expected, what + "\n" + t.read(SCRIPTS[kind].log));
-    };
-    t.settle = function () { sh("sleep 1"); };
-    t.renderer(type);
-    write(path.join(a, "instances/03180001/prop"), "name=(string)pcmren_03180001\nid=(int)39\n");
-    write(path.join(a, "instances/03180001/cmd"), "");
-    write(path.join(a, "instances/041b0001/prop"), "id=(int)390\n");
-    write(path.join(a, "instances/041b0001/cmd"), "");
-    fs.mkdirSync(path.join(a, "instances/02100001"));
-    assert.equal(sh("mkfifo '" + path.join(a, "instances/02100001/prop") + "'").status, 0);
-    // The C1's busybox 1.29 timeout, and usleep.
-    exe(path.join(t.root, "bin/timeout"), '[ "$1" = -t ] || exit 1; shift; exec perl -e \'alarm shift; exec @ARGV\' "$@"');
+    t.ask = function (name) { t.decision("passthrough external_arc, passThrough #" + name); };
+    t.ok = function () { return t.read("run/dtsc1/renderer-ok"); };
+    t.log = function () { return t.read(SCRIPTS[kind].log) || ""; };
+    t.answered = function (name) { until(function () { return "no answer to " + name + "\n" + t.log(); }, function () { return t.ok() === name + "\n"; }); };
+    t.logged = function (re) { until(function () { return "no " + re + " in\n" + t.log(); }, function () { return re.test(t.log()); }); };
+    t.settle = function () { sh("sleep 0.6"); };
     exe(path.join(t.root, "bin/usleep"), "exec sleep 0.1");
     // Without Linux's /proc/self/stat (macOS) the watcher gets a pid no process has.
     if (!fs.existsSync("/proc/self/stat")) {
-      write(path.join(p, "self-stat"), "999999 (sh) S\n");
-      body = fs.readFileSync(script, "utf8").replace("/proc/self/stat", path.join(p, "self-stat"));
-      write(script, body, 0o755);
+      write(path.join(t.root, "proc/self-stat"), "999999 (sh) S\n");
+      write(script, fs.readFileSync(script, "utf8").replace("/proc/self/stat", path.join(t.root, "proc/self-stat")), 0o755);
     }
-    write(path.join(t.root, "run/dtsc1/last-decision"), "1700000000 passthrough external_arc, passThrough\n");
+    t.ask("1.1");
     t.stage();
     write(flag, "");
+    t.done = function () { fs.rmSync(flag, {force: true}); t.ren.done(); if (t.old) t.old.done(); done(); };
+    if (before) before(t);
     t.run();
-    // Started, and past the instance that never answers.
-    sh("sleep 3");
-    var done = t.done;
-    t.done = function () { fs.rmSync(flag, {force: true}); done(); };
+    sh("sleep 1");
     return t;
   }
 
-  test(kind + " boot script: the PCM renderer's metadata type is 0 while DTS passes through", function () {
-    var t = renderer(3);
+  test(kind + " boot script: the noise guard opens no file that makes the audio DSP print", function () {
+    var t = renderer();
     try {
-      assert.equal(t.cmd(), "", "acted on a decision from before the watcher started");
-      t.pipeline(true);
-      t.decision("passthrough external_arc, passThrough");
-      t.wait("not set to 0 at the passthrough start", "0x64040004 0\n");
-      t.renderer(0);
+      t.ask("4242.1");
       t.settle();
-      assert.equal(t.cmd(), "0x64040004 0\n", "restored while the video still plays");
-      t.pipeline(false);
-      t.wait("old value not put back after the video", "0x64040004 3\n");
-      assert.match(t.read(SCRIPTS[kind].log), /PCM renderer metadata type 3 -> 0 \(\S*\/instances\/03180001\)/);
-      assert.equal(t.read("proc/aaudio/instances/041b0001/cmd"), "");
-      // dtsdec decodes from mid-play on: bursts may still be queued, so not put back yet.
-      t.renderer(4);
-      t.pipeline(true);
-      t.decision("passthrough external_optical, passThrough");
-      t.wait("not set to 0 at the second passthrough start", "0x64040004 0\n");
-      t.renderer(0);
       t.decision("decode sound output is tv_speaker");
       t.settle();
-      assert.equal(t.cmd(), "0x64040004 0\n", "put back while bursts may still play");
-      t.pipeline(false);
-      t.wait("old value not put back after the second video", "0x64040004 4\n");
-    } finally { t.done(); }
-  });
-
-  test(kind + " boot script: the PCM renderer is left alone when nothing passes through or it is safe", function () {
-    var t = renderer(3);
-    try {
-      t.pipeline(true);
-      t.decision("decode passthrough not enabled");
-      t.settle();
-      assert.equal(t.cmd(), "", "acted on a decode decision");
-      [0, 1].forEach(function (v) {
-        t.renderer(v);
-        t.decision("passthrough external_arc, passThrough");
-        t.settle();
-        assert.equal(t.cmd(), "", "touched metadata type " + v);
-      });
-    } finally { t.done(); }
-  });
-
-  test(kind + " boot script: a PCM renderer metadata type LG changed meanwhile is not put back", function () {
-    var t = renderer(3);
-    try {
-      t.pipeline(true);
-      t.decision("passthrough external_arc, passThrough");
-      t.wait("not set to 0 at the passthrough start", "0x64040004 0\n");
-      t.renderer(1);
-      t.pipeline(false);
-      t.settle();
-      assert.equal(t.cmd(), "0x64040004 0\n");
-    } finally { t.done(); }
-  });
-
-  test(kind + " boot script: stopping the watcher puts the PCM renderer's metadata type back",
-      {skip: !fs.existsSync("/proc/self/stat") && "needs Linux /proc"}, function () {
-    var t = renderer(3);
-    try {
-      t.pipeline(true);
-      t.decision("passthrough external_arc, passThrough");
-      t.wait("not set to 0 at the passthrough start", "0x64040004 0\n");
-      t.renderer(0);
       sh(service.c1WatcherStop().replace(TV_PATHS, function (p) { return t.root + p; }));
-      t.wait("old value not put back after Turn off", "0x64040004 3\n");
+      sh("sleep 3");
+      assert.deepEqual(t.ren.printed(), []);
     } finally { t.done(); }
+  });
+
+  test(kind + " boot script: dtsdec gets its answer only once the PCM renderer has taken type 0", function () {
+    var t = renderer();
+    try {
+      assert.equal(t.ren.cmd(), "", "acted on a decision from before the watcher started");
+      t.ren.hold();
+      t.ask("4242.1");
+      t.settle();
+      assert.equal(t.ok(), "", "answered before the renderer took the order");
+      assert.equal(t.ren.take(), ZERO);
+      t.answered("4242.1");
+      t.logged(/PCM renderer at metadata type 0 for DTS/);
+    } finally { t.done(); }
+  });
+
+  test(kind + " boot script: each stream gets type 0 and its own answer, and nothing is put back", function () {
+    var t = renderer();
+    try {
+      ["4242.1", "4242.2"].forEach(function (name) {
+        t.ren.clear();
+        t.ask(name);
+        t.answered(name);
+        assert.equal(t.ren.cmd(), ZERO);
+      });
+      t.ren.clear();
+      t.decision("decode sound output is tv_speaker");
+      t.settle();
+      assert.equal(t.ren.cmd(), "", "wrote again");
+      // A player from before the update still runs an older dtsdec, which gives no name and doesn't wait.
+      t.decision("passthrough external_arc, passThrough");
+      until("not set for an older dtsdec", function () { return t.ren.cmd() === ZERO; });
+    } finally { t.done(); }
+  });
+
+  test(kind + " boot script: no answer while LG's own decoder may raise the type, or without a renderer that takes it", function () {
+    var t = renderer();
+    try {
+      t.ren.decoder("dec_mp3", true);
+      t.ask("4242.1");
+      t.logged(/WARN: LG's decoder dsp0\/dec_mp3\/02750001\/ is open, so DTS is decoded/);
+      assert.equal(t.ok(), "");
+      assert.equal(t.ren.cmd(), "");
+      // dtsdec has given up by now.
+      t.decision("decode LG's sound renderer was not confirmed ready");
+      t.settle();
+      t.ren.decoder("dec_mp3", false);
+      t.settle();
+      assert.equal(t.ok() + t.ren.cmd(), "", "acted for a stream that is decoded");
+      // It closes while dtsdec still waits.
+      t.ren.decoder("dec_mat", true);
+      t.ask("4242.2");
+      t.settle();
+      assert.equal(t.ok(), "");
+      t.ren.decoder("dec_mat", false);
+      t.answered("4242.2");
+      // LG sets 0 for AC-3 and E-AC-3 and 1 for AAC, which are both safe.
+      t.ren.decoder("dec_ddp", true);
+      t.ren.decoder("dec_heaac", true);
+      t.ask("4242.3");
+      t.answered("4242.3");
+      t.ren.refuse();
+      t.ask("4242.4");
+      t.logged(/WARN: LG's PCM renderer did not take the order, so DTS is decoded/);
+      t.ren.gone();
+      t.ask("4242.5");
+      t.logged(/WARN: LG's PCM renderer was not found, so DTS is decoded/);
+      assert.equal(t.ok(), "4242.3\n");
+    } finally { t.done(); }
+  });
+
+  // Enable after an update: the older watcher never answers, and its guard must not get to put the old type back.
+  test(kind + " boot script: takes the place of an older version's watcher, which puts nothing back", function () {
+    var t = renderer(function (t) { t.old = oldGuard(t.root, path.join(t.root, "run/dtsc1/watcher.pid")); });
+    try {
+      assert.deepEqual(t.old.left(), []);
+      t.ask("4242.1");
+      t.answered("4242.1");
+      assert.equal(t.old.restored(), false);
+    } finally { t.done(); }
+  });
+});
+
+[["Turn off", function (t) { return service.c1WatcherStop().replace(TV_PATHS, function (p) { return t.root + p; }); }],
+ ["uninstall.sh", function (t) { return "cd '" + t.root + "/src' && bash uninstall.sh"; }]].forEach(function (c) {
+  test(c[0] + " ends an older version's noise guard before it can put the old type back", function () {
+    var t = installer("1.16.2"), old = oldGuard(t.root, path.join(t.root, "run/dtsc1/watcher.pid"));
+    try {
+      sh(c[1](t), {PATH: t.bin + ":" + process.env.PATH});
+      sh("sleep 0.5");
+      assert.deepEqual(old.left(), []);
+      assert.equal(old.restored(), false);
+    } finally { old.done(); t.done(); }
   });
 });
 
@@ -700,6 +717,21 @@ test("install.sh stages the 1.16 dtsdec and the passthrough opt-in on GStreamer 
   } finally { t.done(); }
 });
 
+test("install.sh stages the LM21U chip's own dtsdec, and Dolby Digital only there", function () {
+  var c1 = installer("1.16.2"), b1 = installer("1.16.2");
+  var pt = "var/lib/webosbrew/dtsc1/passthrough", so = "var/lib/webosbrew/dts_restore/gst116/libgstdtsdec.so";
+  try {
+    [c1, b1].forEach(function (t) { write(path.join(t.root, "src/webos25/restore/lm21u-out/libgstdtsdec.so"), "dtsdec-lm21u"); });
+    exe(path.join(b1.bin, "nyx-cmd"), 'case "$*" in *hardware_id) echo HE_DTV_W21U_AFADATAA ;; *) echo OLED55B16LA ;; esac');
+    b1.sh("bash install.sh -y --dolby-digital");
+    assert.deepEqual([b1.read(so), b1.read(pt), b1.read(pt + "-dd")], ["dtsdec-lm21u", "", ""]);
+    b1.sh("bash install.sh -y --passthrough");
+    assert.deepEqual([b1.read(pt), b1.read(pt + "-dd")], ["", null]);
+    assert.match(c1.sh("bash install.sh -y --dolby-digital"), /--dolby-digital needs a webOS 6 TV with the LM21U chip/);
+    assert.deepEqual([c1.read(so), c1.read(pt), c1.read(pt + "-dd")], ["dtsdec-116", "", null]);
+  } finally { c1.done(); b1.done(); }
+});
+
 test("install.sh keeps the CX-only install on other GStreamer versions", function () {
   var t = installer("1.14.4");
   try {
@@ -782,8 +814,9 @@ test("install.sh --truehd on a CX stages the 1.14.4 build only where it loads, a
 
 test("Enable stages the GStreamer 1.16 dtsdec on the C1 profile only", function () {
   var c1 = service.cxEnable(true), cx = service.cxEnable(false);
-  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdtsdec\.so" "\$CX_DIR\/gst116\/"/);
-  assert.equal(cx.indexOf("payload/c1/libgstdtsdec.so"), -1);
+  assert.match(c1, /DTSDEC="\$APPBASE\/payload\/c1";/);
+  assert.match(c1, /cp -f "\$DTSDEC\/libgstdtsdec\.so" "\$CX_DIR\/gst116\/"/);
+  assert.equal(cx.indexOf("$DTSDEC"), -1);
 });
 
 test("C1 passthrough counts only an optical or ARC receiver on Pass Through", function () {

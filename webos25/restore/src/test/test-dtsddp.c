@@ -4,6 +4,7 @@
 #include "test-dtsddp-route.h"
 #include "test-dtsddp-fallback.h"
 #include "test-dtsddp-hbr.h"
+#include "test-dtsddp-renderer.h"
 
 int main (int argc, char **argv)
 {
@@ -47,6 +48,7 @@ int main (int argc, char **argv)
   g_assert_true (gst_element_register (NULL, "ac3_audiodec", GST_RANK_NONE, fake_dec_get_type ()));
 
   if (sink_has_pcm) {
+    test_renderer_gate ();
     test_gates ();
     test_swap ();
     test_timeline ();
@@ -68,6 +70,7 @@ int main (int argc, char **argv)
   g_free (dts);
   g_free (ref);
   g_free (hbr_ref);
+  g_unlink (DTS_RENDERER_OK);
   g_unlink (DDP_MARKER);
   g_unlink (DDP_OK);
   g_unlink (LGROUTE_SINK_OK);

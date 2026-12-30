@@ -219,6 +219,7 @@ service.register("status", function (message) {
         base.avdecDcaRank = (rank != null && isFinite(rank)) ? rank : null;
         base.payloadStaged = kv.LIBSTAGED === "1";
         base.passthroughRequested = kv.PT_FLAG === "1";
+        base.passthroughDdRequested = kv.PT_DD === "1";
         base.passthroughOutput = kv.PT_OUT || "";
         base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT, profile === PROFILE_CX);
         // On webOS 5 only a Realtek TV has it: where the probe found it usable, or once it is on (to turn it off).
@@ -329,8 +330,9 @@ service.register("uninstall", function (message) {
   runMechanism(message, "uninstall");
 });
 
-/* test: decode bundled DTS samples through the app-owned media registry. C2
- * validates MP4 only; webOS 25 validates every bundled container. */
+/* test: decode the test clips that are on the TV through the app-owned media registry.
+ * The page gets the ones it wants first (getClip); one that isn't there counts neither way. */
+var NO_CLIPS = "The test clips aren't on the TV yet.";
 service.register("test", function (message) {
   detectProfile().then(function (d) {
     if (d.profile === PROFILE_C2) {
@@ -357,7 +359,8 @@ service.register("test", function (message) {
         var bytes = parseInt(raw.split(":")[1] || "0", 10) || 0;
         if (!results.mp4) results.mp4 = { verdict: verdict, bytes: bytes, file: files.mp4 };
         var allPass = Object.keys(results).every(function (k) { return results[k].verdict === "PASS"; });
-                message.respond({ returnValue: true, profile: d.profile, results: results, pass: allPass, summary: Object.keys(results).map(function (k) { return k + "=" + results[k].verdict; }).join(" ") });
+                message.respond({ returnValue: true, profile: d.profile, results: results, pass: allPass,
+                  summary: verdict === "MISSING" ? NO_CLIPS : Object.keys(results).map(function (k) { return k + "=" + results[k].verdict; }).join(" ") });
       });
     }
     if (d.profile !== PROFILE_W25) {
@@ -387,7 +390,7 @@ service.register("test", function (message) {
         pass: anyRun && allPass,
         summary: anyRun ? (allPass ? "Every sample decoded — DTS and TrueHD are both working."
                                    : "Some samples failed to decode — patch not fully active.")
-                        : "No test samples found (payload/testfiles not bundled)."
+                        : NO_CLIPS
       });
     });
   }).catch(function (e) {
@@ -395,7 +398,7 @@ service.register("test", function (message) {
   });
 });
 
-/* testfiles: return the on-device paths of the bundled samples so the UI can
+/* testfiles: return the on-device paths of the test clips so the UI can
  * play them by ear in an in-app <video>. Read-only, no privilege needed. */
 service.register("testfiles", function (message) {
   var files = TEST_CASES.map(function (t) {

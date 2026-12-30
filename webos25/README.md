@@ -186,6 +186,12 @@ old folders once the new ones work. If that fails, the older install goes on. Th
    Atmos (which plain Dolby Digital cannot carry) to `eac3`, so LG passes the DD+
    Atmos bitstream through. Without Atmos the label is the same as for plain Dolby Digital, so the
    bin looks for a DD+ frame in the track's first buffers. The track still starts as PCM for a moment.
+   LG's sound chip also picks between Dolby Digital and DD+ for the receiver by the first frame it gets.
+   Without Atmos it sent such a track as Dolby Digital while eARC was set for DD+, and the receiver
+   played chopped clicks (issue #162, a C5 with a Marantz). So with a receiver the bin swaps the first
+   frame after a start, a jump or a track change for a silent DD+ one of 32 ms. If it can't, LG's label
+   stays and the receiver gets stereo PCM. With it that C5 plays the track clean from the start, after
+   a jump and after a pause.
 
    AAC isn't one of its families, so a change to or from an AAC track still makes `decodebin3`
    replace the whole bin. A seek in that moment starts its flush in the old decoder and ends it in
@@ -637,8 +643,10 @@ library also sets that bit. It needs the DTS:X switch on, and turning that off r
 the file too. The verdict gets a second line: `mat 677f00->677f01` or `mat: the receiver
 lists no TrueHD`. Verified with the file on a C2 (33.31.68) with a Q700A: an Xbox Series X
 and a PS5 Pro on an HDMI input both offered Dolby Atmos on Pass Through, and the bar
-showed Dolby Atmos. On a G1 (OLED55G13LA, 03.53.45) with a Q900A the PS5 sends MAT and
-the TV passes it on (`2,7,0,0,0`), but the bar doesn't show Dolby Atmos. The cause isn't known (#143).
+showed Dolby Atmos. The same on a G1 (OLED55G13LA, 03.53.45) with a Q900A and a PS5, where
+the TV passes MAT on (`2,7,0,0,0`). Once the bar showed nothing with the same signal, and turning
+the bar off and on can bring the message back. With the switch off that PS5 sent plain Dolby
+Digital, on Auto too (#143).
 
 The DTS:X library needs only `GLIBC_2.4` symbols, because the switch also shows on webOS 6: a
 C1 on 03.53.45 has glibc 2.28, and a build that needed `GLIBC_2.34` never loaded there.
@@ -659,10 +667,11 @@ receiver on optical or ARC. DTS-HD does not fit either cable. It needs:
 - **Show DTS tracks in apps**, which the switch turns on as well. LG's HDMI service checks the
   edidType too and otherwise says "Audio is not supported". Kodi 22 can't play DTS while it is on.
   Turning **DTS from HDMI devices** off leaves it on;
-- the receiver as the only sound output, with Digital Sound Output on Pass Through. LG keeps
-  that setting for each HDMI input, so set it while the device's input is on screen. While
-  the TV's speakers play along with optical, HDMI devices are not offered DTS, because raw
-  DTS could come out of them as noise.
+- Digital Sound Output on Pass Through. LG keeps that setting for each HDMI input, so set it
+  while the device's input is on screen;
+- on optical, the receiver as the only sound output. While the TV's speakers play along with
+  optical, HDMI devices are not offered DTS, because raw DTS could come out of them as noise.
+  On ARC the TV's speakers may play along (WOW Orchestra).
 
 The app writes `/run/dts25/home/dts25/hdmi-dts` and runs the boot script with
 `W25_HDMI_DTS=on|off`. While the sound output fits, the passthrough watcher creates
@@ -702,8 +711,9 @@ Streamer picked up the new list and sent DTS, also after it had slept, the kerne
 for optical, and the TV's speakers stayed silent. On another C5 (33.31.61) a Vu+ Solo 4K plays DTS
 through a Pioneer receiver on optical, and the receiver shows DTS (issue #110). It had no sound until
 Digital Sound Output was on Pass Through instead of Auto. On a third C5 (33.31.68) a Dune HD Pro Vision 4K
-on Passthrough sends DTS-HD MA to a Samsung HW-Q900F over eARC, and the soundbar shows DTS-HD. Nobody has
-reported it on ARC without eARC yet. mihir-io's
+on Passthrough sends DTS-HD MA to a Samsung HW-Q900F over eARC, and the soundbar shows DTS-HD. With
+WOW Orchestra, an Onn 4K Pro sends DTS to a G5 (33.31.69): an LG S95AR shows DTS and the TV's speakers
+play along, both clean (issue #134). Nobody has reported it on ARC without eARC yet. mihir-io's
 [LG-C5-DTS-Passthrough](https://github.com/mihir-io/LG-C5-DTS-Passthrough), whose optical rule
 this follows, reports DTS over optical and ARC on another C5.
 
@@ -834,7 +844,7 @@ mirror LG's own Dolby DRC parameter model — LG's DSP applies Dolby Line-mode
 DRC to native content by default but none to DTS, which is the real reason
 dialogue is harder to follow on DTS/TrueHD than on native Atmos. All of it is
 tunable from the app, no rebuild needed — including an **in-app A/B compare**
-that renders the bundled DTS sample twice (DRC off vs. your saved settings)
+that renders a DTS test clip twice (DRC off vs. your saved settings)
 and reports a measured dB delta, so you don't have to trust your ears alone.
 See
 [`docs/WEBOS25-DTS.md#loudness--make-up-gain`](docs/WEBOS25-DTS.md#loudness--make-up-gain)

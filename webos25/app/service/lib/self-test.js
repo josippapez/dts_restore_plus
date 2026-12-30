@@ -1,4 +1,4 @@
-/* Self-test (webOS 25): decodes each bundled DTS sample through the real media
+/* Self-test (webOS 25): decodes each test clip that is on the TV through the real media
  * registry. Split out of service.js; the code is moved as it was. */
 "use strict";
 
@@ -9,7 +9,7 @@ var W25_REG_TARGET = require("./constants").W25_REG_TARGET;
 var W25_THD_LIBS = require("./constants").W25_THD_LIBS;
 
 /* =======================================================================
- * Self-test (webOS 25): decode each bundled DTS sample through the REAL
+ * Self-test (webOS 25): decode each test clip that is on the TV through the REAL
  * media registry and report PASS/FAIL per container. This exercises the
  * exact demux+decode chain the media pipeline uses, so a PASS means the
  * patch is actually working (independent of speakers / the output stage).

@@ -7,6 +7,7 @@ var fs = require("node:fs");
 var path = require("node:path");
 var {service, sh, INSTALLED} = require("./helpers");
 var {C1, CX, call, c1App} = require("./c1-tv");
+var {aaudio} = require("./renderer-tv");
 var V = require("../../js/view.js");
 
 var U = "8388608", LG_IN = "5938679", LG_ARC = "11849223"; // measured on a 55NANO916NA
@@ -224,6 +225,17 @@ test("a C1's boot script holds no gains", function (t) {
   tv.write("run/dtsc1/last-decision", "1700000000 passthrough external_arc, passThrough\n");
   sh("sleep 1");
   assert.equal(tv.has("amixer.ran") || tv.has("run/dtsc1/gains-ok"), false);
+});
+
+// A C1's noise guard, for LG's PCM renderer. These TVs have none, and the gains are held instead.
+test("a Realtek TV runs no guard for LG's PCM renderer", function (t) {
+  var tv = realtek(t), ren = aaudio(tv.r);
+  t.after(ren.done);
+  tv.on();
+  tv.film(4242);
+  tv.until("no go-ahead", function () { return tv.open() === "999999 4242.1\n"; });
+  assert.equal(ren.cmd(), "");
+  assert.deepEqual(ren.printed(), []);
 });
 
 test("setPassthrough on a Realtek TV counts only an ARC receiver", async function () {
