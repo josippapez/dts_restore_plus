@@ -493,6 +493,16 @@ if [ -d "$HD" ] || [ -f "$L" ]; then
   echo "--- webOS 6 DTS-HD ---"
   echo "files: $(ls "$HD" 2>/dev/null | tr '\n' ' ')"
   [ -e "$HD/try-untested-libs" ] && echo "optin_try-untested-libs=on" || echo "optin_try-untested-libs=off"
+  # DTS from HDMI devices on a C1 or G1: the input picked, what the module makes of it (hdmi_route 1 is
+  # DTS-HD, 2 DTS), whether LG's HDMI service has our library, and what that could list for the input.
+  if [ "$GST_MM" = 1.16 ]; then
+    echo "c1_hdmi_dts_input=$(cat "$HD/hdmi-dts" 2>/dev/null || echo off)"
+    echo "c1_hdmi_dts_module: $(for p in hdmi hdmi_route hdmi_commands hdmi_restarts; do printf '%s=%s ' "$p" "$(cat "/sys/module/earc_route/parameters/$p" 2>/dev/null || echo absent)"; done)"
+    eim_has_hdmi_lib() { grep -q libedidhdmi "/proc/$(pidof eim | cut -d' ' -f1)/maps" 2>/dev/null && echo yes || echo no; }
+    echo "c1_hdmi_dts_eim_library=$(bounded eim_has_hdmi_lib)"
+    echo "c1_hdmi_dts_eim_dropin=$(grep LD_PRELOAD /run/systemd/system/eim.service.d/dtsenabler.conf 2>/dev/null || echo none)"
+    echo "c1_hdmi_dts_list=$(cat /run/dts25/edidhdmi 2>/dev/null || echo none)"
+  fi
   tail -n 40 "$L" 2>/dev/null
 fi
 

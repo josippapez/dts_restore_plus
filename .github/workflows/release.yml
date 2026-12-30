@@ -60,7 +60,7 @@ jobs:
           cd webos25/restore
           for f in out/libgstdtsdec.so out/lgroute-control \
                    truehd-out/libgstlibav.so \
-                   switch-out/libgstadecswitch.so edid-out/libedidaudio.so edid-out/libearcdtsx.so \
+                   switch-out/libgstadecswitch.so edid-out/libedidaudio.so edid-out/libearcdtsx.so edid-out/libedidhdmi.so \
                    demux-out/libgstisomp4.so demux-out/libgstmpegtsdemux.so \
                    demux-out/libgstmatroska.so demux-out/libgstmpegpsdemux.so \
                    demux-out/libgstvideoparsersbad.so fel-out/libgstdovifel.so \
@@ -199,9 +199,9 @@ jobs:
           # when the user turns it on (setHd44Passthrough).
           mkdir -p payload/4.4
           cp -f ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
-                ../restore/kmod-out/earc_route-4.4-cx.ko \
+                ../restore/kmod-out/earc_route-4.4-cx.ko ../restore/edid-out/libedidhdmi.so \
                 ../kmod/earc-route-load.sh ../restore/init_4.4.sh payload/4.4/
-          for f in libgstdtsdec.so earc_route-4.4.ko earc_route-4.4-cx.ko earc-route-load.sh init_4.4.sh; do
+          for f in libgstdtsdec.so earc_route-4.4.ko earc_route-4.4-cx.ko libedidhdmi.so earc-route-load.sh init_4.4.sh; do
             [ -s "payload/4.4/$f" ] || { echo "MISSING 4.4 payload: $f"; exit 1; }
           done
           # The read-only tester report, which the Report screen serves to a phone.

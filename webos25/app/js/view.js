@@ -447,6 +447,7 @@
     return lock({
       show: kind(s) === "w25" && (s.hdmiDtsAvailable === true || on),
       checked: on,
+      desc: "Lets players and consoles on the TV's HDMI inputs send basic DTS to a receiver on optical or ARC. Also turns on Show DTS tracks in apps, and Kodi 22 can't play DTS with that on.",
       text: !on ? "Off"
         : s.hdmiDtsListed ? (s.appDtsActive ? "On. HDMI devices can send DTS" : HDMI_NEEDS_APPDTS)
         : !s.kmodLoaded ? "On, but the kernel module isn't loaded"
@@ -459,6 +460,30 @@
       // Right after an app update the TV still has the old HDMI hook and kernel module.
       : (s.payloadStaleFiles || []).indexOf("libedidaudio.so") >= 0 ? "Press Apply on the home screen first."
       : s.kmodRefusal && !s.kmodCanTry && !s.kmodCrashed ? s.kmodRefusal : "");
+  }
+
+  /** The same switch on a C1 or G1: DTS, DTS-HD and DTS:X from one HDMI input to an eARC receiver.
+   * input is the one in use, or 0. hdmiDtsList is what the hook in LG's HDMI service could list there. */
+  function hdmiDtsC1View(s) {
+    var on = s.hdmiDtsRequested === true;
+    var name = "HDMI " + s.hdmiDtsInput;
+    var list = s.hdmiDtsList || "";
+    var set = s.hd44Output === EARC_PT;
+    return lock({
+      show: !isLm21u(s),
+      checked: on,
+      desc: "Lets a player on one HDMI input send DTS, DTS-HD and DTS:X to an eARC receiver that plays them. One C1 has played DTS this way, but no TV has tried this switch yet. Start with a low volume.",
+      input: s.hdmiDtsInput || 0,
+      text: !on ? "Off"
+        : !s.hdmiDtsReady ? "On, not in use yet. It starts about a minute after the TV. If it stays like this, use Restart TV in More settings."
+        : !set ? "On, waiting for an eARC receiver with Digital Sound Output on Pass Through"
+        : !list ? "On, waiting for the receiver's list of formats"
+        : /no room/.test(list) ? "On, but the list of " + name + " has no room for DTS. Try another input."
+        : /DTS-HD/.test(list) ? "On. " + name + " can send DTS and DTS-HD"
+        : "On. " + name + " can send DTS, but its list has no room for DTS-HD",
+      cls: on ? (s.hdmiDtsReady && set && /: DTS/.test(list) ? "ok" : "warn") : null,
+      arm: ""
+    }, s.hdmiDtsRefusal || "");
   }
 
   /** More settings: full-frame Dolby Vision. Shown where the Dolby Vision parser is in use,
@@ -823,7 +848,7 @@
       multich: multichView(s),
       dtsSend: dtsSendView(s),
       rxPlaysDtshd: rxPlaysDtshdView(s),
-      hdmiDts: hdmiDtsView(s),
+      hdmiDts: k === "c1" ? hdmiDtsC1View(s) : hdmiDtsView(s),
       hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },
       c1TrueHd: c1TrueHdView(s),
       routeLog: k === "w25",

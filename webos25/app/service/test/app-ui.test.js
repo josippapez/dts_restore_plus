@@ -669,7 +669,6 @@ test("DTS from HDMI devices: needs passthrough and a module that can load, says 
   // Hidden where the TV lists DTS from the factory, but not while it is on.
   assert.strictEqual((await els({ hdmiDtsAvailable: false })).rxHdmiDtsRow.hidden, true);
   assert.strictEqual((await els(Object.assign({ hdmiDtsAvailable: false }, on))).rxHdmiDtsRow.hidden, false);
-  assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxHdmiDtsRow.hidden, true);
 });
 
 test("DTS from HDMI devices: an untested kernel or a crashed load takes a second press", async function () {
@@ -822,6 +821,36 @@ test("full-rate DTS-HD is a switch in the receiver card while a C1 sends DTS-HD"
   assert.deepStrictEqual(serviceCalls(page), ['setHd44Hbr {"enabled":true}']);
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxHbrRow.hidden, true);
   assert.strictEqual((await render(fx("w25-c5"))).els.rxHbrRow.hidden, true);
+});
+
+test("DTS from HDMI devices on a C1 takes one of the four inputs", async function () {
+  var c1 = Object.assign(fx("c1-03.53.45-hd44"), { hdmiDtsInput: 0, hdmiDtsRefusal: "" });
+  function inputs(page) { return [1, 2, 3, 4].filter(function (n) { return page.els["hdmiDtsIn" + n].attrs["aria-checked"] === "true"; }); }
+  var page = await render(c1);
+  assert.deepStrictEqual([page.els.rxHdmiDtsRow.hidden, page.els.hdmiDts.attrs["aria-checked"], page.els.hdmiDtsInputs.hidden, inputs(page)], [false, "false", false, [1]]);
+  assert.match(page.els.sHdmiDtsDesc.textContent, /no TV has tried this switch yet/);
+  // Off: the pick only waits for the switch.
+  await click(page, "hdmiDtsIn3");
+  assert.deepStrictEqual([inputs(page), serviceCalls(page)], [[3], []]);
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true,"input":3}'], "and no Show DTS tracks in apps");
+  // On: another input is a change at once, the same one is not.
+  page = await render(Object.assign({}, c1, { hdmiDtsRequested: true, hdmiDtsInput: 2, hdmiDtsReady: true, hdmiDtsList: "hdmi2: DTS and DTS-HD" }));
+  assert.deepStrictEqual([page.els.hdmiDts.attrs["aria-checked"], inputs(page), page.els.sHdmiDts.textContent], ["true", [2], "On. HDMI 2 can send DTS and DTS-HD"]);
+  await click(page, "hdmiDtsIn2");
+  assert.deepStrictEqual(serviceCalls(page), []);
+  await click(page, "hdmiDtsIn4");
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true,"input":4}', 'setHdmiDts {"enabled":false}']);
+  // Greyed out with the reason, and no input to pick.
+  page = await render(Object.assign({}, c1, { hdmiDtsRefusal: "Pick DTS-HD on the Sound screen first." }));
+  assert.deepStrictEqual([page.els.hdmiDts.disabled, page.els.hdmiDtsInputs.hidden, page.els.sHdmiDts.textContent], [true, true, "Pick DTS-HD on the Sound screen first."]);
+  // webOS 25 has no input to pick, a CX and a TV with the LM21U chip have no switch.
+  page = await render(Object.assign(fx("w25-c5"), { hdmiDtsAvailable: true }));
+  assert.deepStrictEqual([page.els.rxHdmiDtsRow.hidden, page.els.hdmiDtsInputs.hidden], [false, true]);
+  assert.match(page.els.sHdmiDtsDesc.textContent, /basic DTS to a receiver on optical or ARC/);
+  assert.strictEqual((await render(fx("cx"))).els.rxHdmiDtsRow.hidden, true);
+  assert.strictEqual((await render(Object.assign({}, c1, { otaId: "HE_DTV_W21U_AFADATAA" }))).els.rxHdmiDtsRow.hidden, true);
 });
 
 test("a C1 on an untested firmware shows DTS picked and DTS-HD greyed with the reason", async function () {

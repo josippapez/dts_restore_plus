@@ -24,6 +24,7 @@ var dtsxSummary = require("./dtsx").dtsxSummary;
 var earcMatSteps = require("./dtsx").earcMatSteps;
 var earcMatSummary = require("./dtsx").earcMatSummary;
 var hd44HbrSteps = require("./hd44").hd44HbrSteps;
+var hd44HdmiSteps = require("./hd44").hd44HdmiSteps;
 var hd44Steps = require("./hd44").hd44Steps;
 var logActionResult = require("./logging").logActionResult;
 var MKV_ERRORS = require("./mkv-fix").MKV_ERRORS;
@@ -501,15 +502,17 @@ service.register("setHttpsFast", function (message) {
   });
 });
 
-/* setHdmiDts: {enabled:boolean, tryUnverified?:boolean}. webOS 25 only: basic DTS from HDMI
- * devices for a receiver on optical or normal ARC. */
+/* setHdmiDts: {enabled:boolean, tryUnverified?:boolean, input?:1-4}. webOS 25: basic DTS from HDMI
+ * devices for a receiver on optical or normal ARC. C1/G1: DTS, DTS-HD and DTS:X from one HDMI input
+ * for an eARC receiver. input is needed there. */
 service.register("setHdmiDts", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   var tryUnverified = !!(message.payload && message.payload.tryUnverified);
   detectProfile().then(function (d) {
+    if (d.profile === PROFILE_C1) return c1HdmiDts(message, d, want);
     if (d.profile !== PROFILE_W25) {
       message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "DTS from HDMI devices is only available on the webOS 25 profile (found '" + d.profile + "')." });
+        errorText: "DTS from HDMI devices is only available on the webOS 25 and C1/G1 profiles (found '" + d.profile + "')." });
       return;
     }
     return rootExec(w25HdmiDtsSteps(want, tryUnverified)).then(function (r) {
@@ -531,6 +534,29 @@ service.register("setHdmiDts", function (message) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });
 });
+
+function c1HdmiDts(message, d, want) {
+  var input = want ? message.payload.input : 0;
+  if (want && [1, 2, 3, 4].indexOf(input) < 0) {
+    message.respond({ returnValue: false, profile: d.profile, errorText: "Pick an HDMI input from 1 to 4." });
+    return;
+  }
+  return rootExec(hd44HdmiSteps(input)).then(function (r) {
+    var kv = parseKv(r.stdout);
+    var done = want ? kv.HDMI_INPUT === String(input) && kv.HDMI_SET === String(input) : !kv.HDMI_INPUT && !kv.HDMI_SET;
+    if (kv.ERROR || !done) {
+      message.respond({ returnValue: false, errorText: kv.ERROR || (want ? "The setting could not be changed."
+        : "Could not turn it off completely. Use Restart TV in More settings.") });
+      return;
+    }
+    logActionResult("hdmi-dts", d.profile, want ? "on, HDMI " + input : "off", "list=" + (kv.HDMI_LIST || ""));
+    message.respond({ returnValue: true, profile: d.profile, enabled: want, input: input,
+      summary: !want ? "DTS from HDMI devices off. If a device still sends DTS, restart it."
+        : /: DTS/.test(kv.HDMI_LIST) ? "DTS from HDMI " + input + " on (experimental). Restart the device on it, so that it sees the change."
+        : /no room/.test(kv.HDMI_LIST) ? "DTS from HDMI " + input + " is on, but that input's list has no room for DTS. Try another input."
+        : "DTS from HDMI " + input + " on (experimental). It starts once an eARC receiver is on, with Digital Sound Output on Pass Through." });
+  });
+}
 
 /* setRxPlaysDtshd: {enabled:boolean}. webOS 25 only: the watcher that follows the receiver is there. */
 service.register("setRxPlaysDtshd", function (message) {

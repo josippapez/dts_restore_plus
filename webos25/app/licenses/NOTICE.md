@@ -52,6 +52,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | Shipped artifact | License | Upstream / how it is built |
 |---|---|---|
 | `payload/4.4/libgstdtsdec.so` (CLI: `4.4-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` plugin and this project's `restore/src/gstdtsddp.c`, with FFmpeg's `dca` decoder and `spdif` muxer linked in statically; built by `restore/build-4.4.sh` |
+| `payload/4.4/libedidhdmi.so` (CLI: `edid-out/`) | LGPL-2.1-or-later | this project, `restore/src/edidhdmi.c`; built by `restore/build-edid.sh` |
 | `payload/4.4/earc_route-4.4.ko`, `earc_route-4.4-cx.ko`, `earc-route-load.sh` (CLI: `kmod-out/`) | GPL-2.0-only | same module source and loader as above; module built by `kmod/build.sh` |
 
 ### OLED CX (webOS 5), C2, G2 and CS

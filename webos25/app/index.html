@@ -559,11 +559,17 @@
               <button id="hdmiDts" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">DTS from HDMI devices <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">Lets players and consoles on the TV's HDMI inputs send basic DTS to a receiver on optical or ARC. Also turns on Show DTS tracks in apps, and Kodi 22 can't play DTS with that on.</span>
+                  <span id="sHdmiDtsDesc" class="sw__desc">Lets players and consoles on the TV's HDMI inputs send basic DTS to a receiver on optical or ARC. Also turns on Show DTS tracks in apps, and Kodi 22 can't play DTS with that on.</span>
                   <span id="sHdmiDts" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
               </button>
+              <div id="hdmiDtsInputs" class="row" role="radiogroup" aria-label="HDMI input" hidden>
+                <button id="hdmiDtsIn1" class="btn btn--sm focusable" data-nav role="radio" aria-checked="true">HDMI 1</button>
+                <button id="hdmiDtsIn2" class="btn btn--sm focusable" data-nav role="radio" aria-checked="false">HDMI 2</button>
+                <button id="hdmiDtsIn3" class="btn btn--sm focusable" data-nav role="radio" aria-checked="false">HDMI 3</button>
+                <button id="hdmiDtsIn4" class="btn btn--sm focusable" data-nav role="radio" aria-checked="false">HDMI 4</button>
+              </div>
             </div>
             <div id="cardDtsx" hidden>
               <button id="dtsx" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false" disabled>

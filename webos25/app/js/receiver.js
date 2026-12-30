@@ -111,6 +111,8 @@ function renderReceiver(s) {
   $("rxHdmiDtsRow").hidden = !r.hdmiDts.show;
   if (r.hdmiDts.show) {
     setSwitch("hdmiDts", r.hdmiDts.checked, r.hdmiDts.disabled || receiverBusy);
+    $("sHdmiDtsDesc").textContent = r.hdmiDts.desc;
+    renderHdmiDtsInputs(r.hdmiDts);
     setSwitchState("sHdmiDts", r.hdmiDts.text, r.hdmiDts.cls, r.hdmiDts.note);
   }
   $("rxPlaysDtshdRow").hidden = !r.rxPlaysDtshd.show;
@@ -172,7 +174,32 @@ function runPlan(steps, busyText) {
   });
 }
 
+// A C1 plays DTS from one HDMI input. While the switch is off this is only the pick for the next press.
+var hdmiDtsPick = 1;
+
+function renderHdmiDtsInputs(v) {
+  $("hdmiDtsInputs").hidden = v.input === undefined || v.disabled;
+  if (v.checked && v.input) hdmiDtsPick = v.input;
+  for (var i = 1; i <= 4; i++) {
+    $("hdmiDtsIn" + i).setAttribute("aria-checked", i === hdmiDtsPick ? "true" : "false");
+    $("hdmiDtsIn" + i).disabled = receiverBusy;
+  }
+}
+
+function pickHdmiDtsInput(input) {
+  var v = V.receiver(lastStatus).hdmiDts;
+  if (receiverBusy || (v.checked && input === v.input)) return;
+  hdmiDtsPick = input;
+  if (v.checked) doHdmiDts(true);
+  else renderHdmiDtsInputs(v);
+}
+
 function doHdmiDts(on) {
+  if (V.kind(lastStatus) === "c1") {
+    runPlan([{ method: "setHdmiDts", params: on ? { enabled: true, input: hdmiDtsPick } : { enabled: false } }],
+      on ? "Offering DTS on HDMI " + hdmiDtsPick + "…" : "Turning off DTS from HDMI devices…");
+    return;
+  }
   var arm = on ? V.receiver(lastStatus).hdmiDts.arm : "";
   if (arm && armedChoice !== "hdmiDts") {
     armedChoice = "hdmiDts";
