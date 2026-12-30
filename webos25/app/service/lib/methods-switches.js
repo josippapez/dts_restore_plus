@@ -523,7 +523,7 @@ service.register("setHdmiDts", function (message) {
       logActionResult("hdmi-dts", d.profile, want ? "on" : "off", "listed=" + listed + "\nsoundOutput=" + (kv.PT_OUT || ""));
       // Turning it off can remove the hook, so a device that sleeps now can't be told later.
       message.respond({ returnValue: true, profile: d.profile, enabled: want, listed: listed,
-        summary: want && !listed ? "DTS from HDMI devices on. It starts once an optical or ARC receiver is the only sound output, on Pass Through."
+        summary: want && !listed ? "DTS from HDMI devices on. It starts once the sound goes to a receiver on ARC, or on optical without the TV speakers, on Pass Through."
           : want ? "DTS from HDMI devices on. A device picks it up about 10 seconds after its picture appears, and the screen goes black for a moment."
           : "DTS from HDMI devices off. If a device was asleep, unplug its HDMI cable and plug it back in." });
     });

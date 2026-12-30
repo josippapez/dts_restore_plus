@@ -451,7 +451,7 @@
         : s.hdmiDtsListed ? (s.appDtsActive ? "On. HDMI devices can send DTS" : HDMI_NEEDS_APPDTS)
         : !s.kmodLoaded ? "On, but the kernel module isn't loaded"
         : !s.appDtsActive ? HDMI_NEEDS_APPDTS
-        : "On, waiting for an optical or ARC receiver as the only sound output, on Pass Through",
+        : "On, waiting for a receiver on ARC, or on optical without the TV speakers, on Pass Through",
       cls: on ? (s.hdmiDtsListed && s.appDtsActive ? "ok" : "warn") : null,
       arm: on ? "" : s.kmodCanTry ? "Press again to load it on a TV nobody has tested"
         : s.kmodCrashed ? "The TV restarted when it was loading. Press again to retry" : ""

@@ -667,10 +667,11 @@ receiver on optical or ARC. DTS-HD does not fit either cable. It needs:
 - **Show DTS tracks in apps**, which the switch turns on as well. LG's HDMI service checks the
   edidType too and otherwise says "Audio is not supported". Kodi 22 can't play DTS while it is on.
   Turning **DTS from HDMI devices** off leaves it on;
-- the receiver as the only sound output, with Digital Sound Output on Pass Through. LG keeps
-  that setting for each HDMI input, so set it while the device's input is on screen. While
-  the TV's speakers play along with optical, HDMI devices are not offered DTS, because raw
-  DTS could come out of them as noise.
+- Digital Sound Output on Pass Through. LG keeps that setting for each HDMI input, so set it
+  while the device's input is on screen;
+- on optical, the receiver as the only sound output. While the TV's speakers play along with
+  optical, HDMI devices are not offered DTS, because raw DTS could come out of them as noise.
+  On ARC the TV's speakers may play along (WOW Orchestra).
 
 The app writes `/run/dts25/home/dts25/hdmi-dts` and runs the boot script with
 `W25_HDMI_DTS=on|off`. While the sound output fits, the passthrough watcher creates
@@ -710,8 +711,9 @@ Streamer picked up the new list and sent DTS, also after it had slept, the kerne
 for optical, and the TV's speakers stayed silent. On another C5 (33.31.61) a Vu+ Solo 4K plays DTS
 through a Pioneer receiver on optical, and the receiver shows DTS (issue #110). It had no sound until
 Digital Sound Output was on Pass Through instead of Auto. On a third C5 (33.31.68) a Dune HD Pro Vision 4K
-on Passthrough sends DTS-HD MA to a Samsung HW-Q900F over eARC, and the soundbar shows DTS-HD. Nobody has
-reported it on ARC without eARC yet. mihir-io's
+on Passthrough sends DTS-HD MA to a Samsung HW-Q900F over eARC, and the soundbar shows DTS-HD. With
+WOW Orchestra, an Onn 4K Pro sends DTS to a G5 (33.31.69): an LG S95AR shows DTS and the TV's speakers
+play along, both clean (issue #134). Nobody has reported it on ARC without eARC yet. mihir-io's
 [LG-C5-DTS-Passthrough](https://github.com/mihir-io/LG-C5-DTS-Passthrough), whose optical rule
 this follows, reports DTS over optical and ARC on another C5.
 
