@@ -51,7 +51,8 @@ store for rooted LG TVs.
 
 1. Open the Homebrew Channel. **DTS Enabler** is in its list since December 2026.
 2. Install it. The package is pulled from the GitHub release and its sha256 is verified.
-   Updates arrive through the Homebrew Channel.
+   Updates arrive through the Homebrew Channel. On webOS 5 and 6, versions before 2.124.3 never
+   show a new version in the app, so install the update there once from the Homebrew Channel.
 3. Open the app. The big card on the home screen says whether DTS and TrueHD sound is on, and
    the header shows your model and webOS.
 4. Press **Turn on** on that card. DTS and TrueHD stay on after a restart.
