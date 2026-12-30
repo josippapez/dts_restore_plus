@@ -170,6 +170,7 @@ static volatile struct { u32 drop; } hdmi_module;
 static volatile struct { u32 state, mute, rate, dead; } inctrls[2];
 #define inctrl inctrls[_gMainAudioIndex & 1]
 static u32 dsp_errors, status_reads, dsp_quiet;  /* quiet: a start that takes is not logged */
+static volatile u32 earc_off_at_command;  /* eARC goes off while a start's first command is being written */
 
 /* Lines as the output's DSP logs them, through LG's own function. */
 static void dsp_underflow(u32 core)
@@ -202,6 +203,8 @@ static int is(const char *text, u64 length, const char *expected)
 static long hdmi_command_write(void *file, const char *text, u64 length, long long *position)
 {
     (void)file; (void)position;
+    if (earc_off_at_command)
+        earc_off_at_command = _gSndOutEarcOnOff = 0;
     if (is(text, length, "0x43040008 1 0x100\n"))
         hdmi_module.drop = 1;
     else
@@ -613,8 +616,16 @@ static void hdmi_tests(void)
     check(decoder_type(3, DTS, 48000) == DTS && param("hdmi_route") == 0, "DTS, eARC off: LG's decoder is set up for DTS");
     _gSndOutEarcOnOff = 1;
     check(poll(3, 700, &held) == MODE_PCM && held >= 5 && held <= 10 && param("hdmi_route") == 2, "eARC on again: no audio first, then the route");
+    dsp_stopped();
+    earc_off_at_command = 1;
+    commands = param("hdmi_commands");
     input(3, DTS_HD, 192000);
-    check(poll(3, 500, 0) == MODE_MAT && earc_word(2, 1, 1) == 12, "DTS-HD on eARC");
+    poll(3, 900, 0);
+    check(!_gSndOutEarcOnOff && param("hdmi_commands") - commands == 1 && inctrl.state == 1,
+          "eARC goes off during a start: the command under way is the last one");
+    _gSndOutEarcOnOff = 1;
+    /* Long enough for the whole start, which comes 600 ms after DTS core: none may be under way below. */
+    check(poll(3, 900, 0) == MODE_MAT && dsp_runs() && earc_word(2, 1, 1) == 12, "DTS-HD on eARC");
     _gSndOutEarcOnOff = 0;
     commands = param("hdmi_commands");
     dsp_stopped();
