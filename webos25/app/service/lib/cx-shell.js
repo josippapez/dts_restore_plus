@@ -147,7 +147,7 @@ function cxInitScriptBody() {
     "# parser, so GStreamer picks it before any decoder and it needs no rank. That holds for the",
     "# dtsdec of a Realtek TV too, so while DTS goes to the receiver this one stays out.",
     'EAC3=""',
-    '[ -z "$GAINS" ] && [ -f "' + CX_EAC3 + '/libgstdtseac3.so" ] && EAC3="' + CX_EAC3 + '"',
+    '[ -z "$GAINS" ] && [ -f "' + CX_EAC3_FLAG + '" ] && [ -f "' + CX_EAC3 + '/libgstdtseac3.so" ] && EAC3="' + CX_EAC3 + '"',
     "# C1/G1 Dolby Vision Profile 7 wrapper: gated on verified librpu_m.so SHA-256.",
     'P7_DV=' + W25_P7_DV,
     'DOVIP7=""',
@@ -810,7 +810,8 @@ function cxEac3Steps(on) {
     cxEac3Prereq(),
     '[ "$EAC3_OK" = 1 ] || { echo "ERROR=This TV can\'t turn DTS into Dolby Digital Plus."; exit 1; }',
     cxEac3Stage() + ' || { echo "ERROR=The converter could not be copied."; exit 1; }',
-    'mkdir -p "$(dirname "' + CX_EAC3_FLAG + '")" && : > "' + CX_EAC3_FLAG + '"'
+    // Not ": >": where that can't write, the shell ends there.
+    '{ mkdir -p "$(dirname "' + CX_EAC3_FLAG + '")" && echo on > "' + CX_EAC3_FLAG + '"; } || { rm -rf "' + CX_EAC3 + '"; echo "ERROR=The switch could not be saved."; exit 1; }'
   ] : [
     'rm -f "' + CX_EAC3_FLAG + '"',
     'rm -rf "' + CX_EAC3 + '"'

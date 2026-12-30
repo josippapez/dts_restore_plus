@@ -956,7 +956,8 @@
   function choiceLabel(s, ch) {
     var k = kind(s);
     var base = ch === "dtshd" ? (k === "w25" ? "DTS-HD and TrueHD to the receiver" : "DTS-HD to the receiver")
-      : ch === "dts" ? "DTS to the receiver" : ch === "dd" ? "DTS to the receiver as Dolby Digital 5.1" : "Nothing. The TV decodes it";
+      : ch === "dts" ? "DTS to the receiver" : ch === "dd" ? "DTS to the receiver as Dolby Digital 5.1"
+      : eac3InUse(s) ? "DTS to the receiver as Dolby Digital Plus 5.1" : "Nothing. The TV decodes it";
     return s.multichRequested ? base + ", decoded sound as 5.1 PCM" : base;
   }
 

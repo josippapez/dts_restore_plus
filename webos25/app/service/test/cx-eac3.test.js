@@ -2,9 +2,11 @@
 /* DTS as Dolby Digital Plus 5.1 on a CX or BX (webOS 5): the switch, the boot script and the screens. */
 var test = require("node:test");
 var assert = require("node:assert/strict");
+var fs = require("node:fs");
 var path = require("node:path");
-var {service, exe, INSTALLED} = require("./helpers");
+var {service, exe, sh, write, ROOT, INSTALLED} = require("./helpers");
 var {CX, C1, call, c1App} = require("./c1-tv");
+var HD44_FILES = require("../lib/constants").HD44_FILES;
 var V = require("../../js/view.js");
 
 var FLAG = INSTALLED + "/dtsc1/eac3", SO = INSTALLED + "/cx/eac3/libgstdtseac3.so";
@@ -59,6 +61,41 @@ test("off, Turn off and Remove leave nothing of it in use", function (t) {
   assert.equal(tv.has(SO), false);
 });
 
+// The run of init_4.4.sh that DTS-HD turns on: it binds a registry without the converter.
+test("DTS-HD off puts the converter back in LG's registry, without a restart", function (t) {
+  var tv = cxTv(t);
+  HD44_FILES.split(" ").forEach(function (f) { tv.write(tv.app + "/4.4/" + f, f); });
+  tv.write(tv.app + "/4.4/init_4.4.sh", '[ "${HD44:-}" = stop ] && exit 0\n[ -f "' + tv.path(INSTALLED) + '/dts25/4.4/enabled" ] || exit 0\necho "/4.4/libgstdtsdec.so" > "' + tv.reg + '"\n');
+  tv.steps(service.cxEnable(false));
+  tv.set(true);
+  assert.match(tv.steps(service.hd44Steps(true, true, true)), /^OK$/m);
+  assert.equal(tv.listed(), false);
+  assert.match(tv.steps(service.hd44Steps(false, false, true)), /^OK$/m);
+  assert.deepEqual(tv.state(), ON);
+  // Without the converter nothing else runs.
+  tv.set(false);
+  tv.write("lg/registry.bin", "as DTS-HD left it");
+  tv.steps(service.hd44Steps(false, false, true));
+  assert.equal(tv.read("lg/registry.bin"), "as DTS-HD left it");
+});
+
+test("a file without its marker is not used: the power went away while the switch was working", function (t) {
+  var tv = cxTv(t);
+  tv.steps(service.cxEnable(false));
+  tv.write(SO, "dtseac3");
+  tv.reboot();
+  assert.equal(tv.listed(), false);
+});
+
+test("a marker that can't be written is an error, and leaves the switch off", function (t) {
+  var tv = cxTv(t);
+  tv.steps(service.cxEnable(false));
+  tv.write(FLAG + "/in-the-way", "");
+  assert.match(tv.set(true), /^ERROR=The switch could not be saved\.$/m);
+  assert.equal(tv.has(SO), false);
+  assert.equal(tv.listed(), false);
+});
+
 test("where the TV cannot load it, the switch refuses and changes nothing", function (t) {
   [{cannotLoad: true}, {noPayload: true}].forEach(function (opts) {
     var tv = cxTv(t, opts);
@@ -71,6 +108,9 @@ test("where the TV cannot load it, the switch refuses and changes nothing", func
 
 test("the check scans from a private folder, never a fixed path in /tmp", function () {
   assert.match(service.cxStatusProbe(true), /THD_PROBE=\$\(mktemp -d[^\n]*\n[^\n]*\n[^\n]*cx-eac3/);
+  // The name the plugin registers: the pretend gst-inspect takes any.
+  assert.match(service.cxStatusProbe(true), /cx-eac3"[^\n]*gst-inspect-1\.0 dtseac3parse /);
+  assert.match(fs.readFileSync(path.join(ROOT, "webos25/restore/src/gst114/gstdtseac3.c"), "utf8"), /"dtseac3parse"/);
 });
 
 test("the TrueHD decoder and the converter work side by side", function (t) {
@@ -137,4 +177,20 @@ test("DTS or DTS-HD to the receiver takes its place: it can't be turned on, only
     assert.deepEqual([on.disabled, on.cls, on.text], [false, "warn", "On, not used while " + c[0] + " goes to the receiver"]);
     assert.doesNotMatch(r.now.text, /Dolby/);
   });
+});
+
+test("a tester's report says that the converter is on", function (t) {
+  var s = Object.assign({}, require("./fixtures/cx.json"), {hookInstalled: true, active: true, dtsEac3Available: true, dtsEac3Requested: true, dtsEac3Ready: true});
+  function sending(over) { return V.reportRows(Object.assign({}, s, over || {})).what[0][1]; }
+  assert.equal(sending(), "DTS to the receiver as Dolby Digital Plus 5.1");
+  assert.equal(sending({dtsEac3Ready: false}), "Nothing. The TV decodes it");
+  assert.equal(sending({passthroughAvailable: true, passthroughRequested: true}), "DTS to the receiver");
+  var src = fs.readFileSync(path.join(ROOT, "webos25/restore/report-tv.sh"), "utf8");
+  assert.match(src, /^  for e in [^\n]*\bdtseac3parse\b[^\n]*; do$/m);
+  var line = src.split("\n").filter(function (l) { return l.indexOf("optin_cx_eac3") !== -1; });
+  assert.equal(line.length, 1);
+  var tv = cxTv(t), run = 'GST_MM=1.14; C1="' + tv.path(INSTALLED) + '/dtsc1"\n' + line[0];
+  assert.match(sh(run).stdout, /^optin_cx_eac3=off$/m);
+  write(tv.path(FLAG), "");
+  assert.match(sh(run).stdout, /^optin_cx_eac3=on$/m);
 });
