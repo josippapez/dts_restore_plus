@@ -6,7 +6,8 @@ generation, and offers **Turn on**, **Turn off** and **Remove from TV**, a self-
 and the sound settings. No SSH and no hand-edited files.
 
 In this file **Enable**, **Disable** and **Uninstall** are those three buttons and the
-service methods behind them. After an app update the Enable button is called **Apply**.
+service methods behind them. After an app update Enable runs by itself while DTS is on
+([how](#after-an-app-update)). Where it couldn't, the button is called **Apply**.
 
 > Wraps the on-device work in `../restore/` (verified webOS-25 mechanism) and
 > [`dts_restore`](https://github.com/lgstreamer/dts_restore) by Pete Batard (CX
@@ -157,13 +158,13 @@ gate, `stock.fp` drift stand-down, and the self-heal-on-removal boot behaviour a
 in the one canonical `init_dts25.sh` this app mirrors, they apply identically whether
 the mechanism was installed via this app or via the CLI `restore/install.sh`.
 
-With one timing caveat worth knowing: the script *installed on the TV* is only rewritten
-by Enable (or the CLI installer), so a set enabled under an older app keeps that script —
-and its verified-sets table — until Enable is pressed again. Rather than silently
-rewriting a privileged script during a read-only detect, the service compares the
-installed gate-version stamp against the one this build ships and reports `hookStale`,
-`hookStaleReason`, `hookGateVersion`, `appGateVersion` and `hookScriptInstalled`; the home
-card then asks the user to press **Apply**. It also md5-compares what Enable would
+#### After an app update
+
+The script *installed on the TV* is only rewritten by Enable (or the CLI installer), so a set
+enabled under an older app keeps that script and its verified-sets table until Enable runs
+again. The service compares the installed gate-version stamp against the one this build ships
+and reports `hookStale`, `hookStaleReason`, `hookGateVersion`, `appGateVersion` and
+`hookScriptInstalled`. It also md5-compares what Enable would
 write against what is installed, so an un-bumped stamp is still caught. The other
 profiles have no gate version. There `hookStale` means the files are still in the folders that
 2.113 and older used.
@@ -174,18 +175,30 @@ with. The binaries carry no version stamp. Both copies live on
 the TV (the bundle in `payload/` and the staged copy in `installed/`, or in `/var/lib/webosbrew/` before Apply),
 so the detect probe md5s them against each other — no hash has to be embedded in the app.
 It reports `payloadStale`, `payloadStaleReason` and `payloadStaleFiles`, naming the files
-that differ, and the home card asks the user to press **Apply**.
+that differ.
 
 Our decoders, demuxers, HEVC parser and helpers are compared (the `w25_pd_cmp` lines in
 `service/lib/detect.js`). `libavcodec.so.58` stands for the whole ffmpeg set, because those
 libs move together. On webOS 5, 6 and 22-24 only the MKV reader (`libgstmatroska.so`) is
-compared, and only while DTS is on. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
+compared, on a C1 also the Full Dolby Vision (FEL) plugin, and only while DTS is on. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
 stage, e.g. a TV enabled under a build that shipped no demuxers), and a TV with nothing
 staged at all is reported as neither — it was simply never enabled.
 
-Like the hook-version check this **only reports**. It deliberately does not re-stage on
-detect: doing so would re-apply a mechanism the user may have chosen to Disable, which is
-the same reason the gate-version nag never rewrites the script by itself.
+Both checks **only report**. `updateWaiting` in the status says that Enable can finish the update
+without a question: DTS is on, the TV is one Enable accepts, and the script on it isn't newer than
+the app. So what a user turned off stays off, and no TV is refused, which would turn DTS off there.
+The service method `finishUpdate` then runs Enable, and it is called from three places:
+
+- **Right after an update from the app.** Replacing the package kills the service. So
+  `finishAfterInstall` in `service/lib/methods-update.js` leaves a root shell that waits until the
+  TV names another app version, then calls the new service and shows a message when it's done.
+- **When the app opens**, for an update from the Homebrew Channel or if the first way failed.
+- **Before a switch is turned on** or another choice is picked, if both failed.
+
+The home card asks for **Apply** when it didn't work, and where `updateWaiting` is false.
+
+Tried on an OLED77C51LA (webOS 10.3.1): the new files were in use 16 seconds after an install with the
+app closed, and 19 seconds after opening the app. No other TV has run it yet.
 
 ### `webos22-o22-gst118`: C2, G2 and CS (opt-in)
 
@@ -323,8 +336,8 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   `init_dts.sh`; make the boot hook `/var/lib/webosbrew/init.d/restore_dts` a link to it;
   apply now. All of it is staged beside the live files and swapped in at the end, so a failed copy
   changes nothing. If no plugin could be bound, it goes back to stock.
-- **From 2.113 or older:** an app update alone changes nothing, and the home card asks for
-  **Apply**. That (or any switch) moves the settings from `/var/lib/webosbrew/{dtsenabler/cx,dtsc1,dts25/4.4}`
+- **From 2.113 or older:** an app update alone changes nothing. Enable, which then runs
+  [by itself](#after-an-app-update), or any switch moves the settings from `/var/lib/webosbrew/{dtsenabler/cx,dtsc1,dts25/4.4}`
   and then deletes those folders. The root installer's `dts_restore` folder is left alone. Apply and
   Turn off also move the DTS:X hook out of `/var/lib/webosbrew/dts25`, on a C2, G2 or CS too.
 - **At boot** the script bind-mounts (read-only) the demuxer/libav libs over
@@ -699,7 +712,7 @@ service for all root work.
 
 **Test versions:** builds with a change that somebody still has to try. **More settings**,
 **This TV**, **Test versions** lists the ones for your TV and installs the one you pick through the
-Homebrew Channel, like an update. After it, open the app and press **Apply** or **Turn on**. The list
+Homebrew Channel, like an update, so it is [finished by itself](#after-an-app-update) too. The list
 comes from this repo's GitHub pre-releases, shows only builds newer than the installed version, and
 the service installs nothing that isn't in it. To go back, press **Turn off**, remove the app and
 install it again from the Homebrew Channel. How a build gets on the list:
@@ -714,7 +727,7 @@ install it again from the Homebrew Channel. How a build gets on the list:
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
 | `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet. DTS to a receiver works on one CS. No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD, Smoother films over HTTPS on 04.64.00 | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs. Smoother films over HTTPS stopped the stutter on one CX |
-| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. TVs with the LM21U chip (B1, QNED91) get the one from `payload/c1-lm21u/`, with Dolby Digital 5.1 as a second choice. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. The LM21U `dtsdec` plays DTS as Dolby Digital 5.1 on a B1 and a QNED91 |
+| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. TVs with the LM21U chip (B1, QNED91) get the one from `payload/c1-lm21u/`, with Dolby Digital 5.1 as a second choice. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. A G1 (OLED55G13LA, 03.53.45) with a Samsung Q900A shows DTS:X and TrueHD Atmos with it on (#143). No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. The LM21U `dtsdec` plays DTS as Dolby Digital 5.1 on a B1 and a QNED91 |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
 | `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | DTS refused, can't be forced. The MKV reader switch, if it knows the TV's reader | No |
 | anything else | | DTS refused. The MKV reader switch, if it knows the TV's reader | No |
@@ -756,6 +769,8 @@ The boot-script side is `restore/init_dts25.sh`.
   `/run/dts25/home/fel25/`, or takes it out again. `/run/dts25/fel` marks it live. Any
   failure with it in the registry scan is retried without it, so sound never depends on it.
   LG's waiting player is retired after a change, so it counts from the next video.
+  On a TV with the new video decoder (webOS 26, G4, G5) the plugin asks LG's decoder for two more
+  picture buffers before a film starts and gives them back after it.
   With the switch on, the MP4 reader joins the two tracks of a dual-track profile 7
   video before the FEL parser sees it. See
   [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
@@ -845,7 +860,8 @@ The boot-script side is `restore/init_dts25.sh`.
     metadata type is above 1 (#48). So `dtsdec` waits up to 2 seconds at such a track's start until
     `init_4.4.sh` has set it to 0 and written the stream's name to `/run/dts25/renderer-ok`. Without
     that answer the TV decodes. No TV has played a plain DTS track with this version yet. The C1's own
-    `dtsdec` does the same with the boot script and `/run/dtsc1/renderer-ok`, and works on a C1 (#151).
+    `dtsdec` does the same with the boot script and `/run/dtsc1/renderer-ok`, and works on a C1 (#151)
+    and a G1 (#143).
   - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`) is the C1's DTS-HD without
     the kernel module, which a CX loads only for Full-rate. Firmware 04.64.00's LG libraries are on the
     analysed list since a tester's Denon showed DTS-HD (#86); others take the second press.

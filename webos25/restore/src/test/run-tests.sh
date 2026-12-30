@@ -570,6 +570,9 @@ echo "=== 20. Dolby Vision profile 7 with its full enhancement layer: dovifelpar
 $CC -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror -Wno-unused-parameter \
     -Wno-unused-function -o "$WORK/test-felshvc-area" "$HERE/test-felshvc-area.c" -lm
 "$WORK/test-felshvc-area"
+$CC -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror -Wno-unused-parameter \
+    -Wno-unused-function -o "$WORK/test-felshvc-kept" "$HERE/test-felshvc-kept.c" -lm
+"$WORK/test-felshvc-kept" "$HERE/dovifel/film.hevc"
 # The clips are pictures of moving boxes with metadata of our own, one with a full and one with a minimal enhancement layer.
 if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-app-1.0 2>/dev/null; then
   printf 'old decoder' > "$WORK/vdec-old.bin"
@@ -582,7 +585,7 @@ if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-app-1.0 2>/dev/nul
     # shellcheck disable=SC2086
     $CC -std=gnu11 $FEL_CF -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
         -DVERSION='"test"' -DPACKAGE='"test"' -DGST_PACKAGE_NAME='"test"' -DGST_PACKAGE_ORIGIN='"test"' \
-        -DDOVIFEL_LOG="\"$WORK/fel.log\"" \
+        -DDOVIFEL_LOG="\"$WORK/fel.log\"" -DDOVIFEL_DECODER_COMMAND="\"$WORK/user_command\"" -DDOVIFEL_MEMORY_POOLS="\"$WORK/pools\"" \
         -o "$WORK/test-dovifel" "$HERE/test-dovifel.c" "$HERE/../felshvc.c" \
         $(pkg-config --cflags --libs gstreamer-1.0 gstreamer-app-1.0) -ldl
     G_DEBUG=fatal-criticals ASAN_OPTIONS=detect_leaks=0 "$WORK/test-dovifel" "$HERE/dovifel/film.hevc" "$HERE/dovifel/mel.hevc"

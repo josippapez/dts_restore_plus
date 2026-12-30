@@ -202,5 +202,7 @@ function pickChoice(to) {
     return;
   }
   armedChoice = "";
-  runPlan(plan.steps, to === "off" ? "Turning it off…" : "Switching to " + $("rxTitle-" + to).textContent + "…");
+  finishUpdate().then(function (ok) {
+    if (ok) runPlan(plan.steps, to === "off" ? "Turning it off…" : "Switching to " + $("rxTitle-" + to).textContent + "…");
+  });
 }

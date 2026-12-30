@@ -254,6 +254,8 @@ test("the full report shows what LG's video decoder logged, with its errors and 
     assert.ok(fn.length > 20 && src.indexOf("bounded video_log") !== -1);
     var kept = [
       "[ 10.1] vmcu: [ 0.1]     vdec NOT  (029)               init_codec 3547: vdec:506d8000, ch0,hevc,dovi,dovi_bl,tiled,4k_cont,shvc_el res 3840x2160",
+      "[ 10.0] vmcu: arg1. ed_delay_count=2",
+      '[ 10.0] vmcu: __do_command.294 open failed for "/sys/module/vpu/parameters/vx_user_param". No such file or directory',
       "[ 10.2] vmcu: [ 0.2]     vdec NOT  (033)          display_picture 1847: vdec:506d8000, 0(0), res 1920x1080, fr 24000/1001",
       "[ 11.2] vmcu: [ 1.2]    vdisp NOT *(033)                  monitor 1839: [VDISP0] 3840x2160p23.97,q1,m15,d0,n0,f0,o17"
     ];

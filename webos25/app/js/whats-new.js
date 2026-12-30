@@ -11,6 +11,11 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.126.0", items: [
+      { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
+      { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },
+      { type: "better", text: "App updates now finish by themselves, without Apply. After this one, open the app once more. If you update in the app, later ones don't need that. Tried on a C5." }
+    ] },
     { version: "2.125.0", items: [
       { type: "new", text: "A B1, a QNED91 and other webOS 6 TVs with the same chip can now send DTS to the receiver as Dolby Digital 5.1. Pick it on the Sound screen. Works on a B1 and a QNED91.", tvs: ["c1"] },
       { type: "new", text: "DTS from HDMI devices now also works while the TV's speakers and a soundbar play together (WOW Orchestra). Tried on a G5 with an LG soundbar.", tvs: ["w25"] },

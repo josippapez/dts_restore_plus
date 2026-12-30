@@ -40,6 +40,7 @@
 #define MAX_SLICE_HEADER 2048
 #define MAX_RPU 65536
 #define MAX_LEADING 32
+#define LOOKAHEAD 8             /* pictures: a group between two P pictures on a disc */
 #define SAME_TIME 10000000      /* ns, less than half a picture at 50 Hz */
 /* More pictures than LG's decoder works on at once. Not more than 4: it shows layer 0
  * after 5 of its pictures in a row (firmware 33.31), and the film's first one follows. */
@@ -152,6 +153,7 @@ typedef struct {
   int64_t base, top, prev;
   Picture *open, *queue[MAX_QUEUE];
   int n_queue;
+  bool sent;                    /* the first one of the queue is in the new stream */
   Held held[MAX_HELD];
   int n_held;
   Buffer skip, grey;            /* slice data of a made and of a grey picture */
@@ -1652,6 +1654,7 @@ drop_picture (FelShvc * s, int layer)
   s->queue_size -= l->queue[0]->bytes.capacity;
   free_picture (l->queue[0]);
   memmove (l->queue, l->queue + 1, --l->n_queue * sizeof *l->queue);
+  l->sent = false;
 }
 
 static FelShvcResult
@@ -2353,6 +2356,66 @@ park_again (FelShvc * s, int64_t poc, int64_t pts)
   return FELSHVC_OK;
 }
 
+#define UNKNOWN -1
+#define BROKEN -2
+
+/* Does a picture of the queue, from that one on, still use picture poc? UNKNOWN if only one
+ * behind them can tell. A film keeps pictures longer than it uses them: on a disc the first of
+ * a group of 8 is there to the end of the group, although only the first four use it. That is
+ * a buffer less for finished pictures, and LG's decoder has none to spare. */
+static int
+used_again (const FelShvc * s, int layer, int from, int64_t poc)
+{
+  const Layer *l = &s->layer[layer];
+  int i, k;
+
+  for (i = from; i < l->n_queue; i++) {
+    const Picture *pic = l->queue[i];
+
+    if (!pic->n_slices)
+      return UNKNOWN;
+    for (k = 0; k < pic->rps.n && pic->poc + pic->rps.ref[k].delta != poc; k++);
+    if (k == pic->rps.n)
+      return false;
+    if (pic->rps.ref[k].used)
+      return true;
+  }
+  return s->draining ? false : UNKNOWN;
+}
+
+/* The next picture of the main video has to wait for those behind it: only they can tell
+ * which ones the decoder can give back. */
+static bool
+must_look_ahead (const FelShvc * s)
+{
+  const Layer *l = &s->layer[BL];
+  const Picture *pic = l->queue[0];
+  int i;
+
+  if (s->draining || l->n_queue > LOOKAHEAD)
+    return false;
+  for (i = 0; i < pic->rps.n; i++)
+    if (used_again (s, BL, 1, pic->poc + pic->rps.ref[i].delta) == UNKNOWN)
+      return true;
+  for (i = 0; i < l->n_held; i++)
+    if (l->held[i].waiting && used_again (s, BL, 0, l->held[i].poc) == UNKNOWN)
+      return true;
+  return used_again (s, BL, 1, pic->poc) == UNKNOWN;
+}
+
+/* Pictures that nothing uses any more. */
+static void
+forget_pictures (FelShvc * s, int layer)
+{
+  Layer *l = &s->layer[layer];
+  int i, n = 0;
+
+  for (i = 0; i < l->n_held; i++)
+    if (l->held[i].waiting || used_again (s, layer, l->sent, l->held[i].poc))
+      l->held[n++] = l->held[i];
+  l->n_held = n;
+}
+
 /* Update what the decoder must hold in this layer once it has pic, and add the
  * pictures whose film frame isn't made yet to pic's reference picture set. Changes
  * nothing if it can't. */
@@ -2362,8 +2425,12 @@ hold_pictures (FelShvc * s, int layer, Picture * pic)
   Layer *l = &s->layer[layer];
   Held held[MAX_HELD];
   Rps rps = pic->rps;
-  int n = 0, i, k, refs = rps.n;
+  int n = 0, i, k, refs = 0;
 
+  for (i = 0; i < rps.n; i++)
+    if (rps.ref[i].used || used_again (s, layer, 1, pic->poc + rps.ref[i].delta))
+      rps.ref[refs++] = rps.ref[i];
+  rps.n = refs;
   if (refs >= MAX_HELD)
     return unsupported (s, "too many reference pictures");
   for (i = 0; i < refs; i++) {
@@ -2394,6 +2461,7 @@ hold_pictures (FelShvc * s, int layer, Picture * pic)
   pic->rps = rps;
   memcpy (l->held, held, sizeof held);
   l->n_held = n;
+  l->sent = true;
   return FELSHVC_OK;
 }
 
@@ -2508,6 +2576,8 @@ make_pictures (FelShvc * s, bool all)
     uint32_t waiting = 0;
     int i;
 
+    forget_pictures (s, EL);
+    forget_pictures (s, BL);
     for (i = 0; i < bl->n_held; i++) {
       if (!bl->held[i].waiting)
         continue;
@@ -2730,9 +2800,6 @@ earlier (const Picture * a, const Picture * b)
   return a->pts >= 0 && b->pts > a->pts && b->pts - a->pts > SAME_TIME;
 }
 
-#define UNKNOWN -1
-#define BROKEN -2
-
 /* Leading pictures: shown before the keyframe at the head of the queue but sent
  * after it. UNKNOWN while there may be more, BROKEN if one is missing. */
 static int
@@ -2785,6 +2852,8 @@ advance (FelShvc * s)
       return FELSHVC_OK;
     if (el_leading == UNKNOWN && (enter ||
             (e->type == NAL_IDR_W_RADL && (s->fel || !s->started))))
+      return FELSHVC_OK;
+    if (s->started && must_look_ahead (s))
       return FELSHVC_OK;
 
     if (!s->started && resume) {
