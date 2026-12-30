@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.126.907", items: [
+      { type: "new", text: "Test version. A player on one HDMI input can now send DTS, DTS-HD and DTS:X to an eARC receiver, with the switch DTS from HDMI devices in More settings. For a C1 or G1 on firmware 03.53.45. No TV has tried the switch yet, so start with a low volume.", tvs: ["c1"] }
+    ] },
     { version: "2.126.0", items: [
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },
