@@ -614,3 +614,21 @@ byte, so the change comes from the source alone.
   switch-out/libgstadecswitch.so
     size        : 59712 bytes
     sha256      : c547a4112f6e058ca87055f6f3518f4222fa3f578416f3e859cbb3d37ca93c7e
+
+The next 4.4-out build has dtsdec wait for the noise guard before it sends plain DTS (issue #48): it names
+the stream in lgroute.log and sends the core only once init_4.4.sh has set LG's PCM renderer to metadata type
+0 and answered with that name in /run/dts25/renderer-ok. Without the answer it decodes after 2 seconds. The
+guard no longer reads files below /proc/aaudio that make the audio DSP print, which crashed a C5's DSP. The
+wait is a subclass in src/gstdtsddp.c with src/gst116/renderer-gate.h, so src/gstdtsdec.c and
+out/libgstdtsdec.so are unchanged. gst116-out/libgstdtsdec.so has the same wait (src/gst116/gstdtsdec-c1.c, its
+own report is in gst116-out/). Only these two files change. Host and QEMU tests pass. An OLED55C11LB
+(03.53.45) has run both in test build 2.124.910: with DTS picked, DTS after an MP3 reached a Denon as DTS,
+and with DTS-HD picked, DTS-HD films played as DTS-HD. A plain DTS track with 4.4-out, a G1 and a CX are pending.
+  4.4-out/libgstdtsdec.so
+    size        : 4093800 bytes
+    sha256      : 3697392651c9b81d08b06dcdfd1932ce11f57fb404ab7c76874fb4d654278766
+    max GLIBC   : GLIBC_2.28   [the webOS 6 cap]
+    NEEDED      : libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0
+                  libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
+                  libpthread.so.0 libc.so.6
+    e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols

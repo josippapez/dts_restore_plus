@@ -84,8 +84,10 @@ Never edit a generated `payload/**` binary.
   `gstadecswitch.c`, `gstadecswitch.h`, `truehd-mat.h` (TrueHD on LG's own decoder, checked on a C5
   with firmware 33.31.68 and a C6 with 43.21.98, the other rows of `lg_decoders[]` have run on no TV); `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
-  `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5, and
-  included by the next two, so all three change); `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
+  `gst116/gstdtsdec-c1.c` and `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on
+  a C1, not a C5; the second is included by the next two dtsdecs too, so all three change);
+  `gst116/renderer-gate.h` (the noise guard's side of `gst116-out/` and `4.4-out/`, see below);
+  `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
   `gst114-out/`, see below); `gst116/gstdtsdeclm21u.c` (the LM21U dtsdec in `lm21u-out/`, see below);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
   `gst114-out/`, see below); `gst118/gstpcm51dec.c` (both files in `gst118-out/`, see below)
@@ -155,6 +157,17 @@ switch only after the status probe passes on the TV, and `install.sh --truehd` r
 check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM 2.0 on a Denon
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
+
+**The noise guard on the C1, G1 and CX has two sides.** LG's PCM renderer turns a DTS bitstream into
+loud noise while its metadata type is above 1. `dtsdec` names each stream in
+`/run/dtsc1/last-decision` (`4.4-out/`: `/run/dts25/lgroute.log`) and waits. The watcher in
+`init_dts.sh`, `cx-shell.js` and `init_4.4.sh` sets the type to 0 and answers in `renderer-ok`, so
+change all of them together. It must never read a `status`, `lstatus` or `prop` file below
+`/proc/aaudio`: that makes the audio DSP print, which has crashed one. `build-gst116.sh` and step 17 of
+`run-tests.sh` test the decoder's side, `c1.test.js` and `hd-4.4.test.js` the watcher's. After a
+change, have a C1 or G1 (`gst116-out/`) and a C1 and a CX (`4.4-out/`) play DTS after an MP3 or Dolby
+Atmos, with the receiver turned down. A C1 has run the `gst116-out/` side: DTS after an MP3 reached a
+Denon as DTS (#151). Nobody has played a plain DTS track with the `4.4-out/` side yet, or tried a G1 or a CX.
 
 **The Realtek webOS 5 DTS passthrough is an opt-in that three TVs have run** (#129, a 55NANO916NA on 04.63.25, #145, an OLED55BX6LB on 04.64.00, and #156, a 65NANO79VND on 04.64.00). It is offered only
 where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's

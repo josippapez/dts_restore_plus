@@ -263,7 +263,7 @@ OLED55CXPTA (04.64.00). Once it is on,
 ### OLED C1/G1 (webOS 6): DTS to an optical or ARC receiver
 
 On a C1/G1 (GStreamer 1.16) the installer and the DTS Enabler app also add a `dtsdec` built for
-GStreamer 1.16 ([source](webos25/restore/src/gst116/gstdtsdec116.c),
+GStreamer 1.16 ([source](webos25/restore/src/gst116/gstdtsdec-c1.c),
 [build script](webos25/restore/build-gst116.sh)). It decodes DTS to stereo, or sends the DTS core
 to an optical or ARC receiver.
 
@@ -277,9 +277,13 @@ In the app, pick **DTS** on the **Sound** screen.
   decodes otherwise, because the bitstream on TV speakers is loud noise. DTS-HD tracks send their
   DTS core.
 - **After Dolby Atmos/MAT** (a PS5, for example) LG's PCM renderer keeps its metadata type at 3 and
-  scales the samples, which turns the DTS bitstream into noise. The watcher sets it to 0 when DTS
-  starts to pass through and puts the old value back when the video ends. It logs both to
-  `/tmp/dts_restore.log` (`/tmp/dtsenabler.log` for the app).
+  scales the samples, which turns the DTS bitstream into noise. So at each start the decoder waits
+  until the watcher has set the type to 0. Without that answer within 2 seconds the TV decodes DTS,
+  for example while one of LG's own decoders for Atmos or MP3 is still open. The watcher logs both
+  to `/tmp/dts_restore.log` (`/tmp/dtsenabler.log` for the app). On an OLED55C11LB (03.53.45) a Denon
+  shows DTS for a film played right after an MP3 (#151).
+- **Don't read `status`, `lstatus` or `prop` files below `/proc/aaudio`** on these TVs. That makes the
+  audio chip print its state, which has crashed one: no sound until a restart. The watcher doesn't.
 - **Tested** on one OLED65C17LB (firmware 03.53.45) with an optical receiver: LG Media Player
   (USB) and Moonfin with Emby Direct Play reach the receiver as DTS 5.1.
 - **TVs with the LM21U chip (experimental).** DTS sent as on a C1 came out as loud noise on an
