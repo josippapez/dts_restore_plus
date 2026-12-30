@@ -95,6 +95,8 @@ Never edit a generated `payload/**` binary.
   same change from `webos25/restore/patch-cx-mkv-gaps.py`, so change both together. LG's own readers
   get it on the TV from `webos25/app/service/lib/mkv-readers.json` (`patch-lg-mkv-gaps.py`): no
   binary of theirs is committed
+- the MKV patch for fonts over 50 MB in `webos25/restore/patch-mkv-large-fonts.py`, used by the same
+  two scripts: rebuild both and run `src/test/mkv-fonts/run.py`. The CX and C2 family don't have it
 - the M2TS Dolby Vision profile 7 patch in `webos25/restore/patch-m2ts-p7.py` and
   `webos25/restore/src/tsdemux-p7.h`
 - the dual-track MP4 Dolby Vision profile 7 patch in `webos25/restore/patch-mp4-p7.py` and

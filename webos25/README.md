@@ -441,6 +441,11 @@ and DTS in MKV are unaffected.
   speed. The readers for the C1, the CX and the C2, G2 and CS have the same change, checked in QEMU only.
   TVs that keep LG's own reader get it from an app switch that patches their own file
   ([app README](app/README.md#smoother-mkv-films-tvs-that-keep-lgs-own-reader)), also checked in QEMU only.
+- **MKV films with very large subtitle fonts:** LG's `matroskademux` gives up on a web stream with
+  over 50 MB of fonts in it, and apps show "Fail To Demultiplex". An anime episode with 42 styled
+  subtitle tracks had 615 MB. Ours (`patch-mkv-large-fonts.py`) jumps over them, and that
+  episode plays on a C5. The C1's reader has the same change, checked in QEMU only. The CX, C2, G2
+  and CS don't have it.
 - With normalization active, each P7 stream starts with a full-frame active area and
   applies its own RPU offsets. On an LG G3 (firmware 33.31.68), P7 FEL played after
   a cold boot and after P5, P8 and P7 MEL titles. Tests covered single-layer MKV
