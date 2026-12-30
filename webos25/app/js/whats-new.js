@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.126.905", items: [
+      { type: "fix", text: "Test version. With 5.1 when the TV decodes on, TVs with a Realtek chip now send 7.1 PCM on webOS 26, or 5.1 PCM on webOS 25, to an eARC receiver. 5.0, 6.1 and some 7.1 tracks came out as stereo before. No TV has run it yet, so start with the volume low.", tvs: ["w25"] }
+    ] },
     { version: "2.126.0", items: [
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },
