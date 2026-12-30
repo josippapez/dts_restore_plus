@@ -66,12 +66,20 @@ GST_DEBUG_CATEGORY_STATIC (dtseac3_debug);
 /* A longer gap is not filled: the time starts again from the film's. */
 #define SYNC_MAX GST_SECOND
 
+/* The largest DTS frame: a core of 16 KB, and 1 MB of what DTS-HD adds. */
+#define MAX_FRAME (1100 * 1024)
+
 typedef struct _GstDtsEac3Parse
 {
   GstElement element;
   GstPad *sinkpad, *srcpad;
 
+  gboolean dvd;                 /* buffers begin with where in them the first frame starts */
+  guint8 *in;                   /* a buffer's data, with the zeros after it that FFmpeg needs */
+  guint in_size;
   AVCodecParserContext *parser;
+  guint pending;                /* bytes since the parser last gave a frame */
+  gboolean fed;                 /* something went in since the decoder was opened */
   AVCodecContext *dec, *enc;
   AVPacket *decpkt, *encpkt;
   AVFrame *decframe, *encframe;
@@ -80,7 +88,9 @@ typedef struct _GstDtsEac3Parse
   gint swr_format, swr_rate;
   AVAudioFifo *fifo;            /* decoded samples that don't fill a frame yet */
   gint channels;                /* what goes out, 2 or 6: 0 until the track's first frame */
-  GList *held;                  /* events that must follow the caps, which wait for `channels` */
+  gint header_channels;         /* what the track's caps say, which can be wrong */
+  gint caps_channels;           /* what our caps say: 0 until they are sent */
+  GList *held;                  /* events that must follow the caps */
 
   gboolean need_time;           /* the next frame's time is where the output starts again */
   GstClockTime base;
@@ -131,6 +141,8 @@ dtseac3_close (GstDtsEac3Parse * self)
     av_audio_fifo_free (self->fifo);
   self->fifo = NULL;
   self->skip = 0;
+  self->pending = 0;
+  self->fed = FALSE;
 }
 
 /* The encoder, for the number of channels in `channels`. */
@@ -198,17 +210,17 @@ fail:
   return FALSE;
 }
 
-/* Decides what goes out, for the whole track, and tells it downstream. */
+/* The caps, and the events that waited for them. */
 static gboolean
-dtseac3_start_output (GstDtsEac3Parse * self, gint channels)
+dtseac3_send_caps (GstDtsEac3Parse * self, gint channels)
 {
   GstCaps *caps;
   gboolean ok;
   GList *held, *l;
 
-  self->channels = channels;
-  if (!dtseac3_open_encoder (self))
-    return FALSE;
+  if (self->caps_channels == channels)
+    return TRUE;
+  self->caps_channels = channels;
   caps = gst_caps_new_simple ("audio/x-eac3", "framed", G_TYPE_BOOLEAN, TRUE,
       "rate", G_TYPE_INT, OUT_RATE, "channels", G_TYPE_INT, channels, NULL);
   ok = gst_pad_set_caps (self->srcpad, caps);
@@ -219,6 +231,23 @@ dtseac3_start_output (GstDtsEac3Parse * self, gint channels)
     gst_pad_push_event (self->srcpad, GST_EVENT (l->data));
   g_list_free (held);
   return ok;
+}
+
+/* No frame has come and the film can't wait for one: the header's channels have to do. If the
+ * first frame has others, new caps follow. */
+static void
+dtseac3_send_early_caps (GstDtsEac3Parse * self)
+{
+  if (self->caps_channels == 0)
+    dtseac3_send_caps (self, self->header_channels == 1 || self->header_channels == 2 ? 2 : 6);
+}
+
+/* Decides what goes out, for the whole track, and tells it downstream. */
+static gboolean
+dtseac3_start_output (GstDtsEac3Parse * self, gint channels)
+{
+  self->channels = channels;
+  return dtseac3_open_encoder (self) && dtseac3_send_caps (self, channels);
 }
 
 /* The conversion from what the decoder gives to what goes out, at 48 kHz and in floats. */
@@ -428,39 +457,88 @@ dtseac3_decode (GstDtsEac3Parse * self, const AVPacket * pkt)
  * Pads
  * ------------------------------------------------------------------------- */
 
+/* A whole frame's worth of data without a frame in it: it isn't DTS, or too damaged. The parser
+ * would keep all of it. The film goes on without this sound. */
+static GstFlowReturn
+dtseac3_not_dts (GstDtsEac3Parse * self, GstClockTime pts)
+{
+  GST_WARNING_OBJECT (self, "no DTS frame in %u bytes", self->pending);
+  av_parser_close (self->parser);
+  self->parser = av_parser_init (AV_CODEC_ID_DTS);
+  self->pending = 0;
+  if (self->parser == NULL)
+    return GST_FLOW_ERROR;
+  if (GST_CLOCK_TIME_IS_VALID (pts)) {
+    dtseac3_send_early_caps (self);
+    gst_pad_push_event (self->srcpad, gst_event_new_gap (pts, GST_CLOCK_TIME_NONE));
+  }
+  return GST_FLOW_OK;
+}
+
+/* @pts is the time of the first frame that starts in the data. */
+static GstFlowReturn
+dtseac3_feed (GstDtsEac3Parse * self, const guint8 * data, gint size, GstClockTime pts)
+{
+  GstFlowReturn ret = GST_FLOW_OK;
+  /* The parser gives a frame the time of the buffer it starts in, and the decoder keeps it. */
+  gint64 time = GST_CLOCK_TIME_IS_VALID (pts) ? (gint64) pts : AV_NOPTS_VALUE;
+
+  av_fast_padded_malloc (&self->in, &self->in_size, size);
+  if (self->in == NULL)
+    return GST_FLOW_ERROR;
+  memcpy (self->in, data, size);
+  data = self->in;
+  self->fed = TRUE;
+  while (size > 0 && ret == GST_FLOW_OK) {
+    gint used = av_parser_parse2 (self->parser, self->dec, &self->decpkt->data,
+        &self->decpkt->size, data, size, time, AV_NOPTS_VALUE, 0);
+
+    if (used < 0)
+      break;
+    time = AV_NOPTS_VALUE;
+    data += used;
+    size -= used;
+    self->pending += used;
+    if (self->decpkt->size > 0) {
+      self->pending = 0;
+      self->decpkt->pts = self->parser->pts;
+      ret = dtseac3_decode (self, self->decpkt);
+    } else if (self->pending > MAX_FRAME)
+      ret = dtseac3_not_dts (self, pts);
+  }
+  return ret;
+}
+
 static GstFlowReturn
 dtseac3_chain (GstPad * pad, GstObject * parent, GstBuffer * buf)
 {
   GstDtsEac3Parse *self = GST_DTSEAC3PARSE (parent);
   GstFlowReturn ret = GST_FLOW_OK;
+  GstClockTime pts = GST_BUFFER_PTS (buf);
   GstMapInfo map;
   const guint8 *data;
-  gint64 pts;
-  gint size;
+  gint size, before = 0;
 
   if (self->dec == NULL || !gst_buffer_map (buf, &map, GST_MAP_READ)) {
     gst_buffer_unref (buf);
     return self->dec == NULL ? GST_FLOW_NOT_NEGOTIATED : GST_FLOW_ERROR;
   }
-  /* The parser gives a frame the time of the buffer it starts in, and the decoder keeps it. */
-  pts = GST_BUFFER_PTS_IS_VALID (buf) ? (gint64) GST_BUFFER_PTS (buf) : AV_NOPTS_VALUE;
   data = map.data;
   size = (gint) map.size;
   self->not_linked = FALSE;
-  while (size > 0 && ret == GST_FLOW_OK) {
-    gint used = av_parser_parse2 (self->parser, self->dec, &self->decpkt->data,
-        &self->decpkt->size, data, size, pts, AV_NOPTS_VALUE, 0);
+  if (self->dvd && size >= 2) {
+    /* Where the first frame starts, counted from 1. What is before belongs to the last one, and
+     * 0 says that no frame starts here. */
+    gint first = GST_READ_UINT16_BE (data);
 
-    if (used < 0)
-      break;
-    pts = AV_NOPTS_VALUE;
-    data += used;
-    size -= used;
-    if (self->decpkt->size > 0) {
-      self->decpkt->pts = self->parser->pts;
-      ret = dtseac3_decode (self, self->decpkt);
-    }
+    data += 2;
+    size -= 2;
+    before = first == 0 ? size : MIN (first - 1, size);
   }
+  if (before > 0)
+    ret = dtseac3_feed (self, data, before, GST_CLOCK_TIME_NONE);
+  if (ret == GST_FLOW_OK && size > before)
+    ret = dtseac3_feed (self, data + before, size - before, pts);
   gst_buffer_unmap (buf, &map);
   gst_buffer_unref (buf);
   return ret == GST_FLOW_OK && self->not_linked ? GST_FLOW_NOT_LINKED : ret;
@@ -480,6 +558,18 @@ dtseac3_drain (GstDtsEac3Parse * self)
   }
   dtseac3_decode (self, NULL);
   dtseac3_encode (self, TRUE);
+}
+
+/* The sound so far goes out, and the next one starts afresh: a drained decoder takes no more
+ * data. */
+static void
+dtseac3_finish (GstDtsEac3Parse * self)
+{
+  if (self->fed) {
+    dtseac3_drain (self);
+    dtseac3_open (self);
+  }
+  self->need_time = TRUE;
 }
 
 /* Drops what is held. A flush keeps what a pad would: every sticky event but the segment. */
@@ -506,18 +596,32 @@ dtseac3_sink_event (GstPad * pad, GstObject * parent, GstEvent * event)
 
   switch (GST_EVENT_TYPE (event)) {
     case GST_EVENT_CAPS:
-      /* The caps that go out wait for the first frame: a file's header can be wrong about
-       * the channels, or say nothing. */
+    {
+      GstCaps *caps;
+      GstStructure *s;
+
+      /* Ours wait for the first frame: a file's header can be wrong about the channels, or
+       * say nothing. */
+      dtseac3_finish (self);
       if (self->channels != 0) {
-        dtseac3_drain (self);
         self->channels = 0;
         dtseac3_open (self);
-        self->need_time = TRUE;
       }
+      self->caps_channels = self->header_channels = 0;
+      gst_event_parse_caps (event, &caps);
+      s = gst_caps_get_structure (caps, 0);
+      gst_structure_get_int (s, "channels", &self->header_channels);
+      self->dvd = gst_structure_has_name (s, "audio/x-private1-dts");
       gst_event_unref (event);
       return TRUE;
+    }
     case GST_EVENT_SEGMENT:
-      self->need_time = TRUE;
+      dtseac3_finish (self);
+      break;
+    case GST_EVENT_GAP:
+      /* Nothing comes for a while, and the film starts or goes on without it. */
+      dtseac3_finish (self);
+      dtseac3_send_early_caps (self);
       break;
     case GST_EVENT_FLUSH_STOP:
       self->need_time = TRUE;
@@ -525,16 +629,14 @@ dtseac3_sink_event (GstPad * pad, GstObject * parent, GstEvent * event)
       dtseac3_open (self);
       break;
     case GST_EVENT_EOS:
-      dtseac3_drain (self);
-      if (self->channels == 0)  /* nothing in it could be decoded */
-        dtseac3_start_output (self, 6);
-      /* A drained decoder takes no more data, and a seek back can still come. */
-      dtseac3_open (self);
+      /* A seek back can still come. */
+      dtseac3_finish (self);
+      dtseac3_send_early_caps (self);
       break;
     default:
       break;
   }
-  if (self->channels == 0 && GST_EVENT_IS_SERIALIZED (event) &&
+  if (self->caps_channels == 0 && GST_EVENT_IS_SERIALIZED (event) &&
       GST_EVENT_TYPE (event) > GST_EVENT_CAPS) {
     self->held = g_list_append (self->held, event);
     return TRUE;
@@ -552,7 +654,8 @@ dtseac3_change_state (GstElement * element, GstStateChange transition)
     self->need_time = TRUE;
     self->base = GST_CLOCK_TIME_NONE;
     self->samples = 0;
-    self->channels = 0;
+    self->channels = self->caps_channels = self->header_channels = 0;
+    self->dvd = FALSE;
     if (!dtseac3_open (self))
       return GST_STATE_CHANGE_FAILURE;
   }
@@ -569,6 +672,7 @@ dtseac3_finalize (GObject * object)
 {
   dtseac3_close (GST_DTSEAC3PARSE (object));
   dtseac3_forget_held (GST_DTSEAC3PARSE (object), FALSE);
+  av_freep (&GST_DTSEAC3PARSE (object)->in);
   G_OBJECT_CLASS (gst_dtseac3parse_parent_class)->finalize (object);
 }
 

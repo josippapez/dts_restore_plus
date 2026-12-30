@@ -1,8 +1,9 @@
 /* Host test of ../gst114/gstdtseac3.c. run-dtseac3.sh makes the files and runs it:
- *   test-dtseac3 NOISE.dts STEREO.dts MONO.dts
+ *   test-dtseac3 NOISE.dts STEREO.dts MONO.dts HDMA.dts [OTHER.dts...]
  * NOISE.dts has 5.1 with a different noise on every channel, STEREO.dts a tone on the left and
- * a higher one on the right. What the element sends is decoded
- * again, put at its time in the film and compared with FFmpeg's own decode of the DTS. */
+ * a higher one on the right, HDMA.dts is DTS-HD MA 5.1. What the element sends is decoded
+ * again, put at its time in the film and compared with FFmpeg's own decode of the DTS. Of any
+ * other file with 5.1 or more (6.1, 7.1, 96 kHz) only the length and the channels are checked. */
 #include "../gst114/gstdtseac3.c"
 
 #include <math.h>
@@ -30,9 +31,11 @@ static GstPad *src, *sink;
 static GstElement *element;
 static AVCodecContext *eac3;
 static GstFlowReturn answer = GST_FLOW_OK;
-static int buffers, frame_size, wrong_size, failures, channels;
-static gboolean caps_first;
+static int buffers, frame_size, wrong_size, failures, channels, frame_samples;
+static GString *told;           /* what came out, in order: "caps segment sound ..." */
 static GstClockTime first, end;
+static GstClockTime since;      /* the first sound after the last segment, */
+static GstClockTime ended;      /* and the end of what came before it */
 
 static void
 check (gboolean ok, const char *what)
@@ -44,10 +47,18 @@ check (gboolean ok, const char *what)
 static void
 place (float *const *to, const AVFrame * f, gint64 at)
 {
+  frame_samples = f->nb_samples;
   for (int c = 0; c < 6; c++)
-    for (int i = 0; i < f->nb_samples; i++)
-      if (at + i >= 0 && at + i < LENGTH)
-        to[c][at + i] = c < f->channels ? ((float *) f->extended_data[c])[i] : 0;
+    for (int i = 0; i < f->nb_samples; i++) {
+      const guint8 *data = c < f->channels ? f->extended_data[c] : NULL;
+
+      if (at + i < 0 || at + i >= LENGTH)
+        continue;
+      to[c][at + i] = data == NULL ? 0 :
+          f->format == AV_SAMPLE_FMT_FLTP ? ((const float *) data)[i] :
+          f->format == AV_SAMPLE_FMT_S32P ? ((const gint32 *) data)[i] / 2147483648.0f :
+          ((const gint16 *) data)[i] / 32768.0f;
+    }
 }
 
 static AVCodecContext *
@@ -70,7 +81,8 @@ decode_to (AVCodecContext * ctx, guint8 * data, int size, float *const *to, gint
   memcpy (pkt->data, data, size);
   g_assert (avcodec_send_packet (ctx, pkt) == 0);
   while (avcodec_receive_frame (ctx, f) == 0) {
-    g_assert (f->format == AV_SAMPLE_FMT_FLTP);
+    g_assert (f->format == AV_SAMPLE_FMT_FLTP || f->format == AV_SAMPLE_FMT_S32P ||
+        f->format == AV_SAMPLE_FMT_S16P);
     place (to, f, at);
   }
   av_frame_free (&f);
@@ -109,7 +121,7 @@ load (const char *path)
     memset (want[c], 0, LENGTH * sizeof (float));
   decode_to (dca, t.frames[0].data, t.frames[0].size, want, 0);
   t.rate = dca->sample_rate;
-  t.samples = 512;
+  t.samples = frame_samples;
   for (int i = 1; i < t.n; i++)
     decode_to (dca, t.frames[i].data, t.frames[i].size, want, (gint64) i * t.samples);
   avcodec_free_context (&dca);
@@ -123,8 +135,12 @@ receive (GstPad * pad, GstObject * parent, GstBuffer * buf)
   GstMapInfo map;
 
   buffers++;
+  if (!g_str_has_suffix (told->str, "sound "))
+    g_string_append (told, "sound ");
   if (!GST_CLOCK_TIME_IS_VALID (first))
     first = GST_BUFFER_PTS (buf);
+  if (!GST_CLOCK_TIME_IS_VALID (since))
+    since = GST_BUFFER_PTS (buf);
   end = GST_BUFFER_PTS (buf) + GST_BUFFER_DURATION (buf);
   gst_buffer_map (buf, &map, GST_MAP_READ);
   wrong_size += (int) map.size != frame_size;
@@ -135,7 +151,7 @@ receive (GstPad * pad, GstObject * parent, GstBuffer * buf)
   return answer;
 }
 
-/* What the pads downstream are told: the caps, and before the segment. */
+/* What the pads downstream are told. */
 static gboolean
 listen (GstPad * pad, GstObject * parent, GstEvent * event)
 {
@@ -144,9 +160,11 @@ listen (GstPad * pad, GstObject * parent, GstEvent * event)
   if (GST_EVENT_TYPE (event) == GST_EVENT_CAPS) {
     gst_event_parse_caps (event, &caps);
     gst_structure_get_int (gst_caps_get_structure (caps, 0), "channels", &channels);
-    caps_first = TRUE;
-  } else if (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT && channels == 0)
-    caps_first = FALSE;
+  } else if (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT) {
+    ended = end;
+    since = GST_CLOCK_TIME_NONE;
+  }
+  g_string_append_printf (told, "%s ", GST_EVENT_TYPE_NAME (event));
   gst_event_unref (event);
   return TRUE;
 }
@@ -160,13 +178,32 @@ segment (void)
   gst_pad_push_event (src, gst_event_new_segment (&seg));
 }
 
+static gboolean
+told_first (const char *events)
+{
+  return g_str_has_prefix (told->str, events);
+}
+
+static void
+gap (double from, double length)
+{
+  gst_pad_push_event (src, gst_event_new_gap (from * GST_SECOND, length * GST_SECOND));
+}
+
+static void
+flush (void)
+{
+  gst_pad_push_event (src, gst_event_new_flush_start ());
+  gst_pad_push_event (src, gst_event_new_flush_stop (TRUE));
+}
+
 static void
 forget (void)
 {
   for (int c = 0; c < 6; c++)
     memset (got[c], 0, LENGTH * sizeof (float));
   buffers = wrong_size = 0;
-  first = end = GST_CLOCK_TIME_NONE;
+  first = end = since = ended = GST_CLOCK_TIME_NONE;
   avcodec_free_context (&eac3);
   eac3 = decoder (AV_CODEC_ID_EAC3);
 }
@@ -187,7 +224,7 @@ start (const char *caps)
   gst_pad_set_chain_function (sink, receive);
   gst_pad_set_event_function (sink, listen);
   channels = 0;
-  caps_first = FALSE;
+  g_string_truncate (told, 0);
   frame_size = 3840;            /* 960 kbit/s */
   GstPad *in = gst_element_get_static_pad (element, "sink");
   GstPad *out = gst_element_get_static_pad (element, "src");
@@ -255,6 +292,17 @@ likeness (const float *a, const float *b)
   return ab / sqrt (aa * bb);
 }
 
+/* Under -70 dB: a silent channel has nothing to compare. */
+static gboolean
+quiet (const float *a)
+{
+  double aa = 0;
+
+  for (int i = 0; i < WINDOW; i++)
+    aa += a[i] * a[i];
+  return aa < WINDOW * 1e-7;
+}
+
 /* Between the two times, every half second: each channel is the film's own, and on time. */
 static void
 compare (const char *what, double from, double to)
@@ -275,7 +323,8 @@ compare (const char *what, double from, double to)
       }
     }
     for (int c = 0; c < 6; c++)
-      least = MIN (least, likeness (want[c] + at, got[c] + at + lag));
+      if (!quiet (want[c] + at) || !quiet (got[c] + at + lag))
+        least = MIN (least, likeness (want[c] + at, got[c] + at + lag));
     if (abs (lag) > abs (worst))
       worst = lag;
   }
@@ -382,14 +431,14 @@ two_channels (const char *what, const Track * t, double left, double right)
   feed (t, 0, t->n);
   gst_pad_push_event (src, gst_event_new_eos ());
   snprintf (line, sizeof line, "%s goes out as stereo, and the caps say so first", what);
-  check (channels == 2 && caps_first && wrong_size == 0 && eac3->channels == 2, line);
+  check (channels == 2 && told_first ("stream-start caps segment sound ") && wrong_size == 0 &&
+      eac3->channels == 2, line);
   snprintf (line, sizeof line, "%s keeps its length at 48 kHz", what);
   check (fabs (end / 1e9 - length) < 0.040, line);
   snprintf (line, sizeof line, "%s has the right sound on each side (%.3f, %.3f)", what,
       tone (0, left), tone (1, right));
   check (tone (0, left) > 0.99 && tone (1, right) > 0.99, line);
-  gst_pad_push_event (src, gst_event_new_flush_start ());
-  gst_pad_push_event (src, gst_event_new_flush_stop (TRUE));
+  flush ();
   forget ();
   segment ();
   feed (t, 0, t->n);
@@ -398,16 +447,120 @@ two_channels (const char *what, const Track * t, double left, double right)
   stop ();
 }
 
+/* The whole track is there, and at most the silence that fills up the last frame follows. */
+static gboolean
+ends_at (double length)
+{
+  return end / 1e9 > length - 0.001 && end / 1e9 < length + 0.001 + (double) OUT_FRAME / OUT_RATE;
+}
+
+/* One buffer of its own size, so that a read past its end is seen. */
+static GstFlowReturn
+feed_bytes (const guint8 * data, gsize size, GstClockTime pts)
+{
+  guint8 *copy = g_malloc (size);
+  GstBuffer *buf;
+
+  memcpy (copy, data, size);
+  buf = gst_buffer_new_wrapped (copy, size);
+  GST_BUFFER_PTS (buf) = pts;
+  return gst_pad_push (src, buf);
+}
+
+/* A file or a stream that isn't cut where the frames are. */
+static void
+blocks (const Track * t, gsize size)
+{
+  gsize length = 0;
+  char line[80];
+
+  for (int i = 0; i < t->n; i++)
+    length += t->frames[i].size;
+  start ("audio/x-dts");
+  for (gsize at = 0; at < length; at += size)
+    failures += feed_bytes (t->file + at, MIN (size, length - at), at == 0 ? 0 :
+        GST_CLOCK_TIME_NONE) != GST_FLOW_OK;
+  gst_pad_push_event (src, gst_event_new_eos ());
+  snprintf (line, sizeof line, "in blocks of %d bytes", (int) size);
+  compare (line, 0.5, (double) t->n * t->samples / t->rate);
+  stop ();
+}
+
+/* A DVD's packs: two bytes say where in the pack its first frame starts, counted from 1, and
+ * the time is that frame's. */
+static void
+packs (const Track * t)
+{
+  guint8 pack[2015];
+  gsize at = 0, begins = 0, length = 0;
+  int frame = 0;
+
+  for (int i = 0; i < t->n; i++)
+    length += t->frames[i].size;
+  start ("audio/x-private1-dts");
+  for (; at < length; at += 2013) {
+    gsize size = MIN (2013, length - at);
+
+    while (frame < t->n && begins < at)
+      begins += t->frames[frame++].size;
+    gboolean starts = frame < t->n && begins < at + size;
+    GST_WRITE_UINT16_BE (pack, starts ? begins - at + 1 : 0);
+    memcpy (pack + 2, t->file + at, size);
+    failures += feed_bytes (pack, size + 2, starts ? film_time (t, frame) :
+        GST_CLOCK_TIME_NONE) != GST_FLOW_OK;
+  }
+  gst_pad_push_event (src, gst_event_new_eos ());
+  compare ("a DVD's packs", 0.5, (double) t->n * t->samples / t->rate);
+  stop ();
+}
+
+/* Something that says it is DTS and isn't, then the real thing. */
+static void
+not_dts (const Track * t, int second)
+{
+  guint8 junk[2000];
+  guint most = 0;
+
+  start ("audio/x-dts");
+  for (gsize i = 0; i < sizeof junk; i++)
+    junk[i] = i * 7 % 101;
+  for (int i = 0; i < 2000; i++) {      /* 4 MB */
+    failures += feed_bytes (junk, sizeof junk, i * 10 * GST_MSECOND) != GST_FLOW_OK;
+    most = MAX (most, GST_DTSEAC3PARSE (element)->pending);
+  }
+  check (most <= MAX_FRAME + sizeof junk, "what isn't DTS doesn't pile up");
+  check (told_first ("stream-start caps segment gap ") && buffers == 0, "and the film can go on");
+  feed (t, 25 * second, 28 * second);
+  compare ("then the DTS after it", 25.5, 27.5);
+  stop ();
+}
+
+static void
+other (const char *path)
+{
+  Track t = load (path);
+  double length = (double) t.n * t.samples / t.rate;
+  char line[200];
+
+  start ("audio/x-dts");
+  feed (&t, 0, t.n);
+  gst_pad_push_event (src, gst_event_new_eos ());
+  snprintf (line, sizeof line, "%s: 5.1, %.3f of %.3f s", strrchr (path, '/') + 1, end / 1e9, length);
+  check (channels == 6 && eac3->channels == 6 && wrong_size == 0 && ends_at (length), line);
+  stop ();
+}
+
 int
 main (int argc, char **argv)
 {
-  Track noise, stereo, mono;
+  Track noise, stereo, mono, hdma;
   GstCaps *hd;
   double length;
   int second, not_linked = 0;
 
   gst_init (NULL, NULL);
-  g_assert (argc == 4);
+  g_assert (argc >= 5);
+  told = g_string_new (NULL);
   g_assert (gst_plugin_register_static (GST_VERSION_MAJOR, GST_VERSION_MINOR, "dtseac3", "test",
           plugin_init, "1", "LGPL", "test", "test", "test"));
   for (int c = 0; c < 6; c++) {
@@ -424,24 +577,58 @@ main (int argc, char **argv)
   feed (&noise, 0, noise.n);
   gst_pad_push_event (src, gst_event_new_eos ());
   compare ("a whole track", 0.5, length);
-  check (first == 0 && fabs (end / 1e9 - length) < 0.040, "it starts and ends with the track");
+  check (first == 0 && ends_at (length), "it starts and ends with the track");
   check (wrong_size == 0, "every frame is 960 kbit/s");
-  check (channels == 6 && caps_first, "5.1 goes out as 5.1, and the caps say so first");
+  check (channels == 6 && g_str_equal (told->str, "stream-start caps segment sound eos "),
+      "5.1 goes out as 5.1, and the caps say so first");
   /* A seek back after the end. */
-  gst_pad_push_event (src, gst_event_new_flush_start ());
-  gst_pad_push_event (src, gst_event_new_flush_stop (TRUE));
+  flush ();
   forget ();
   segment ();
   feed (&noise, 5 * second, 9 * second);
   check (first == film_time (&noise, 5 * second), "after a seek the time is the film's");
   compare ("a seek back after the end", 5.5, 8.5);
+  /* And one while it plays. */
+  flush ();
+  forget ();
+  segment ();
+  feed (&noise, 14 * second, 17 * second);
+  check (first == film_time (&noise, 14 * second), "a seek while it plays leaves nothing behind");
+  compare ("a seek while it plays", 14.5, 16.5);
+  /* The film's times go back by 300 ms: what comes twice is heard once. */
+  feed (&noise, 17 * second - 28, 21 * second);
+  compare ("after times that go back", 17.5, 20.5);
+  /* A new segment without a seek. The old one's sound comes before it. */
+  segment ();
+  check (ended >= film_time (&noise, 21 * second), "a new segment waits for the sound before it");
+  feed (&noise, 21 * second - 28, 24 * second);
+  check (since == film_time (&noise, 21 * second - 28), "and has its own times");
+  compare ("in a new segment", 21.5, 23.5);
+  stop ();
+
+  /* The demuxer sends a gap when a track has nothing for a while: the film waits for no sound. */
+  start ("audio/x-dts");
+  gap (0, 5);
+  check (g_str_equal (told->str, "stream-start caps segment gap ") && channels == 6,
+      "a gap before the first frame goes on, after the caps");
+  feed (&noise, 5 * second, 8 * second);
+  gap (8, 2);
+  check (ended == GST_CLOCK_TIME_NONE && end >= film_time (&noise, 8 * second) &&
+      g_str_has_suffix (told->str, "sound gap "), "a gap comes after the sound before it");
+  feed (&noise, 10 * second, 13 * second);
+  compare ("before a gap", 5.5, 7.5);
+  compare ("after a gap", 10.5, 12.5);
+  stop ();
+  start ("audio/x-dts, channels=(int)2");
+  gap (0, 5);
+  check (channels == 2, "until then the caps have the header's channels");
   stop ();
 
   start ("audio/x-unknown, codec-id=(string)A_DTS");
   feed (&noise, 0, 5 * second);
   feed (&noise, 5 * second + 30, 12 * second);  /* 320 ms missing */
   for (int i = 12 * second; i < 12 * second + 30; i++)
-    feed_one (&noise, i, TRUE);
+    failures += feed_one (&noise, i, TRUE) != GST_FLOW_OK;
   feed (&noise, 12 * second + 30, 16 * second);
   feed (&noise, 19 * second, 24 * second);      /* 3 s missing */
   compare ("before the first gap", 0.5, 4.5);
@@ -463,6 +650,11 @@ main (int argc, char **argv)
   stop ();
 
   autoplug (argv[1]);
+  blocks (&noise, 1000);
+  blocks (&noise, 2013);
+  blocks (&noise, 4096);
+  packs (&noise);
+  not_dts (&noise, second);
 
   stereo = load (argv[2]);
   g_assert (stereo.rate == 44100);
@@ -485,8 +677,21 @@ main (int argc, char **argv)
   stop ();
   start ("audio/x-dts");
   gst_pad_push_event (src, gst_event_new_eos ());
-  check (channels == 6 && caps_first && buffers == 0, "an empty track still says what it is");
+  check (channels == 6 && g_str_equal (told->str, "stream-start caps segment eos "),
+      "an empty track still says what it is");
   stop ();
+
+  hdma = load (argv[4]);
+  length = (double) hdma.n * hdma.samples / hdma.rate;
+  start ("audio/x-dtsh");
+  feed (&hdma, 0, hdma.n);
+  gst_pad_push_event (src, gst_event_new_eos ());
+  compare ("DTS-HD MA 5.1", 0.5, length);
+  check (channels == 6 && wrong_size == 0 && ends_at (length), "it goes out as 5.1, all of it");
+  stop ();
+  blocks (&hdma, 4096);
+  for (int i = 5; i < argc; i++)
+    other (argv[i]);
 
   printf (failures ? "%d FAILED\n" : "all passed\n", failures);
   return failures != 0;
