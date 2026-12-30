@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.126.902", items: [
+      { type: "fix", text: "Test version for the C9: TrueHD in stereo and Dolby Vision for profile 7 and 8 MKV films, as a switch in More settings. It has only run in an emulator so far.", tvs: ["native"] }
+    ] },
     { version: "2.126.0", items: [
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },
