@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.912", items: [
+      { type: "fix", text: "Test version. A Dolby Digital Plus 7.1 track without Atmos gave only clicks at an eARC receiver on a C5. Now it goes out right. No TV has run it yet, so start with a low volume.", tvs: ["w25"] }
+    ] },
     { version: "2.124.3", items: [
       { type: "fix", text: "On webOS 5 and 6 the app never offered new versions or test versions. Now it does.", tvs: ["cx", "c1"] }
     ] },
