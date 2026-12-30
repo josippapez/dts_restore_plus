@@ -437,7 +437,8 @@ test("a receiver that lists no DTS at all gets DTS decoded on the TV", function 
 
 /* #94: a Samsung HW-F450 on HDMI ARC lists DD and PCM, so rx-no-dts was written. Moved
  * to optical, arccontroller sends an empty list, which kept the marker, and DTS stayed
- * decoded with "DTS" on. The list is the ARC receiver's, so it holds on external_arc only. */
+ * decoded with "DTS" on. The list is the ARC receiver's, so it holds on ARC only, with or
+ * without the TV's speakers. */
 test("the ARC receiver's no-DTS marker does not apply on optical", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-rx-optical-"));
   try {
@@ -470,6 +471,12 @@ test("the ARC receiver's no-DTS marker does not apply on optical", function () {
     assert.match(run("w25_rx_output external_arc", F450), /LOG receiver lists no DTS/);
     assert.ok(fs.existsSync(flag));
     assert.ok(fs.existsSync(asked));
+    // WOW Orchestra is that same soundbar plus the TV's speakers.
+    write(outFile, "1 tv_speaker_external_arc passThrough\n");
+    assert.strictEqual(run("w25_rx_output tv_speaker_external_arc", F450), "");
+    assert.ok(fs.existsSync(flag), "the marker stays with WOW Orchestra");
+    fs.rmSync(flag);
+    assert.match(run("w25_rx_output tv_speaker_external_arc", F450), /LOG receiver lists no DTS/);
     // The watcher calls it when the output changes, from the subscription and the re-read.
     assert.match(initFn("w25_pt_reread"), /\[ "\$out" = "\$cur_out" \] \|\| w25_rx_output "\$out"/);
     assert.match(service.w25InitScriptBody(), /\[ "\$out" = "\$rx_last" \] \|\| \{ rx_last=\$out; w25_rx_output "\$out"; \}/);
@@ -509,7 +516,9 @@ test("status reports whether DTS is decoded on the TV", function () {
   assert.ok(!("setDecodeDts" in loadService({}).handlers), "the manual TrueHD-only switch is gone");
   return Promise.all([
     mocked("HD_FLAG=1\nDECODE_DTS=1\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, true); }),
-    mocked("HD_FLAG=1\nDECODE_DTS=0\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, false); })
+    mocked("HD_FLAG=1\nDECODE_DTS=0\n").then(function (s) { assert.strictEqual(s.decodeDtsRequested, false); }),
+    mocked("HD_FLAG=1\nDECODE_DTS=1\nRX_NO_DTS=1\n").then(function (s) { assert.strictEqual(s.rxNoDts, true); }),
+    mocked("HD_FLAG=1\nDECODE_DTS=1\nRX_NO_DTS=0\n").then(function (s) { assert.strictEqual(s.rxNoDts, false); })
   ]);
 });
 
@@ -675,6 +684,9 @@ test("setTruehdAtmos reports what the TV did, and only on webOS 25", function ()
     }),
     mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=1\nPT_OUT=tv_speaker passThrough\n")("status").then(function (s) {
       assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, true, true]);
+    }),
+    mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=1\nPT_OUT=tv_external_speaker auto\n")("status").then(function (s) {
+      assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, true, true], "speakers and optical together (#154)");
     }),
     mocked(w25, "THD_ATMOS=1\nTHD_ATMOS_KNOWN=0\nPT_OUT=tv_speaker_optical auto\n")("status").then(function (s) {
       assert.deepStrictEqual([s.truehdAtmosRequested, s.truehdAtmosAvailable, s.truehdAtmosOutputOk], [true, false, false]);
@@ -846,7 +858,7 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
     // A tester's report lists it with the other opt-ins.
     var report = fs.readFileSync(path.join(ROOT, "webos25", "restore", "report-tv.sh"), "utf8");
     assert.match(report, /^for f in passthrough .* dv-hdr10\b[^;]*; do$/m);
-    assert.match(report, /^echo "report_version=20"$/m);
+    assert.match(report, /^echo "report_version=21"$/m);
     assert.ok(report.includes('echo "optin_dv-fel=on" || echo "optin_dv-fel=off"'));
     assert.ok(report.includes('echo "fel_live=$([ -e /run/dts25/fel ]'));
     assert.ok(report.includes("tail -n 40 /run/dts25/fel.log"));
@@ -1003,7 +1015,7 @@ test("HD readiness distinguishes sink builds, helper and eARC failures", functio
     assert.match(service.w25HdReason("untested-sink", "external_arc passThrough"), /tested list/);
     assert.equal(service.w25HdReason("ready", "external_arc passThrough"), "");
     assert.match(service.w25HdReason("ready", "tv_speaker pcm"), /Pass Through/);
-    assert.match(service.w25HdReason("ready", "external_arc auto"), /Advanced Settings > Digital Sound Output to Pass Through/);
+    assert.match(service.w25HdReason("ready", "external_arc auto"), /^Waiting for Digital Sound Output on Pass Through/);
     // On optical the readiness probe reports earc-unavailable, never ready.
     assert.match(service.w25HdReason("earc-unavailable", "external_optical passThrough"), /needs eARC/);
     assert.match(service.w25HdReason("untested-sink", "external_optical auto"), /needs eARC/);
@@ -1013,18 +1025,23 @@ test("HD readiness distinguishes sink builds, helper and eARC failures", functio
   }
 });
 
-test("HD can only be turned on in eARC Pass Through", function () {
+// The mode isn't checked: LG keeps it per input, and lgroute checks it for each film.
+test("HD can only be turned on with an eARC receiver as the sound output", function () {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd-mode-"));
   try {
     exe(path.join(dir, "lgroute-control"), "exit 0");
     var lines = service.w25PassthroughSteps(true, true).split("\n");
     var guard = lines.slice(1, 4).join("\n").split("/run/dts25").join(dir)
       .split("$W25_HOME/dts25").join(dir) + "\necho PASSED";
-    [["auto", false], ["pcm", false], ["passThrough", true]].forEach(function (c) {
-      write(path.join(dir, "sound-output"), "1 external_arc " + c[0] + "\n");
+    ["auto", "pcm", "passThrough"].forEach(function (mode) {
+      write(path.join(dir, "sound-output"), "1 external_arc " + mode + "\n");
+      assert.match(sh(guard).stdout, /PASSED/, mode);
+    });
+    ["tv_speaker passThrough", "tv_speaker_external_arc passThrough"].forEach(function (out) {
+      write(path.join(dir, "sound-output"), "1 " + out + "\n");
       var r = sh(guard);
-      assert.equal(/PASSED/.test(r.stdout), c[1], c[0] + ": " + r.stdout);
-      if (!c[1]) assert.match(r.stdout, /ERROR=.*Pass Through/);
+      assert.doesNotMatch(r.stdout, /PASSED/, out);
+      assert.match(r.stdout, /ERROR=DTS-HD needs an eARC receiver/);
     });
     ["passThrough", "auto"].forEach(function (mode) {
       write(path.join(dir, "sound-output"), "1 external_optical " + mode + "\n");
@@ -1169,11 +1186,14 @@ test("the verified set covers the B4 OLED55B46LA on firmware 43.22.79", function
   assert.strictEqual(r.stdout.trim(), "verified|LG B4 OLED55B46LA (firmware 43.22.79, GStreamer 1.24.10)", r.stderr);
 });
 
-test("the verified set covers the C4, G3 and C2 on webOS 26, the B3 on 33.31.75, the C4 on 33.31.69, the C3 and the G3 on 43.21.71", function () {
+test("the verified set covers the C4, G4, G3 and C2 on webOS 26, the B3 and A2 on 33.31.75, the C4 on 33.31.69, the C3 and the G3 on 43.21.71", function () {
   var webos26 = "M_LIBAV=b6bd548d7ce362613fff6674a4556b85 M_ISOMP4=fc669a9c2b03581fcb2f88654129989d M_MPEGTS=45eade4fe51301b9b736fe6789669018";
   [
     ["OLED77C47LA.DVSQLJP", webos26, "LG C4 OLED77C47LA (firmware 43.21.96, GStreamer 1.24.10)"],
     ["OLED77G36LA", webos26, "LG G3 OLED77G36LA (firmware 43.22.04, GStreamer 1.24.10)"],
+    ["OLED65G48LW.DEUQDJP", webos26, "LG G4 OLED77G45LW (firmware 43.21.96, GStreamer 1.24.10)"],
+    ["OLED55G42LW.DEUQLJP", "M_LIBAV=cb40b8b3bcda13d2c5a662762f8ff1b2 M_ISOMP4=d4e37523bcd2b00c16fc8792d75e1ae4 M_MPEGTS=66ac51a0c81efbb8a705d0c60ab62cfa",
+      "LG G4 OLED55G42LW (webOS 11.2.0, GStreamer 1.24.10)"],
     ["OLED48C24LA", webos26, "LG C2 OLED48C24LA (firmware 43.22.27, GStreamer 1.24.10)"],
     ["OLED55B33LA", "M_LIBAV=73e01f3d1ed9d9feb95f1260bfdda2f9 M_ISOMP4=cf4d9bb9e3c3ad83f1a75a399d2f0b93 M_MPEGTS=772fb3b29e224423035eec9e93615b23",
       "LG B3 OLED55B33LA (webOS 10.3.2, GStreamer 1.24.0)"],
@@ -1184,7 +1204,9 @@ test("the verified set covers the C4, G3 and C2 on webOS 26, the B3 on 33.31.75,
     ["OLED65C39LC", "M_LIBAV=cb40b8b3bcda13d2c5a662762f8ff1b2 M_ISOMP4=d4e37523bcd2b00c16fc8792d75e1ae4 M_MPEGTS=66ac51a0c81efbb8a705d0c60ab62cfa",
       "LG C3 OLED65C31LA (webOS 11.2.0, GStreamer 1.24.10)"],
     ["OLED65G33LA", "M_LIBAV=cb40b8b3bcda13d2c5a662762f8ff1b2 M_ISOMP4=d4e37523bcd2b00c16fc8792d75e1ae4 M_MPEGTS=66ac51a0c81efbb8a705d0c60ab62cfa",
-      "LG G3 OLED65G33LA (webOS 11.2.0, GStreamer 1.24.10)"]
+      "LG G3 OLED65G33LA (webOS 11.2.0, GStreamer 1.24.10)"],
+    ["OLED55A29LA", "M_LIBAV=73e01f3d1ed9d9feb95f1260bfdda2f9 M_ISOMP4=cf4d9bb9e3c3ad83f1a75a399d2f0b93 M_MPEGTS=772fb3b29e224423035eec9e93615b23",
+      "LG A2 OLED55A29LA (webOS 10.3.2, GStreamer 1.24.0)"]
   ].forEach(function (tv) {
     var script = [
       initFn("w25_fp_differs"), initFn("w25_verdict"),

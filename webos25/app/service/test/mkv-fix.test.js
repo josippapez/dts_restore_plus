@@ -11,11 +11,12 @@ var os = require("node:os");
 var path = require("node:path");
 var h = require("./helpers");
 var mkv = require("../lib/mkv-fix");
+var wifiCleanup = require("../lib/wifi-check").wifiCleanup;
 
 var APP = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
 var DIR = APP + "/installed/mkv", LIB = "usr/lib/gstreamer-1.0/libgstmatroska.so";
 var HOOK = "var/lib/webosbrew/init.d/restore_dts_mkv";
-var PATHS = /\/var\/lib\/webosbrew|\/media\/developer|\/usr\/lib\/|\/proc\/|\/tmp\/dtsenabler\.log/g;
+var PATHS = /\/run\/dtsc1|\/var\/lib\/webosbrew|\/media\/developer|\/usr\/lib\/|\/proc\/|\/tmp\/dtsenabler\.log/g;
 
 var TABLE = require("../lib/mkv-readers.json").readers.slice();
 function sha(b) { return crypto.createHash("sha256").update(b).digest("hex"); }
@@ -51,6 +52,9 @@ function tv(t) {
     ': > "' + mounts + '"; rm -f "$t"; mv "' + p("binds") + '/lib" "$t"');
   h.exe(path.join(bin, "sha256sum"), 'exec /usr/bin/shasum -a 256 "$1"');
   h.exe(path.join(bin, "killall"), "exit 0");
+  h.exe(path.join(bin, "pidof"), "exit 1");
+  // The links guard sleeps 60 s. It ends at once unless a test lets it run, fast.
+  h.exe(path.join(bin, "sleep"), 'if [ "$1" = 60 ]; then [ -e "' + p("fast") + '" ] || exit 1; exec /bin/sleep 0.02; fi; exec /bin/sleep "$@"');
   fs.mkdirSync(p("tmp"));
   fs.mkdirSync(p(APP), {recursive: true});
   function map(s) { return s.replace(PATHS, function (x) { return r + x; }); }
@@ -85,6 +89,19 @@ function tv(t) {
   };
   return self;
 }
+
+test("the app removed while the TV is on takes the MKV boot hook with it, after a restart too", function (t) {
+  [false, true].forEach(function (restarted) {
+    var f = tv(t);
+    if (!restarted) h.write(f.p("fast"), "");
+    f.run(mkv.mkvSteps(true));
+    if (restarted) { h.write(f.p("fast"), ""); fs.rmSync(f.p("run"), {recursive: true, force: true}); f.restart(); }
+    fs.rmSync(f.p(APP), {recursive: true});
+    var end = Date.now() + 5000;
+    while (f.linked() && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    assert.equal(f.linked(), false, restarted ? "started by the boot script" : "started by the switch");
+  });
+});
 
 test("on binds a patched copy with LG's mode and time, and off leaves nothing", function (t) {
   var f = tv(t);
@@ -215,11 +232,13 @@ test("only TVs that keep LG's reader are offered it", async function () {
 test("Remove turns it off on a TV with nothing else of ours, and other profiles clean it up first", async function () {
   var seen = [], r = await call(service("native-dts", "OK\n", seen), "uninstall");
   assert.equal(r.returnValue, true, r.errorText);
-  assert.equal(seen[0], mkv.mkvSteps(false));
+  // Remove takes the Wi-Fi check too. Turn on and Turn off leave it alone.
+  assert.equal(seen[0], wifiCleanup() + "\n" + mkv.mkvSteps(false));
   for (var action of ["enable", "disable", "uninstall"]) {
     seen = [];
     await call(service("webos25-armel-gst124", "OK\n", seen), action);
     assert.ok(seen[0].indexOf(mkv.mkvCleanup()) === 0, action);
+    assert.equal(seen[0].indexOf(wifiCleanup()) > 0, action === "uninstall", action);
   }
   var uninstall = fs.readFileSync(path.join(h.ROOT, "webos25/restore/uninstall.sh"), "utf8");
   assert.match(uninstall, /rm -f \/var\/lib\/webosbrew\/init\.d\/restore_dts_mkv/);

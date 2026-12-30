@@ -17,6 +17,8 @@ var C2_EXPECTED_SETS = require("./cx-constants").C2_EXPECTED_SETS;
 var C2_GST = require("./cx-constants").C2_GST;
 var C2_GSTCOOL_SRC = require("./cx-constants").C2_GSTCOOL_SRC;
 var C2_HOOK = require("./cx-constants").C2_HOOK;
+var MKV_HOOK = require("./cx-constants").MKV_HOOK;
+var linksGuardLines = require("./cx-constants").linksGuardLines;
 var C2_HOOK_SOURCE = require("./cx-constants").C2_HOOK_SOURCE;
 var C2_INIT_SCRIPT = require("./cx-constants").C2_INIT_SCRIPT;
 var C2_MC_FLAG = require("./cx-constants").C2_MC_FLAG;
@@ -259,6 +261,10 @@ function c2HookScriptBody(testOverrides, initHash) {
   ].join("\n") + "\n";
 }
 
+function c2LinksGuard(c) {
+  return linksGuardLines("${C2_NEWSTATE%/*}", c.run + "/links.pid", [c.hook, CX_HOOK, MKV_HOOK]);
+}
+
 function c2InitScriptBody(testOverrides) {
   var c = c2Config(testOverrides);
   return ['#!/bin/sh', 'set -u'].concat(c2EngineLines(c), [
@@ -273,8 +279,8 @@ function c2InitScriptBody(testOverrides) {
     'c2_identity && c2_stock_hashes && c2_baseline_matches || c2_recovery_fail "persisted identity or hashes drifted"',
     'C2_NATIVE=0; c2_baseline_native && C2_NATIVE=1',
     'c2_payload || c2_recovery_fail "payload or dynamic-loader trace failed: ${C2_PAYLOAD_FAIL:-no detail}"',
-    'c2_link_home', 'c2_apply', 'exit 0'
-  ]).join("\n") + "\n";
+    'c2_link_home', 'c2_apply'
+  ], c2LinksGuard(c), ['exit 0']).join("\n") + "\n";
 }
 
 /** switches: {truehd}, {multich} or {dtssend}, true or false, turns Decode TrueHD, 5.1 PCM or Send
@@ -330,8 +336,8 @@ function c2Enable(firstForce, testOverrides, switches) {
     '"$C2_RM" -f "$C2_HOOK.new" && "$C2_LN" -s "$C2_HOOKSOURCE" "$C2_HOOK.new" && "$C2_MV" -f "$C2_HOOK.new" "$C2_HOOK" || { "$C2_RM" -f "$C2_HOOK.new"; c2_recovery_fail "cannot link the boot hook"; }',
     'C2_MOVING=0; [ "$(c2_hook_kind)" = exact ] || c2_recovery_fail "the boot hook is not exact"',
     'true > "$C2_RECOVERY" || c2_recovery_fail "cannot write recovery marker"',
-    'c2_link_home', 'c2_apply', 'c2_drop_old', dtsxMoveLines().join("\n"), 'killall starfish-media-pipeline 2>/dev/null || :', 'exit 0'
-  ]).join("\n");
+    'c2_link_home', 'c2_apply', 'c2_drop_old', dtsxMoveLines().join("\n")
+  ], c2LinksGuard(c), ['killall starfish-media-pipeline 2>/dev/null || :', 'exit 0']).join("\n");
 }
 
 function c2Disable(removeState, testOverrides) {
@@ -397,14 +403,16 @@ function c2SelfTest(testOverrides) {
     'c2_inspect || { echo "REFUSED=foreign"; echo "REASON=$C2_INSPECT_REASON"; exit 0; }',
     'C2_WANT=owned; c2_baseline_native && C2_WANT=none',
     '[ "$C2_MOUNT_LIBAV" = "$C2_WANT" ] && [ "$C2_MOUNT_ISO" = owned ] && [ "$C2_MOUNT_MKV" = owned ] && { [ ! -f "$C2_GSTTARGET/libgstisomp4_1_8.so" ] || [ "$C2_MOUNT_ISO18" = owned ]; } && [ "$C2_MOUNT_CONFIG" = "$C2_WANT" ] && [ "$C2_MOUNT_REGISTRY" = owned ] || { echo "REFUSED=inactive"; echo "REASON=C2 app-owned overrides are not fully active"; exit 0; }',
-    'OUT=/tmp/dtsenabler_c2.wav; F="' + PAYLOAD_TESTS + '/DTS-in-mp4.mp4"',
+    'OUT=/tmp/dtsenabler_c2.wav; CLIPS="' + (c.clips || PAYLOAD_TESTS) + '"; F="$CLIPS/DTS-in-mp4.mp4"',
+    // A clip that isn't on the TV yet (get-clip.js) is skipped. The app always gets this one first.
+    '[ -f "$F" ] || { echo "mp4=MISSING:0"; exit 0; }',
     'export GST_REGISTRY_1_0="$C2_REGISTRY" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no',
     // The decoders LG's player picks: ours where they are registered.
     'c2_live() { [ -f "$C2_DEC/libgst$1.so" ] && grep -q "$C2_DEC/libgst$1.so" "$C2_REGISTRYSOURCE" 2>/dev/null; }',
     'TD=; c2_live truehddec && TD=truehddec; c2_live truehddec51 && TD=truehddec51; DD=avdec_dca; c2_live dtsdec51 && DD=dtsdec51',
     // Only while Decode TrueHD is registered, for the same reason as TS below.
-    'if [ -n "$TD" ]; then',
-    '  rm -f "$OUT"; timeout 60 gst-launch-1.0 -q filesrc location="' + PAYLOAD_TESTS + '/TrueHD-5.1.mkv" ! matroskademux name=d d. ! queue ! "$TD" ! audioconvert ! wavenc ! filesink location="$OUT" >/dev/null 2>&1',
+    'if [ -n "$TD" ] && [ -f "$CLIPS/TrueHD-5.1.mkv" ]; then',
+    '  rm -f "$OUT"; timeout 60 gst-launch-1.0 -q filesrc location="$CLIPS/TrueHD-5.1.mkv" ! matroskademux name=d d. ! queue ! "$TD" ! audioconvert ! wavenc ! filesink location="$OUT" >/dev/null 2>&1',
     '  SZ=$(stat -c%s "$OUT" 2>/dev/null || echo 0); rm -f "$OUT"',
     '  if [ "$SZ" -ge ' + TEST_WAV_MIN + ' ]; then echo "truehd=PASS:$SZ"; else echo "truehd=FAIL:$SZ"; fi',
     'fi',
@@ -415,7 +423,7 @@ function c2SelfTest(testOverrides) {
     '  if timeout 60 gst-launch-1.0 -q filesrc location="$F" ! qtdemux ! audio/x-dts ! fakesink >/dev/null 2>&1; then echo "mp4=PASS:demux"; else echo "mp4=FAIL:demux"; fi',
     '  if [ "$C2_MOUNT_TS" = owned ]; then',
     '    for c in ts m2ts; do',
-    '      F="' + PAYLOAD_TESTS + '/DTS-HD-MA-5.1.$c"',
+    '      F="$CLIPS/DTS-HD-MA-5.1.$c"; [ -f "$F" ] || continue',
     '      if timeout 60 gst-launch-1.0 -q filesrc location="$F" ! tsdemux ! audio/x-dts ! fakesink >/dev/null 2>&1; then echo "$c=PASS:demux"; else echo "$c=FAIL:demux"; fi',
     '    done',
     '  fi',
@@ -429,7 +437,7 @@ function c2SelfTest(testOverrides) {
     // given. Same 5.1 DTS-HD MA samples the webOS-25 self-test uses.
     'if [ "$C2_MOUNT_TS" = owned ]; then',
     '  for c in ts m2ts; do',
-    '    F="' + PAYLOAD_TESTS + '/DTS-HD-MA-5.1.$c"',
+    '    F="$CLIPS/DTS-HD-MA-5.1.$c"; [ -f "$F" ] || continue',
     '    rm -f "$OUT"',
     '    timeout 60 gst-launch-1.0 -q filesrc location="$F" ! tsdemux name=d d. ! queue ! "$DD" ! audioconvert ! wavenc ! filesink location="$OUT" >/dev/null 2>&1',
     '    SZ=$(stat -c%s "$OUT" 2>/dev/null || echo 0); rm -f "$OUT"',

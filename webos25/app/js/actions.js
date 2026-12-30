@@ -22,12 +22,12 @@ function cachedStatus() {
 }
 
 function holdUntilLive(e) {
-  if (statusLive) return;
+  if (statusLive && !finishing) return;
   var el = e.target && e.target.closest ? e.target.closest("[data-nav]") : null;
   if (!el || (usedBefore && ONLY_OPENS.test(el.id))) return;
   e.preventDefault();
   e.stopPropagation();
-  toast("Checking this TV, one moment…", "busy");
+  toast(finishing ? "Finishing the update, one moment…" : "Checking this TV, one moment…", "busy");
 }
 
 // quiet keeps the toast of the change that asked for this refresh on screen.
@@ -38,13 +38,35 @@ function refreshStatus(quiet) {
     try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(res)); } catch (e) {}
     renderStatus(res);
     renderNewsButton();
-    if (!quiet) toast("Detected: " + (res.profile || "unknown"), res.supported ? "ok" : "err");
+    if (!quiet && res.cleaningUp) toast("The TV is cleaning up");
+    else if (!quiet) toast("Detected: " + (res.profile || "unknown"), res.supported ? "ok" : "err");
     return res;   // callers poll on this (see doAppDts)
   }).catch(function (err) {
     statusLive = true;
     toast("Status failed: " + errText(err), "err");
     setVal("stActive", "Couldn't check", "warn");
     $("heroTitle").textContent = "Couldn't check this TV";
+  });
+}
+
+/* After an app update the TV keeps the old files until Enable runs again. Where nothing stands in its
+ * way (updateWaiting), that happens by itself: when the app opens, and before a switch is turned on.
+ * Answers whether the TV uses the app's files now. If it didn't work, the home card offers Apply. */
+var finishing = false;
+function finishUpdate() {
+  if (!lastStatus.updateWaiting) return Promise.resolve(true);
+  finishing = true;
+  renderStatus(lastStatus);
+  toast("Finishing the update…", "busy");
+  return callService("finishUpdate", {}).then(function () {
+    finishing = false;
+    toast("The update is in use now", "ok");
+    return refreshStatus(true).then(function () { return true; });
+  }, function (e) {
+    finishing = false;
+    renderStatus(lastStatus);
+    toast("The update isn't in use yet: " + errText(e), "err");
+    return false;
   });
 }
 
@@ -65,16 +87,16 @@ function checkUpdate() {
   }).catch(function () {});
 }
 
-function pollUpdate() {
+function pollUpdate(line, failed) {
   callService("updateStatus", {}).then(function (st) {
     if (st.failed) {
       stopUpdatePoll();
-      $("updateProgress").textContent = "The update failed: " + (st.errorText || "unknown error");
-      $("btnUpdate").disabled = false;
+      line.textContent = "The update failed: " + (st.errorText || "unknown error");
+      failed();
       return;
     }
     var pct = typeof st.progress === "number" ? " " + Math.round(st.progress) + "%" : "";
-    $("updateProgress").textContent = (st.statusText || "Updating…") + pct;
+    line.textContent = (st.statusText || "Updating…") + pct;
     if (st.finished) stopUpdatePoll();
   }).catch(function () {});
 }
@@ -83,18 +105,23 @@ function stopUpdatePoll() {
   if (updatePoll) { clearInterval(updatePoll); updatePoll = null; }
 }
 
+// offer: what checkUpdate or testVersions answered. line shows the progress. failed: lets the user press again.
+function startUpdate(method, offer, line, failed) {
+  line.hidden = false;
+  line.textContent = "Starting the update…";
+  callService(method, { ipkUrl: offer.ipkUrl, ipkHash: offer.ipkHash }).then(function () {
+    updatePoll = setInterval(function () { pollUpdate(line, failed); }, 2000);
+  }).catch(function (err) {
+    line.textContent = "The update could not start: " + errText(err);
+    failed();
+  });
+}
+
 function doUpdate() {
   if (!offeredUpdate) return;
   $("btnUpdate").disabled = true;
   $("updateBanner").hidden = false;
-  $("updateProgress").hidden = false;
-  $("updateProgress").textContent = "Starting the update…";
-  callService("installUpdate", { ipkUrl: offeredUpdate.ipkUrl, ipkHash: offeredUpdate.ipkHash }).then(function () {
-    updatePoll = setInterval(pollUpdate, 2000);
-  }).catch(function (err) {
-    $("updateProgress").textContent = "The update could not start: " + errText(err);
-    $("btnUpdate").disabled = false;
-  });
+  startUpdate("installUpdate", offeredUpdate, $("updateProgress"), function () { $("btnUpdate").disabled = false; });
 }
 
 function doEnable() {
@@ -210,6 +237,14 @@ function doMkvFix(on) {
   callService("setMkvFix", { enabled: on }).then(function (res) {
     toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
     return refreshStatus(true);
+  }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+}
+
+function doWifiCheck(on) {
+  toast(on ? "Turning on and checking your Wi-Fi\u2026" : "Turning off\u2026", "busy");
+  callService("setWifiCheck", { enabled: on }).then(function (res) {
+    toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
+    return refreshStatus();
   }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
 }
 

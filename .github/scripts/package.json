@@ -2,6 +2,7 @@
   "name": "frontend-compatibility",
   "private": true,
   "devDependencies": {
-    "chrome-remote-interface": "0.34.0"
+    "chrome-remote-interface": "0.34.0",
+    "postcss": "8.5.35"
   }
 }

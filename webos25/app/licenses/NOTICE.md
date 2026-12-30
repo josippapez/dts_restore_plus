@@ -39,9 +39,10 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 
 | Shipped artifact | License | Upstream / how it is built |
 |---|---|---|
-| `payload/c1/libgstdtsdec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` ported to GStreamer 1.16 (`restore/src/gst116/gstdtsdec116.c`), with FFmpeg's `dca` decoder linked in statically; built by `restore/build-gst116.sh` |
+| `payload/c1/libgstdtsdec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` ported to GStreamer 1.16 (`restore/src/gst116/gstdtsdec-c1.c` and `gstdtsdec116.c`), with FFmpeg's `dca` decoder linked in statically; built by `restore/build-gst116.sh` |
+| `payload/c1-lm21u/libgstdtsdec.so` (CLI: `lm21u-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` ported to GStreamer 1.16 and this project's `restore/src/gst116/gstdtsdeclm21u.c`, with FFmpeg's `dca` decoder and `ac3_fixed` encoder linked in statically; built by `restore/build-lm21u.sh` |
 | `payload/c1/libgsttruehddec.so` (CLI: `gst116-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst116/gsttruehddec116.c`, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst116.sh` |
-| `payload/c1/libgstdovip7.so`, `libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | Dolby Vision profile 7 HEVC wrapper (`restore/src/gstdovip7.c`) and LG GStreamer 1.14.4 gst-plugins-good matroskademux with Dolby Vision profile 7 patches and fewer GAP events for silent tracks; built by `restore/build-p7-114.sh` |
+| `payload/c1/libgstdovip7.so`, `libgstmatroska.so` (CLI: `p7-114-out/`) | LGPL-2.1-or-later | Dolby Vision profile 7 HEVC wrapper (`restore/src/gstdovip7.c`) and LG GStreamer 1.14.4 gst-plugins-good matroskademux with Dolby Vision profile 7 patches, fewer GAP events for silent tracks and the right name for Blu-ray style Dolby Digital Plus tracks (`restore/src/matroska-ddp-core.h`); built by `restore/build-p7-114.sh` |
 | `payload/c1/libgstdovifel.so` (CLI: `fel-114-out/`) | LGPL-2.1-or-later | this project, the same sources as `payload/webos25-demux/libgstdovifel.so` with `restore/src/compat-fel-114.h`; uses the TV's installed RPU library; built by `restore/build-fel-114.sh` |
 | `payload/c1/libnettle-fast.so` (CLI: `https-out/`) | LGPL-2.1-or-later | GNU Nettle 2.7.1 with the ARMv8 AES-GCM patch by GitHub user altheus (`restore/src/https/nettle-2.7.1-armv8.patch`); built by `restore/build-https.sh` |
 | `payload/c1/libgstsoup.so` (CLI: `https-out/`) | LGPL-2.1-or-later | this project, `restore/src/https/gstsoupfast.c`: loads the library above and hands out LG's own plugin; built by `restore/build-https.sh` |
@@ -57,9 +58,10 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 
 | Shipped artifact | License | Upstream / how it is built |
 |---|---|---|
-| `payload/cx/libgstmatroska.so`, `libgstisomp4.so`, `libgstisomp4_1_8.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt files inherited from [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore), LG GStreamer 1.14.4 gst-plugins-good; DTS demux restored, with the inherited Matroska Dolby Vision changes. `libgstmatroska.so` also sends fewer GAP events for silent tracks: machine code patched in by `restore/patch-cx-mkv-gaps.py`, the same change as `restore/patch-mkv-gaps.py` makes in the source |
-| `payload/cx/libgstlibav.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt file inherited from `lgstreamer/dts_restore`, LG GStreamer 1.14.4 gst-libav; dca decode with the inherited forced stereo-integer downmix |
+| `payload/cx/libgstmatroska.so`, `libgstisomp4.so`, `libgstisomp4_1_8.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt files inherited from [`lgstreamer/dts_restore`](https://github.com/lgstreamer/dts_restore), LG GStreamer 1.14.4 gst-plugins-good; DTS demux restored, with the inherited Matroska Dolby Vision changes. The two isomp4 files are stripped of their debug info. `libgstmatroska.so` also sends fewer GAP events for silent tracks: machine code patched in by `restore/patch-cx-mkv-gaps.py`, the same change as `restore/patch-mkv-gaps.py` makes in the source |
+| `payload/cx/libgstlibav.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt file inherited from `lgstreamer/dts_restore`, LG GStreamer 1.14.4 gst-libav, stripped of its debug info; dca decode with the inherited forced stereo-integer downmix |
 | `payload/cx-truehd/libgsttruehddec.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | the same `gsttruehddec116.c` built against LG's GStreamer 1.14.4 headers, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst114.sh` |
+| `payload/cx-dts/libgstdtsdec.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` plugin and this project's `gstdtsdec114.c`, built against LG's GStreamer 1.14.4 headers, with FFmpeg's `dca` decoder linked in statically; built by `restore/build-gst114.sh` |
 | `payload/c2-51/libgstdtsdec51.so`, `libgsttruehddec51.so` (CLI: `gst118-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst118/gstpcm51dec.c`, built twice, with FFmpeg's `dca`, `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst118.sh` |
 | `payload/c2-ts/libgstmpegtsdemux.so` (CLI: `ts114-out/`) | LGPL-2.1-or-later | LG GStreamer 1.14.4 gst-plugins-bad, unpatched; built by `restore/build-ts114.sh` |
 
@@ -81,7 +83,8 @@ and need only that repository and the public sources they fetch or are given: LG
 GStreamer, gst-libav, FFmpeg and, for `build-gst116.sh`, glib, zlib and libffi.
 
 The `payload/cx/` files are not rebuilt here: they are copied from the repository's root
-`gst/`, and only `libgstmatroska.so` differs from upstream's, by the patch named above. Their sources are LG's GStreamer 1.14.4 repositories at https://github.com/lgstreamer. See
+`gst/`. The code of `libgstmatroska.so` differs from upstream's by the patch named above. The other
+three are upstream's without the debug info. Their sources are LG's GStreamer 1.14.4 repositories at https://github.com/lgstreamer. See
 also `webos25/app/payload/cx/README`.
 
 FFmpeg is not vendored. The build scripts fetch n4.4.4 from https://git.ffmpeg.org/ffmpeg.git or

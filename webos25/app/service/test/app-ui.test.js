@@ -46,7 +46,7 @@ async function render(status, homeNav, opts) {
   var calls = [];
   var navEls = [];
   var docClick = [];
-  var docKey = [], docVisible = [];
+  var docKey = [], docVisible = [], winFocus = [];
   var settingsBody = null;
   var document = {
     readyState: "complete", activeElement: null, body: element("body"),
@@ -79,7 +79,10 @@ async function render(status, homeNav, opts) {
     }
   };
   var sandbox = { document: document, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
-    setInterval: function () { return 0; }, clearInterval: function () {}, addEventListener: function () {} };
+    setInterval: function () { return 0; }, clearInterval: function () {},
+    addEventListener: function (type, fn) { if (type === "focus") winFocus.push(fn); } };
+  // The page's "look again in 5 s", or another wait (laterMs), for the test to run by hand.
+  if (opts.later) sandbox.setTimeout = function (fn, ms) { return ms === (opts.laterMs || 5000) ? opts.later.push(fn) : setTimeout(fn, ms); };
   sandbox.window = sandbox;
   if (opts.screen) {
     // The screen that shows, with its scroll place and size. resized() is the browser saying it changed.
@@ -122,7 +125,8 @@ async function render(status, homeNav, opts) {
   });
   await settle();
   return { els: els, calls: calls, docClick: docClick, docKey: docKey,
-    visible: function (on) { document.hidden = !on; docVisible.forEach(function (fn) { fn(); }); return settle(); } };
+    visible: function (on) { document.hidden = !on; docVisible.forEach(function (fn) { fn(); }); return settle(); },
+    focus: function () { winFocus.forEach(function (fn) { fn(); }); return settle(); } };
 }
 function settle() { return new Promise(function (r) { setTimeout(r, 50); }); }
 async function click(page, id) {
@@ -557,8 +561,8 @@ test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, s
   assert.deepStrictEqual(serviceCalls(page), ['setDvFel {"enabled":true}']);
   async function els(over) { return (await render(Object.assign({}, s, over))).els; }
   assert.match((await els({ model: "OLED65G54LW" })).sDvFelDesc.textContent, /Not tested on this TV yet\.$/);
-  assert.match((await els({ model: "OLED65G33LA", webosVersion: "11.2.0" })).sDvFelDesc.textContent, /Works on a C2 and a G3 with webOS 26\.$/);
-  assert.match((await els({ model: "OLED65G33LA", webosVersion: "10.3.1" })).sDvFelDesc.textContent, /Not tested on this TV yet\.$/);
+  assert.match((await els({ model: "OLED65G48LW", webosVersion: "11.2.0" })).sDvFelDesc.textContent, /Works on a C2, C4, G3 and G4\.$/);
+  assert.match((await els({ model: "OLED55C2PSA", webosVersion: "10.3.1" })).sDvFelDesc.textContent, /Works on a C2, C4, G3 and G4\.$/);
   var on = { dvFelRequested: true, dvFelReady: true };
   assert.strictEqual((await els(on)).sDvFel.textContent, "On");
   assert.strictEqual((await els({ dvFelRequested: true })).sDvFel.textContent, "On, not registered yet. Use Restart TV in More settings.");
@@ -631,6 +635,10 @@ test("DTS from HDMI devices: needs passthrough and a module that can load, says 
   assert.strictEqual(page.els.hdmiDts.attrs["aria-checked"], "false");
   assert.strictEqual(page.els.sHdmiDts.textContent, "Off");
   await click(page, "hdmiDts");
+  // LG's HDMI service plays DTS only while Show DTS tracks in apps is on, so that goes first.
+  assert.deepStrictEqual(serviceCalls(page), ['setAppDts {"enabled":true}', 'setHdmiDts {"enabled":true}']);
+  page = await render(Object.assign({}, s, { appDtsRequested: true, appDtsActive: true }));
+  await click(page, "hdmiDts");
   assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
 
   var e = await els({ passthroughRequested: false });
@@ -643,12 +651,19 @@ test("DTS from HDMI devices: needs passthrough and a module that can load, says 
   assert.strictEqual(e.hdmiDts.disabled, true);
   assert.strictEqual(e.sHdmiDts.textContent, "Press Apply on the home screen first.");
 
-  var on = { hdmiDtsRequested: true, kmodLoaded: true };
+  var on = { hdmiDtsRequested: true, kmodLoaded: true, appDtsActive: true };
   e = await els(Object.assign({ hdmiDtsListed: true }, on));
   assert.strictEqual(e.hdmiDts.attrs["aria-checked"], "true");
   assert.strictEqual(e.sHdmiDts.textContent, "On. HDMI devices can send DTS");
-  assert.match((await els(on)).sHdmiDts.textContent, /^On, waiting for an optical or ARC receiver as the only sound output/);
+  assert.match((await els(on)).sHdmiDts.textContent, /^On, waiting for a receiver on ARC, or on optical without the TV speakers/);
   assert.match((await els({ hdmiDtsRequested: true })).sHdmiDts.textContent, /kernel module isn't loaded/);
+  for (var listed of [true, false]) {
+    e = await els(Object.assign({}, on, { hdmiDtsListed: listed, appDtsActive: false }));
+    assert.match(e.sHdmiDts.textContent, /^On, but the TV stays silent\. Turn on Show DTS tracks in apps too/);
+  }
+  page = await render(Object.assign({}, s, on));
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":false}'], "off leaves the other switch alone");
   assert.strictEqual((await els(Object.assign({ passthroughRequested: false }, on))).hdmiDts.disabled, false, "can still be turned off");
 
   // Hidden where the TV lists DTS from the factory, but not while it is on.
@@ -667,13 +682,13 @@ test("DTS from HDMI devices: an untested kernel or a crashed load takes a second
   assert.strictEqual(page.els.sHdmiDts.textContent, "Off", "moving away disarms it");
   await click(page, "hdmiDts");
   await click(page, "hdmiDts");
-  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true,"tryUnverified":true}']);
+  assert.deepStrictEqual(serviceCalls(page), ['setAppDts {"enabled":true}', 'setHdmiDts {"enabled":true,"tryUnverified":true}']);
 
   page = await render(Object.assign(fx("w25-c5"), { hdmiDtsAvailable: true, passthroughRequested: true, kmodRefusal: "Crashed.", kmodCrashed: true }));
   await click(page, "hdmiDts");
   assert.match(page.els.sHdmiDts.textContent, /Press again to retry$/);
   await click(page, "hdmiDts");
-  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true}']);
+  assert.deepStrictEqual(serviceCalls(page), ['setAppDts {"enabled":true}', 'setHdmiDts {"enabled":true}']);
 });
 
 test("Dolby Atmos in TrueHD: shown where the TV's decoder is known, off by default, says when it isn't used", async function () {
@@ -685,6 +700,8 @@ test("Dolby Atmos in TrueHD: shown where the TV's decoder is known, off by defau
   var desc = async function (extra) { return (await render(Object.assign({}, s, extra))).els.sThdAtmosDesc.textContent; };
   assert.match(await desc({ model: "OLED77C51LA.DEUQLJP" }), /Atmos sound, .* Works on a C5's speakers\.$/);
   assert.match(await desc({ model: "OLED77C6HUP.DUSQLJR", webosVersion: "11.0.0" }), /One C6 shows Dolby Atmos with it\.$/);
+  assert.match(await desc({ model: "OLED83G54LW.BEUYLJP", webosVersion: "11.2.0" }), /One G5 shows Dolby Atmos with it\.$/);
+  assert.match(await desc({ model: "OLED65G64LW", webosVersion: "11.2.0" }), /One G6 shows Dolby Atmos with it\.$/);
   assert.match(await desc({ model: "OLED65C44LA" }), /Not tested on this TV yet\. If TrueHD is silent, turn this off\.$/);
   assert.match(await desc({ model: "OLED77C51LA.DEUQLJP", webosVersion: "11.0.0" }), /Not tested on this TV yet/);
   await click(page, "thdAtmos");
@@ -966,10 +983,54 @@ test("a newer version shows only the Update pill; the warning shows once it is p
   assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
   await click(page, "btnUpdate");
   assert.strictEqual(page.els.updateBanner.hidden, false);
-  assert.match(HTML, /The app closes while it updates\. Open it again afterwards and press <strong>Apply<\/strong> or <strong>Turn on<\/strong>/);
+  assert.match(HTML, /The app closes while it updates\. While DTS is on, the TV finishes the update by itself and says when it's done\./);
   assert.strictEqual(page.els.btnUpdate.hidden, false);
   assert.strictEqual(page.els.updateLatest.textContent, "2.93.10");
   assert.match(HTML, /id="btnUpdate"[^>]* data-nav/);
+});
+
+async function clickEl(el) {
+  el.listeners.click.forEach(function (fn) { fn.call(el); });
+  await settle();
+}
+function testBuild(version, tvs, extra) {
+  return Object.assign({ version: version, installed: false, tvs: tvs, title: "About " + version, text: "For some TVs.",
+    ipkUrl: "https://github.com/x/" + version + ".ipk", ipkHash: "cd".repeat(32) }, extra || {});
+}
+
+test("Test versions lists the builds for this TV and installs the one that is pressed", async function () {
+  var items = [testBuild("2.124.903", ["c1"]), testBuild("2.124.902", ["w25"]), testBuild("2.124.901", ["w25", "c2"], { installed: true })];
+  var opts = { answers: { testVersions: { returnValue: true, items: items }, installTestVersion: { returnValue: true, started: true } } };
+  var page = await render(fx("w25-c5"), ["btnTestVersions"], opts);
+  await click(page, "btnTestVersions");
+  assert.strictEqual(page.els.screenTestVersions.hidden, false);
+  var cards = page.els.testVersionsList.children;
+  assert.deepStrictEqual(cards.map(function (c) { return c.children[0].textContent; }), ["About 2.124.902", "About 2.124.901"]);
+  var buttons = cards.map(function (c) { return c.children[2].children[0]; });
+  assert.deepStrictEqual(buttons.map(function (b) { return b.textContent; }), ["Install 2.124.902", "2.124.901 is installed"]);
+  await clickEl(buttons[1]);
+  assert.notStrictEqual(buttons[0].disabled, true, "the installed one does nothing");
+  await clickEl(buttons[0]);
+  assert.deepStrictEqual(serviceCalls(page).filter(function (c) { return /^install/.test(c); }),
+    ["installTestVersion " + JSON.stringify({ ipkUrl: items[1].ipkUrl, ipkHash: items[1].ipkHash })]);
+  assert.strictEqual(page.els.testVersionsLine.textContent, "Starting the update…");
+  assert.deepStrictEqual(buttons.map(function (b) { return b.disabled; }), [true, true]);
+});
+
+test("Test versions says when there is none for this TV, the list can't be read, or the install doesn't start", async function () {
+  var none = await render(fx("w25-c5"), [], { answers: { testVersions: { returnValue: true, items: [testBuild("2.124.903", ["c1"])] } } });
+  await click(none, "btnTestVersions");
+  assert.strictEqual(none.els.testVersionsLine.textContent, "There's no test version for this TV right now.");
+  var offline = await render(fx("w25-c5"), [], { answers: { testVersions: { returnValue: false, errorText: "timed out" } } });
+  await click(offline, "btnTestVersions");
+  assert.match(offline.els.testVersionsLine.textContent, /^Couldn't get the list\. Check that the TV is online.*\(timed out\)$/);
+  var refused = await render(fx("w25-c5"), [], { answers: { testVersions: { returnValue: true, items: [testBuild("2.124.902", ["w25"])] },
+    installTestVersion: { returnValue: false, errorText: "no space" } } });
+  await click(refused, "btnTestVersions");
+  var b = refused.els.testVersionsList.children[0].children[2].children[0];
+  await clickEl(b);
+  assert.strictEqual(refused.els.testVersionsLine.textContent, "The update could not start: no space");
+  assert.strictEqual(b.disabled, false);
 });
 
 test("coming back to the app, and Check again, look for a new version", async function () {
@@ -985,6 +1046,16 @@ test("coming back to the app, and Check again, look for a new version", async fu
   assert.strictEqual(page.els.btnUpdate.hidden, false);
   await click(page, "btnRefresh");
   assert.strictEqual(checks(), 3);
+});
+
+test("coming back from the TV's settings reads the sound output again", async function () {
+  var status = Object.assign({}, fx("w25-c5"), { passthroughOutput: "external_arc auto" });
+  var page = await render(status);
+  assert.match(page.els["rxNote-dtshd"].textContent, /^The TV says Digital Sound Output is on Auto\./);
+  // LG's settings only take the focus, the page stays visible under them.
+  status.passthroughOutput = "external_arc passThrough";
+  await page.focus();
+  assert.strictEqual(page.els["rxNote-dtshd"].textContent, "");
 });
 
 test("Update now sends back exactly what the check offered, and a refusal shows on the banner", async function () {
@@ -1063,6 +1134,66 @@ test("the home card maps the status: on, off, refresh, unsupported", async funct
   assert.deepStrictEqual(serviceCalls(untested), ['enable {"force":true}']);
   var refused = await render(Object.assign({}, base, { supported: false, active: false, verdict: "refused", canForce: false }));
   assert.deepStrictEqual(heroOf(refused).buttons, ["btnVerdict"]);
+
+  // Installed again while the TV still cleans up: no button, and no report to send.
+  var later = [];
+  var wait = Object.assign({}, base, { supported: false, verified: false, active: false, hookInstalled: false, verdict: "unverified", canForce: true, cleaningUp: true });
+  var cleaning = await render([wait, wait, Object.assign({}, base, { active: false, hookInstalled: false })], [], { later: later });
+  assert.deepStrictEqual(heroOf(cleaning), { state: "cleaning", title: "One moment, the TV is cleaning up", buttons: [] });
+  assert.strictEqual(cleaning.els.forceWarning.hidden, true);
+  assert.match(cleaning.els.stActive.textContent, /Checking again/);
+  assert.strictEqual(cleaning.els.toast.textContent, "The TV is cleaning up");
+  // It looks again by itself until the TV is done.
+  assert.strictEqual(later.length, 1);
+  later[0]();
+  await sleep(50);
+  assert.strictEqual(heroOf(cleaning).state, "cleaning");
+  assert.strictEqual(later.length, 2);
+  later[1]();
+  await sleep(50);
+  assert.deepStrictEqual(heroOf(cleaning), { state: "off", title: "DTS and TrueHD sound is off", buttons: ["btnEnable"] });
+  assert.strictEqual(later.length, 2);
+});
+
+test("an app update is finished by itself when the app opens", async function () {
+  var waiting = Object.assign({}, fx("w25-c5"), { payloadStale: true, payloadStaleFiles: ["libgstdovifel.so"], updateWaiting: true });
+  var done, answers = { finishUpdate: new Promise(function (r) { done = r; }) };
+  var status = Object.assign({}, waiting);
+  var page = await render(status, ["tileMore"], { answers: answers });
+  assert.deepStrictEqual(heroOf(page), { state: "cleaning", title: "Finishing the update", buttons: [] });
+  assert.deepStrictEqual(serviceCalls(page), ["finishUpdate {}"]);
+  await press(page, "btnTest");
+  assert.strictEqual(page.els.toast.textContent, "Finishing the update, one moment…", "nothing that changes the TV runs meanwhile");
+  // The TV uses the new files now.
+  Object.assign(status, { payloadStale: false, payloadStaleFiles: [], updateWaiting: false });
+  done({ returnValue: true, finished: true });
+  await settle();
+  assert.strictEqual(heroOf(page).state, "on");
+  assert.strictEqual(page.els.toast.textContent, "The update is in use now");
+  await page.focus();
+  assert.deepStrictEqual(serviceCalls(page), ["finishUpdate {}"], "once");
+
+  // Nothing to finish by itself: DTS is off, or the TV would refuse. The card asks, as before.
+  page = await render(Object.assign({}, waiting, { active: false, updateWaiting: false }));
+  assert.deepStrictEqual([heroOf(page).state, serviceCalls(page)], ["refresh", []]);
+});
+
+test("an update that could not be finished keeps Apply, and turning a switch on tries it again first", async function () {
+  var status = Object.assign({}, fx("w25-c5"), { payloadStale: true, payloadStaleFiles: ["libgstdovifel.so"], updateWaiting: true,
+    dvFelAvailable: true, dvFelRequested: false });
+  var no = { returnValue: false, errorText: "No room" };
+  var mock = { finishUpdate: [no, no, { returnValue: true, finished: true }] };
+  var page = await render(status, [], { answers: mock });
+  assert.deepStrictEqual(heroOf(page), { state: "refresh", title: "One more step to finish the update", buttons: ["btnEnable", "btnDisable"] });
+  assert.strictEqual(page.els.toast.textContent, "The update isn't in use yet: No room");
+  await click(page, "dvFel");
+  assert.deepStrictEqual(serviceCalls(page), ["finishUpdate {}", "finishUpdate {}"], "the switch waits for it");
+  await click(page, "dvFel");
+  assert.deepStrictEqual(serviceCalls(page).slice(2), ["finishUpdate {}", 'setDvFel {"enabled":true}']);
+  // Turning one off needs no new files.
+  page = await render(Object.assign({}, status, { dvFelRequested: true, dvFelReady: true }), [], { answers: { finishUpdate: no } });
+  await click(page, "dvFel");
+  assert.deepStrictEqual(serviceCalls(page), ["finishUpdate {}", 'setDvFel {"enabled":false}']);
 });
 
 test("the home tiles open their screens, and Back puts the focus on the tile that opened it", async function () {
@@ -1160,6 +1291,23 @@ test("volume saves on its own a moment after the last press, with no Save button
   assert.match(page.els.gainSaved.textContent, /^Saved/);
 });
 
+test("the message about a playing clip goes away by itself", async function () {
+  var later = [], half = { rendered: true, url: "a.wav", label: "A, no DRC" };
+  var page = await render(fx("w25-c5"), [], { later: later, laterMs: 5200,
+    answers: { test: { returnValue: true, pass: true, summary: "ok", results: {} }, abPreview: { returnValue: true, a: half, b: half } } });
+  await click(page, "btnCheck");
+  await click(page, "btnAb");
+  for (var press of [["btnPlayTrueHd", /^Playing truehd sample/], ["btnAbA", /^Playing A, no DRC/]]) {
+    later.length = 0;
+    await click(page, press[0]);
+    assert.match(page.els.toast.textContent, press[1]);
+    assert.strictEqual(page.els.toast.hidden, false);
+    assert.strictEqual(later.length, 1, press[0]);
+    later[0]();
+    assert.strictEqual(page.els.toast.hidden, true);
+  }
+});
+
 test("the A/B render saves a pending volume change first", async function () {
   var page = await render(fx("w25-c5"));
   page.els.btnAb.disabled = false;
@@ -1167,13 +1315,13 @@ test("the A/B render saves a pending volume change first", async function () {
   await click(page, "btnAb");
   var calls = serviceCalls(page);
   assert.match(calls[0], /^setMakeupGain /);
-  assert.strictEqual(calls[1], "abPreview {}");
+  assert.deepStrictEqual(calls.slice(1), ['getClip {"clip":"mp4"}', "abPreview {}"]);
 });
 
 test("Check it works runs the self-test by itself and shows the answer on a line", async function () {
   var page = await render(fx("w25-c5"), [], { answers: { test: { returnValue: true, pass: true, summary: "ok", results: {} } } });
   await click(page, "btnCheck");
-  assert.deepStrictEqual(serviceCalls(page), ["test {}"]);
+  assert.deepStrictEqual(serviceCalls(page), ['getClip {"clip":"mp4"}', 'getClip {"clip":"truehd"}', "test {}"]);
   assert.strictEqual(page.els.tAuto.textContent, "Checked automatically: DTS and TrueHD play on this TV.");
   // Test again does not run it a second time.
   await click(page, "btnTHome");
@@ -1185,6 +1333,133 @@ test("Check it works runs the self-test by itself and shows the answer on a line
   var c1 = await render(fx("c1-03.21.05"));
   await click(c1, "btnCheck");
   assert.deepStrictEqual(serviceCalls(c1), []);
+});
+
+// The test clips aren't in the package. The service gets one from the internet when it is asked for it.
+var TESTED = { returnValue: true, pass: true, summary: "ok", results: {} };
+function later() { var l = {}; l.answer = new Promise(function (resolve) { l.give = resolve; }); return l; }
+function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+// What the guided test's player was given, "" before the first play.
+function played(page) { return typeof page.els.tVideo.src === "string" ? page.els.tVideo.src : ""; }
+function clipCalls(page) {
+  return page.calls.filter(function (c) { return /^(getClip|test|abPreview) /.test(c); })
+    .map(function (c) { return c.replace(/^getClip \{"clip":"(\w+)"\}$/, "$1").replace(" {}", ""); });
+}
+
+test("the automatic check gets the two small clips, Run self-test the big ones too, each only once", async function () {
+  var page = await render(fx("w25-c5"), [], { answers: { test: TESTED } });
+  await click(page, "btnCheck");
+  assert.deepStrictEqual(clipCalls(page), ["mp4", "truehd", "test"]);
+  await click(page, "btnTest");
+  assert.deepStrictEqual(clipCalls(page).slice(3), ["ts", "m2ts", "test"]);
+  await click(page, "btnTest");
+  assert.deepStrictEqual(clipCalls(page).slice(6), ["test"]);
+
+  // A C2 plays no TrueHD without the switch, and TS only where its TS reader is in use.
+  var c2 = await render(Object.assign(fx("c2"), { tsBound: false }), [], { answers: { test: TESTED } });
+  await click(c2, "btnCheck");
+  await click(c2, "btnTest");
+  assert.deepStrictEqual(clipCalls(c2), ["mp4", "test", "test"]);
+  var ts = await render(Object.assign(fx("c2"), { tsBound: true }), [], { answers: { test: TESTED } });
+  await click(ts, "btnCheck");
+  await click(ts, "btnTest");
+  assert.deepStrictEqual(clipCalls(ts), ["mp4", "test", "ts", "m2ts", "test"]);
+});
+
+test("a Play button gets its own clip, and a second press plays it without asking again", async function () {
+  var page = await render(fx("w25-c5"), [], { answers: { test: TESTED } });
+  await click(page, "btnCheck");
+  await click(page, "btnPlayM2ts");
+  await click(page, "btnPlayM2ts");
+  assert.deepStrictEqual(clipCalls(page).slice(3), ["m2ts"]);
+  assert.strictEqual(page.els.testVideo.src, "payload/testfiles/DTS-HD-MA-5.1.m2ts");
+  // The automatic check doesn't run on a C1, so nothing is downloaded before the press.
+  var c1 = await render(fx("c1-03.21.05"), ["btnRxTest"]);
+  await click(c1, "btnRxTest");
+  assert.deepStrictEqual(clipCalls(c1), []);
+  await click(c1, "btnTPlay");
+  assert.deepStrictEqual(clipCalls(c1), ["mp4"]);
+  assert.strictEqual(c1.els.tVideo.src, "payload/testfiles/DTS-in-mp4.mp4");
+});
+
+test("a download says what it gets and how big it is, and the clip plays once it is there", async function () {
+  var l = later(), page = await render(fx("c1-03.21.05"), ["btnRxTest"], { answers: { getClip: l.answer } });
+  await click(page, "btnRxTest");
+  await click(page, "btnTPlay");
+  assert.notStrictEqual(page.els.toast.textContent, "Getting the test clip, 3 MB…", "a clip that is there answers before this");
+  await pause(550);
+  assert.deepStrictEqual([page.els.toast.hidden, page.els.toast.textContent], [false, "Getting the test clip, 3 MB…"]);
+  assert.deepStrictEqual([page.els.tStep1.hidden, page.els.tStep2.hidden, played(page)], [false, true, ""]);
+  l.give({ returnValue: true });
+  await settle();
+  assert.strictEqual(page.els.toast.hidden, true);
+  assert.deepStrictEqual([page.els.tStep2.hidden, played(page)], [false, "payload/testfiles/DTS-in-mp4.mp4"]);
+
+  var auto = later(), c5 = await render(fx("w25-c5"), [], { answers: { getClip: auto.answer, test: TESTED } });
+  await click(c5, "btnCheck");
+  assert.match(c5.els.tAuto.textContent, /^Checking that DTS and TrueHD play on this TV/);
+  await pause(550);
+  assert.strictEqual(c5.els.tAuto.textContent, "Getting the test clips, 3 MB…");
+  assert.doesNotMatch(c5.els.toast.textContent, /^Getting/, "the automatic check talks on its own line");
+  // The button takes over: one self-test in the end, not two.
+  await click(c5, "btnTest");
+  await pause(550);
+  assert.strictEqual(c5.els.toast.textContent, "Getting the test clips, 24 MB…");
+  auto.give({ returnValue: true });
+  await settle();
+  assert.deepStrictEqual(clipCalls(c5).filter(function (c) { return c === "test"; }), ["test"]);
+  assert.strictEqual(c5.els.tAuto.textContent, "Checked automatically: DTS and TrueHD play on this TV.");
+});
+
+test("nothing starts after a download when the screen was left or another clip was asked for", async function () {
+  var l = later(), page = await render(fx("w25-c5"), ["btnTestBack"], { answers: { getClip: l.answer, test: TESTED } });
+  await click(page, "btnCheck");
+  await click(page, "btnTPlay");
+  await pause(550);
+  assert.strictEqual(page.els.toast.hidden, false);
+  await click(page, "btnTestBack");
+  assert.strictEqual(page.els.toast.hidden, true);
+  l.give({ returnValue: true });
+  await settle();
+  assert.strictEqual(played(page), "");
+  assert.strictEqual(clipCalls(page).indexOf("test"), -1);
+
+  var dts = later(), c5 = await render(fx("w25-c5"), [], { answers: { test: TESTED,
+    getClip: [{ returnValue: false, errorText: "offline" }, dts.answer, { returnValue: true }] } });
+  await click(c5, "btnCheck");
+  await click(c5, "btnTPlay");
+  await click(c5, "btnTPlayThd");
+  dts.give({ returnValue: true });
+  await settle();
+  assert.strictEqual(played(c5), "payload/testfiles/TrueHD-5.1.mkv");
+});
+
+test("without the internet the app says so, and the buttons work again", async function () {
+  var offline = { returnValue: false, errorText: "The TV can't reach GitHub (ENOTFOUND)." };
+  var said = "Couldn't get the test clip. The TV can't reach GitHub (ENOTFOUND). It needs the internet once for this.";
+  var page = await render(fx("w25-c5"), [], { answers: { test: TESTED, getClip: [offline, offline, { returnValue: true }] } });
+  await click(page, "btnCheck");
+  assert.strictEqual(page.els.tAuto.textContent, "The automatic check didn't run. " + said.replace("clip.", "clips."));
+  assert.deepStrictEqual(clipCalls(page), ["mp4"]);
+  await click(page, "btnTPlay");
+  assert.deepStrictEqual([page.els.toast.textContent, page.els.tStep1.hidden], [said, false]);
+  await click(page, "btnTPlay");
+  assert.strictEqual(page.els.tVideo.src, "payload/testfiles/DTS-in-mp4.mp4");
+
+  var ab = await render(Object.assign(fx("w25-c5"), { dtsPayloadStaged: true }), [], { answers: { getClip: offline } });
+  await click(ab, "btnAb");
+  assert.deepStrictEqual(clipCalls(ab), ["mp4"]);
+  assert.deepStrictEqual([ab.els.toast.textContent, ab.els.abA.textContent, ab.els.btnAb.disabled], ["A/B failed: " + said, "Not run yet", false]);
+});
+
+test("a clip the self-test didn't have says so, and the others still count", async function () {
+  var res = { returnValue: true, pass: true, summary: "ok", results: { mp4: { verdict: "PASS" }, truehd: { verdict: "PASS" },
+    ts: { verdict: "MISSING" }, m2ts: { verdict: "MISSING" } } };
+  var page = await render(fx("w25-c5"), [], { answers: { test: res } });
+  await click(page, "btnCheck");
+  assert.deepStrictEqual(["tRmp4", "tRts", "tRm2ts", "tRtruehd"].map(function (id) { return page.els[id].textContent; }),
+    ["PASS (decoded)", "Not downloaded yet", "Not downloaded yet", "PASS (decoded)"]);
+  assert.strictEqual(page.els.tAuto.textContent, "Checked automatically: DTS and TrueHD play on this TV.");
 });
 
 test("a TV that cannot send to a receiver gets the self-test and the clips, not the guided steps", async function () {
@@ -1285,6 +1560,25 @@ test("a TV that keeps LG's MKV reader gets the switch, and a reason where it can
   assert.strictEqual(page.els.btnUninstall.disabled, false);
   page = await render(fx("native"));
   assert.strictEqual(page.els.cardMkvFix.hidden, true);
+});
+
+test("the Wi-Fi check is offered on Wi-Fi only, and says what it did", async function () {
+  var page = await render(fx("w25-c5"));
+  assert.strictEqual(page.els.cardWifiCheck.hidden, true);
+  page = await render(Object.assign(fx("native"), { wifiCheckAvailable: true }));
+  assert.strictEqual(page.els.cardWifiCheck.hidden, false);
+  assert.strictEqual(page.els.sWifiCheck.textContent, "Off");
+  await click(page, "wifiCheck");
+  assert.deepStrictEqual(serviceCalls(page), ['setWifiCheck {"enabled":true}']);
+  // On, now with a cable: it can still be turned off.
+  page = await render(Object.assign(fx("w25-c5"), { wifiCheckRequested: true,
+    wifiCheckLast: { state: "fine", at: "2026-12-29 18:20", before: 4700, after: null },
+    wifiCheckFixed: { state: "fixed", at: "2026-12-29 18:06", before: 13, after: 19000 } }));
+  assert.strictEqual(page.els.cardWifiCheck.hidden, false);
+  assert.strictEqual(page.els.sWifiCheck.textContent,
+    "On. Fine at the last check, 29 Dec, 18:20. Reconnected 29 Dec, 18:06, when it was at 13 KB/s");
+  await click(page, "wifiCheck");
+  assert.deepStrictEqual(serviceCalls(page), ['setWifiCheck {"enabled":false}']);
 });
 
 test("every picture the page names ships with the app", function () {

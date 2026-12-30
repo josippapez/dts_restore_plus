@@ -33,7 +33,7 @@
       <div class="screen__body">
         <!-- Shown once Update is pressed: the app closes while it updates -->
         <section id="updateBanner" class="notice" aria-live="polite" hidden>
-          <p id="updateWarn">The app closes while it updates. Open it again afterwards and press <strong>Apply</strong> or <strong>Turn on</strong>.</p>
+          <p id="updateWarn">The app closes while it updates. While DTS is on, the TV finishes the update by itself and says when it's done.</p>
           <p id="updateProgress" class="muted" role="status" hidden></p>
         </section>
 
@@ -159,6 +159,14 @@
                   <span id="rxNote-dts" class="tile__note" hidden></span>
                 </span>
               </button>
+              <button id="rxTile-dd" class="tile focusable" data-nav data-choice="dd" role="radio" aria-checked="false" hidden>
+                <span class="tile__dot" aria-hidden="true"></span>
+                <span class="tile__text">
+                  <span class="tile__head"><span id="rxTitle-dd" class="tile__title"></span></span>
+                  <span id="rxDesc-dd" class="tile__desc"></span>
+                  <span id="rxNote-dd" class="tile__note" hidden></span>
+                </span>
+              </button>
               <button id="rxTile-off" class="tile focusable" data-nav data-choice="off" role="radio" aria-checked="false">
                 <span class="tile__dot" aria-hidden="true"></span>
                 <span class="tile__text">
@@ -243,6 +251,7 @@
               <div class="answer-grid">
                 <button id="tDisp-dtshd" class="answer focusable" data-nav data-display="dtshd">DTS-HD<span class="answer__desc">MA, HI RES or Master Audio</span></button>
                 <button id="tDisp-dts" class="answer focusable" data-nav data-display="dts">DTS<span class="answer__desc">Just DTS</span></button>
+                <button id="tDisp-dd" class="answer focusable" data-nav data-display="dd" hidden>Dolby Digital<span class="answer__desc">Dolby Audio, Dolby D or DD</span></button>
                 <button id="tDisp-truehd" class="answer focusable" data-nav data-display="truehd" hidden>Dolby TrueHD<span class="answer__desc">TrueHD or Atmos</span></button>
                 <button id="tDisp-pcm" class="answer focusable" data-nav data-display="pcm">PCM or Multi Ch<span class="answer__desc">The TV decoded it</span></button>
                 <button id="tDisp-blank" class="answer focusable" data-nav data-display="blank">Blank display<span class="answer__desc">Sound plays, nothing shown</span></button>
@@ -280,7 +289,7 @@
             <button id="btnClips" class="disclose focusable" data-nav aria-expanded="false" aria-controls="clipsBody"><span id="h-clips">More test clips</span>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
             <div id="clipsBody" hidden>
-              <p id="tSelfTestText" class="muted">The self-test checks that DTS and TrueHD decode on this TV, no speakers needed. Play plays a short sample.</p>
+              <p id="tSelfTestText" class="muted">The self-test checks that DTS and TrueHD decode on this TV, no speakers needed. Play plays a short sample. The TV gets each sample from the internet the first time, 24 MB for all four.</p>
               <div id="tSelfTestRow" class="row">
                 <button id="btnTest" class="btn btn--primary focusable" data-nav disabled>Run self-test</button>
               </div>
@@ -376,7 +385,7 @@
               <div class="ab" role="group" aria-labelledby="h-ab">
                 <h3 id="h-ab" class="ab__title">A/B compare</h3>
                 <p class="muted">
-                  Plays the bundled DTS clip with compression off (<strong>A</strong>) and with
+                  Plays the DTS test clip with compression off (<strong>A</strong>) and with
                   your saved settings (<strong>B</strong>), so you can hear the difference.
                 </p>
                 <p id="abNote" class="tile__note tile__note--warn" hidden></p>
@@ -409,7 +418,7 @@
             <button id="appDts" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-appdts" disabled>
               <span class="sw__text">
                 <span id="h-appdts" class="sw__title">Show DTS tracks in apps <span class="tag">Experimental</span></span>
-                <span class="sw__desc">Tells apps the TV plays DTS, so apps that check, like Stremio, offer DTS tracks. Reopen the app after. Leave it off for Kodi: Kodi 22 stops playing DTS with it on. Jellyfin doesn't check: turn on Enable DTS (DCA) in its Playback settings.</span>
+                <span class="sw__desc">Tells apps the TV plays DTS, so apps that check, like Stremio, offer DTS tracks. Reopen the app after, or restart the TV for Plex. Leave it off for Kodi: Kodi 22 stops playing DTS with it on. Jellyfin doesn't check: turn on Enable DTS (DCA) in its Playback settings.</span>
                 <span id="appDtsNote" class="sw__desc" hidden>On webOS 26, some TVs don't let web apps check this, so it may do nothing for them.</span>
                 <span id="sAppDts" class="sw__state"></span>
               </span>
@@ -488,6 +497,17 @@
             </div>
           </section>
 
+          <section class="card card--switch" id="cardWifiCheck" aria-labelledby="h-wificheck" hidden>
+            <button id="wifiCheck" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-wificheck">
+              <span class="sw__text">
+                <span id="h-wificheck" class="sw__title">Fix slow Wi-Fi <span class="tag">Experimental</span></span>
+                <span class="sw__desc">For Wi-Fi that sometimes gets very slow until the TV reconnects. Checks the speed every 10 minutes and reconnects if it's very slow, which takes about 5 seconds. That downloads about 2 MB an hour from GitHub.</span>
+                <span id="sWifiCheck" class="sw__state"></span>
+              </span>
+              <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+            </button>
+          </section>
+
           <section class="card card--switch" id="cardThdNative" aria-labelledby="h-thdnative" hidden>
             <button id="thdNative" class="sw focusable" data-nav role="switch" aria-checked="false" aria-labelledby="h-thdnative">
               <span class="sw__text">
@@ -529,7 +549,7 @@
               <button id="dtsSend" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">Send DTS to the receiver <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">Sends DTS, DTS-HD and DTS:X untouched to an eARC receiver. Set Digital Sound Output to Pass Through. It worked on one CS with a test script. No TV has run this switch yet.</span>
+                  <span class="sw__desc">Sends DTS, DTS-HD and DTS:X untouched to an eARC receiver. Set Digital Sound Output to Pass Through. Works on a CS with a Samsung soundbar.</span>
                   <span id="sDtsSend" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
@@ -539,7 +559,7 @@
               <button id="hdmiDts" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">DTS from HDMI devices <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">Lets players and consoles on the TV's HDMI inputs send basic DTS to a receiver on optical or ARC.</span>
+                  <span class="sw__desc">Lets players and consoles on the TV's HDMI inputs send basic DTS to a receiver on optical or ARC. Also turns on Show DTS tracks in apps, and Kodi 22 can't play DTS with that on.</span>
                   <span id="sHdmiDts" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
@@ -569,7 +589,7 @@
               <button id="hbr" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">Full-rate DTS-HD <span class="tag">Experimental</span></span>
-                  <span id="sHbrDesc" class="sw__desc">Keeps 96/24 tracks in DTS-HD.</span>
+                  <span id="sHbrDesc" class="sw__desc">Keeps 96/24 tracks in DTS-HD and sends TrueHD to the receiver.</span>
                   <span id="sHbr" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
@@ -596,6 +616,7 @@
             </div>
             <div class="row">
               <button id="btnDetails" class="btn btn--sm focusable" data-nav aria-expanded="false" aria-controls="techDetails">Technical details</button>
+              <button id="btnTestVersions" class="btn btn--sm focusable" data-nav>Test versions</button>
               <button id="btnRestart" class="btn btn--sm focusable" data-nav>Restart TV</button>
               <button id="btnUninstall" class="btn btn--sm btn--ghost-danger focusable" data-nav disabled>Remove from TV</button>
             </div>
@@ -638,6 +659,22 @@
         <h1 id="h-news">What's new</h1>
       </header>
       <div id="newsList" class="screen__body"></div>
+    </section>
+
+    <!-- ===== Test versions: filled from the app's GitHub pre-releases ===== -->
+    <section id="screenTestVersions" class="screen" aria-labelledby="h-testversions" hidden>
+      <header class="head head--sub">
+        <button id="btnTestVersionsBack" class="back focusable" data-nav aria-label="Back"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Back</button>
+        <h1 id="h-testversions">Test versions</h1>
+      </header>
+      <div class="screen__body">
+        <section class="notice">
+          <p>These have a fix or feature that somebody still has to try. They can have bugs, so install one only if it's about a problem you have. Tell us on GitHub or Discord how it went.</p>
+          <p>The app closes while it installs. While DTS is on, the TV finishes it by itself and says when it's done. To go back to the normal version, press <strong>Turn off</strong>, remove the app and install it again from the Homebrew Channel. That also resets the app's settings.</p>
+          <p id="testVersionsLine" class="muted" role="status"></p>
+        </section>
+        <div id="testVersionsList"></div>
+      </div>
     </section>
 
     <!-- ===== Report: one screen to photograph. Nothing leaves the TV. ===== -->

@@ -25,7 +25,9 @@ var W25_REG_TARGET = require("./constants").W25_REG_TARGET;
 var W25_STOCK_FP = require("./constants").W25_STOCK_FP;
 var W25_THD_DEST = require("./constants").W25_THD_DEST;
 var W25_TSD_LIVE = require("./constants").W25_TSD_LIVE;
+var C1_GAINS = require("./cx-constants").C1_GAINS;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
+var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_THD_FLAG = require("./cx-constants").C1_THD_FLAG;
 var CX_DIRS_NOW = require("./cx-constants").CX_DIRS_NOW;
@@ -38,6 +40,7 @@ var c1HttpsProbe = require("./cx-shell").c1HttpsProbe;
 var c1HttpsPrereq = require("./cx-shell").c1HttpsPrereq;
 var c1TrueHdProbe = require("./cx-shell").c1TrueHdProbe;
 var cxTrueHdPrereq = require("./cx-shell").cxTrueHdPrereq;
+var marsPrereq = require("./cx-shell").marsPrereq;
 var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
 var W25_DECODE_DTS_FLAG = require("./w25-optin").W25_DECODE_DTS_FLAG;
 var W25_HD_FLAG = require("./w25-optin").W25_HD_FLAG;
@@ -50,6 +53,7 @@ var w25ThdAtmosKnownSh = require("./w25-optin").w25ThdAtmosKnownSh;
 var W25_PT_FLAG = require("./w25-optin").W25_PT_FLAG;
 var W25_PT_RUN = require("./w25-optin").W25_PT_RUN;
 var W25_RX_PLAYS_DTSHD_FLAG = require("./w25-optin").W25_RX_PLAYS_DTSHD_FLAG;
+var W25_RX_NO_DTS_FLAG = require("./w25-optin").W25_RX_NO_DTS_FLAG;
 var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
 var W25_PLAIN_TRY_FLAG = require("./w25-optin").W25_PLAIN_TRY_FLAG;
 var w25HdReadinessSteps = require("./w25-optin").w25HdReadinessSteps;
@@ -94,6 +98,7 @@ function w25StatusProbe() {
     'echo "PT_FLAG=$([ -f ' + W25_PT_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "HD_FLAG=$([ -f ' + W25_HD_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "DECODE_DTS=$([ -f ' + W25_DECODE_DTS_FLAG + ' ] && echo 1 || echo 0)"',
+    'echo "RX_NO_DTS=$([ -f ' + W25_RX_NO_DTS_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "MULTICH=$([ -f ' + W25_MULTICH_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "RX_PLAYS_DTSHD=$([ -f ' + W25_RX_PLAYS_DTSHD_FLAG + ' ] && echo 1 || echo 0)"',
     w25HdmiDtsState(),
@@ -150,12 +155,15 @@ function cxStatusProbe(cx) {
     'echo "LIBSTAGED=$([ -d "' + CX_GST + '" ] && echo 1 || echo 0)"',
     // C1 passthrough, same contract as webOS 25: the output only while the watcher is alive.
     'echo "PT_FLAG=$([ -f "' + C1_PT_FLAG + '" ] && echo 1 || echo 0)"',
+    'echo "PT_DD=$([ -f "' + C1_PT_DD_FLAG + '" ] && echo 1 || echo 0)"',
     'P=$(cat ' + C1_PT_RUN + '/watcher.pid 2>/dev/null); echo "PT_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- ' + C1_PT_RUN + '/sound-output 2>/dev/null)"',
     'echo "THD_FLAG=$([ -f "' + C1_THD_FLAG + '" ] && echo 1 || echo 0)"',
     c1TrueHdProbe(),
     // The CX switch is offered only where its prerequisites hold on this TV.
     cxTrueHdPrereq(),
     'echo "THD_CX_OK=$CXTHD_OK"',
+    // Passthrough on a Realtek webOS 5 TV: can it work here, or is it on already.
+    cx ? marsPrereq() + '\necho "MARS_OK=$MARS_OK"; echo "MARS_ON=$([ -f "' + C1_GAINS + '" ] && echo 1 || echo 0)"' : ':',
     // Full Dolby Vision on a C1: the choice, whether it is live, and why it can't be turned on.
     c1DvFelProbe(),
     c1FelPrereq(),

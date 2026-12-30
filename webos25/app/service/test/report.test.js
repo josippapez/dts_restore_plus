@@ -5,6 +5,8 @@ var assert = require("node:assert");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
+var spawn = require("node:child_process").spawn;
+var spawnSync = require("node:child_process").spawnSync;
 var h = require("./helpers.js");
 
 var SERVICE_DIR = path.join(h.ROOT, "webos25/app/service");
@@ -200,42 +202,33 @@ test("the full report prints LG's output state on a kernel 4.4 TV only", functio
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
-// TrueHD crackled for whole plays on a C2 while eARC's underflow count stood still (#113). The
-// files have the layout a C5 (33.31.68) printed.
-test("the full report reads LG's lip-sync counts twice, so one that moves during a play shows", function () {
+// Reading a module's status, lstatus or prop sends the audio DSP a print command: during a play it
+// crashed a C5's DSP and hung a G1's report. Printing the graph can lock the sound driver. Each file
+// is a FIFO here with a writer waiting on it, which gets through only if the report opens it.
+test("the full report never opens a /proc/aaudio file that LG's sound driver or DSP has to answer", function () {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  var writers = [];
   try {
-    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
-    var fn = src.slice(src.indexOf("lipsync_counts() {"), src.indexOf("bounded lipsync_state"));
-    assert.ok(fn.length > 20 && src.indexOf("bounded lipsync_state") !== -1);
-    var run = function () {
-      var res = h.sh(fn.split("/proc/").join(r + "/proc/") + "lipsync_state", {PATH: r + "/bin:" + process.env.PATH});
-      assert.strictEqual(res.status, 0, res.stderr);
-      return res.stdout;
-    };
-    assert.strictEqual(run(), "", "a TV without these files");
-    var dir = path.join(r, "proc/aaudio/processors/dsp2/lipsync");
-    var lstatus = function (bytes, skip, repeat) {
-      return "=== lipsync_04230002(69402626) Info \n= Processing byte         : 1024 \n= inbyte/outbyte          : " + bytes + " \n" +
-        "= upper bound             : 1 \n---------- Media info ----------\nskip: " + skip + " \nrepeat: " + repeat + " \ndiscontinuity: 0 \nfreerun: 0 \n";
-    };
-    h.write(path.join(dir, "status"), "name=lipsync\nimpl_num=35\n");
-    h.write(path.join(dir, "04230002/prop"), "thread-priority=(int)0\ndrop-output-data=(bool)false\nLipsyncOnOff=(int)1\nupperbound=(int)1\n" +
-      "lowerbound=(int)150\nfreerunupperbound=(int)5000\ncount_transition=(int)2\nstate=(int)1\nseamless-mode=(bool)false\n");
-    h.write(path.join(dir, "04230002/lstatus"), lstatus("4096/4096", 7, 0));
-    h.write(path.join(r, "next"), lstatus("9216/8192", 19, 3));
-    h.write(path.join(r, "proc/lgtv-driver/audio/sndout"), "[ARC]\nUnderflow=5\n\n[EARC]\nOpen=1\nUnderflow=62081\n\n[HP]\nUnderflow=491\n");
-    h.exe(path.join(r, "bin/sleep"), 'cp "' + r + '/next" "' + dir + '/04230002/lstatus"');
-    assert.strictEqual(run(), [
-      "LG's lip-sync, counts read twice 2 s apart:",
-      "lipsync_04230002: drop-output-data=false LipsyncOnOff=1 upperbound=1 lowerbound=150 count_transition=2 state=1 ",
-      "first lipsync_04230002: inbyte/outbyte:4096/4096 skip:7 repeat:0 discontinuity:0 freerun:0 ",
-      "first [EARC] Underflow=62081",
-      "second lipsync_04230002: inbyte/outbyte:9216/8192 skip:19 repeat:3 discontinuity:0 freerun:0 ",
-      "second [EARC] Underflow=62081",
-      ""
-    ].join("\n"));
-  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+    var mod = "proc/aaudio/processors/dsp0/lipsync/04230002/";
+    var traps = [mod + "lstatus", mod + "prop", mod + "status", "proc/aaudio/instances/04230002/lstatus",
+      "proc/aaudio/module/PCMREN_P0/status", "proc/aaudio/dot_module_connection"].map(function (f, i) {
+      var file = path.join(r, f), opened = path.join(r, "opened" + i);
+      fs.mkdirSync(path.dirname(file), {recursive: true});
+      assert.strictEqual(spawnSync("mkfifo", [file]).status, 0);
+      writers.push(spawn("sh", ["-c", 'exec 3>"$0"; : > "$1"', file, opened], {stdio: "ignore"}));
+      return {name: f, opened: opened};
+    });
+    var script = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8")
+      .split("/proc/aaudio").join(r + "/proc/aaudio").split("/proc/lgtv-driver").join(r + "/proc/lgtv-driver");
+    h.write(path.join(r, "report.sh"), script);
+    var res = h.sh('sh "' + r + '/report.sh"', {PATH: h.pathWithoutGst()});
+    assert.match(res.stdout, /^bypass modules: lipsync_04230002 $/m);
+    assert.match(res.stdout, /^=== end of report ===$/m);
+    assert.deepStrictEqual(traps.filter(function (t) { return fs.existsSync(t.opened); }).map(function (t) { return t.name; }), []);
+  } finally {
+    writers.forEach(function (w) { w.kill("SIGKILL"); });
+    fs.rmSync(r, {recursive: true, force: true});
+  }
 });
 
 // Kept by init_4.4.sh on a CX only (#86).
@@ -261,6 +254,8 @@ test("the full report shows what LG's video decoder logged, with its errors and 
     assert.ok(fn.length > 20 && src.indexOf("bounded video_log") !== -1);
     var kept = [
       "[ 10.1] vmcu: [ 0.1]     vdec NOT  (029)               init_codec 3547: vdec:506d8000, ch0,hevc,dovi,dovi_bl,tiled,4k_cont,shvc_el res 3840x2160",
+      "[ 10.0] vmcu: arg1. ed_delay_count=2",
+      '[ 10.0] vmcu: __do_command.294 open failed for "/sys/module/vpu/parameters/vx_user_param". No such file or directory',
       "[ 10.2] vmcu: [ 0.2]     vdec NOT  (033)          display_picture 1847: vdec:506d8000, 0(0), res 1920x1080, fr 24000/1001",
       "[ 11.2] vmcu: [ 1.2]    vdisp NOT *(033)                  monitor 1839: [VDISP0] 3840x2160p23.97,q1,m15,d0,n0,f0,o17"
     ];

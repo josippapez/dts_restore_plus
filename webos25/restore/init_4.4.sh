@@ -28,14 +28,15 @@ PARAMS=/sys/module/earc_route/parameters
 MYDTS=$HD44_DIR/libgstdtsdec.so
 # The analysed LG builds, one per firmware: 03.53.45, then webOS 6.4.0 (a C1 tester's,
 # kernel built 20 Nov 2024), which behaves the same, then a CX's 04.64.00, where a
-# tester's Denon showed DTS-HD (#86).
+# tester's Denon showed DTS-HD (#86), then a C1's 03.40.87, where a tester's Denon showed
+# DTS-HD MSTR, DTS:X and TrueHD Atmos (#142, not analysed).
 SINK=/usr/lib/gstreamer-1.0/libgstlxaudiosink.so
-SINK_SHA256="a3e8dc6ad3ed584c29008ca48579eed94ac7b27284982648f9d65d2a32d26f8d 9b1e153f36dcca8d5cb6630a479c6be2ee48deaa319f18b29c5920cde26d929d d2eb5895a546a7fd91149fc219c51b61d1e04f7eb36752ffc045aa1e6220d213"
+SINK_SHA256="a3e8dc6ad3ed584c29008ca48579eed94ac7b27284982648f9d65d2a32d26f8d 9b1e153f36dcca8d5cb6630a479c6be2ee48deaa319f18b29c5920cde26d929d d2eb5895a546a7fd91149fc219c51b61d1e04f7eb36752ffc045aa1e6220d213 139743c074c37c2e7749b38b0d8cf0041b97d8f03f9fee1695b7b2060138e08e"
 # dtsddp also depends on how these two treat E-AC-3.
 ADEC=/usr/lib/gstreamer-1.0/libgstlxaudiodec.so
-ADEC_SHA256="e1f1e251ccfdb7317c29d18ff967bb9c4a645feb91c962c0e84bec5893c15b4c d52533b5457d4e815e84ed13eb65e9862a9da81212a9b55230b35e8d7c64f02e ae11095d4496f65037ce9a36dae913e09f3249519e201f7cfb4a3905434c2c6f"
+ADEC_SHA256="e1f1e251ccfdb7317c29d18ff967bb9c4a645feb91c962c0e84bec5893c15b4c d52533b5457d4e815e84ed13eb65e9862a9da81212a9b55230b35e8d7c64f02e ae11095d4496f65037ce9a36dae913e09f3249519e201f7cfb4a3905434c2c6f a4ba47fd9b7c169093261e5a31265b7765979832167aec3661838dc360b211a9"
 LXA=/usr/lib/liblxa.so.2.0.0
-LXA_SHA256="873a3784306be7ae206f447265a96fe038f75d3b897ee86de994b78315edd8ed 356c47d1567d3c0ebd7eabd9e9d6a8dcb4ba9c4679085d3cfc69c2f412ac737e 2a4c910631c84070956746961aeac605700feed9f446832285b62919e624bb1f"
+LXA_SHA256="873a3784306be7ae206f447265a96fe038f75d3b897ee86de994b78315edd8ed 356c47d1567d3c0ebd7eabd9e9d6a8dcb4ba9c4679085d3cfc69c2f412ac737e 2a4c910631c84070956746961aeac605700feed9f446832285b62919e624bb1f 774eaf36114c3fde32af09076d3653ce2383a220d2374bc78e30ebe72ef54420"
 # Our files go in $RUN, which only root can write: /tmp is open to every user.
 REG_TMP=$RUN/registry.bin
 # LG's registry path, which the CX boot hook has already bound its own registry over. Not
@@ -204,60 +205,49 @@ hd44_record_route() {
 
 # LG's PCM renderer scales the samples while its metadata type is above 1, and LG leaves it at 3
 # or 4 on a C1: a DTS core sent as PCM turns into noise (#48). A CX's audio DSP (04.64.00) has the
-# same renderer, though no CX report has shown a type above 1. The CX boot script's watcher sets
-# it to 0, but it follows the GStreamer 1.16 dtsdec's last-decision, which this dtsdec does not
-# write, so with DTS-HD on a plain DTS track reached the receiver as PCM. This one follows
-# lgroute.log, and puts the old value back once the player that maps our dtsdec is gone.
-# Reading /proc/aaudio waits for the DSP, for ever if it never answers, so each read has a limit.
-hd44_ren_type() { $T2 sed -n 's/.*Param *: *metadata type *: *\([0-9]*\).*/\1/p' "$REN" | head -n 1; }
-# The renderer's instance is the one whose prop has the id its status shows.
-hd44_ren_find() {
-  REN_ID=$($T2 sed -n 's/.*](\([0-9]*\)).*/\1/p' "$REN" | head -n 1)
-  [ -n "$REN_ID" ] || return 1
-  for d in ${REN_INST:+"$REN_INST"} /proc/aaudio/instances/*; do
-    $T2 grep -qx "id=(int)$REN_ID" "$d/prop" && { REN_INST=$d; return 0; }
+# same renderer. The CX boot script's watcher sets it to 0, but it follows the GStreamer 1.16
+# dtsdec's last-decision, which this dtsdec does not write. This one follows lgroute.log: dtsdec
+# names each stream it wants to send as a core and waits, the type is set to 0 here, as root, and
+# the stream's name goes into renderer-ok. Without that answer dtsdec decodes. Nothing is put back:
+# LG sets the type itself for each stream it decodes.
+# Never read a status, lstatus or prop file below /proc/aaudio: that makes the audio DSP print,
+# which has crashed one.
+hd44_ren_zero() {
+  # Any LG decoder that is open sets a type above 1, except AC-3, E-AC-3 and AAC.
+  for d in /proc/aaudio/processors/*/[Dd][Ee][Cc]_*/*/; do
+    case "$d" in *"*"*|*/dec_ddp/*|*/dec_heaac/*) ;; *) WHY="LG's decoder ${d#*/processors/} is open"; return 1 ;; esac
   done
-  return 1
-}
-hd44_ren_set() { # $1=from $2=to
-  if hd44_ren_find && echo "0x64040004 $2" > "$REN_INST/cmd"; then hd44_log "PCM renderer metadata type $1 -> $2 ($REN_INST)"
-  else hd44_log "WARN could not set the PCM renderer metadata type $1 -> $2"; return 1; fi
-}
-hd44_ren_restore() {
-  [ -z "$REN_OLD" ] || [ "$(hd44_ren_type)" != 0 ] || hd44_ren_set 0 "$REN_OLD"
-  REN_OLD='' REN_MAPS=''
+  WHY="LG's PCM renderer was not found"
+  for d in /proc/aaudio/processors/dsp1/PCMREN_P0/*/; do
+    [ -d "$d" ] || return 1
+    echo "0x64040004 0" > "${d}cmd" || { WHY="LG's PCM renderer did not take the order"; return 1; }
+  done
 }
 hd44_watch_renderer() {
   read -r NPID _ < /proc/self/stat
   echo "$NPID" > "$RUN/renderer.pid"
-  if timeout -t 1 true 2>/dev/null; then T2='timeout -t 2'; else T2='timeout 2'; fi
-  REN=/proc/aaudio/module/PCMREN_P0/status
-  REN_INST='' REN_OLD='' REN_MAPS=''
-  # On Turn off: dtsdec may pass DTS through for up to a second more.
-  trap '[ -z "$REN_OLD" ] || sleep 2; hd44_ren_restore; rm -f "$RUN/renderer.pid"' EXIT
+  trap 'rm -f "$RUN/renderer.pid"' EXIT
   trap 'exit 0' INT TERM HUP
   : >> "$RUN/lgroute.log"
   SIZE=$(wc -c < "$RUN/lgroute.log")
   exec 3< "$RUN/lgroute.log"
   while read -r line <&3; do :; done   # plays from before this start
-  hd44_ren_find   # slow, so not left for the first play
+  ASK='' SAID=''
   while [ -f "$HD44_DIR/enabled" ] && [ ! -e "$RUN/stopping" ]; do
-    CORE=''
     # lgroute_log empties the file at 64 KB: read it from the start again.
     WAS=$SIZE SIZE=$(wc -c < "$RUN/lgroute.log")
     [ "${SIZE:-0}" -ge "${WAS:-0}" ] || { : >> "$RUN/lgroute.log"; exec 3< "$RUN/lgroute.log"; }
     while read -r line <&3; do
-      case "$line" in *" dts: "*"core only") CORE=1 ;; esac
+      case "$line" in
+        *" dts: "*"core only"|*" dts: "*" #"*) ASK=${line##*#} SAID='' ;;
+        *" dts: "*"decoding"*) ASK='' ;;
+      esac
     done
-    if [ -n "$CORE" ]; then
-      TYPE=$(hd44_ren_type)
-      case "$TYPE" in ''|0|1) ;; *) hd44_ren_set "$TYPE" 0 && REN_OLD=$TYPE ;; esac
-      [ -z "$REN_OLD" ] || REN_MAPS=$($T2 grep -l /dts25/4.4/libgstdtsdec.so /proc/[0-9]*/maps)
-    fi
-    if [ -n "$REN_OLD" ]; then
-      LIVE=''
-      for m in $REN_MAPS; do [ -e "$m" ] && LIVE=1; done
-      [ -n "$LIVE" ] || hd44_ren_restore
+    if [ -n "$ASK" ]; then
+      if hd44_ren_zero; then
+        echo "$ASK" > "$RUN/renderer-ok.tmp" && mv -f "$RUN/renderer-ok.tmp" "$RUN/renderer-ok"
+        hd44_log "PCM renderer at metadata type 0 for DTS"; ASK=''
+      elif [ "$WHY" != "$SAID" ]; then SAID=$WHY; hd44_log "WARN $WHY, so DTS is decoded"; fi
     fi
     usleep 200000 || sleep 1
   done
@@ -269,7 +259,7 @@ hd44_stop() {
     P=$(cat "$RUN/$f" 2>/dev/null)
     [ -n "$P" ] && kill "$P" 2>/dev/null
   done
-  rm -f "$RUN/sound-output" "$RUN/watcher.pid" "$RUN/recorder.pid" "$RUN/sink-ok" "$RUN/ddp-ok" "${BASE:?}/dts25/passthrough" \
+  rm -f "$RUN/sound-output" "$RUN/watcher.pid" "$RUN/recorder.pid" "$RUN/renderer-ok" "$RUN/sink-ok" "$RUN/ddp-ok" "${BASE:?}/dts25/passthrough" \
     "${BASE:?}/dts25/passthrough-hd"
   [ -f /tmp/gstcool.conf ] && sed '/^dtsdec=/d;/^dtsddp=/d;/^truehdddp=/d' /tmp/gstcool.conf > "$RUN/gstcool.conf" \
     && cat "$RUN/gstcool.conf" > /tmp/gstcool.conf; rm -f "$RUN/gstcool.conf"
@@ -447,7 +437,13 @@ if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch ) </dev/null >/dev/null
 P=$(cat "$RUN/recorder.pid" 2>/dev/null)
 if [ -n "$CX" ] && { [ -z "$P" ] || [ ! -d "/proc/$P" ]; }; then ( hd44_record_route ) </dev/null >/dev/null 2>&1 & fi
 P=$(cat "$RUN/renderer.pid" 2>/dev/null)
-if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch_renderer ) </dev/null >/dev/null 2>&1 & fi
+# One from before renderer-ok never answers dtsdec, and on a plain kill it puts the old metadata
+# type back, which is noise once DTS plays.
+if [ -n "$P" ] && [ ! -f "$RUN/renderer-ok" ]; then kill -9 "$P" 2>/dev/null; P=; fi
+if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then
+  : > "$RUN/renderer-ok"
+  ( hd44_watch_renderer ) </dev/null >/dev/null 2>&1 &
+fi
 
 if [ -n "$HD44_KMOD" ] && [ ! -d /sys/module/earc_route ]; then
   OUT=$(sh "$HD44_DIR/earc-route-load.sh" --dts-hd 2>&1 </dev/null)

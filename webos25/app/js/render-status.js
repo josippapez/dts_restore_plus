@@ -9,7 +9,7 @@
 
 var lastSupported = false;
 var lastStatus = {};
-var bootPendingTimer = null;
+var recheckTimer = null;
 
 // Two-step "Try anyway (experimental)" force-enable arming state. Reset on
 // every status render (re-detect) and on focus leaving the button, so a
@@ -31,6 +31,15 @@ function mechLabel(profile, mech, c2Native) {
 
 // LG's marketing year for a webOS version, as in "webOS 25".
 function webosYear(v) { return { 7: 22, 8: 23, 9: 24, 10: 25, 11: 26 }[parseInt(v, 10)]; }
+
+// The TV is busy with something that ends by itself: look again later.
+function recheckIn(ms, quiet) {
+  if (recheckTimer) return;
+  recheckTimer = setTimeout(function () {
+    recheckTimer = null;
+    refreshStatus(quiet);
+  }, ms);
+}
 
 function renderStatus(s) {
   s = s || {};
@@ -89,7 +98,10 @@ function renderStatus(s) {
   // if an older service build ever omits the field.
   var verdict = s.verdict || (supported ? "verified" : "unverified");
 
-  if (verdict === "drift") {
+  if (s.cleaningUp) {
+    setVal("stActive", "Checking again in a few seconds…", "warn");
+    recheckIn(5000, true);
+  } else if (verdict === "drift") {
     setVal("stActive", "Paused, the firmware changed", "warn");
   } else if (verdict === "gated") {
     // gstcool.conf mentions avdec_dca but the decoder is absent from the firmware on
@@ -112,12 +124,7 @@ function renderStatus(s) {
     // would be false. Re-check until the hook lands (it runs within ~a minute
     // of power-on; opening the app early races it).
     setVal("stActive", "Turning on at boot…", "warn");
-    if (!bootPendingTimer) {
-      bootPendingTimer = setTimeout(function () {
-        bootPendingTimer = null;
-        refreshStatus();
-      }, 15000);
-    }
+    recheckIn(15000);
   } else {
     setVal("stActive", "Off", "off");
   }
@@ -212,6 +219,11 @@ function renderStatus(s) {
   setSwitch("mkvFix", mkv.checked, !mkv.show || mkv.disabled);
   setSwitchState("sMkvFix", mkv.text, mkv.cls, mkv.note);
   $("btnMkvReport").hidden = !mkv.report;
+  // Slow Wi-Fi: any TV on Wi-Fi.
+  var wifi = V.wifiCheckView(s);
+  $("cardWifiCheck").hidden = !wifi.show;
+  setSwitch("wifiCheck", wifi.checked, !wifi.show);
+  setSwitchState("sWifiCheck", wifi.text, wifi.cls);
   // TrueHD on LG's own route: the opt-in marker truehdmat reads when TrueHD starts (issue #101).
   var thdNative = V.truehdNativeView(s);
   $("cardThdNative").hidden = !thdNative.show;
@@ -270,7 +282,10 @@ function setSwitch(id, on, disabled) {
 
 function wireSwitch(id, fn) {
   $(id).addEventListener("click", function () {
-    if (!this.disabled) fn(this.getAttribute("aria-checked") !== "true");
+    if (this.disabled) return;
+    var on = this.getAttribute("aria-checked") !== "true";
+    if (!on) { fn(false); return; }
+    finishUpdate().then(function (ok) { if (ok) fn(true); });
   });
 }
 
@@ -279,7 +294,7 @@ function wireSwitch(id, fn) {
 var verdictOpen = false;   // the report text under "Send a report"
 
 function renderHero(s, verdict, canTest) {
-  var h = V.hero(s);
+  var h = V.hero(s, finishing);
   var k = V.kind(s);
   var unsupported = h.state === "unsupported";
   $("hero").setAttribute("data-state", h.state);
@@ -318,10 +333,10 @@ function renderVolumeTile() {
  *
  * The boot script on the TV is only rewritten by Enable (or the CLI installer),
  * so a TV enabled under an older app keeps that script -- and its verified-sets
- * table -- until Enable is pressed again. The service compares the installed
- * stamp against the one this build ships and reports hookStale; we surface it as
- * a note rather than silently rewriting a privileged script on detect. Applies
- * even on a verified TV, which is why it lives outside the verdict block.
+ * table -- until Enable runs again. The service compares the installed stamp
+ * against the one this build ships and reports hookStale. finishUpdate runs Enable
+ * while DTS is on; where it doesn't, this note stays. Applies even on a verified
+ * TV, which is why it lives outside the verdict block.
  */
 function renderHookStale(s) {
   var note = $("hookStaleNote");
@@ -339,8 +354,8 @@ function renderHookStale(s) {
  * An app update replaces the bundled .so but never re-runs Enable, so the TV
  * keeps decoding with whatever it was last enabled with -- and unlike the boot
  * script the binaries carry no version stamp, so the service compares md5s
- * instead. Same policy: surface it, never silently re-stage on detect, since
- * that would re-apply a mechanism the user may have chosen to Disable.
+ * instead. Only finishUpdate re-stages, and only while DTS is on, so a mechanism
+ * the user chose to Disable stays off.
  *
  * The reason text is rendered from the service (it names the files that differ)
  * rather than hard-coded, so the note says which decoder is behind.
@@ -392,7 +407,7 @@ function renderVerdict(s, verdict) {
 
   // The opt-in only ever applies to "unverified" (never drift/refused), and
   // only when the service confirms our dynamic deps resolve on this TV.
-  var canForceNow = verdict === "unverified" && !!s.canForce;
+  var canForceNow = verdict === "unverified" && !!s.canForce && !s.cleaningUp;
   var btn = $("btnForce");
   btn.hidden = !canForceNow;
   btn.disabled = !canForceNow;
@@ -412,7 +427,7 @@ function renderTestResults(res) {
     // A native C2 install only checks that the demuxer hands out DTS.
     var label = verdict === "PASS" ? (v.demuxOnly ? "PASS (DTS demuxed)" : "PASS (decoded)")
               : verdict === "FAIL" ? (v.demuxOnly ? "FAIL (no DTS stream)" : "FAIL (no audio)")
-              : verdict === "MISSING" ? "sample missing" : "Not run yet";
+              : verdict === "MISSING" ? "Not downloaded yet" : "Not run yet";
     setVal(pair[1], label, cls);
   });
 }

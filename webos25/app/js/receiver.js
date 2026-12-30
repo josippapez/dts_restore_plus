@@ -64,6 +64,10 @@ function renderReceiver(s) {
   $("listenTvText").hidden = $("listenTvActions").hidden = where !== "tv";
   $("cardReceiver").hidden = $("rxPanel").hidden = where === "tv";
   $("rxIntro").textContent = r.intro;
+  // Dolby Digital takes DTS-HD's place on a TV with the LM21U chip.
+  ["dd", "dtshd"].forEach(function (id) {
+    $("rxTile-" + id).hidden = !r.tiles.some(function (t) { return t.id === id; });
+  });
   r.tiles.forEach(function (t) {
     var b = $("rxTile-" + t.id);
     b.disabled = t.disabled || receiverBusy;
@@ -178,7 +182,10 @@ function doHdmiDts(on) {
   armedChoice = "";
   var params = { enabled: on };
   if (arm && lastStatus.kmodCanTry) params.tryUnverified = true;
-  runPlan([{ method: "setHdmiDts", params: params }],
+  var steps = [{ method: "setHdmiDts", params: params }];
+  // LG's HDMI service refuses DTS without it. Off leaves it on, the user may want it for apps.
+  if (on && !lastStatus.appDtsActive) steps.unshift({ method: "setAppDts", params: { enabled: true } });
+  runPlan(steps,
     on ? "Offering DTS to HDMI devices…" : "Turning off DTS from HDMI devices…");
 }
 
@@ -195,5 +202,7 @@ function pickChoice(to) {
     return;
   }
   armedChoice = "";
-  runPlan(plan.steps, to === "off" ? "Turning it off…" : "Switching to " + $("rxTitle-" + to).textContent + "…");
+  finishUpdate().then(function (ok) {
+    if (ok) runPlan(plan.steps, to === "off" ? "Turning it off…" : "Switching to " + $("rxTitle-" + to).textContent + "…");
+  });
 }

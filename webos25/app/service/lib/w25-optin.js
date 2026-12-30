@@ -41,8 +41,8 @@ var W25_P7_DV = require("./constants").W25_P7_DV;
  * so it changes what a connected AVR is told about this TV. That is a
  * broader claim than "decode DTS in our own pipeline" and gets its own
  * consent. The boot script sets the value live as root (W25_APPDTS=on|off,
- * see "App DTS opt-in" there); the marker makes its boot hook set it again
- * after every restart, because the live value is not saved.
+ * see "App DTS opt-in" there) and configd keeps it over a restart. The marker
+ * makes the boot hook check it each time.
  * ===================================================================== */
 var W25_APPDTS_FLAG = W25_DEST + "/appdts.enabled";
 
@@ -79,9 +79,11 @@ var W25_PLAIN_TRY_FLAG = W25_DEST + "/try-plain-dts";
 /* Basic DTS from HDMI devices for a receiver on optical or normal ARC (init_dts25.sh,
  * w25_hdmi_dts_sync). It needs passthrough on, and earc_route like DTS-HD. */
 var W25_HDMI_DTS_FLAG = W25_DEST + "/hdmi-dts";
-/* dtsdec decodes DTS while this and W25_HD_FLAG exist; TrueHD still goes out. The boot
- * watcher writes it when the eARC receiver lists no DTS-HD (init_dts25.sh, w25_rx_follow). */
+/* dtsdec sends no DTS-HD while this and W25_HD_FLAG exist, only plain DTS on webOS 25 or none;
+ * TrueHD still goes out. The boot watcher writes it when the eARC receiver lists no DTS-HD, and
+ * the second one when it lists no DTS at all (init_dts25.sh, w25_rx_follow). */
 var W25_DECODE_DTS_FLAG = W25_DEST + "/decode-dts";
+var W25_RX_NO_DTS_FLAG = W25_DEST + "/rx-no-dts";
 /* "My receiver plays DTS-HD anyway" (issue #71): while this exists the watcher never writes
  * decode-dts and removes it (init_dts25.sh, w25_rx_apply). */
 var W25_RX_PLAYS_DTSHD_FLAG = W25_DEST + "/rx-plays-dtshd";
@@ -162,7 +164,7 @@ function w25HdReason(reason, output) {
   if (reason === "missing-helper") return "The eARC helper is missing. Press Apply to install it.";
   if (reason === "earc-unavailable") return "eARC is unavailable or its audio controls could not be verified.";
   if (reason === "no-module") return "The DTS-HD kernel module is not loaded. Open the receiver log.";
-  if (!w25HdOutput(output)) return "Set Sound > Advanced Settings > Digital Sound Output to Pass Through.";
+  if (!w25HdOutput(output)) return "Waiting for Digital Sound Output on Pass Through. LG saves it for each input, so set it while a film plays.";
   return reason === "ready" ? "" : "HD readiness could not be verified.";
 }
 
@@ -203,7 +205,7 @@ function w25PassthroughSteps(on, hd, tryUnverified, tryUntestedSink, tryPlainDts
   var lines = ["set -u", 'FLAG=' + W25_PT_FLAG];
   if (hd === true) {
     lines.push('[ -x ' + W25_DEST + '/lgroute-control ] || { echo "ERROR=The eARC helper is not installed. Press Apply to install it."; exit 1; }');
-    lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_arc passThrough") ;; "external_optical "*) echo "ERROR=DTS-HD needs eARC. Optical carries only the DTS core."; exit 1 ;; *) echo "ERROR=Turn passthrough on and set Sound > Advanced Settings > Digital Sound Output to Pass Through first."; exit 1 ;; esac');
+    lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_arc "*) ;; "external_optical "*) echo "ERROR=DTS-HD needs eARC. Optical carries only the DTS core."; exit 1 ;; *) echo "ERROR=DTS-HD needs an eARC receiver as the sound output."; exit 1 ;; esac');
   }
   if (hd === true) lines = lines.concat(w25KmodCheckSteps(tryUnverified));
   lines.push(w25InitInstall());
@@ -257,7 +259,7 @@ function w25HdmiDtsSteps(on, tryUnverified) {
   lines.push('if ' + W25_PT_WANTED + '; then\n' + W25_PT_START + '\nfi');
   // The watcher follows the module within 5 s, and an input with a device up to 10 s later.
   // On any other output, such as the TV speakers, nothing gets listed.
-  if (on) lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_optical passThrough"|"external_arc passThrough")\n' +
+  if (on) lines.push('case "$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)" in "external_optical passThrough"|"external_arc passThrough"|"tv_speaker_external_arc passThrough")\n' +
     'i=0; while [ "$i" -lt 15 ] && ! grep -q listed ' + W25_PT_RUN + '/hdmi-dts-core 2>/dev/null; do sleep 1; i=$((i + 1)); done ;; esac');
   lines.push(w25HdmiDtsState());
   lines.push('echo "PT_OUT=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)"');
@@ -367,9 +369,9 @@ function w25MultichShared(out) {
   return /^tv_speaker_external_arc (passThrough|auto)$/.test(out || "");
 }
 
-/** Mirrors gst_adecswitch_lg_output(): the TV's own speakers, alone or with a soundbar, or a receiver on Auto. */
+/** Mirrors gst_adecswitch_lg_output(): the TV's own speakers, alone, with optical or with a soundbar, or a receiver on Auto. */
 function w25ThdAtmosOutput(out) {
-  return /^(tv_speaker(_external_arc)?( |$)|external_arc auto$)/.test(out || "");
+  return /^((tv_speaker|tv_external_speaker|tv_speaker_external_arc)( |$)|external_arc auto$)/.test(out || "");
 }
 
 /** "external_arc auto" -> true: an output dtsdec passes the DTS core through to.
@@ -405,6 +407,7 @@ module.exports = {
   W25_SINK_TRY_FLAG: W25_SINK_TRY_FLAG,
   W25_PLAIN_TRY_FLAG: W25_PLAIN_TRY_FLAG,
   W25_DECODE_DTS_FLAG: W25_DECODE_DTS_FLAG,
+  W25_RX_NO_DTS_FLAG: W25_RX_NO_DTS_FLAG,
   W25_RX_PLAYS_DTSHD_FLAG: W25_RX_PLAYS_DTSHD_FLAG,
   W25_MULTICH_FLAG: W25_MULTICH_FLAG,
   W25_DV_L5_FULL_FLAG: W25_DV_L5_FULL_FLAG,

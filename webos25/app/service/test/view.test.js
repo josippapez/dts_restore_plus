@@ -64,7 +64,7 @@ test("a C1 on 03.53.45 offers DTS-HD and shows it on", function () {
 
 test("the C1's full-rate DTS-HD switch shows only while DTS-HD is picked", function () {
   var s = fx("c1-03.53.45-hd44");
-  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, desc: "Keeps 96/24 tracks in DTS-HD. Works on a C1.", text: "Off", cls: null, disabled: false, note: "" });
+  assert.deepStrictEqual(V.receiver(s).hbr, { show: true, checked: false, desc: "Keeps 96/24 tracks in DTS-HD and sends TrueHD to the receiver. Works on a C1.", text: "Off", cls: null, disabled: false, note: "" });
   var on = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: true })).hbr;
   assert.deepStrictEqual([on.checked, on.text, on.cls], [true, "On", "ok"]);
   var waiting = V.receiver(with_(s, { hd44HbrRequested: true, hd44HbrReady: false })).hbr;
@@ -118,7 +118,7 @@ test("webOS 26 warns about DTS noise on the DTS tile and the tested list", funct
   assert.strictEqual(V.testedRows(with_(s, { kmodRefusal: "Not on this TV.", kmodCanTry: false }))[1].note, "Loud noise on webOS 26");
   assert.strictEqual(tile(V.receiver(s), "dtshd").desc, "DTS, DTS-HD and TrueHD tracks over eARC.");
   assert.strictEqual(V.testedRows(s)[2].state, "ok");
-  assert.strictEqual(V.testedRows(s)[2].note, "Works on a C2, C3, C4, G3 and G5");
+  assert.strictEqual(V.testedRows(s)[2].note, "Works on a C2, C3, C4, G3, G4 and G5");
   for (var v of ["10.3.1", "6.5.0", "unknown"]) {
     assert.strictEqual(tile(V.receiver(with_(s, { webosVersion: v })), "dts").note, "", v);
   }
@@ -129,6 +129,24 @@ test("a receiver without DTS-HD: DTS-HD stays picked and the card says DTS is de
   assert.strictEqual(r.choice, "dtshd");
   assert.match(r.now.text, /TrueHD goes to the receiver. The TV decodes DTS/);
   assert.deepStrictEqual([r.multich.show, r.multich.checked, r.multich.text], [true, true, "On"]);
+});
+
+test("webOS 25 and a receiver with plain DTS but no DTS-HD: TrueHD and plain DTS both go out", function () {
+  // Discussion 155: a C5 with a Sonos Arc.
+  var s = with_(fx("w25-g5-webos26"), { webosVersion: "10.3.1", multichRequested: false, multichToReceiver: false });
+  function seen(x) { return [V.receiver(x).now.text, V.testExpected(x, "dts")]; }
+  var plain = "TrueHD and plain DTS go to the receiver, because it doesn't take DTS-HD.";
+  var decoded = "TrueHD goes to the receiver. The TV decodes DTS, because the receiver doesn't take DTS-HD.";
+  assert.deepStrictEqual(seen(s), [plain, "dts"]);
+  assert.match(V.receiver(s).rxPlaysDtshd.text, /gets plain DTS/);
+  assert.match(V.receiver(s).multich.desc, /While this is off, your receiver gets DTS tracks as plain DTS/);
+  // Decoded where the decoder decodes it: 5.1 PCM picked, no DTS on the list, Auto, webOS 26, or the old decoder before Apply.
+  [{ multichRequested: true }, { rxNoDts: true }, { passthroughOutput: "external_arc auto" }, { webosVersion: "11.2.0" },
+    { payloadStaleFiles: ["libgstdtsdec.so"] }].forEach(function (extra) {
+    assert.deepStrictEqual(seen(with_(s, extra)), [decoded, "pcm"], JSON.stringify(extra));
+  });
+  assert.match(V.receiver(with_(s, { webosVersion: "11.2.0" })).rxPlaysDtshd.text, /The TV decodes DTS/);
+  assert.ok(!/plain DTS/.test(V.receiver(with_(s, { rxNoDts: true })).multich.desc));
 });
 
 test("a C2 shows Decode TrueHD and 5.1 only where the service offers them", function () {
@@ -153,7 +171,6 @@ test("DTS-HD is greyed out with the reason when it cannot work", function () {
   var base = with_(fx("w25-c5"), { passthroughRequested: true });
   var cases = [
     [{ passthroughOutput: "external_optical passThrough" }, "Needs eARC. Optical carries only the DTS core."],
-    [{ passthroughOutput: "external_arc auto" }, "Needs Digital Sound Output on Pass Through."],
     [{ passthroughOutput: "tv_speaker passThrough" }, "Needs an eARC receiver as the sound output."],
     [{ kmodRefusal: "This TV only loads kernel modules signed by LG." }, "This TV only loads kernel modules signed by LG."]
   ];
@@ -177,10 +194,25 @@ test("an untested kernel: the DTS-HD tile itself is the Try anyway, after two pr
   assert.deepStrictEqual(plan.steps.map(function (st) { return !!st.params.tryUnverified; }), [false, true]);
 });
 
-test("an untested kernel: a TV setting that blocks DTS-HD is named before the kernel", function () {
+// LG keeps the mode per input, so it can say Auto with Pass Through set for another (#76, and a G5 on 43.21.77).
+test("a mode other than Pass Through doesn't lock DTS-HD, it takes two presses", function () {
+  [["external_arc auto", "Auto"], ["external_arc pcm", "PCM"]].forEach(function (c) {
+    ["passthroughOutput", "soundOutputNow"].forEach(function (from) {
+      var o = {}; o[from] = c[0];
+      var s = with_(fx("w25-c5"), o);
+      var t = tile(V.receiver(s), "dtshd");
+      assert.deepStrictEqual([t.disabled, t.note, t.noteKind],
+        [false, "The TV says Digital Sound Output is on " + c[1] + ". LG saves it for each input, so set Pass Through while a film plays. Or press twice.", "warn"], from);
+      assert.strictEqual(V.planChoice(s, "dtshd").arm, "Press again if it's on Pass Through. Start with the volume low");
+    });
+  });
+  assert.strictEqual(V.planChoice(with_(fx("w25-c5"), { soundOutputNow: "external_arc passThrough" }), "dtshd").arm, "");
+});
+
+test("an untested kernel: the note names the mode too", function () {
   var s = with_(fx("w25-kmod-untested"), { passthroughOutput: "external_arc auto" });
   assert.deepStrictEqual([tile(V.receiver(s), "dtshd").disabled, tile(V.receiver(s), "dtshd").note],
-    [true, "Needs Digital Sound Output on Pass Through."]);
+    [false, "The TV says Digital Sound Output is on Auto. Not tested on this TV yet. Press twice to try it at your own risk."]);
 });
 
 test("a tested kernel loads DTS-HD on one press, with no opt-in", function () {
@@ -260,6 +292,25 @@ test("C1 choices: DTS-HD asks for a second press, and leaving it turns it off fi
   assert.deepStrictEqual(calls(hd, "off"), ["setHd44Passthrough false", "setPassthrough false"]);
   assert.deepStrictEqual(calls(dts, "off"), ["setPassthrough false"]);
   assert.deepStrictEqual(calls(with_(dts, { passthroughRequested: false }), "dts"), ["setPassthrough true"]);
+});
+
+test("a webOS 6 TV with the LM21U chip points to Dolby Digital 5.1, and DTS takes a second press there", function () {
+  var c1 = fx("c1-03.21.05");
+  var b1 = with_(c1, { otaId: "HE_DTV_W21U_AFADATAA" });
+  var b1Off = with_(b1, { passthroughRequested: false });
+  assert.match(tile(V.receiver(b1Off), "dts").note, /QNED91 is silent with it.*press twice/);
+  assert.match(tile(V.receiver(b1Off), "dd").note, /Works on a B1 and a QNED91/);
+  assert.match(tile(V.receiver(b1), "dts").note, /Pick Dolby Digital 5\.1/);
+  assert.deepStrictEqual([V.testedRows(b1)[1].state, V.testedRows(b1)[1].note], ["ok", "Works as Dolby Digital 5.1 on a B1 and a QNED91"]);
+  assert.match(V.planChoice(b1Off, "dts").arm, /Press again/);
+  assert.deepStrictEqual(V.planChoice(b1Off, "dts").steps, [{ method: "setPassthrough", params: { enabled: true } }]);
+  assert.strictEqual(V.planChoice(b1, "off").arm, "");
+  // Not turned on yet: that comes first.
+  assert.strictEqual(tile(V.receiver(with_(b1Off, { hookInstalled: false })), "dts").note, "Turn on DTS first.");
+  // The C1 itself (W21O) stays as it was.
+  assert.strictEqual(tile(V.receiver(c1), "dts").note, "");
+  assert.strictEqual(V.testedRows(c1)[1].note, "Works on a C1");
+  assert.strictEqual(V.planChoice(with_(c1, { passthroughRequested: false }), "dts").arm, "");
 });
 
 test("the test result: works only when the receiver shows what was picked and skipping is fine", function () {
@@ -347,6 +398,9 @@ test("the home card's state comes from the status", function () {
   assert.strictEqual(V.hero(with_(s, { supported: false, verdict: "unverified" })).state, "unsupported");
   assert.match(V.hero(with_(s, { supported: false, verdict: "drift" })).title, /paused/);
   assert.strictEqual(V.hero(fx("native")).state, "native");
+  ["unverified", "native", "verified"].forEach(function (verdict) {
+    assert.strictEqual(V.hero(with_(s, { supported: false, verdict: verdict, cleaningUp: true })).state, "cleaning", verdict);
+  });
   // A stale note on a TV the app refuses is not something Apply can fix.
   assert.strictEqual(V.hero(with_(s, { supported: false, verdict: "refused", hookStale: true })).state, "unsupported");
 });
@@ -487,7 +541,6 @@ test("an untested LG sink build: DTS-HD takes two presses and says why, after th
   assert.deepStrictEqual(V.planChoice(base, "dtshd").steps[1].params, { enabled: true, hd: true }, "a tested sink: no opt-in");
   // A TV setting or DTS being off is named first: those are not the user's to accept.
   [[{ soundOutputNow: "external_optical passThrough" }, "Needs eARC. Optical carries only the DTS core."],
-   [{ soundOutputNow: "external_arc auto" }, "Needs Digital Sound Output on Pass Through."],
    [{ active: false }, TURN_ON]].forEach(function (c) {
     var t = tile(V.receiver(with_(untested, c[0])), "dtshd");
     assert.deepStrictEqual([t.disabled, t.note], [true, c[1]], JSON.stringify(c[0]));
@@ -520,7 +573,6 @@ test("DTS-HD tried on an untested LG sink says so on the choice, and the report 
 test("the output read while the watcher is off applies to DTS-HD", function () {
   var base = with_(fx("w25-c5"), { passthroughRequested: false });
   [["external_optical passThrough", "Needs eARC. Optical carries only the DTS core."],
-   ["external_arc auto", "Needs Digital Sound Output on Pass Through."],
    ["tv_speaker passThrough", "Needs an eARC receiver as the sound output."]].forEach(function (c) {
     var t = tile(V.receiver(with_(base, { soundOutputNow: c[0] })), "dtshd");
     assert.deepStrictEqual([t.disabled, t.note], [true, c[1]], c[0]);

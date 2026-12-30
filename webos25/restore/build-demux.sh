@@ -233,6 +233,8 @@ grep -n 'dts_restore_dv_hdr10 (demux->dv_profile, demux->dv_bl_signal_comp_id)' 
 
 # Fewer GAP events for silent tracks, the same change as in build-p7-114.sh.
 python3 "$(dirname "$0")/patch-mkv-gaps.py" "$MKVDEMUX"
+# Jump over more than 50 MB of fonts in a web stream, also in build-p7-114.sh.
+python3 "$(dirname "$0")/patch-mkv-large-fonts.py" "$MKVDEMUX"
 
 # ---------------------------------------------------------------------------
 # DOLBY VISION PROFILE 7 (MP4) PATCH -- qtdemux.c has the same early return for
@@ -263,6 +265,9 @@ if grep -n 'profile 7 is not supported' "$QTDEMUX"; then
   echo "PATCH FAILED: DV7 HDR10 gate still present in $QTDEMUX"; exit 1
 fi
 echo "=== DV7 MP4 patch OK (P7 -> Dolby Vision in qtdemux) ==="
+
+# With FEL on, give the parser both layers of a dual-track MP4 together.
+python3 "$(dirname "$0")/patch-mp4-p7.py" "$QTDEMUX"
 
 # Normalize the RPU in the shared HEVC parser after the demuxer has set P7 caps.
 python3 "$(dirname "$0")/patch-p7-rpu-state.py" "$CTX/src"

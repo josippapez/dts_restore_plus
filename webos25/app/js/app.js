@@ -35,8 +35,11 @@ function init() {
   $("btnRefresh").addEventListener("click", function () { refreshStatus(); checkUpdate(); });
   // The TV keeps the app open in the background, so a new version can come out while it waits.
   document.addEventListener("visibilitychange", function () { if (!document.hidden) checkUpdate(); });
+  // LG's settings open over the app without hiding it, and the sound output can change there.
+  window.addEventListener("focus", function () { if (statusLive) refreshStatus(true); });
   $("btnUpdate").addEventListener("click", doUpdate);
   $("btnNews").addEventListener("click", function () { openNews(this); });
+  $("btnTestVersions").addEventListener("click", function () { openTestVersions(this); });
   $("btnDetails").addEventListener("click", function () {
     var open = this.getAttribute("aria-expanded") !== "true";
     $("techDetails").hidden = !open;
@@ -55,7 +58,8 @@ function init() {
   $("tileSound").addEventListener("click", function () { openScreen("sound", this); setFocus(homeSoundStart()); });
   $("tileVolume").addEventListener("click", function () { openScreen("volume", this); setFocus($("gDtsUp")); });
   $("tileMore").addEventListener("click", function () { openScreen("settings", this); setFocus($("btnDetails")); });
-  ["btnSoundBack", "btnVolumeBack", "btnSettingsBack", "btnTestBack", "btnReportBack", "btnNewsBack"].forEach(function (id) {
+  ["btnSoundBack", "btnVolumeBack", "btnSettingsBack", "btnTestBack", "btnReportBack", "btnNewsBack",
+    "btnTestVersionsBack"].forEach(function (id) {
     $(id).addEventListener("click", goBack);
   });
   $("listenTv").addEventListener("click", function () { listenPick = "tv"; renderReceiver(lastStatus); });
@@ -83,6 +87,7 @@ function init() {
   wireSwitch("dvFel", doDvFel);
   wireSwitch("httpsFast", doHttpsFast);
   wireSwitch("mkvFix", doMkvFix);
+  wireSwitch("wifiCheck", doWifiCheck);
   $("btnMkvReport").addEventListener("click", function () { openReport(this); });
   wireSwitch("thdNative", doThdNative);
   wireSwitch("thdAtmos", doThdAtmos);
@@ -98,7 +103,7 @@ function init() {
       box.textContent = "Could not read the log: " + (e && (e.errorText || e.message) || e);
     });
   });
-  ["off", "dts", "dtshd"].forEach(function (id) {
+  ["off", "dts", "dd", "dtshd"].forEach(function (id) {
     var b = $("rxTile-" + id);
     b.addEventListener("click", function () { pickChoice(id); });
     // Moving away disarms a pending second press.
@@ -195,7 +200,7 @@ function init() {
   if (cached) renderStatus(cached);
   var start = homeStart();
   setFocus(start);
-  refreshStatus().then(function () {
+  refreshStatus().then(finishUpdate).then(function () {
     if (start.classList.contains("is-focused")) setFocus(homeStart());
     return checkUpdate();
   });

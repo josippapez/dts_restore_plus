@@ -8,7 +8,7 @@ var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
-var {service, loadService, sh, write, exe, fixture, run, ok} = require("./helpers");
+var {service, loadService, sh, write, rmTree, exe, fixture, run, ok} = require("./helpers");
 var CX_DIRS = require("../lib/cx-constants").CX_DIRS;
 
 var APP = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
@@ -21,7 +21,12 @@ var PATHS = /\/var\/(?:lib\/webosbrew|tmp\/|systemd)|\/run\/dts|\/media\/develop
  * restart() is a new boot: LG's files again, an empty /run and /tmp, then init.d. */
 function tv(t) {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-appdir-"))), bin = path.join(r, "bin");
-  t.after(function () { fs.rmSync(r, {recursive: true, force: true}); });
+  t.after(function () {
+    var pids = [];
+    try { pids = fs.readFileSync(path.join(r, "guards"), "utf8").split("\n").filter(Boolean); } catch (e) { /* none ran */ }
+    pids.forEach(function (pid) { try { process.kill(Number(pid)); } catch (e) { /* it ended */ } });
+    rmTree(r);
+  });
   var p = function (f) { return path.join(r, f); };
   var gst = p("usr/lib/gstreamer-1.0"), reg = p("lg/registry.bin"), mounts = p("proc/mounts");
   function stock() {
@@ -44,7 +49,9 @@ function tv(t) {
   exe(path.join(bin, "uname"), "echo 4.4.84-229.kcl4tv.6");
   exe(path.join(bin, "md5sum"), 'cksum < "$1"');
   ["chown", "luna-send", "killall", "systemctl"].forEach(function (c) { exe(path.join(bin, c), "exit 0"); });
-  exe(path.join(bin, "pidof"), "exit 1");
+  exe(path.join(bin, "pidof"), '[ "$1" = ApplicationInstallerUtility ] && [ -e "' + p("installing") + '" ]');
+  // The links guard sleeps 60 s. It ends at once unless a test lets it run, fast.
+  exe(path.join(bin, "sleep"), 'if [ "$1" = 60 ]; then [ -e "' + p("fast") + '" ] || exit 1; echo "$PPID" >> "' + p("guards") + '"; exec /bin/sleep 0.02; fi; exec /bin/sleep "$@"');
   exe(path.join(bin, "timeout"), '[ "$1" = -t ] || exit 127; shift 2; exec "$@"');
   [WB + "/init.d", "var/tmp"].forEach(function (d) { fs.mkdirSync(p(d), {recursive: true}); });
   function map(s) {
@@ -102,9 +109,9 @@ function tv(t) {
     }
   };
   // What the status check says about the files a profile runs from.
-  self.payload = function (profile) {
+  self.payload = function (profile, chip) {
     var P = service.DETECT_PROBE, at = P.indexOf("# --- PROBE 8"), kvs;
-    kvs = kv(self.press([CX_DIRS, 'C2_GST="$DTS_HOME/c2/gst"', /^w25_md5\(\).*$/m.exec(P)[0], "PROFILE=" + profile,
+    kvs = kv(self.press([CX_DIRS, 'C2_GST="$DTS_HOME/c2/gst"', /^w25_md5\(\).*$/m.exec(P)[0], "PROFILE=" + profile, "HARDWARE_ID=" + (chip || "unknown"),
       P.slice(at, P.indexOf("# --- PROBE 9", at))].join("\n")));
     return service.payloadStaleness(profile, kvs);
   };
@@ -147,6 +154,9 @@ function press(profile, probes, payload, stdout) {
 // The review's TV: a webOS 5 LCD set. 2.112.2 turned DTS on there without a question.
 var LCD = {PRODUCT_ID: "32LX6900PJA", WEBOS_RELEASE: "5.3.0", WEBOS_MANUFACTURING_VERSION: "04.64.00", GST_VERSION: "1.14.4"};
 var CX55 = Object.assign({}, LCD, {PRODUCT_ID: "OLED55CX6LA"});
+var BX55 = Object.assign({}, LCD, {PRODUCT_ID: "OLED55BX6LB", WEBOS_RELEASE: "5.6.2"});
+var NANO91 = Object.assign({}, LCD, {PRODUCT_ID: "55NANO916NA", WEBOS_RELEASE: "5.6.1", WEBOS_MANUFACTURING_VERSION: "04.63.25"});
+var NANO79 = Object.assign({}, LCD, {PRODUCT_ID: "65NANO79VND", WEBOS_RELEASE: "5.6.2", WEBOS_MANUFACTURING_VERSION: "04.64.00"});
 var C165 = {PRODUCT_ID: "OLED65C14LB", WEBOS_RELEASE: "6.5.3", WEBOS_MANUFACTURING_VERSION: "03.53.45", GST_VERSION: "1.16.2"};
 
 test("a webOS 5 LCD set is refused until Try anyway, and Turn off and Remove never ask", async function () {
@@ -162,15 +172,17 @@ test("a webOS 5 LCD set is refused until Try anyway, and Turn off and Remove nev
   for (var action of ["disable", "uninstall"]) assert.equal((await press(CX, LCD, {action: action})).res.returnValue, true, action);
 });
 
-test("tested CX, C1 and A1 sets apply directly, and only on the firmware they were tested with", async function () {
-  for (var c of [[CX, CX55], [C1, C165], [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED55C1RLA", WEBOS_RELEASE: "6.4.0", WEBOS_MANUFACTURING_VERSION: "03.41.05"})],
+test("tested CX, BX, NANO91, NANO79, C1, G1 and A1 sets apply directly, and only on the firmware they were tested with", async function () {
+  for (var c of [[CX, CX55], [CX, BX55], [CX, NANO91], [CX, NANO79], [C1, C165], [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED55C1RLA", WEBOS_RELEASE: "6.4.0", WEBOS_MANUFACTURING_VERSION: "03.41.05"})],
+    [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED65C11LB", WEBOS_RELEASE: "6.4.0", WEBOS_MANUFACTURING_VERSION: "03.40.87"})],
+    [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED55G13LA"})],
     [C1, Object.assign({}, C165, {PRODUCT_ID: "OLED48A16LA", WEBOS_MANUFACTURING_VERSION: "03.53.40"})]]) {
     var v = service.compatVerdict(c[0], c[1]);
     assert.deepEqual([v && v.verdict, v && v.canForce], ["verified", false], c[1].PRODUCT_ID);
     assert.equal((await press(c[0], c[1], {})).res.returnValue, true, c[1].PRODUCT_ID);
   }
-  [[CX, CX55, {WEBOS_MANUFACTURING_VERSION: "04.50.99"}], [CX, CX55, {PRODUCT_ID: "OLED55BX6LB"}], [CX, CX55, {PRODUCT_ID: "55NANO816NA"}],
-    [C1, C165, {WEBOS_MANUFACTURING_VERSION: "03.51.16"}], [C1, C165, {PRODUCT_ID: "OLED55G1RLA"}], [C1, C165, {GST_VERSION: "1.16.3"}], [C1, {}, {}]
+  [[CX, CX55, {WEBOS_MANUFACTURING_VERSION: "04.50.99"}], [CX, BX55, {WEBOS_MANUFACTURING_VERSION: "04.63.25"}], [CX, NANO91, {PRODUCT_ID: "55NANO816NA"}], [CX, NANO91, {WEBOS_MANUFACTURING_VERSION: "04.64.00"}], [CX, NANO79, {WEBOS_MANUFACTURING_VERSION: "04.63.25"}],
+    [C1, C165, {WEBOS_MANUFACTURING_VERSION: "03.51.16"}], [C1, C165, {PRODUCT_ID: "OLED55G13LA", WEBOS_MANUFACTURING_VERSION: "03.51.16"}], [C1, C165, {PRODUCT_ID: "OLED55B16LA"}], [C1, C165, {GST_VERSION: "1.16.3"}], [C1, {}, {}]
   ].forEach(function (c) {
     var kv = Object.assign({}, c[1], c[2]), v = service.compatVerdict(c[0], kv);
     assert.deepEqual([v && v.verdict, v && v.canForce], ["unverified", true], JSON.stringify(c[2]));
@@ -244,6 +256,27 @@ test("an app update with a new MKV reader asks for Apply, which puts it in use",
     assert.match(s.press(service.cxDisable()), /^OK$/m);
     assert.equal(s.payload(c[0]), null, "Turn off is not undone");
   });
+  // A C1 with Full Dolby Vision (FEL) on also compares that plugin.
+  var fel = tv(t), FEL = "libgstdovifel.so";
+  assert.match(fel.press(service.cxEnable(true)), /^OK$/m);
+  fel.write(INST + "/dtsc1/dv-fel", "");
+  assert.match(fel.press(service.cxEnable(true)), /^OK$/m);
+  assert.equal(fel.payload(C1), null);
+  fel.write(APP + "/payload/c1/" + FEL, "C1 new " + FEL);
+  assert.deepEqual(Array.from(fel.payload(C1).payloadStaleFiles), [FEL]);
+  assert.match(fel.press(service.cxEnable(true)), /^OK$/m);
+  assert.equal(fel.read(INST + "/cx/fel/" + FEL), "C1 new " + FEL);
+  assert.equal(fel.payload(C1), null);
+  fel.write(APP + "/payload/c1/" + FEL, "C1 newer " + FEL);
+  fs.rmSync(fel.p(INST + "/dtsc1/dv-fel"));
+  assert.equal(fel.payload(C1), null, "nothing to say while the switch is off");
+  // The LM21U chip's own dtsdec, over the C1's that an older version staged.
+  var b1 = tv(t), LM21U = "HE_DTV_W21U_AFADATAA";
+  assert.match(b1.press(service.cxEnable(true)), /^OK$/m);
+  assert.equal(b1.payload(C1, LM21U), null, "this app has none");
+  b1.write(APP + "/payload/c1-lm21u/libgstdtsdec.so", "LM21U dtsdec");
+  assert.deepEqual(Array.from(b1.payload(C1, LM21U).payloadStaleFiles), ["libgstdtsdec.so"]);
+  assert.equal(b1.payload(C1, "HE_DTV_W21O_AFABATAA"), null);
   var s = tv(t);
   s.write(INST + "/c2/gst/" + MKV, "DTS old");
   assert.equal(s.payload(C2), null, "off");
@@ -267,6 +300,39 @@ test("the app removed without Turn off: stock after a restart, and it installs a
   assert.match(s.press(service.cxEnable(true)), /^OK$/m);
   s.restart();
   assert.ok(s.on());
+});
+
+function until(what, done) {
+  var end = Date.now() + 10000;
+  while (!done()) {
+    assert.ok(Date.now() < end, "timed out: " + what);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+}
+function wait() { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); }
+function isLink(f) { try { return fs.lstatSync(f).isSymbolicLink(); } catch (e) { return false; } }
+
+test("the app removed while the TV is on takes its own links with it, and nothing else", function (t) {
+  var s = tv(t), ENV = "var/systemd/system/env/arccontroller.env", OTHER = WB + "/init.d/restore_dts_mkv";
+  s.write("fast", "");
+  assert.match(s.press(service.cxEnable(true)), /^OK$/m);
+  fs.mkdirSync(path.dirname(s.p(ENV)), {recursive: true});
+  fs.symlinkSync(s.p(INST + "/dts25/arccontroller.env"), s.p(ENV));
+  fs.symlinkSync("/nowhere", s.p(OTHER));
+  s.write("installing", "");
+  fs.renameSync(s.p(APP), s.p("aside"));
+  wait();
+  assert.ok(isLink(s.p(HOOK)) && isLink(s.p(ENV)), "not while the TV is installing");
+  fs.renameSync(s.p("aside"), s.p(APP));
+  fs.rmSync(s.p("installing"));
+  wait();
+  assert.ok(isLink(s.p(HOOK)) && isLink(s.p(ENV)), "not while the app is there");
+  fs.rmSync(s.p(APP), {recursive: true});
+  until("the links go", function () { return !isLink(s.p(HOOK)) && !isLink(s.p(ENV)); });
+  assert.ok(isLink(s.p(OTHER)), "somebody else's link stays");
+  assert.ok(LIBS.every(function (f) { return s.read("usr/lib/gstreamer-1.0/" + f) !== "LG " + f; }), "what runs is left alone");
+  s.restart();
+  assert.ok(s.stock());
 });
 
 test("Apply moves every setting out of the old folders, then deletes those, not the SSH installer's", function (t) {
@@ -445,6 +511,26 @@ test("C2: the boot hook is a link into the app's folder, and without the app the
   var r = f.enable(true);
   assert.match(r.stdout, /^OK$/m, r.stdout + r.stderr);
   assert.equal(fs.readlinkSync(f.hook), f.hookSource);
+});
+
+test("C2: the app removed while the TV is on takes its boot hook with it", function (t) {
+  var out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hook-"))), tmp = process.env.TMPDIR;
+  t.after(function () { fs.rmSync(out, {recursive: true, force: true}); });
+  // Folders above the app's, as on a TV: without them the guard takes it for a shutdown.
+  process.env.TMPDIR = path.join(out, "usr/apps");
+  fs.mkdirSync(process.env.TMPDIR, {recursive: true});
+  var f = c2(t);
+  if (tmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = tmp;
+  // The hook is outside the app's folder, as on a TV.
+  f.hook = f.o.hook = path.join(out, "hook");
+  // Outside too: the guard still needs it once the app is gone.
+  exe(path.join(out, "sleep"), 'exec /bin/sleep 0.02');
+  ok(f.enable(true, {PATH: out + ":" + f.bin + ":" + process.env.PATH}), "enable");
+  assert.ok(isLink(f.hook));
+  fs.renameSync(f.state, path.join(out, "state"));
+  fs.renameSync(f.dir, path.join(out, "app"));
+  until("the hook goes", function () { return !isLink(f.hook); });
+  fs.renameSync(path.join(out, "app"), f.dir);
 });
 
 test("C2: a new MKV reader from an app update is in use after Apply or a restart", function (t) {

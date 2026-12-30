@@ -13,6 +13,7 @@
 #define DDP_HBR_MARKER LGROUTE_RUN "/hbr"
 #define DDP_LEASE LGROUTE_RUN "/lease"
 #define DDP_PARAMS LGROUTE_RUN "/params"
+#define RENDERER_GATE_WAIT (G_USEC_PER_SEC)
 /* dtsdec-track.h, with the decode opt-in settable. */
 #define DTSDEC_TRACK_H
 #include <unistd.h>
@@ -24,6 +25,14 @@ static inline int dtsdec_redecide_on_track (const char *a, const char *b, int c,
 }
 static inline int dtsdec_decode_dts (const char *a, const char *b) { (void) a; (void) b; return fake_decode; }
 static inline int dtsdec_decode_dts_rx (const char *a, const char *b, const char *c) { (void) c; return dtsdec_decode_dts (a, b); }
+/* The passthrough opt-in, which is not below LGROUTE_RUN, is on. */
+#include <glib.h>
+#include <string.h>
+static inline gboolean fake_file_test (const gchar *file, GFileTest test)
+{
+  return !strcmp (file, "/run/dts25/home/dts25/passthrough") || g_file_test (file, test);
+}
+#define g_file_test fake_file_test
 #include "../gstdtsddp.c"
 #include <gst/base/gstbasesink.h>
 #include <glib/gstdio.h>
@@ -39,7 +48,7 @@ static long fake_output[5] = { 2, 1, 6, 0, 0 };
 static GMutex fake_lock;
 int lgroute_control_receiver (void) { return g_atomic_int_get (&fake_receiver); }
 int lgroute_sound_output (char mode[64]) { (void) mode; return 0; }
-int lgroute_core_output (char mode[64]) { (void) mode; return 0; }
+int lgroute_core_output (char mode[64]) { strcpy (mode, "passThrough"); return 1; }
 int lgroute_control_unmixed_why (char why[LGROUTE_WHY])
 {
   g_snprintf (why, LGROUTE_WHY, "Sndout EARC OnOff is %d, not on", fake_earc);
@@ -499,6 +508,14 @@ static void stop (void)
   gst_pad_set_active (input, FALSE);
   gst_object_unref (input);
   gst_object_unref (player);
+}
+/* A track switch: the decoder goes, LG's sink plays on. */
+static void end_track (void)
+{
+  gst_element_set_locked_state (GST_ELEMENT (bin), TRUE);
+  g_assert_cmpint (gst_element_set_state (GST_ELEMENT (bin), GST_STATE_NULL), ==, GST_STATE_CHANGE_SUCCESS);
+  g_assert_cmpint (GST_STATE (sink), ==, GST_STATE_PLAYING);
+  g_assert_null (bin->conv);
 }
 static GstFlowReturn push_data (const guint8 *data, gsize size, GstClockTime pts, gboolean discont)
 {

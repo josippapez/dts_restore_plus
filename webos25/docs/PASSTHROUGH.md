@@ -13,7 +13,9 @@ or no DTS-HD, are in
 ## Full DTS-HD over eARC
 
 One C2 build (`w25_native_es`) uses LG's native ES bypass without synthetic renderer
-restarts. Other profiles use the PCM bypass. At a track switch, TVs whose own
+restarts, except when a stream plays again after its end: LG keeps its renderer over the
+end, and the app's looped TrueHD test then ran seven times too slowly on a C2 and a C3
+(#147, #150). Other profiles use the PCM bypass. At a track switch, TVs whose own
 kernel already takes DTS-HD (C3/G3, C4/G4) switch to native ES, where LG kept the
 PCM carrier at the old track's pace. The rest keep the PCM carrier and restart
 LG's renderer, as in webos25-2.79: native ES there left DTS:X silent on a G5.
@@ -195,7 +197,8 @@ out, and stays fixed until it is disarmed.
 default, issue #101) puts TrueHD on native ES on any TV while DTS-HD and TrueHD is
 on. truehdmat reads `/run/dts25/home/dts25/truehd-native-es` when it starts,
 after the boot's `native-es`, and the route log says `truehd: native ES, opted in`.
-DTS keeps its route.
+DTS keeps its route. On a C4 (OLED77C47LA, 43.21.96) the TV then showed its Atmos notice and the
+soundbar reported Dolby Atmos (issue #161).
 
 How LG turns the flag into a notification, across 15 firmware releases, is in
 [ATMOS-REPORTING.md](ATMOS-REPORTING.md).

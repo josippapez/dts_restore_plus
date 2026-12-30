@@ -51,8 +51,12 @@ webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16
                               installer and C1 app profile)
                              libgsttruehddec.so                  (GStreamer 1.16 TrueHD/MLP decoder, C1/G1:
                               experimental opt-in, off by default)
+webos25/restore/lm21u-out/   libgstdtsdec.so                     (GStreamer 1.16 dtsdec for webOS 6 TVs with
+                              the LM21U chip, run on a B1 and a QNED91)
 webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14.4 TrueHD/MLP decoder, CX
                               and C2/G2/CS: experimental opt-in, off by default)
+                             libgstdtsdec.so                     (GStreamer 1.14.4 dtsdec, Realtek webOS 5 TVs:
+                              experimental opt-in, off by default)
 webos25/restore/gst118-out/  libgstdtsdec51.so, libgsttruehddec51.so (GStreamer 1.18 decoders with 5.1 PCM output,
                               C2/G2/CS: experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
@@ -80,7 +84,11 @@ Never edit a generated `payload/**` binary.
   `gstadecswitch.c`, `gstadecswitch.h`, `truehd-mat.h` (TrueHD on LG's own decoder, checked on a C5
   with firmware 33.31.68 and a C6 with 43.21.98, the other rows of `lg_decoders[]` have run on no TV); `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`,
   `audio-label.h` (TrueHD Atmos detection and LG's input label); `edidaudio.c`, `edidaudio.h`; `earcdtsx.c`, `earcdtsx.h`;
-  `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on a C1, not a C5);
+  `gst116/gstdtsdec-c1.c` and `gst116/gstdtsdec116.c` (the C1/G1 dtsdec in `gst116-out/`, verified on
+  a C1, not a C5; the second is included by the next two dtsdecs too, so all three change);
+  `gst116/renderer-gate.h` (the noise guard's side of `gst116-out/` and `4.4-out/`, see below);
+  `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
+  `gst114-out/`, see below); `gst116/gstdtsdeclm21u.c` (the LM21U dtsdec in `lm21u-out/`, see below);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
   `gst114-out/`, see below); `gst118/gstpcm51dec.c` (both files in `gst118-out/`, see below)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
@@ -91,8 +99,15 @@ Never edit a generated `payload/**` binary.
   same change from `webos25/restore/patch-cx-mkv-gaps.py`, so change both together. LG's own readers
   get it on the TV from `webos25/app/service/lib/mkv-readers.json` (`patch-lg-mkv-gaps.py`): no
   binary of theirs is committed
+- the MKV patch for Blu-ray style Dolby Digital Plus in `webos25/restore/patch-mkv-ddp-core.py` and
+  `src/matroska-ddp-core.h`, used by `build-p7-114.sh` only: run `src/test/mkv-ddp-core/run.py`, and
+  have a C1 with a receiver play such a film
+- the MKV patch for fonts over 50 MB in `webos25/restore/patch-mkv-large-fonts.py`, used by the same
+  two scripts: rebuild both and run `src/test/mkv-fonts/run.py`. The CX and C2 family don't have it
 - the M2TS Dolby Vision profile 7 patch in `webos25/restore/patch-m2ts-p7.py` and
   `webos25/restore/src/tsdemux-p7.h`
+- the dual-track MP4 Dolby Vision profile 7 patch in `webos25/restore/patch-mp4-p7.py` and
+  `webos25/restore/src/qtdemux-p7.h`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
   `webos25/restore/src/qtdemux-truehd-index.h`
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
@@ -104,7 +119,7 @@ Never edit a generated `payload/**` binary.
 - the https files in `https-out/`: `gstsoupfast.c` and `nettle-2.7.1-armv8.patch` in
   `webos25/restore/src/https/`, built by `build-https.sh`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`, which `gstadecswitch.c` uses too)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -143,20 +158,57 @@ check. Two CX TVs on 04.64.00 have played TrueHD with it: an OLED55CX6LA, as PCM
 (#86), and an OLED55CXPTA. Changing `gsttruehddec116.c` changes both `gst116-out/` and
 `gst114-out/`.
 
+**The noise guard on the C1, G1 and CX has two sides.** LG's PCM renderer turns a DTS bitstream into
+loud noise while its metadata type is above 1. `dtsdec` names each stream in
+`/run/dtsc1/last-decision` (`4.4-out/`: `/run/dts25/lgroute.log`) and waits. The watcher in
+`init_dts.sh`, `cx-shell.js` and `init_4.4.sh` sets the type to 0 and answers in `renderer-ok`, so
+change all of them together. It must never read a `status`, `lstatus` or `prop` file below
+`/proc/aaudio`: that makes the audio DSP print, which has crashed one. `build-gst116.sh` and step 17 of
+`run-tests.sh` test the decoder's side, `c1.test.js` and `hd-4.4.test.js` the watcher's. After a
+change, have a C1 or G1 (`gst116-out/`) and a C1 and a CX (`4.4-out/`) play DTS after an MP3 or Dolby
+Atmos, with the receiver turned down. A C1 and a G1 have run the `gst116-out/` side: DTS after an MP3
+reached a Denon as DTS (#151), and DTS after Dolby Atmos had no noise on a G1 (#143). Nobody has
+played a plain DTS track with the `4.4-out/` side yet, or tried a CX.
+
+**The Realtek webOS 5 DTS passthrough is an opt-in that three TVs have run** (#129, a 55NANO916NA on 04.63.25, #145, an OLED55BX6LB on 04.64.00, and #156, a 65NANO79VND on 04.64.00). It is offered only
+where the sound card is `Mars`, both of LG's gain controls have the expected layout and the TV's
+GStreamer loads the decoder. `gst114-out/libgstdtsdec.so` is `gstdtsdec114.c`: the C1's dtsdec behind
+a gate that sends silence until the boot script's watcher has put LG's gains at 0 dB, because any
+other gain turns the bitstream into loud noise. The two talk through `/run/dtsc1/last-decision` and
+`/run/dtsc1/gains-ok`, so change both together. `build-gst114.sh` tests the plugin's side and
+`realtek.test.js` the watcher's. After a change, have a Realtek TV play a film from its start, after a seek,
+a pause and a second film, and check that its own speakers sound right afterwards.
+
+**The LM21U dtsdec has run on two TVs.** On webOS 6 TVs with the LM21U chip (an OLED55B16LA, #130,
+and an 86QNED919PA) the C1's DTS passthrough is loud noise at the receiver.
+`lm21u-out/libgstdtsdec.so` is `gstdtsdeclm21u.c`, which includes the C1's `gstdtsdec116.c` unchanged
+and never lets its IEC 61937 bursts out. With the same opt-in and the same live check it hands LG's
+own sink the DTS frame in the form LG's own decoders use there (`dts-native`), or, with the flag
+`passthrough-dd` next to `passthrough`, the DTS core encoded again as Dolby Digital at 640 kb/s
+(`dolby-digital`). Anything unexpected is decoded to stereo as on a C1. `build-lm21u.sh` builds it
+with the toolchain and sysroot of `build-gst116.sh` and runs `src/test/lm21u-tests.sh` under QEMU
+against `src/test/gstlmfakesink.c`, a stand-in that reads buffers as LG's sink does, and then
+builds six broken copies of the source and requires that the test for each fails.
+`sh src/test/run-lm21u-host.sh` runs the same tests on a host build with AddressSanitizer. With `passthrough-dd` both TVs play DTS on an eARC soundbar, which shows Dolby. With `passthrough`
+alone the QNED91 is silent and the B1's soundbar shows PCM. Nobody has reported a seek, a pause or a
+second film yet. After a change, have a tester play a DTS and a DTS-HD film from the start, after each
+of those, and switch to the TV speakers mid-play.
+
 **The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by two testers.**
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
 (03.53.45) played about 5 minutes of a profile 7 MKV with TrueHD Atmos with the test build, in a
 web app with direct play: 13 pauses and skips, 6,769 frames, none dropped. A second C1 played
 30 minutes of a film smoothly with the file of 2.120.1. A whole film and LG's Media Player are
-not tested. The committed file makes the same stream on that TV. The build of
-2.120.2 has not run on a C1 yet: it only adds the full frame for **Full-frame Dolby Vision**, a switch
-the C1 doesn't have, and gives the same stream without it in the host tests. The one other
-difference is where the number of picture buffers comes from (`src/compat-fel-114.h`): LG's
+not tested. The committed file has not run on a C1 yet. Since 2.120.1 it adds the full frame for
+**Full-frame Dolby Vision**, a switch the C1 doesn't have, takes pictures that nothing uses any
+more out of the stream's lists, and leaves the second layer out of films above 30 pictures a
+second. The last two have run on a C5, whose decoder works the same way. One more difference to
+the test build is where the number of picture buffers comes from (`src/compat-fel-114.h`): LG's
 decoder adds 4 of its own when the driver's `vdec_lite_model` is N, as on that C1, and by LG's
 code 2 when it is Y, which no TV has confirmed. The test build always counted on 4. Ours gets the
-number from the boot script. With a wrong number the film stands still or the decoder runs out
-of buffers, so check both when you change it. The boot script and the app only use the plugin with the `vdec.bin` of
-03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
+number from the boot script. With a wrong number the film stands still or the decoder runs out of
+buffers, so check both when you change it. The boot script and the app only use the plugin with
+the `vdec.bin` of 03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
 
 **The C1/G1 and CX https files are an opt-in, confirmed by one tester on a C1 and one on a CX.** `https-out/libnettle-fast.so` is
 nettle 2.7.1 with ARMv8 AES-GCM, and `https-out/libgstsoup.so` loads it into LG's player only. An
@@ -172,6 +224,10 @@ off the film stopped once or twice a minute, with it on not at all, and the play
 tests cover the stereo output on a 1.18.4 core, bit-exact against FFmpeg. The 5.1 output, its
 timing and the fall back to stereo are tested on the host by `src/test/run-pcm51.sh`, against a
 stand-in for LG's sink. Neither shows what a receiver plays.
+
+Both also play a clip through LG's own `decodebin3` under QEMU, on the system files of 13.30.50 and
+23.25.55. Repeat that after a rebuild: a decoder that hangs LG's player can still pass
+`build-gst118.sh`, which has Debian's `decodebin3`.
 
 **The kernel 4.4 DTS-HD binaries run on testers' C1 and CX TVs, not on the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4*.ko` go into `payload/4.4/` with
@@ -194,7 +250,7 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   again after each switch. Repeat switches in both directions when the module changes.
 
 **Rebuilt on 2026-12-23 for a new settings path, not run on a TV yet:**
-`gst116-out/libgstdtsdec.so`, `fel-114-out/libgstdovifel.so` and both files in `gst118-out/`. They
+`fel-114-out/libgstdovifel.so` and both files in `gst118-out/`. They
 read their settings under `/run/dts25/home` instead of `/var/lib/webosbrew`. The disassembly has the
 same instructions as before, with only addresses changed, and the QEMU tests pass.
 
@@ -204,7 +260,8 @@ before the loader runs.
 Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a
 rebuild — but still cut a new release so the tarball/`.ipk` carry the change.
 The root `gst/*.so` files are inherited prebuilt artifacts and must remain unchanged
-unless a separately verified CX/C2 binary update is intentionally being shipped.
+unless a separately verified CX/C2 binary update is intentionally being shipped. They are upstream's
+files (`git show 730f00d:gst/<file>`) without the debug info, except `libgstmatroska.so`.
 
 **`gst/libgstmatroska.so` is upstream's file with one patch, and no CX or C2 has run it yet.**
 `webos25/restore/patch-cx-mkv-gaps.py` changes the code that sends GAP events for silent tracks and
@@ -214,6 +271,56 @@ change the patch, take upstream's file (`git show 730f00d:gst/libgstmatroska.so`
 and run the [comparison with upstream's file](webos25/restore/src/test/cx-mkv/README.md): every track,
 buffer and event has to stay the same. `patch-cx-mkv-gaps.py --check` undoes the patch in memory and
 expects upstream's exact file.
+
+## The test clips
+
+The app's package has no test clips. A TV downloads them from the pre-release **`test-clips-1`** when
+somebody runs a test (`webos25/app/service/get-clip.js`). GitHub has no bandwidth limit on release
+files. It does limit downloads from `raw.githubusercontent.com`, so don't move them there.
+
+**Never delete that release or its files.** Every installed app that names it needs them.
+
+To change or add a clip:
+
+1. Put it in `webos25/restore/testfiles/` and read the warnings in
+   [its README](webos25/restore/testfiles/README.md) first.
+2. Publish all clips under the next number. Apps that are already installed keep using the old one:
+
+   ```sh
+   cd webos25/restore/testfiles
+   gh release create test-clips-2 --prerelease --latest=false --target main \
+     --title "Test clips for DTS Enabler" \
+     --notes "The short clips DTS Enabler downloads when you run a sound test. There's nothing to install here." \
+     DTS-in-mp4.mp4 DTS-HD-MA-5.1.ts DTS-HD-MA-5.1.m2ts TrueHD-5.1.mkv
+   ```
+
+3. Put the new address, size and SHA-256 in `webos25/app/service/lib/clips.js`, and the size in
+   `TEST_FILES` in `webos25/app/js/screens.js`. `clips.test.js` compares both with the files.
+
+Packaging leaves `webos25/app/payload/testfiles/` out, so a copy that lies there doesn't get into an
+`.ipk` again.
+
+## No debug info in the libraries
+
+Every build script strips its libraries (`arm-linux-gnueabi-strip --strip-unneeded`), and three of
+the `gst/` files are stripped too. The debug info was FFmpeg's and upstream's, 20 MB of it, and no TV reads it.
+What a TV loads is byte for byte the same as before. `stripped.test.js` fails when a library with
+debug info comes back.
+
+**Merging a branch from before 2026-12-29:** if it changed `out/`, `4.4-out/` or `gst116-out/`, Git
+reports a conflict on the library. Take the branch's file and strip it in the image that built it.
+That gives the same file as a rebuild, so the reproducibility check passes:
+
+```sh
+docker run --rm -v "$PWD/webos25/restore:/r" dts25-dtsdec-build \
+  arm-linux-gnueabi-strip --strip-unneeded /r/out/libgstdtsdec.so
+```
+
+`4.4-out/` has the image `dts25-dtsdec-4.4-build`, `gst116-out/` has `dts-gst116-build`. If the image
+isn't there, run the folder's build script instead.
+
+**Never strip `gst/libgstmatroska.so`.** Our patch sits outside every section of the file, so `strip`
+wipes it and the MKV reader crashes. `patch-cx-mkv-gaps.py --check` notices that.
 
 ## The boot script's three copies must match
 
@@ -324,12 +431,15 @@ Vision MKVs as HDR10** on, a P7 and a P8.1 MKV must show HDR10 and a P5 MKV must
 Dolby Vision. Its ABI report must
 list `NEEDED libbz2.so.1` (the C5 has no `libbz2.so.1.0`). Only then commit the new `.so`.
 If `libgstisomp4.so` changed, run the
-[MP4 TrueHD QEMU regression tests](webos25/restore/src/test/mp4-truehd/README.md).
+[MP4 TrueHD QEMU regression tests](webos25/restore/src/test/mp4-truehd/README.md) and
+the [dual-track MP4 profile 7 tests](webos25/restore/src/test/mp4-p7/README.md).
 On the TV, stop playback and enable the override. Without rebooting, play a
 long TrueHD/Atmos MP4 and seek to multiple positions. In an MP4 with video,
 AC-3 and TrueHD, switch between the audio tracks and confirm playback continues.
 Play a P7 MP4 (Dolby Vision badge), a P8.1 MP4 (still Dolby Vision), and
-`DTS-in-mp4.mp4` (still has sound).
+`DTS-in-mp4.mp4` (still has sound). With **Full Dolby Vision (FEL)** on, check that a
+dual-track P7 FEL MP4 starts, `/run/dts25/fel.log` says `FEL from` and playback continues
+after a skip. A dual-track MEL file must also start.
 If `libgstvideoparsersbad.so` changed, confirm that P7 FEL plays correctly after a cold
 boot and after P5, P8 and P7 MEL titles. Cover single-layer MKV and dual-layer MP4.
 Play a full-frame P7 title after one with RPU letterbox offsets and confirm that it
@@ -340,14 +450,17 @@ If `libgstdovifel.so` changed, turn on **Full Dolby Vision (FEL)** and play a P7
 Media Player: `/run/dts25/fel.log` must say `FEL from`. Skip at least 15 times and watch a few
 seconds after each: green or white lines mean that the decoder's first picture buffer was lost
 (`park ()` in `felshvc.c`). Play to the end, skip back from there, and play a P7 MEL and a P8.1
-MKV as well. Start the FEL film again at least 10 times with 5 skips each: one picture buffer
-too many broke only one play in four. Use a film coded like a disc, with several B-frames in a
-row: simpler clips played while real films froze. `dmesg` must not show `ed new timeout` or
-`dpb_base[19]`, and its `display_picture` lines must say `res 3840x2160`: 1920x1080 means that
-the enhancement layer was shown by itself after a skip. The line in `fel.log` ends in
-`(old decoder)` or `(new decoder)`. The new one, on webOS 26 and on a G4 or G5, gets another form of
-the stream (`felshvc_set_webos26 ()`), which a C5 on webOS 25 never plays: it needs its own test on
-a TV with that decoder.
+MKV as well. Start the FEL film again at least 10 times with 5 skips each: one picture buffer too
+many broke only one play in four. Use a film coded like a disc, with several B-frames in a row:
+simpler clips played while real films froze. `dmesg` must not show `ed new timeout` or
+`dpb_base[19]`, and its `display_picture` lines must say `res 3840x2160`: 1920x1080 means that the
+enhancement layer was shown by itself after a skip. Also play a film that keeps six pictures for
+others, like the two of issue #163: the last `VDISP0` line in `dmesg` must say `d0`, no picture
+dropped. A profile 7 file with 50 or 60 pictures a second must play and log `more than 30 pictures
+a second`. The line in `fel.log` ends in `(old decoder)` or `(new decoder)`. The new one, on webOS
+26 and on a G4 or G5, gets another form of the stream (`felshvc_set_webos26 ()`), which a C5 on
+webOS 25 never plays: it needs its own test on a TV with that decoder. There `fel.log` must also
+say `2 more picture buffers`, and `dmesg` `ed_delay_count=2`.
 
 The TrueHD `.ts`/`.m2ts` case is easy to skip and easy to be fooled by: BD TrueHD
 carries an AC-3 compatibility substream on the **same PID**, so if the TrueHD pad is
@@ -422,8 +535,12 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/fel-114-out/libgstdovifel.so \
        ../restore/https-out/libnettle-fast.so \
        ../restore/https-out/libgstsoup.so                             payload/c1/
+mkdir -p payload/c1-lm21u
+cp -f  ../restore/lm21u-out/libgstdtsdec.so                           payload/c1-lm21u/
 mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
+mkdir -p payload/cx-dts
+cp -f  ../restore/gst114-out/libgstdtsdec.so                           payload/cx-dts/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
        ../restore/kmod-out/earc_route-4.4-cx.ko \

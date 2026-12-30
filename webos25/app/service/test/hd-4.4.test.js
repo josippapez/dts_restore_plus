@@ -8,6 +8,7 @@ var spawnSync = require("node:child_process").spawnSync;
 var os = require("node:os");
 var {service, loadService, ROOT, sh, write, exe, bindStack, APP_DIR, INSTALLED} = require("./helpers");
 var CX_DIRS = require("../lib/cx-constants").CX_DIRS;
+var {ZERO, aaudio, oldGuard, until} = require("./renderer-tv");
 
 var HD44_INIT = "$DTS_HOME/dts25/4.4/init_4.4.sh";
 function underRoot(script, r) {
@@ -681,7 +682,7 @@ test("init_4.4.sh on a CX: dtsddp with Try anyway, its own kernel module only wi
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
-test("C1 DTS-HD's second press writes the libraries marker after the kernel check; off, Disable and Remove drop it", function () {
+test("C1 DTS-HD's second press writes the libraries marker after the kernel check; off and Remove drop it", function () {
   var MARKER = "$DTS_HOME/dts25/4.4/try-untested-libs";
   var tried = service.hd44Steps(true, true), plain = service.hd44Steps(true);
   assert.strictEqual(spawnSync("sh", ["-n"], { input: tried, encoding: "utf8" }).status, 0);
@@ -689,7 +690,6 @@ test("C1 DTS-HD's second press writes the libraries marker after the kernel chec
   assert.ok(write_ > tried.indexOf('case "$(uname -r)" in'), "after the kernel check");
   assert.ok(write_ < tried.lastIndexOf('sh "' + HD44_INIT + '"'), "before init_4.4.sh reads it");
   assert.ok(plain.includes('rm -f "' + MARKER + '"') && !plain.includes(': > "' + MARKER + '"'), "a press without Try anyway drops it");
-  assert.ok(service.cxDisable().includes('rm -f "$DTS_HOME/dts25/4.4/enabled" "' + MARKER + '"'), "Disable turns DTS-HD off");
   assert.ok(service.cxUninstall().includes('"${DTS_HOME:?}/dts25/4.4"'), "Remove");
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-try-off-")));
   var dir = path.join(r, INSTALLED, "dts25/4.4");
@@ -697,6 +697,26 @@ test("C1 DTS-HD's second press writes the libraries marker after the kernel chec
     ["enabled", "try-untested-libs"].forEach(function (f) { write(path.join(dir, f), ""); });
     assert.strictEqual(sh(underRoot(service.hd44Steps(false), r)).status, 0);
     assert.strictEqual(fs.existsSync(path.join(dir, "try-untested-libs")), false, "DTS-HD off");
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
+// A C1 tester pressed Turn off and then Apply, and DTS-HD stayed off until they picked it again (#151).
+test("Turn off stops DTS-HD but keeps the choice for the next Turn on, except a tried one", function () {
+  var line = service.cxDisable().split("\n").filter(function (l) { return l.indexOf("HD44=stop") >= 0; });
+  assert.strictEqual(line.length, 1);
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-keep-"))), dir = path.join(r, INSTALLED, "dts25/4.4");
+  var turnOff = function () {
+    fs.rmSync(path.join(r, "stopped"), {force: true});
+    assert.strictEqual(sh('log() { :; }\nDTS_HOME="' + path.join(r, INSTALLED) + '"\n' + line[0]).status, 0);
+    assert.strictEqual(fs.readFileSync(path.join(r, "stopped"), "utf8"), "stop\n");
+    return ["enabled", "hbr", "try-untested-libs"].filter(function (f) { return fs.existsSync(path.join(dir, f)); });
+  };
+  try {
+    ["enabled", "hbr"].forEach(function (f) { write(path.join(dir, f), ""); });
+    write(path.join(dir, "init_4.4.sh"), 'echo "$HD44" > "' + r + '/stopped"\n');
+    assert.deepStrictEqual(turnOff(), ["enabled", "hbr"]);
+    write(path.join(dir, "try-untested-libs"), "");
+    assert.deepStrictEqual(turnOff().filter(function (f) { return f !== "hbr"; }), []);
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
@@ -887,162 +907,166 @@ test("init_4.4.sh starts the route recorder on a CX only, and HD44=stop ends it"
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
-// A C1 idles with its PCM renderer at metadata type 4, and with DTS-HD on a plain DTS track
-// reached a Pioneer as PCM: init_dts.sh's fix (#48) follows a file this dtsdec does not write.
-/* LG's renderer as in c1.test.js: PCMREN_P0 has module id 39, and the first instance's prop
- * never answers (a FIFO without a writer). */
-function rendererTv(type, kernel) {
-  var tv = hd44Tv("busybox before 1.30"), r = tv.r, p = path.join(r, "proc"), a = path.join(p, "aaudio");
-  var script = tv.init, log = path.join(r, "run/dts25/lgroute.log");
-  var body = fs.readFileSync(script, "utf8").replace(/\/proc\/(aaudio|\[0-9\]\*\/maps)/g, function (s) { return r + s; });
+/* A C1 idles with its PCM renderer at metadata type 4, and with DTS-HD on a plain DTS track reached a
+ * Pioneer as PCM: init_dts.sh's guard (#48) follows a file this dtsdec does not write. So init_4.4.sh
+ * has its own, which follows lgroute.log. The renderer is renderer-tv.js's. */
+function rendererTv(kernel, before) {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r, script = tv.init, log = path.join(r, "run/dts25/lgroute.log");
+  var body = fs.readFileSync(script, "utf8").split("/proc/aaudio").join(r + "/proc/aaudio");
   // Without Linux's /proc/self/stat (macOS) the watcher gets a pid no process has.
   if (!fs.existsSync("/proc/self/stat")) {
-    write(path.join(p, "self-stat"), "999999 (sh) S\n");
-    body = body.replace(/\/proc\/self\/stat/g, path.join(p, "self-stat"));
+    write(path.join(r, "proc/self-stat"), "999999 (sh) S\n");
+    body = body.replace(/\/proc\/self\/stat/g, path.join(r, "proc/self-stat"));
   }
   write(script, body, 0o755);
-  exe(path.join(tv.bin, "timeout"), '[ "$1" = -t ] || exit 1; shift; exec perl -e \'alarm shift; exec @ARGV\' "$@"');
   exe(path.join(tv.bin, "usleep"), "exec sleep 0.1");
   if (kernel) exe(path.join(tv.bin, "uname"), "echo " + kernel);
+  var read = function (f) { return fs.existsSync(path.join(r, f)) ? fs.readFileSync(path.join(r, f), "utf8") : null; };
   var t = {
-    r: r,
-    renderer: function (v) {
-      write(path.join(a, "module/PCMREN_P0/status"), "=== PCMREN_P0[PCMREN_P0](39) Info ===\n" +
-        "= Param   : metadata type    : " + v + "\n= Working : metadata type    : 1\n");
-    },
-    cmd: function () { return fs.readFileSync(path.join(a, "instances/03180001/cmd"), "utf8"); },
+    r: r, ren: aaudio(r),
     route: function (line) { fs.appendFileSync(log, "14:46:31.442 " + line + "\n"); },
-    // The video's pipeline process has our dtsdec mapped until it exits.
-    pipeline: function (runs) {
-      if (runs) write(path.join(p, "4242/maps"), "b6f00000-b6f10000 r-xp 00000000 b3:37 99 " + path.join(r, INSTALLED, "dts25/4.4/libgstdtsdec.so") + "\n");
-      else fs.rmSync(path.join(p, "4242"), {recursive: true});
-    },
-    wait: function (what, expected) {
-      for (var i = 0; i < 200 && t.cmd() !== expected; i++) sh("sleep 0.05");
-      assert.strictEqual(t.cmd(), expected, what);
-    },
-    settle: function () { sh("sleep 1"); },
+    // As dtsdec logs it: gstdtsdec.c's line, then the gate's.
+    ask: function (name) { t.route(CORE); t.route("dts: waiting for LG's sound renderer #" + name); },
+    ok: function () { return read("run/dts25/renderer-ok"); },
+    log: function () { return read(INSTALLED + "/log/hd-4.4.log") || ""; },
+    answered: function (name) { until(function () { return "no answer to " + name + "\n" + t.log(); }, function () { return t.ok() === name + "\n"; }); },
+    logged: function (re) { until(function () { return "no " + re + " in\n" + t.log(); }, function () { return re.test(t.log()); }); },
+    settle: function () { sh("sleep 0.6"); },
     boot: function (env) {
       var res = sh((env || "") + ' sh "' + script + '"', {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
       assert.strictEqual(res.status, 0, res.stderr);
     },
     done: function () {
       fs.rmSync(path.join(r, INSTALLED, "dts25/4.4/enabled"), {force: true});
-      sh("sleep 1");
+      t.ren.done();
+      if (t.old) t.old.done();
+      sh("sleep 0.5");
       fs.rmSync(r, {recursive: true, force: true});
     }
   };
-  t.renderer(type);
-  write(path.join(a, "instances/03180001/prop"), "name=(string)pcmren_03180001\nid=(int)39\n");
-  write(path.join(a, "instances/03180001/cmd"), "");
-  write(path.join(a, "instances/041b0001/prop"), "id=(int)390\n");
-  write(path.join(a, "instances/041b0001/cmd"), "");
-  fs.mkdirSync(path.join(a, "instances/02100001"));
-  assert.strictEqual(sh("mkfifo '" + path.join(a, "instances/02100001/prop") + "'").status, 0);
   fs.mkdirSync(path.dirname(log), {recursive: true});
-  t.route("dts: HD route not armed, core only");
+  t.ask("1.1");
+  if (before) before(t);
   t.boot();
-  // Started, and past the instance that never answers.
-  sh("sleep 3");
+  sh("sleep 1");
   return t;
 }
 var CORE = "dts: HD route not armed, core only";
+var KERNELS = {C1: "", CX: "4.4.84-219.jcl4tvmr.6"};
 
-test("init_4.4.sh keeps the C1's PCM renderer at metadata type 0 while a DTS core passes through", function () {
-  var t = rendererTv(4);
+test("init_4.4.sh's noise guard opens no file that makes the audio DSP print", function () {
+  var t = rendererTv();
   try {
-    assert.strictEqual(t.cmd(), "", "acted on a play from before the watcher started");
-    t.pipeline(true);
-    t.route(CORE);
-    t.wait("not set to 0 at the start of a DTS core", "0x64040004 0\n");
-    t.renderer(0);
+    t.ask("4242.1");
     t.settle();
-    assert.strictEqual(t.cmd(), "0x64040004 0\n", "put back while the video still plays");
-    t.pipeline(false);
-    t.wait("old value not put back after the video", "0x64040004 4\n");
-    assert.strictEqual(fs.readFileSync(path.join(t.r, "proc/aaudio/instances/041b0001/cmd"), "utf8"), "");
-    // LG's own change meanwhile stays.
-    t.renderer(3);
-    t.pipeline(true);
-    t.route("dts: 4096-byte core period too long for HD, core only");
-    t.wait("not set to 0 at the second play", "0x64040004 0\n");
-    t.renderer(1);
-    t.pipeline(false);
-    t.settle();
-    assert.strictEqual(t.cmd(), "0x64040004 0\n", "LG's value overwritten");
+    t.boot("HD44=stop");
+    sh("sleep 3");
+    assert.deepStrictEqual(t.ren.printed(), []);
   } finally { t.done(); }
 });
 
-test("init_4.4.sh still sees plain DTS after lgroute_log empties its file at 64 KB", function () {
-  var t = rendererTv(4), log = path.join(t.r, "run/dts25/lgroute.log");
+Object.keys(KERNELS).forEach(function (kind) {
+  test("init_4.4.sh on a " + kind + ": dtsdec gets its answer only once the PCM renderer has taken type 0", function () {
+    var t = rendererTv(KERNELS[kind]);
+    try {
+      assert.strictEqual(t.ren.cmd(), "", "acted on a play from before the watcher started");
+      t.ren.hold();
+      t.ask("4242.1");
+      t.settle();
+      assert.strictEqual(t.ok(), "", "answered before the renderer took the order");
+      assert.strictEqual(t.ren.take(), ZERO);
+      t.answered("4242.1");
+      t.logged(/PCM renderer at metadata type 0 for DTS/);
+    } finally { t.done(); }
+  });
+});
+
+test("init_4.4.sh sets the PCM renderer's type for a DTS core only, and puts nothing back", function () {
+  var t = rendererTv();
   try {
-    t.pipeline(true);
+    ["ddp: armed on ADEC1, mode 2", "dts: HD, whole 8192-byte frames", "dts: not a 48 kHz DTS core, decoding"].forEach(t.route);
+    t.settle();
+    assert.strictEqual(t.ren.cmd(), "", "acted without a DTS core on PCM");
+    t.ask("4242.1");
+    t.answered("4242.1");
+    assert.strictEqual(t.ren.cmd(), ZERO);
+    t.ren.clear();
+    t.boot("HD44=stop");
+    t.settle();
+    assert.strictEqual(t.ren.cmd(), "", "wrote again");
+  } finally { t.done(); }
+});
+
+test("init_4.4.sh sets the type for a player that still runs an older dtsdec, which gives no name", function () {
+  var t = rendererTv();
+  try {
+    t.route("dts: 4096-byte core period too long for HD, core only");
+    until("not set at the start of a DTS core", function () { return t.ren.cmd() === ZERO; });
+  } finally { t.done(); }
+});
+
+test("init_4.4.sh still answers after lgroute_log empties its file at 64 KB", function () {
+  var t = rendererTv(), log = path.join(t.r, "run/dts25/lgroute.log");
+  try {
     fs.appendFileSync(log, new Array(1200).join("14:46:31.442 ddp: ES buffer, 24576 bytes, f8724e1f00150180\n"));
     assert.ok(fs.statSync(log).size > 65536);
     t.settle();
-    assert.strictEqual(t.cmd(), "");
+    assert.strictEqual(t.ren.cmd(), "");
     // As freopen "w" does it: the same file, emptied.
     fs.writeFileSync(log, "14:46:32.001 " + CORE + "\n");
-    t.wait("missed the play that emptied the log", "0x64040004 0\n");
-    t.renderer(0);
-    t.pipeline(false);
-    t.wait("old value not put back after the video", "0x64040004 4\n");
-    t.renderer(4);
-    t.pipeline(true);
-    t.route(CORE);
-    t.wait("missed the play after that", "0x64040004 0\n");
+    t.ask("4242.1");
+    t.answered("4242.1");
+    t.ask("4242.2");
+    t.answered("4242.2");
   } finally { t.done(); }
 });
 
-test("init_4.4.sh leaves the PCM renderer alone for DTS-HD, decoding and a safe type", function () {
-  var t = rendererTv(4);
+test("init_4.4.sh doesn't answer while LG's own decoder may raise the type, or without a renderer that takes it", function () {
+  var t = rendererTv();
   try {
-    t.pipeline(true);
-    ["ddp: armed on ADEC1, mode 2", "dts: HD, whole 8192-byte frames", "dts: not a 48 kHz DTS core, decoding"].forEach(t.route);
+    t.ren.decoder("dec_mp3", true);
+    t.ask("4242.1");
+    t.logged(/WARN LG's decoder dsp0\/dec_mp3\/02750001\/ is open, so DTS is decoded/);
+    assert.strictEqual(t.ok(), "");
+    assert.strictEqual(t.ren.cmd(), "");
+    // dtsdec has given up by now.
+    t.route("dts: LG's sound renderer was not confirmed ready, decoding");
     t.settle();
-    assert.strictEqual(t.cmd(), "", "acted without a DTS core on PCM");
-    [0, 1].forEach(function (v) {
-      t.renderer(v);
-      t.route(CORE);
-      t.settle();
-      assert.strictEqual(t.cmd(), "", "touched metadata type " + v);
-    });
+    t.ren.decoder("dec_mp3", false);
+    t.settle();
+    assert.strictEqual(t.ok() + t.ren.cmd(), "", "acted for a stream that is decoded");
+    // LG sets 0 for AC-3 and E-AC-3 and 1 for AAC, which are both safe.
+    t.ren.decoder("dec_ddp", true);
+    t.ren.decoder("dec_heaac", true);
+    t.ask("4242.2");
+    t.answered("4242.2");
+    t.ren.refuse();
+    t.ask("4242.3");
+    t.logged(/WARN LG's PCM renderer did not take the order, so DTS is decoded/);
+    t.ren.gone();
+    t.ask("4242.4");
+    t.logged(/WARN LG's PCM renderer was not found, so DTS is decoded/);
+    assert.strictEqual(t.ok(), "4242.2\n");
   } finally { t.done(); }
 });
 
-// A CX's audio DSP has the same renderer, and with DTS-HD on it sends plain DTS the same way.
-test("init_4.4.sh keeps a CX's PCM renderer at metadata type 0 while a DTS core passes through", function () {
-  var t = rendererTv(4, "4.4.84-219.jcl4tvmr.6");
+// Enable after an update: the older guard never answers, and must not get to put the old type back.
+test("init_4.4.sh takes the place of an older version's noise guard, which puts nothing back", function () {
+  var t = rendererTv("", function (t) { t.old = oldGuard(t.r, path.join(t.r, "run/dts25/renderer.pid")); });
   try {
-    t.pipeline(true);
-    t.route(CORE);
-    t.wait("not set to 0 at the start of a DTS core", "0x64040004 0\n");
-    t.renderer(0);
-    t.pipeline(false);
-    t.wait("old value not put back after the video", "0x64040004 4\n");
+    assert.ok(!t.old.left().includes(t.old.pid), "the older guard still runs");
+    t.ask("4242.1");
+    t.answered("4242.1");
+    assert.strictEqual(t.old.restored(), false);
   } finally { t.done(); }
 });
 
-test("init_4.4.sh HD44=stop puts the PCM renderer's metadata type back",
-    {skip: !fs.existsSync("/proc/self/stat") && "needs Linux /proc"}, function () {
-  var t = rendererTv(4);
-  try {
-    t.pipeline(true);
-    t.route(CORE);
-    t.wait("not set to 0 at the start of a DTS core", "0x64040004 0\n");
-    t.renderer(0);
-    t.boot("HD44=stop");
-    t.wait("old value not put back after Turn off", "0x64040004 4\n");
-  } finally { t.done(); }
-});
-
-/* restore/cx-dts-test.sh on a CX with the app installed and LG's analysed libraries. dsp: the
- * renderer takes a type written to its cmd. */
-function cxTestTv(dsp, sound) {
-  var tv = hd44Tv("busybox before 1.30"), r = tv.r, a = path.join(r, "proc/aaudio");
+/* restore/cx-dts-test.sh on a CX with the app installed and LG's analysed libraries. */
+function cxTestTv(sound) {
+  var tv = hd44Tv("busybox before 1.30"), r = tv.r, ren = aaudio(r);
   var payload = path.join(r, APP_DIR, "payload/4.4");
-  var dir = path.join(r, INSTALLED, "dts25/4.4"), status = path.join(a, "module/PCMREN_P0/status");
-  var paths = function (s) { return s.replace(/\/proc\/(aaudio|\[0-9\]\*\/maps)/g, function (x) { return r + x; }); };
+  var dir = path.join(r, INSTALLED, "dts25/4.4");
+  var paths = function (s) { return s.split("/proc/aaudio").join(r + "/proc/aaudio"); };
   var init = paths(fs.readFileSync(tv.init, "utf8"));
   var script = paths(fs.readFileSync(path.join(ROOT, "webos25/restore/cx-dts-test.sh"), "utf8"))
     .replace(/\/var\/lib\/webosbrew|\/run\/dts25|\/media\/developer\/apps\/usr\/palm|\/usr\/palm/g, function (p) { return r + p; });
@@ -1058,9 +1082,6 @@ function cxTestTv(dsp, sound) {
   write(path.join(r, "var/lib/webosbrew/init.d/restore_dts"), "");
   write(path.join(r, INSTALLED, "cx/init_dts.sh"), "");
   write(path.join(r, "cx-dts-test.sh"), script);
-  write(path.join(a, "instances/03180001/prop"), "id=(int)39\n");
-  write(path.join(a, "instances/03180001/cmd"), "");
-  write(status, "=== PCMREN_P0[PCMREN_P0](39) Info ===\n= Param   : metadata type    : 4\n= Working : metadata type    : 4\n");
   exe(path.join(tv.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
   exe(path.join(tv.bin, "timeout"), '[ "$1" = -t ] || exit 1; shift; exec perl -e \'alarm shift; exec @ARGV\' "$@"');
   exe(path.join(tv.bin, "usleep"), "exec sleep 0.1");
@@ -1069,42 +1090,42 @@ function cxTestTv(dsp, sound) {
   write(path.join(r, "usr/lib/gstreamer-1.0/libgstlxaudiosink.so"), "d2eb5895a546a7fd91149fc219c51b61d1e04f7eb36752ffc045aa1e6220d213");
   write(path.join(r, "usr/lib/gstreamer-1.0/libgstlxaudiodec.so"), "ae11095d4496f65037ce9a36dae913e09f3249519e201f7cfb4a3905434c2c6f");
   write(path.join(r, "usr/lib/liblxa.so.2.0.0"), "2a4c910631c84070956746961aeac605700feed9f446832285b62919e624bb1f");
-  // The DSP: what is written to cmd shows in the status.
-  exe(path.join(r, "dsp"), 'while [ -d "' + r + '/bin" ]; do t=$(sed -n "s/^0x64040004 //p" "' + a + '/instances/03180001/cmd" 2>/dev/null); ' +
-    '[ -z "$t" ] || { printf "=== PCMREN_P0[PCMREN_P0](39) Info ===\\n= Param   : metadata type    : $t\\n" > "' + status + '.new" && mv -f "' + status + '.new" "' + status + '"; }; sleep 0.1; done');
   return {
-    r: r, dir: dir, payload: payload,
-    type: function () { return /Param .*: (\d)/.exec(fs.readFileSync(status, "utf8"))[1]; },
+    r: r, dir: dir, payload: payload, ren: ren,
     run: function (args, input) {
       var env = Object.assign({}, process.env, {PATH: tv.bin + ":" + process.env.PATH, GST_REGISTRY_1_0: "", SECONDS_TO_WATCH: "2"});
-      return spawnSync("sh", ["-c", (dsp ? '"' + r + '/dsp" >/dev/null 2>&1 & D=$!; ' : "") + 'sh "' + r + '/cx-dts-test.sh" ' + (args || "") +
-        "; E=$?; " + (dsp ? "sleep 0.5; kill $D; " : "") + "exit $E"], {input: input === undefined ? "\n" : input, encoding: "utf8", env: env});
+      return spawnSync("sh", ["-c", 'sh "' + r + '/cx-dts-test.sh" ' + (args || "")], {input: input === undefined ? "\n" : input, encoding: "utf8", env: env});
     },
-    done: function () { fs.rmSync(r, {recursive: true, force: true}); }
+    done: function () { ren.done(); fs.rmSync(r, {recursive: true, force: true}); }
   };
 }
 var CX_ARC = '"soundOutput":"external_arc","soundOutputDigital":"passThrough"';
 
 test("cx-dts-test.sh sends plain DTS only with the noise guard running, then turns it all off", function () {
-  var t = cxTestTv(true, CX_ARC);
+  var t = cxTestTv(CX_ARC);
   try {
-    // What dtsdec would see during the watch.
-    exe(path.join(t.r, "bin/date"), 'd="' + t.dir + '"; [ -f "$d/enabled" ] && [ -f "' + t.r + '/run/dts25/renderer.pid" ] && [ -f "$d/ddp-test" ] && cat "$d/ddp-test" > "' + t.r + '/seen"; exec /bin/date "$@"');
+    // What dtsdec would see during the watch. The guard sleeps with it too, also while ddp-test goes away.
+    exe(path.join(t.r, "bin/sleep"), 'd="' + t.dir + '"; [ -f "$d/enabled" ] && [ -f "' + t.r + '/run/dts25/renderer.pid" ] && cp "$d/ddp-test" "' + t.r + '/seen.$$" 2>/dev/null && mv "' + t.r + '/seen.$$" "' + t.r + '/seen"; exec /bin/sleep "$@"');
     var res = t.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
-    assert.match(res.stdout, /takes the order \(type 4 -> 0\)[\s\S]*LOWEST volume[\s\S]*NOW PLAY[\s\S]*Turned off/);
+    assert.match(res.stdout, /renderer is there[\s\S]*LOWEST volume[\s\S]*NOW PLAY[\s\S]*Turned off/);
     assert.strictEqual(fs.readFileSync(path.join(t.r, "seen"), "utf8"), "0\n", "plain DTS, not DTS-HD");
     ["enabled", "ddp-test"].forEach(function (f) { assert.ok(!fs.existsSync(path.join(t.dir, f)), f + " left behind"); });
     assert.ok(!fs.existsSync(path.join(t.r, INSTALLED + "/dts25/passthrough")));
-    assert.strictEqual(t.type(), "4", "LG's own type is back");
+    // Reading the renderer's status or prop has the audio DSP print, which has crashed one.
+    assert.deepStrictEqual(t.ren.printed(), []);
   } finally { t.done(); }
 });
 
 test("cx-dts-test.sh turns nothing on when noise can't be ruled out", function () {
+  var gone = cxTestTv(CX_ARC), older = cxTestTv(CX_ARC), oldInit = path.join(older.payload, "init_4.4.sh");
+  gone.ren.gone();
+  write(oldInit, fs.readFileSync(oldInit, "utf8").split("renderer-ok").join("x"));
   [
-    [cxTestTv(false, CX_ARC), /did not take the order/],
-    [cxTestTv(true, '"soundOutput":"external_arc","soundOutputDigital":"auto"'), /Pass Through first/],
-    [cxTestTv(true, '"soundOutput":"tv_speaker","soundOutputDigital":"passThrough"'), /not HDMI ARC or optical/]
+    [gone, /renderer was not found/],
+    [older, /an older noise guard\. Update DTS Enabler/],
+    [cxTestTv('"soundOutput":"external_arc","soundOutputDigital":"auto"'), /Pass Through first/],
+    [cxTestTv('"soundOutput":"tv_speaker","soundOutputDigital":"passThrough"'), /not HDMI ARC or optical/]
   ].forEach(function (c) {
     try {
       var res = c[0].run();
@@ -1113,8 +1134,8 @@ test("cx-dts-test.sh turns nothing on when noise can't be ruled out", function (
       assert.ok(!fs.existsSync(c[0].dir), "touched the TV");
     } finally { c[0].done(); }
   });
-  // An app from before the CX had the guard.
-  var t = cxTestTv(true, CX_ARC);
+  // A guard that does not start.
+  var t = cxTestTv(CX_ARC);
   try {
     var init = path.join(t.payload, "init_4.4.sh");
     write(init, fs.readFileSync(init, "utf8").replace("( hd44_watch_renderer )", "( : )"));

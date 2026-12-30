@@ -5,7 +5,7 @@ Profiles:
 
     cx-armv7-gst114       OLED CX, the mechanism from upstream dts_restore
     webos6-armel-gst116   OLED A1, C1 and G1, with our own dtsdec from payload/c1/
-    webos22-o22-gst118    exact-firmware C2, G2 and CS opt-in
+    webos22-o22-gst118    C2, G2 and CS opt-in, known LG files only
 
 The release workflow generates this directory from exactly four tracked files
 in the repository root's gst/ directory:
@@ -23,7 +23,8 @@ These are the shipping dts_restore binaries built from LG's GStreamer 1.14.4
 sources: gst-plugins-good for Matroska/isomp4 and gst-libav for dca decode with
 the forced stereo-integer downmix. They are ELF32 ARM EABI5 soft-float, like the
 stock files on a CX with firmware 04.64.00. libgstmatroska.so also has our patch for
-films with many silent tracks (webos25/restore/patch-cx-mkv-gaps.py).
+films with many silent tracks (webos25/restore/patch-cx-mkv-gaps.py). The other three
+are stripped of their debug info.
 
 The profiles share only these immutable package files:
 
@@ -32,8 +33,8 @@ The profiles share only these immutable package files:
   refresh the registry, and raise avdec_dca from 0 to 290.
 * C2 keeps its own state in installed/c2, and its hook
   /var/lib/webosbrew/init.d/restore_dts_c2 is a link into it. It is offered only for
-  the exact firmware and stock SHA-256 sets described in ../../README.md, which
-  also lists the tested TVs. It always needs the two-step opt-in.
+  the stock SHA-256 sets described in ../../README.md, which also lists the
+  tested TVs. It always needs the two-step opt-in.
 
 All four files must be present in the package. C2 binds libgstisomp4_1_8.so only
 when that stock target exists. On firmware 13.30.5x it binds the demuxers only and

@@ -45,6 +45,8 @@ var TEST_CASES = require("./self-test").TEST_CASES;
 var w25SelfTest = require("./self-test").w25SelfTest;
 var cxStatusProbe = require("./state-probe").cxStatusProbe;
 var w25StatusProbe = require("./state-probe").w25StatusProbe;
+var addWifiFields = require("./wifi-check").addWifiFields;
+var wifiCleanup = require("./wifi-check").wifiCleanup;
 var w25HdOutput = require("./w25-optin").w25HdOutput;
 var w25HdReason = require("./w25-optin").w25HdReason;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
@@ -75,8 +77,19 @@ service.register("detect", function (message) {
   });
 });
 
+/* After an app update the TV keeps the files Enable last put in place. True when Enable can swap them
+ * without a question: DTS is on, and the TV is one it accepts (a refusal would turn DTS off). */
+function updateWaiting(s) {
+  return !!s.active && !!(s.hookStale || s.payloadStale) && !s.hookNewer && !s.soundStuck && !s.cleaningUp &&
+    (!s.verdict || s.verdict === "verified" || s.verdict === "forced");
+}
+
 /* status: detect, then check whether the matched mechanism is currently active. */
-service.register("status", function (message) {
+function status(message) {
+  var respond = function (base) {
+    base.updateWaiting = updateWaiting(base);
+    message.respond(base);
+  };
   detectProfile().then(function (d) {
     var profile = d.profile;
     var p = d.probes || {};
@@ -99,6 +112,8 @@ service.register("status", function (message) {
     addHookFields(base, hookStaleness(profile, p, w25ExpectedInitMd5()));
     addPayloadFields(base, payloadStaleness(profile, p));
     addDtsxFields(base, p);
+    addWifiFields(base, p);
+    base.cleaningUp = p.CLEANING_UP === "1";
     logDiagnostic("status", base, p);
 
     if (profile === PROFILE_W25 && p.C2_OWNED !== "1") {
@@ -158,6 +173,7 @@ service.register("status", function (message) {
         base.passthroughToReceiver = base.passthroughRequested && w25PtReceiver(kv.PT_OUT);
         base.passthroughHdRequested = kv.HD_FLAG === "1";
         base.decodeDtsRequested = kv.DECODE_DTS === "1";
+        base.rxNoDts = kv.RX_NO_DTS === "1";
         base.multichRequested = kv.MULTICH === "1";
         base.rxPlaysDtshd = kv.RX_PLAYS_DTSHD === "1";
         base.hdmiDtsRequested = kv.HDMI_DTS === "1";
@@ -193,7 +209,7 @@ service.register("status", function (message) {
         var last = /^(\d+) (\S+) (.*)$/.exec(kv.APPDTS_LAST || "");
         base.appDtsLast = last ? { at: +last[1], result: last[2], message: last[3] } : null;
         base.verified = c.verdict === "verified";
-        message.respond(base);
+        respond(base);
       });
     }
 
@@ -210,8 +226,11 @@ service.register("status", function (message) {
         base.avdecDcaRank = (rank != null && isFinite(rank)) ? rank : null;
         base.payloadStaged = kv.LIBSTAGED === "1";
         base.passthroughRequested = kv.PT_FLAG === "1";
+        base.passthroughDdRequested = kv.PT_DD === "1";
         base.passthroughOutput = kv.PT_OUT || "";
-        base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT);
+        base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT, profile === PROFILE_CX);
+        // On webOS 5 only a Realtek TV has it: where the probe found it usable, or once it is on (to turn it off).
+        base.passthroughAvailable = profile === PROFILE_C1 || kv.MARS_OK === "1" || kv.MARS_ON === "1";
         base.active = hook && base.overridesMounted && rank === parseInt(CX_DCA_RANK, 10);
         base.verified = c.verdict === "verified";
         base.hd44Available = (profile === PROFILE_C1 && kv.HD44_KERNEL === HD44_C1_KERNEL)
@@ -239,7 +258,7 @@ service.register("status", function (message) {
         base.hd44Match = kv.HD44_MATCH === "1";
         // Try anyway is in effect only where the analysed lists do not already take the libraries.
         base.hd44Forced = kv.HD44_TRY === "1" && !base.hd44Match;
-        message.respond(base);
+        respond(base);
       });
     }
 
@@ -278,7 +297,7 @@ service.register("status", function (message) {
         base.soundOutputNow = kv.SOUND_OUT || "";
         base.ownershipRefusal = kv.INSPECT !== "1" ? (kv.REASON || "ambiguous C2 ownership") : "";
         base.verified = false;
-        message.respond(base);
+        respond(base);
       });
     }
 
@@ -288,18 +307,35 @@ service.register("status", function (message) {
     base.verified = false;
     if (mkvEligible(profile, p)) {
       return rootExec(mkvStatusProbe()).then(function (r) {
-        message.respond(addMkvFields(base, parseKv(r.stdout)));
+        respond(addMkvFields(base, parseKv(r.stdout)));
       });
     }
-    message.respond(base);
+    respond(base);
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });
-});
+}
+service.register("status", status);
 
 /* enable: detect, branch to the matched mechanism, refuse on unknown. */
 service.register("enable", function (message) {
   runMechanism(message, "enable");
+});
+
+/* finishUpdate: Enable, if an app update still waits for it. The app calls it when it opens, and
+ * finishAfterInstall as soon as the new version is there. The later of two calls finds nothing left to do. */
+var lastFinish = Promise.resolve();
+service.register("finishUpdate", function (message) {
+  lastFinish = lastFinish.then(function () {
+    return new Promise(function (done) {
+      function answer(res) { message.respond(res); done(); }
+      status({ respond: function (s) {
+        if (s.returnValue === false) answer(s);
+        else if (!s.updateWaiting) answer({ returnValue: true, finished: false });
+        else runMechanism({ respond: function (r) { answer(Object.assign(r, { finished: r.returnValue })); } }, "enable");
+      } });
+    });
+  });
 });
 
 /* disable: detect, branch, refuse on unknown. */
@@ -312,8 +348,9 @@ service.register("uninstall", function (message) {
   runMechanism(message, "uninstall");
 });
 
-/* test: decode bundled DTS samples through the app-owned media registry. C2
- * validates MP4 only; webOS 25 validates every bundled container. */
+/* test: decode the test clips that are on the TV through the app-owned media registry.
+ * The page gets the ones it wants first (getClip); one that isn't there counts neither way. */
+var NO_CLIPS = "The test clips aren't on the TV yet.";
 service.register("test", function (message) {
   detectProfile().then(function (d) {
     if (d.profile === PROFILE_C2) {
@@ -340,7 +377,8 @@ service.register("test", function (message) {
         var bytes = parseInt(raw.split(":")[1] || "0", 10) || 0;
         if (!results.mp4) results.mp4 = { verdict: verdict, bytes: bytes, file: files.mp4 };
         var allPass = Object.keys(results).every(function (k) { return results[k].verdict === "PASS"; });
-                message.respond({ returnValue: true, profile: d.profile, results: results, pass: allPass, summary: Object.keys(results).map(function (k) { return k + "=" + results[k].verdict; }).join(" ") });
+                message.respond({ returnValue: true, profile: d.profile, results: results, pass: allPass,
+                  summary: verdict === "MISSING" ? NO_CLIPS : Object.keys(results).map(function (k) { return k + "=" + results[k].verdict; }).join(" ") });
       });
     }
     if (d.profile !== PROFILE_W25) {
@@ -370,7 +408,7 @@ service.register("test", function (message) {
         pass: anyRun && allPass,
         summary: anyRun ? (allPass ? "Every sample decoded — DTS and TrueHD are both working."
                                    : "Some samples failed to decode — patch not fully active.")
-                        : "No test samples found (payload/testfiles not bundled)."
+                        : NO_CLIPS
       });
     });
   }).catch(function (e) {
@@ -378,7 +416,7 @@ service.register("test", function (message) {
   });
 });
 
-/* testfiles: return the on-device paths of the bundled samples so the UI can
+/* testfiles: return the on-device paths of the test clips so the UI can
  * play them by ear in an in-app <video>. Read-only, no privilege needed. */
 service.register("testfiles", function (message) {
   var files = TEST_CASES.map(function (t) {
@@ -472,6 +510,7 @@ function runMechanism(message, action) {
 
     // A TV that gets the app's own reader drops what the MKV switch left before an update.
     var cleanup = mkvEligible(profile, d.probes || {}) ? "" : mkvCleanup() + "\n";
+    if (action === "uninstall") cleanup += wifiCleanup() + "\n";
     return rootExec(cleanup + builder()).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR) {

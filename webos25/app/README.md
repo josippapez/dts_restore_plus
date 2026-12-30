@@ -6,7 +6,8 @@ generation, and offers **Turn on**, **Turn off** and **Remove from TV**, a self-
 and the sound settings. No SSH and no hand-edited files.
 
 In this file **Enable**, **Disable** and **Uninstall** are those three buttons and the
-service methods behind them. After an app update the Enable button is called **Apply**.
+service methods behind them. After an app update Enable runs by itself while DTS is on
+([how](#after-an-app-update)). Where it couldn't, the button is called **Apply**.
 
 > Wraps the on-device work in `../restore/` (verified webOS-25 mechanism) and
 > [`dts_restore`](https://github.com/lgstreamer/dts_restore) by Pete Batard (CX
@@ -18,7 +19,7 @@ service methods behind them. After an app update the Enable button is called **A
 - **Overview**: [The detect and branch model](#the-detect--branch-model), [Architecture](#architecture)
 - **Mechanism per profile**: [webOS 25](#webos25-armel-gst124--decoder-inject--demux-enable-verified), [C2/G2/CS](#webos22-o22-gst118-c2-g2-and-cs-opt-in), [CX and C1](#cx-armv7-gst114--demuxer-override), [TVs that keep LG's MKV reader](#smoother-mkv-films-tvs-that-keep-lgs-own-reader)
 - **Features and opt-ins (webOS 25)**: [Make-up gain and DRC](#make-up-gain--drc-control), [A/B compare](#ab-compare-hear-the-drc-on-the-same-clip), [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in-webos-25-only), [DTS:X](#dtsx-to-an-earc-receiver-separate-opt-in-any-profile), [Kernel module](#dts-hd-passthroughs-kernel-module)
-- **Reference**: [Diagnostic log](#diagnostic-log), [Security model](#security-model), [Repository layout](#repository-layout)
+- **Reference**: [The test clips](#the-test-clips), [Diagnostic log](#diagnostic-log), [Security model](#security-model), [Repository layout](#repository-layout)
 - **Build and install**: [Build and package](#build--package), [Install](#install)
 - **Status and switches**: [Status](#status), [Switches](#switches)
 
@@ -52,7 +53,7 @@ Those collapse to a **profile**, and the profile selects the mechanism:
 ```
 PROFILE                         ACTION
 webos25-armel-gst124            verified/experimental webOS-25 mechanism
-webos22-o22-gst118              exact-firmware C2/G2/CS opt-in
+webos22-o22-gst118              C2/G2/CS opt-in, known LG files only
 cx-armv7-gst114                 inherited CX demuxer override, tested list or opt-in
 webos6-armel-gst116             the same + GStreamer 1.16 dtsdec (C1 class)
 native-dts                      LG's own DTS decoder: nothing to offer
@@ -136,10 +137,11 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   and in `/var/lib/webosbrew`.
 - **Where the files are:** see "Where the files are" in `../README.md`. `rootExec` sets
   `$W25_HOME` to the folder in use before every command.
-- **Test (self-check):** the `test` method decodes a bundled DTS sample per
+- **Test (self-check):** the `test` method decodes a DTS sample per
   container (mp4/ts/m2ts) through the media registry and returns PASS/FAIL — an
   objective "is the patch working" check independent of the speaker/output stage.
-  **More test clips** on **Check it works** plays the bundled samples (in-app `<video>`).
+  **More test clips** on **Check it works** plays the samples (in-app `<video>`). The TV
+  downloads each one when it is first needed: [the test clips](#the-test-clips).
 
 #### Compatibility gate, drift stand-down, and self-heal
 
@@ -156,13 +158,13 @@ gate, `stock.fp` drift stand-down, and the self-heal-on-removal boot behaviour a
 in the one canonical `init_dts25.sh` this app mirrors, they apply identically whether
 the mechanism was installed via this app or via the CLI `restore/install.sh`.
 
-With one timing caveat worth knowing: the script *installed on the TV* is only rewritten
-by Enable (or the CLI installer), so a set enabled under an older app keeps that script —
-and its verified-sets table — until Enable is pressed again. Rather than silently
-rewriting a privileged script during a read-only detect, the service compares the
-installed gate-version stamp against the one this build ships and reports `hookStale`,
-`hookStaleReason`, `hookGateVersion`, `appGateVersion` and `hookScriptInstalled`; the home
-card then asks the user to press **Apply**. It also md5-compares what Enable would
+#### After an app update
+
+The script *installed on the TV* is only rewritten by Enable (or the CLI installer), so a set
+enabled under an older app keeps that script and its verified-sets table until Enable runs
+again. The service compares the installed gate-version stamp against the one this build ships
+and reports `hookStale`, `hookStaleReason`, `hookGateVersion`, `appGateVersion` and
+`hookScriptInstalled`. It also md5-compares what Enable would
 write against what is installed, so an un-bumped stamp is still caught. The other
 profiles have no gate version. There `hookStale` means the files are still in the folders that
 2.113 and older used.
@@ -173,18 +175,30 @@ with. The binaries carry no version stamp. Both copies live on
 the TV (the bundle in `payload/` and the staged copy in `installed/`, or in `/var/lib/webosbrew/` before Apply),
 so the detect probe md5s them against each other — no hash has to be embedded in the app.
 It reports `payloadStale`, `payloadStaleReason` and `payloadStaleFiles`, naming the files
-that differ, and the home card asks the user to press **Apply**.
+that differ.
 
 Our decoders, demuxers, HEVC parser and helpers are compared (the `w25_pd_cmp` lines in
 `service/lib/detect.js`). `libavcodec.so.58` stands for the whole ffmpeg set, because those
 libs move together. On webOS 5, 6 and 22-24 only the MKV reader (`libgstmatroska.so`) is
-compared, and only while DTS is on. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
+compared, on a C1 also the Full Dolby Vision (FEL) plugin, and only while DTS is on. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
 stage, e.g. a TV enabled under a build that shipped no demuxers), and a TV with nothing
 staged at all is reported as neither — it was simply never enabled.
 
-Like the hook-version check this **only reports**. It deliberately does not re-stage on
-detect: doing so would re-apply a mechanism the user may have chosen to Disable, which is
-the same reason the gate-version nag never rewrites the script by itself.
+Both checks **only report**. `updateWaiting` in the status says that Enable can finish the update
+without a question: DTS is on, the TV is one Enable accepts, and the script on it isn't newer than
+the app. So what a user turned off stays off, and no TV is refused, which would turn DTS off there.
+The service method `finishUpdate` then runs Enable, and it is called from three places:
+
+- **Right after an update from the app.** Replacing the package kills the service. So
+  `finishAfterInstall` in `service/lib/methods-update.js` leaves a root shell that waits until the
+  TV names another app version, then calls the new service and shows a message when it's done.
+- **When the app opens**, for an update from the Homebrew Channel or if the first way failed.
+- **Before a switch is turned on** or another choice is picked, if both failed.
+
+The home card asks for **Apply** when it didn't work, and where `updateWaiting` is false.
+
+Tried on an OLED77C51LA (webOS 10.3.1): the new files were in use 16 seconds after an install with the
+app closed, and 19 seconds after opening the app. No other TV has run it yet.
 
 ### `webos22-o22-gst118`: C2, G2 and CS (opt-in)
 
@@ -246,9 +260,9 @@ Details:
 - **Send DTS to the receiver** (experimental, off by default, webOS 23
   only) is under **More settings**, **Receiver extras**. It sends DTS, DTS-HD MA and DTS:X
   untouched to an eARC receiver. Digital Sound Output has to be on Pass Through, which the app
-  doesn't change for you. It works on one CS (`OLED77CSPSA`, 13.30.50, Samsung soundbar, with
-  `restore/dts-native-test.sh`, which does the same by hand). No C2 or G2 has tried it, and the
-  switch itself, with its watcher, has only run in the tests.
+  doesn't change for you. It works on one CS (`OLED77CSPSA`, 13.30.50): its Samsung soundbar showed DTS,
+  DTS-HD and DTS:X, also after two restarts without opening the app (issue #61). No C2 or G2 has tried
+  it. `restore/dts-native-test.sh` does the same by hand.
   - LG's own decoder already hands the DTS to LG's eARC output. LG sends PCM because its short
     list of what the receiver takes leaves DTS out. A small watcher adds the DTS types that the
     receiver itself lists, about 1 and 5 seconds after each change of the eARC state, also after
@@ -267,7 +281,8 @@ Details:
   than the one that added it.
   - **Not tested on a TV yet.** Both ran offline on the real `23.25.55` (webOS 24) system files
     under QEMU: install, switches on, reboot, playback through LG's `decodebin`, switches off
-    and uninstall. They haven't run against `13.30.5x` or `04.40.93` system files.
+    and uninstall. The 5.1 decoders also play through LG's `decodebin3`, the one in its player, on the
+    `13.30.50` and `23.25.55` files. Nothing has run against `04.40.93` system files.
   - Another project, [webos-lghd](https://github.com/File48/webos-lghd), plays TrueHD and sends
     5.1 PCM on an `OLED55C24LA` with `23.25.55`.
 - **MKV films with many silent tracks** (dozens of subtitles) no longer flood the player: the CX's
@@ -294,8 +309,13 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 | TV | Firmware | Result |
 |---|---|---|
 | OLED CX | 04.64.00 | DTS, DTS-HD and TrueHD play (OLED55CX6LA in #86, an OLED55CXPTA) |
+| OLED BX | 04.64.00 (webOS 5.6.2) | DTS reaches a Sonos Arc over eARC as DTS 5.1, also from DTS-HD MA (OLED55BX6LB, #145). Test files only, no TV speakers yet |
+| NanoCell NANO91 | 04.63.25 (webOS 5.6.1) | DTS reaches an Onkyo over eARC and plays on the TV speakers (55NANO916NA, #129) |
+| NanoCell NANO79 | 04.64.00 (webOS 5.6.2) | DTS plays with **Let the TV decode it**, and with **DTS** it reaches a Samsung Blu-ray home cinema on ARC (65NANO79VND, #156) |
 | OLED C1 | 03.53.45 (webOS 6.5.3) | DTS plays (OLED65C17LB #43, #48, OLED65C1PTB #49, OLED77C1PUB, OLED65C14LB) |
 | OLED C1 | 03.41.05 (webOS 6.4.0) | DTS plays (OLED55C1RLA, #72) |
+| OLED C1 | 03.40.87 (webOS 6.4.0) | DTS, DTS-HD MA, DTS:X and TrueHD reach a Denon (OLED65C11LB, #142) |
+| OLED G1 | 03.53.45 (webOS 6.5.3) | DTS plays with **Let the TV decode it**, and with **DTS** picked over eARC to a Samsung HW-Q900A (OLED55G13LA, #158). The tester went by the sound, the soundbar's display wasn't checked |
 | OLED A1 | webOS 6.5.3, firmware number not reported | DTS plays on the TV speakers (OLED48A16LA, discussion #50) |
 
 Every other webOS 5 or 6 TV is refused until the two presses of **Try anyway (risky)**, LCD sets
@@ -306,13 +326,18 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   `dtsc1/` (settings), `dts25/4.4/` (DTS-HD) and `log/`. The compiled decoders find it through the
   link `/run/dts25/home`, which the boot script makes. Removing the app removes all of it. Only the boot
   hook link is left. It points nowhere, so after a restart the TV is stock.
+- **The links of a removed app:** the CX, C1, C2 and MKV scripts start a loop that looks every
+  60 seconds. When `installed/` has been gone for two looks and no install is running, it removes
+  our boot hook links and the DTS:X env link, and ends. It touches no mount, so a player that is
+  running goes on. A TV with only the DTS:X switch on has no boot script, so that link stays.
+  Tested on a computer only, no TV has run this loop yet.
 - **Enable:** stage the rebuilt LG `.so` set → `installed/cx/gst/`;
   bake the GStreamer registry path from the exec session into `env.conf`; write
   `init_dts.sh`; make the boot hook `/var/lib/webosbrew/init.d/restore_dts` a link to it;
   apply now. All of it is staged beside the live files and swapped in at the end, so a failed copy
   changes nothing. If no plugin could be bound, it goes back to stock.
-- **From 2.113 or older:** an app update alone changes nothing, and the home card asks for
-  **Apply**. That (or any switch) moves the settings from `/var/lib/webosbrew/{dtsenabler/cx,dtsc1,dts25/4.4}`
+- **From 2.113 or older:** an app update alone changes nothing. Enable, which then runs
+  [by itself](#after-an-app-update), or any switch moves the settings from `/var/lib/webosbrew/{dtsenabler/cx,dtsc1,dts25/4.4}`
   and then deletes those folders. The root installer's `dts_restore` folder is left alone. Apply and
   Turn off also move the DTS:X hook out of `/var/lib/webosbrew/dts25`, on a C2, G2 or CS too.
 - **At boot** the script bind-mounts (read-only) the demuxer/libav libs over
@@ -328,9 +353,22 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   CX's own `earc_route-4.4-cx.ko`: one CX plays DTS-HD 96/24 and TrueHD Atmos with it.
   Switching between DTS-HD and AC-3 tracks works there since app 2.113.1.
   Details: [Switches](#switches).
+- **Blu-ray style Dolby Digital Plus in an MKV** (C1/G1): `payload/c1/libgstmatroska.so` names such
+  a track Dolby Digital Plus, so the receiver doesn't get plain Dolby Digital
+  (`restore/src/matroska-ddp-core.h`). It works on a C1 with a Denon (#151). The CX's reader doesn't have it.
+- **DTS to a receiver on a Realtek TV** (experimental, works over eARC on a NANO91 with an Onkyo, #129, and a BX with a Sonos Arc, #145): offered where the sound
+  card is `Mars`, both of LG's gain controls look as expected and the TV loads
+  `payload/cx-dts/libgstdtsdec.so`. LG's audio service sets a gain on the decoder input and on the ARC
+  output for each film, which turns the bitstream into loud noise. So the boot script's watcher holds
+  both at 0 dB while DTS goes out and puts LG's values back after it, and the decoder sends silence
+  until they have held for a second. ARC and eARC only. If they can't be held, the TV decodes DTS.
+  The decoder tells the watcher that DTS starts. With a film from USB that word doesn't arrive on
+  that TV, and nobody knows why. So the watcher also looks once a second for a player that has
+  the decoder loaded. The noise can then be heard for about a second at the start. The tester played
+  two films from USB with a skip and a pause. They also heard noise once with **Let the TV decode it** picked.
 - **Decode TrueHD** (experimental) stages `payload/cx-truehd/libgsttruehddec.so`, a GStreamer
   1.14.4 build of the C1's decoder, only after the TV's own GStreamer loads it. A CX tester's Denon showed PCM 2.0 with it (#86), and TrueHD plays on an OLED55CXPTA (04.64.00).
-  Once it is registered, Check it works offers the bundled TrueHD sample and nothing else.
+  Once it is registered, Check it works offers the TrueHD sample and nothing else.
   The [C2/G2/CS profile](#webos22-o22-gst118-c2-g2-and-cs-opt-in) uses the same file.
 - **Uninstall:** disable, then delete our folders in `installed/` and the old ones under
   `/var/lib/webosbrew`.
@@ -368,6 +406,31 @@ others: the `native-dts`, `native-dts-gated`, B2, B3, W23O and unknown profiles.
   profile with the app's own reader, its Enable, Disable and Uninstall remove them first.
 - The C2 family's diagnostic profile isn't offered it.
 
+### Fix slow Wi-Fi
+
+On a C5 the Wi-Fi sometimes falls to 13 to 18 KB/s, on a good signal, and stays there until it
+reconnects. The cause isn't known. The switch under **More settings**, off by default, looks for
+that and reconnects. It's offered on every profile while the TV's internet goes through Wi-Fi.
+**It runs on a C5, but the Wi-Fi hasn't been slow there since, so it hasn't had to reconnect yet.**
+A reconnect by hand there took 4 seconds, and a 4K film from the internet played on. A check gets
+600 to 1350 KB/s while such a film plays, so the film doesn't set it off.
+
+- **What it does.** The boot script measures 40 seconds after the start and then every 10 minutes
+  while the TV is on, and once when the switch is turned on. It downloads the first 300 KB of a
+  fixed file of this repository from GitHub, for 8 seconds at most. Three results in a row below
+  100 KB/s, and it runs `wpa_cli disconnect` and `reconnect`. The network is gone for about
+  4 seconds. If two reconnects in a row don't help, it stops until the next start, so a slow
+  internet line can't keep dropping the network. No answer from GitHub counts as unknown, not
+  as slow.
+- **Files.** `installed/wifi/` in the app's folder: the boot script, `log` with the last 40
+  results (`fine`, `fixed`, `slow`, `lost` or `none`, the time, KB/s before and after), and `stat`
+  with the counters of a MediaTek Wi-Fi chip just before the last reconnect. The switch shows the
+  last result, and the full report has the last eight and the counters. The hook
+  `/var/lib/webosbrew/init.d/restore_dts_wifi` links into it. Remove the app, and a loop removes
+  the hook, as for the other hooks.
+- **Turn off** leaves it on, since it has nothing to do with DTS. The switch itself and **Remove
+  from TV** delete it.
+
 ## Features and opt-ins (webOS 25)
 
 ### Make-up gain & DRC control
@@ -400,7 +463,7 @@ is none yet. Existing settings are never overwritten.
 
 #### A/B compare (hear the DRC on the same clip)
 
-One press on **Render A/B** renders the bundled DTS clip **twice** on the TV and reports a
+One press on **Render A/B** renders the DTS test clip **twice** on the TV and reports a
 measured difference, so you don't have to trust your ears alone. It is at the bottom of the
 **Volume** screen, under **Dialogue and compression**.
 
@@ -426,7 +489,7 @@ measured difference, so you don't have to trust your ears alone. It is at the bo
   `level` is not registered on the TV the numbers are reported as *not measured*
   with the reason — never invented.
 - **Where the renders go, and why.** `$APPBASE/payload/testfiles/` — the app's
-  own install directory, beside the bundled samples. The **More test clips**
+  own install directory, beside the test clips. The **More test clips**
   buttons already load `payload/testfiles/DTS-in-mp4.mp4` as a **relative URL**
   from `index.html` and that works on the device, so a file written into the
   same directory is reachable by the same mechanism; `/tmp` has no such evidence
@@ -450,7 +513,7 @@ measured difference, so you don't have to trust your ears alone. It is at the bo
 - The renders are cleared by prefix (`dtsenabler_ab_*.wav`) at the start of every
   A/B and by `abCleanup()` when the app goes away, so at most one pair (~1.5 MB)
   is ever left on disk.
-- **DTS only.** The bundled samples are DTS, so this exercises the DTS decoder
+- **DTS only.** The clip is DTS, so this exercises the DTS decoder
   path, not TrueHD.
 
 ### Show DTS tracks in apps (separate opt-in, webOS 25 only)
@@ -460,8 +523,9 @@ from `tv.model.edidType`, a configd value that reads `TrueHD` on a C5. The switc
 to `TrueHD+dts`, or to `ac3+dts` on sets that report `ac3`. Turn on / Turn off write a
 marker file and then run the boot script with `W25_APPDTS=on|off`, which sets the value
 live through configd's `setConfigs` and, on TVs whose factory value has no `dts`, hooks
-the HDMI EDID by restarting `eim` once. No TV restart is needed. The live value is not
-saved, so the boot hook sets it again after every restart while the marker is there.
+the HDMI EDID by restarting `eim` once; the inputs then get an eARC receiver's sound list
+back. Stremio sees it right away, Plex after a TV restart. configd saves it, and Off, Remove
+and the boot script's watcher take it out again.
 Kept out of Enable because the same value feeds the TV's eARC EDID.
 Full mechanism, measurements and dead ends: `../README.md` § "Show DTS tracks in apps".
 
@@ -484,8 +548,10 @@ DTS:X off removes the file. Issue #104.
 ### DTS from HDMI devices (separate opt-in, webOS 25 only)
 
 For a receiver on optical or ARC without eARC: the TV's HDMI inputs offer basic DTS and the
-receiver gets it. The switch calls `setHdmiDts`, which writes `hdmi-dts`, turns on the HDMI
-EDID hook that Turn on or Apply installed, and loads `earc_route`, also while DTS-HD is off. It is hidden on a TV whose factory
+receiver gets it. The switch turns on **Show DTS tracks in apps** first (`setAppDts`), because LG's
+HDMI service plays DTS only while `edidType` has it. It then calls `setHdmiDts`, which writes `hdmi-dts`, turns on the HDMI
+EDID hook that Turn on or Apply installed, and loads `earc_route`, also while DTS-HD is off. Turning
+the hook on or off restarts `eim`, after which the inputs get an eARC receiver's sound list back. It is hidden on a TV whose factory
 `edidType` has `dts`, greyed out until DTS or DTS-HD is picked on **Sound**, and takes a second
 press on a kernel nobody has tested. Turning passthrough off, Turn off and Remove turn it off.
 Details and status: `../README.md` § "DTS from HDMI devices".
@@ -509,6 +575,26 @@ while DTS-HD is off.
   module would not unload, which the app reports as "restart the TV".
 
 ## Reference
+
+### The test clips
+
+The four clips of **Check it works** and the A/B compare aren't in the `.ipk`, where they took
+23 of 41 MB. The TV downloads each one the first time something needs it.
+
+- **Where from:** the GitHub pre-release `test-clips-1`. The originals are in
+  [`../restore/testfiles/`](../restore/testfiles/README.md). How to change one:
+  [RELEASING.md](../../RELEASING.md#the-test-clips).
+- **When:** the automatic check, which runs when **Check it works** opens on webOS 25 or a C2, gets
+  the MP4 clip, and the TrueHD one on a TV that plays it (3 MB). **Run self-test** also gets the TS
+  and M2TS clips (10 MB each) where the TV can test them. A **Play** button and **Render A/B** get
+  their own clip. Nothing is downloaded before that.
+- **How:** `needClips()` in `js/screens.js` calls the service's `getClip`
+  (`service/lib/methods-clips.js`), which starts `service/get-clip.js` as root on the TV's own
+  Node. It only asks GitHub's hosts, over https. A clip gets its name in `payload/testfiles/` once
+  its size and SHA-256 match the table in `service/lib/clips.js`. It gives up after 20 seconds
+  without data, or 3 minutes in all, and the screen says why.
+- **Without the internet** the screen says that the TV needs it once for this. `test` leaves out a
+  clip that isn't there, so it counts neither as a pass nor as a failure.
 
 ### Diagnostic log
 
@@ -588,6 +674,7 @@ webos25/app/
 ├── service/
 │   ├── service.js            # entry point: requires lib/ (Luna methods register on load)
 │   ├── report-server.js      # serves the full report to a phone for 10 minutes
+│   ├── get-clip.js           # downloads one test clip, started as root by getClip
 │   ├── lib/                  # one CommonJS module per area (detect, shell builders, Luna methods, ...)
 │   ├── test/                 # node tests for the service and the screens
 │   └── package.json, services.json, *.role.json, *.api.json, *.perm.json
@@ -623,6 +710,14 @@ ares-launch io.github.josippapez.dtsenabler
 The Homebrew Channel must be installed on the TV — the app calls its exec
 service for all root work.
 
+**Test versions:** builds with a change that somebody still has to try. **More settings**,
+**This TV**, **Test versions** lists the ones for your TV and installs the one you pick through the
+Homebrew Channel, like an update, so it is [finished by itself](#after-an-app-update) too. The list
+comes from this repo's GitHub pre-releases, shows only builds newer than the installed version, and
+the service installs nothing that isn't in it. To go back, press **Turn off**, remove the app and
+install it again from the Homebrew Channel. How a build gets on the list:
+[`test-build`](../../.claude/skills/test-build/SKILL.md).
+
 ## Status and switches
 
 ### Status
@@ -630,9 +725,9 @@ service for all root work.
 | Profile | TVs | What it does | Tested |
 |---|---|---|---|
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
-| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet. DTS to a receiver works on one CS (by script). No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
+| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet. DTS to a receiver works on one CS. No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD, Smoother films over HTTPS on 04.64.00 | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs. Smoother films over HTTPS stopped the stutter on one CX |
-| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. A G1 is untested |
+| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. TVs with the LM21U chip (B1, QNED91) get the one from `payload/c1-lm21u/`, with Dolby Digital 5.1 as a second choice. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. A G1 (OLED55G13LA, 03.53.45) with a Samsung Q900A shows DTS:X and TrueHD Atmos with it on (#143). No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. The LM21U `dtsdec` plays DTS as Dolby Digital 5.1 on a B1 and a QNED91 |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
 | `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | DTS refused, can't be forced. The MKV reader switch, if it knows the TV's reader | No |
 | anything else | | DTS refused. The MKV reader switch, if it knows the TV's reader | No |
@@ -651,7 +746,7 @@ Labels as in `index.html`. `js/view.js` decides what each TV shows, and
 The boot-script side is `restore/init_dts25.sh`.
 
 - **Show DTS tracks in apps** (experimental): sets `tv.model.edidType` to a value with
-  `dts`, so Stremio offers DTS tracks. Leave it off for
+  `dts`, so Stremio and Plex offer DTS tracks. Plex needs a TV restart first. Leave it off for
   [Kodi](../../README.md#dts-in-kodi). It does not change what the HDMI inputs offer.
   Off puts the factory value back. Greyed out while DTS is off, and on a TV whose `edidType`
   is not `TrueHD` or `ac3`, the two forms `restore/init_dts25.sh` can extend.
@@ -673,7 +768,11 @@ The boot-script side is `restore/init_dts25.sh`.
   `dts25/dv-fel` and runs the boot script: that registers `libgstdovifel.so` from
   `/run/dts25/home/fel25/`, or takes it out again. `/run/dts25/fel` marks it live. Any
   failure with it in the registry scan is retried without it, so sound never depends on it.
-  LG's waiting player is retired after a change, so it counts from the next video. What it does:
+  LG's waiting player is retired after a change, so it counts from the next video.
+  On a TV with the new video decoder (webOS 26, G4, G5) the plugin asks LG's decoder for two more
+  picture buffers before a film starts and gives them back after it.
+  With the switch on, the MP4 reader joins the two tracks of a dual-track profile 7
+  video before the FEL parser sees it. See
   [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
   On a C1, A1 or G1 the same switch writes `installed/dtsc1/dv-fel` and stages
   `payload/c1/libgstdovifel.so` in `installed/cx/fel/`. The boot script
@@ -704,10 +803,10 @@ The boot-script side is `restore/init_dts25.sh`.
 - **Dolby Atmos in TrueHD (experimental)**: a switch on webOS 25, shown where the status finds a
   build of LG's Dolby decoder that `adecswitch` knows (`THD_ATMOS_KNOWN`, the library's build id),
   and while it is on. It calls `setTruehdAtmos`, which writes or removes the `truehd-atmos` flag and
-  starts the sound-output watcher, or stops it when nothing else needs it. On the TV speakers (alone or
-  with a soundbar), and on ARC or eARC with Digital Sound Output on Auto, `adecswitch` then gives
+  starts the sound-output watcher, or stops it when nothing else needs it. On the TV speakers (alone,
+  with optical or with a soundbar), and on ARC or eARC with Digital Sound Output on Auto, `adecswitch` then gives
   TrueHD to LG's decoder. The card says "Not tested on this TV
-  yet" everywhere but on a C5 with webOS 25 and a C6
+  yet" everywhere but on a C5 with webOS 25, a G5 with webOS 26, a C6 and a G6
   ([how it works](../README.md#dolby-atmos-in-truehd-without-passthrough-opt-in)). From the next video.
 - **What should the TV send to it?** on the **Sound** screen: one choice of **DTS-HD and TrueHD**
   (**DTS-HD** on a C1 or CX), **DTS** or **Let the TV decode it**. A choice the TV can't do is greyed out with the reason.
@@ -727,7 +826,9 @@ The boot-script side is `restore/init_dts25.sh`.
   Nothing else can be pressed past: kernel module refusals, a C1 kernel other than
   `4.4.84-229.kcl4tv.6` (a CX's other than `4.4.84-219.jcl4tvmr.6`), firmware drift, DTS being off, the TV's output settings, another app's
   `arccontroller.env` and an `edidType` without a DTS form stay greyed. An untested kernel the
-  module fits and a TV not on the tested list keep their own Try anyway.
+  module fits and a TV not on the tested list keep their own Try anyway. On webOS 25 and 26 a
+  Digital Sound Output other than Pass Through takes a second press for **DTS-HD and TrueHD**: LG
+  keeps that setting per input, and answers for the last one used (#76).
   - **DTS** writes the `passthrough` flag and starts the sound-output watcher. While the
     TV's output is ARC/eARC or optical with Digital Sound Out on Pass Through (or Auto on
     webOS 25), `dtsdec` sends the DTS core as IEC 61937 instead of decoding it. Videos only.
@@ -735,18 +836,28 @@ The boot-script side is `restore/init_dts25.sh`.
     `try-plain-dts`. Without that file `dtsdec` decodes DTS there, and the app shows
     **Let the TV decode it** for a TV where only **DTS** was picked before the update. Every
     other choice and Remove delete the file.
+    On a webOS 6 TV with the LM21U chip (`HE_DTV_W21U_*`, a B1 and a QNED91 so far) that is loud
+    noise too (#130), so Turn on stages `payload/c1-lm21u/libgstdtsdec.so` in place of the C1's. It
+    hands LG's sink the DTS frames themselves: the QNED91 is silent with it, and the B1's soundbar
+    shows PCM. **DTS** takes a second press there.
+  - **Dolby Digital 5.1** (the LM21U chip only, in DTS-HD's place) also writes `passthrough-dd`, and
+    that `dtsdec` encodes the DTS core as Dolby Digital 5.1. It works on both TVs. **DTS** and
+    **Let the TV decode it** delete the file.
   - **DTS-HD and TrueHD** (webOS 25) also writes the `passthrough-hd` flag. Needs eARC,
     Digital Sound Output on Pass Through, and an LG audio sink build on the tested list, or a
     second press, which also writes `try-untested-sink`. `w25_pt_start` in
     `restore/init_dts25.sh` then writes `/run/dts25/sink-ok` for the untested build.
     From **Let the TV decode it** the app turns passthrough on first, then HD.
-  - **DTS-HD** (C1, firmware 03.53.45 or webOS 6.4.0's 03.41.05) calls `setHd44Passthrough`. It loads a kernel
+  - **DTS-HD** (C1, firmware 03.53.45 or webOS 6.4.0's 03.41.05 and 03.40.87) calls `setHd44Passthrough`. It loads a kernel
     module that stays until the TV restarts, so it takes a second press. On LG libraries that
     are not the analysed builds that press also writes `4.4/try-untested-libs`, and
     `restore/init_4.4.sh` then writes `sink-ok` and `ddp-ok` for them.
     A DTS track without DTS-HD goes out as PCM samples, which LG's PCM renderer scales while its
-    metadata type is above 1 (#48). `init_4.4.sh` sets it to 0 for such a track on a C1 or CX
-    and puts the old value back after the video.
+    metadata type is above 1 (#48). So `dtsdec` waits up to 2 seconds at such a track's start until
+    `init_4.4.sh` has set it to 0 and written the stream's name to `/run/dts25/renderer-ok`. Without
+    that answer the TV decodes. No TV has played a plain DTS track with this version yet. The C1's own
+    `dtsdec` does the same with the boot script and `/run/dtsc1/renderer-ok`, and works on a C1 (#151)
+    and a G1 (#143).
   - **DTS-HD** (CX on kernel `4.4.84-219.jcl4tvmr.6`) is the C1's DTS-HD without
     the kernel module, which a CX loads only for Full-rate. Firmware 04.64.00's LG libraries are on the
     analysed list since a tester's Denon showed DTS-HD (#86); others take the second press.
@@ -787,8 +898,10 @@ The boot-script side is `restore/init_dts25.sh`.
     The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
     On a CX with DTS-HD on `init_4.4.sh` also keeps `earc_route`'s counters in
     `/run/dts25/earc-route.log` each time they move during a play, and the report prints them (#86).
-- The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD, so
-  TrueHD still goes to it and DTS is decoded. Some receivers play DTS-HD without listing it
+- The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD. TrueHD
+  still goes to it. DTS goes out as plain DTS on webOS 25 (tested on one C5 with a Sonos soundbar), and the TV
+  decodes it on webOS 26, with **5.1 when the TV decodes** on, or when the `rx-no-dts` flag says the
+  receiver lists no DTS at all. Some receivers play DTS-HD without listing it
   (a Samsung HW-Q70T, issue #71), so **My receiver plays DTS-HD anyway** on the Sound screen
   (webOS 25, shown with DTS-HD on, off by default) writes the `rx-plays-dtshd` flag: the watcher
   then writes no `decode-dts` and removes it. Turning it off restarts the watcher, which reads
@@ -804,6 +917,7 @@ The boot-script side is `restore/init_dts25.sh`.
   [its own version](#webos22-o22-gst118-c2-g2-and-cs-opt-in).
 - **Smoother MKV films with many tracks** (More settings): see
   [above](#smoother-mkv-films-tvs-that-keep-lgs-own-reader).
+- **Fix slow Wi-Fi** (More settings): see [above](#fix-slow-wi-fi).
 - **Show receiver log**: prints the last 80 lines of `/run/dts25/lgroute.log`, for
   testers without SSH.
 - **Try anyway (risky)**: on the home card, only for an untested TV the service says can be

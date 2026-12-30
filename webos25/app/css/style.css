@@ -52,7 +52,10 @@ pre code { background: none; padding: 0; }
 /* ---- Screens: one at a time. The whole screen, header included, scrolls when a state is taller than
    1080px, so nothing is ever cut under a bar. The padding and scroll-padding keep every control and its
    focus ring clear of the edges and of the fades there. ---- */
-.screen { flex: 1; min-height: 0; overflow-y: auto; padding: 48px 16px 64px; margin: 0 -16px; scroll-padding: 112px 0 128px; scroll-behavior: smooth; }
+.screen { flex: 1; min-height: 0; overflow-y: auto; padding: 48px 16px 64px; margin: 0 -16px; scroll-behavior: smooth; }
+@supports (scroll-padding: 112px 0 128px) {
+  .screen { scroll-padding: 112px 0 128px; }
+}
 /* The page fades out at an edge that has more behind it, with an arrow that way. */
 .more {
   position: fixed; left: 0; right: 0; height: 112px; z-index: 10; pointer-events: none;
@@ -74,14 +77,14 @@ pre code { background: none; padding: 0; }
 .head--sub .pill { margin-left: auto; }
 
 .back {
-  appearance: none; border: 0; cursor: pointer;
+  -webkit-appearance: none; appearance: none; border: 0; cursor: pointer;
   display: flex; align-items: center;
   font-size: 26px; font-weight: 500; color: var(--text2);
   background: #1b222a; border-radius: 999px; padding: 10px 26px 10px 18px;
 }
 .back svg { margin-right: 12px; }
 .pill {
-  appearance: none; border: 1px solid #2f3a46; cursor: pointer;
+  -webkit-appearance: none; appearance: none; border: 1px solid #2f3a46; cursor: pointer;
   font-size: 24px; font-weight: 600; color: var(--fg);
   background: var(--raised); border-radius: 999px; padding: 12px 28px;
 }
@@ -95,7 +98,7 @@ pre code { background: none; padding: 0; }
 
 /* ---- Buttons ---- */
 .btn {
-  appearance: none; border: 0; cursor: pointer;
+  -webkit-appearance: none; appearance: none; border: 0; cursor: pointer;
   font-size: 30px; font-weight: 500; color: var(--fg);
   background: var(--btn); border-radius: 16px; padding: 18px 44px;
 }
@@ -125,10 +128,10 @@ pre code { background: none; padding: 0; }
 .hero__icon .ic { display: none; }
 .hero[data-state="on"] .ic-on, .hero[data-state="native"] .ic-on { display: block; }
 .hero[data-state="off"] .ic-off { display: block; }
-.hero[data-state="refresh"] .ic-refresh { display: block; }
+.hero[data-state="refresh"] .ic-refresh, .hero[data-state="cleaning"] .ic-refresh { display: block; }
 .hero[data-state="unsupported"] .ic-unsupported { display: block; }
 .hero[data-state="on"] .hero__icon, .hero[data-state="native"] .hero__icon { background: rgba(52,211,153,.14); color: var(--ok); }
-.hero[data-state="refresh"] .hero__icon, .hero[data-state="unsupported"] .hero__icon { background: rgba(251,191,36,.14); color: var(--warn); }
+.hero[data-state="refresh"] .hero__icon, .hero[data-state="cleaning"] .hero__icon, .hero[data-state="unsupported"] .hero__icon { background: rgba(251,191,36,.14); color: var(--warn); }
 .hero__body { flex: 1; min-width: 0; }
 .hero__body > * + * { margin-top: 16px; }
 .hero h2 { font-size: 60px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; }
@@ -139,7 +142,7 @@ pre code { background: none; padding: 0; }
 .hero__actions > * { margin: 12px; }
 .hero__body > .hero__actions { margin-top: 16px; }
 .reportbox { background: rgba(255,255,255,.04); border-radius: 16px; padding: 20px 24px; }
-.reportbox pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 22px; margin-bottom: 12px; }
+.reportbox pre { white-space: pre-wrap; overflow-wrap: break-word; font-size: 22px; margin-bottom: 12px; }
 .reportbox p { font-size: 24px; color: var(--text2); }
 .val--ok { color: var(--ok); }
 .val--warn { color: var(--warn); }
@@ -148,7 +151,7 @@ pre code { background: none; padding: 0; }
 /* ---- Home: tiles. Grid, not flex gap: the webOS 6 browser has no gap for flexbox. ---- */
 .hometiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 32px; margin-top: 32px; }
 .hometile {
-  appearance: none; text-align: left; cursor: pointer;
+  -webkit-appearance: none; appearance: none; text-align: left; cursor: pointer;
   display: flex; flex-direction: column;
   padding: 32px 40px; color: var(--fg);
   background: var(--card); border: 1px solid var(--card-line); border-radius: 24px;
@@ -193,7 +196,7 @@ pre code { background: none; padding: 0; }
 .panel .sw__state--why { display: block; }
 .listen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .choice, .tile {
-  appearance: none; text-align: left; cursor: pointer;
+  -webkit-appearance: none; appearance: none; text-align: left; cursor: pointer;
   background: var(--card); border: 2px solid var(--card-line); border-radius: 20px;
 }
 .choice { display: flex; align-items: center; padding: 28px 32px; }
@@ -241,7 +244,7 @@ pre code { background: none; padding: 0; }
 
 /* ---- Switches ---- */
 .sw {
-  appearance: none; border: 0; cursor: pointer; text-align: left; width: 100%;
+  -webkit-appearance: none; appearance: none; border: 0; cursor: pointer; text-align: left; width: 100%;
   display: flex; align-items: center; justify-content: space-between;
   background: transparent; border-radius: 16px; padding: 0; color: var(--fg);
 }
@@ -284,13 +287,13 @@ pre code { background: none; padding: 0; }
 .answer-list { display: flex; flex-direction: column; max-width: 760px; margin-top: 20px; }
 .answer-list > * + * { margin-top: 16px; }
 .answer {
-  appearance: none; border: 0; cursor: pointer; text-align: left;
+  -webkit-appearance: none; appearance: none; border: 0; cursor: pointer; text-align: left;
   font-size: 24px; font-weight: 600; color: var(--fg);
   background: var(--raised); border-radius: 16px; padding: 16px 20px; min-height: 80px;
 }
 .answer__desc { display: block; margin-top: 4px; font-size: 20px; font-weight: 400; line-height: 1.35; color: var(--muted); }
 .disclose {
-  appearance: none; border: 0; cursor: pointer; background: transparent;
+  -webkit-appearance: none; appearance: none; border: 0; cursor: pointer; background: transparent;
   display: flex; align-items: center; font-size: 26px; font-weight: 500; color: var(--text2);
   border-radius: 12px; padding: 10px 4px;
 }
@@ -340,13 +343,13 @@ pre code { background: none; padding: 0; }
 .tested__note--warn { color: var(--warn); }
 .status { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 24px; margin: 16px 0 0; }
 .status dt { color: var(--muted); font-size: 22px; }
-.status dd { margin: 0; font-size: 24px; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.status dd { margin: 0; font-size: 24px; font-weight: 600; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }
 .status dd.val--ok { color: var(--ok); }
 .status dd.val--off { color: var(--muted); }
 .status dd.val--warn { color: var(--warn); }
 .status--big { grid-template-columns: 250px minmax(0, 1fr); gap: 6px 0; align-items: baseline; }
 .status--big dd { font-size: 30px; font-weight: 500; }
-.log { font-family: "Consolas", monospace; font-size: 22px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow-y: auto; background: rgba(255,255,255,.06); padding: 12px; border-radius: 8px; margin-top: 16px; }
+.log { font-family: "Consolas", monospace; font-size: 22px; white-space: pre-wrap; overflow-wrap: break-word; max-height: 400px; overflow-y: auto; background: rgba(255,255,255,.06); padding: 12px; border-radius: 8px; margin-top: 16px; }
 
 /* ---- Report ---- */
 .report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-bottom: 28px; }
@@ -357,7 +360,10 @@ pre code { background: none; padding: 0; }
 .rep-share { display: flex; align-items: flex-start; margin-top: 16px; }
 .rep-share__text { flex: 1; min-width: 0; }
 .rep-qr { display: block; flex: none; width: 296px; height: 296px; margin: 4px 24px 0 0; border-radius: 6px; image-rendering: pixelated; }
-.rep-url { margin: 12px 0 0; font-size: 22px; color: var(--muted); overflow-wrap: anywhere; }
+.rep-url { margin: 12px 0 0; font-size: 22px; color: var(--muted); overflow-wrap: break-word; }
+@supports (overflow-wrap: anywhere) {
+  .reportbox pre, .status dd, .log, .rep-url { overflow-wrap: anywhere; }
+}
 
 /* ---- Toast ---- */
 .toast {

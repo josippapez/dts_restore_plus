@@ -3,6 +3,7 @@
 "use strict";
 
 var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
+var ARC_ENV = require("./constants").ARC_ENV;
 
 /* =======================================================================
  * Where the files live. Everything is in the app's own folder, so removing the app removes it.
@@ -31,6 +32,33 @@ function linkHomeLines(home, link) {
     '  mkdir -p "$(dirname "' + link + '")"; rm -f "' + link + '.new"; ln -s "' + home + '" "' + link + '.new"',
     '  # The C1\'s mv has no -T, and would move the new link into the folder the old one names.',
     '  mv -fT "' + link + '.new" "' + link + '" 2>/dev/null || { ln -sfn "' + home + '" "' + link + '"; rm -f "' + link + '.new"; }',
+    'fi'
+  ];
+}
+
+/* webOS 5 to 24: removing the app breaks nothing that runs (the binds keep their files), but
+ * our boot hooks and the DTS:X env link stay, pointing nowhere. The scripts that make them
+ * start this loop, one per boot, which takes those links away while the TV is still on. It
+ * waits while an app is being installed, and removes only links into installed/ (home). */
+function linksGuardLines(home, pidFile, hooks) {
+  return [
+    'LINKS_HOME="' + home + '"; LINKS_PID="' + pidFile + '"',
+    'P=$(cat "$LINKS_PID" 2>/dev/null)',
+    'if [ -z "$P" ] || ! kill -0 "$P" 2>/dev/null; then',
+    '  (',
+    '    trap "" HUP; n=0',
+    '    while sleep 60; do',
+    '      if [ -d "$LINKS_HOME" ]; then n=0; continue; fi',
+    '      [ -d "${LINKS_HOME%/*/*}" ] || break   # the whole partition goes at shutdown',
+    '      ! pidof ApplicationInstallerUtility opkg >/dev/null 2>&1 || continue',
+    '      n=$((n + 1)); [ "$n" -ge 2 ] || continue',
+    '      for l in ' + hooks.concat(ARC_ENV).join(" ") + '; do',
+    '        case $(readlink "$l" 2>/dev/null) in "$LINKS_HOME"/*) [ -e "$l" ] || rm -f "$l" ;; esac',
+    '      done',
+    '      break',
+    '    done',
+    '  ) </dev/null >/dev/null 2>&1 &',
+    '  mkdir -p "${LINKS_PID%/*}" && echo "$!" > "$LINKS_PID"',
     'fi'
   ];
 }
@@ -69,7 +97,11 @@ var CX_OPTED_IN    = "$DTS_HOME/dtsc1/opted-in";
  * that one goes by its webOS version. */
 var CX_TESTED = [
   { model: /^OLED\d\dCX/, firmware: ["04.64.00"], gst: "1.14.4", label: "LG CX (firmware 04.64.00)" },
-  { model: /^OLED\d\dC1/, firmware: ["03.53.45", "03.41.05"], gst: "1.16.2", label: "LG C1 (firmware 03.53.45 or 03.41.05)" },
+  { model: /^OLED\d\dBX/, firmware: ["04.64.00"], gst: "1.14.4", label: "LG BX (firmware 04.64.00)" },
+  { model: /^\d\dNANO91/, firmware: ["04.63.25"], gst: "1.14.4", label: "LG NANO91 (firmware 04.63.25)" },
+  { model: /^\d\dNANO79/, firmware: ["04.64.00"], gst: "1.14.4", label: "LG NANO79 (firmware 04.64.00)" },
+  { model: /^OLED\d\dC1/, firmware: ["03.53.45", "03.41.05", "03.40.87"], gst: "1.16.2", label: "LG C1 (firmware 03.53.45, 03.41.05 or 03.40.87)" },
+  { model: /^OLED\d\dG1/, firmware: ["03.53.45"], gst: "1.16.2", label: "LG G1 (firmware 03.53.45)" },
   { model: /^OLED\d\dA1/, webos: ["6.5.3"], gst: "1.16.2", label: "LG A1 (webOS 6.5.3)" }
 ];
 function cxTested(kv) {
@@ -83,6 +115,10 @@ function cxTested(kv) {
  * The passthrough opt-in and the sound-output watcher's paths are compiled in. */
 var C1_GST          = CX_STATE + "/gst116";
 var C1_DTSDEC_RANK  = "300";
+/* A Realtek webOS 5 TV (sound card Mars, #129) gets a 1.14 dtsdec in that folder while its passthrough
+ * switch is on, with this marker: LG's gains change the bitstream there, so the boot script's watcher
+ * holds them at 0 dB while DTS goes out. */
+var C1_GAINS        = C1_GST + "/gains";
 /* C1/G1 only, an experimental opt-in: webOS 6 has no TrueHD decoder, so truehddec
  * decodes TrueHD and MLP to stereo. Staged only while the marker is there. A directory
  * of its own: init_4.4.sh adds it to its registry scan, which leaves gst116's dtsdec out. */
@@ -90,6 +126,11 @@ var C1_THD          = CX_STATE + "/truehd116";
 var C1_THD_RANK     = "300";
 var C1_THD_FLAG     = "$DTS_HOME/dtsc1/truehd";
 var C1_PT_FLAG      = "$DTS_HOME/dtsc1/passthrough";
+/* webOS 6 TVs with the LM21U chip (a B1, #130, and a QNED91): DTS packed as PCM is noise at the receiver
+ * there. They get a dtsdec of their own, which hands LG's sink DTS frames, or with the second marker
+ * Dolby Digital 5.1 made from them. LM21U_SH is true on such a TV. */
+var LM21U_SH        = 'nyx-cmd DeviceInfo query hardware_id 2>/dev/null | grep -q _W21U_';
+var C1_PT_DD_FLAG   = "$DTS_HOME/dtsc1/passthrough-dd";
 var C1_PT_RUN       = "/run/dtsc1";
 /* C1/G1 Dolby Vision Profile 7: thin GstBin wrapper around stock h265parse.
  * Registered at GST_RANK_NONE; ranked in gstcool.conf above h265parse (128)
@@ -145,6 +186,8 @@ var C2_MC_FLAG     = C2_STATE + "/multich.on";
 var C2_DTS_FLAG    = C2_STATE + "/dts-send.on";   // Send DTS to the receiver
 var C2_RUN         = "/run/dtsc2";   // where the 5.1 decoders write 51.log, and the DTS watcher's pid and log
 var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
+var MKV_HOOK       = "/var/lib/webosbrew/init.d/restore_dts_mkv";
+var WIFI_HOOK      = "/var/lib/webosbrew/init.d/restore_dts_wifi";
 /* Accepted C2/G2 stock artifact SETS. Each entry is one exact firmware -- the gate
  * stays exact-match; this is a list of known sets, NOT a loosened check.
  *
@@ -206,6 +249,7 @@ module.exports = {
   CX_DIRS_NOW: CX_DIRS_NOW,
   DTS_HOME_LINK: DTS_HOME_LINK,
   linkHomeLines: linkHomeLines,
+  linksGuardLines: linksGuardLines,
   CX_OPTED_IN: CX_OPTED_IN,
   cxTested: cxTested,
   C2_OLD_STATE: C2_OLD_STATE,
@@ -221,11 +265,14 @@ module.exports = {
   CX_DOWNMIX: CX_DOWNMIX,
   CX_DCA_RANK: CX_DCA_RANK,
   C1_GST: C1_GST,
+  C1_GAINS: C1_GAINS,
   C1_DTSDEC_RANK: C1_DTSDEC_RANK,
   C1_THD: C1_THD,
   C1_THD_RANK: C1_THD_RANK,
   C1_THD_FLAG: C1_THD_FLAG,
   C1_PT_FLAG: C1_PT_FLAG,
+  C1_PT_DD_FLAG: C1_PT_DD_FLAG,
+  LM21U_SH: LM21U_SH,
   C1_PT_RUN: C1_PT_RUN,
   C1_DOVIP7: C1_DOVIP7,
   C1_DOVIP7_RANK: C1_DOVIP7_RANK,
@@ -259,6 +306,8 @@ module.exports = {
   C2_DTS_FLAG: C2_DTS_FLAG,
   C2_RUN: C2_RUN,
   C2_HOOK: C2_HOOK,
+  MKV_HOOK: MKV_HOOK,
+  WIFI_HOOK: WIFI_HOOK,
   C2_EXPECTED_SETS: C2_EXPECTED_SETS,
   C2_NATIVE_SETS: C2_NATIVE_SETS,
   c2MatchSet: c2MatchSet,

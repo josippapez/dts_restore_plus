@@ -138,7 +138,9 @@ or the docs say that it doesn't and why.
 | Fix | What it does | Where it is | How to check it |
 |---|---|---|---|
 | Silent MKV tracks | LG's `matroskademux` sends a GAP event for each silent track on nearly every sound block. A TrueHD film with 40 subtitle tracks then plays at a fraction of its speed | built from source: `patch-mkv-gaps.py`, called by `build-demux.sh` and `build-p7-114.sh`. Prebuilt `gst/libgstmatroska.so` (CX, C2, G2, CS): `patch-cx-mkv-gaps.py`. LG's own reader, patched on the TV by an app switch: `app/service/lib/mkv-readers.json` (below) | `src/test/mkv-gaps/run.py` fails on LG's file and passes on ours |
+| MKV fonts over 50 MB | LG's `matroskademux` gives up on a web stream whose fonts are over 50 MB ("Fail To Demultiplex"). Ours jumps over them | built from source: `patch-mkv-large-fonts.py`, called by `build-demux.sh` and `build-p7-114.sh`. Not in the prebuilt `gst/libgstmatroska.so` (CX, C2, G2, CS), and TVs with LG's own reader don't have it | `src/test/mkv-fonts/run.py` |
 | Dolby Vision profile 7 | MKV, MP4 and M2TS play as Dolby Vision, only while our RPU parser is bound | the same build scripts, `patch-m2ts-p7.py`, `gstdovip7.c` | a profile 7 MKV shows the Dolby Vision badge, an 8.1 one still does |
+| Blu-ray style Dolby Digital Plus | such a track has a Dolby Digital core first, so LG calls it `ac3` and the receiver doesn't get Dolby Digital Plus | webOS 25: `adecswitch` corrects LG's label. C1/G1, MKV only: `patch-mkv-ddp-core.py`, called by `build-p7-114.sh`; works on a C1 (#151). The CX and C2 family don't have it and nobody has checked them | `src/test/mkv-ddp-core/run.py` |
 | TrueHD and DTS in the readers | tracks that LG hides | `build-demux.sh`, `patch-hdmv-truehd-ac3.py`, `patch-mp4-truehd.py` | the app's self-tests |
 
 - **A TV that keeps LG's own reader has none of these**, except that the app's **Smoother MKV
@@ -153,9 +155,9 @@ or the docs say that it doesn't and why.
   `src/test/mkv-gaps/run.py` on the file it makes, and update the docs that list the TVs.
 - **A new fix goes the other way:** apply it to every committed copy of that file (`git ls-files
   '*libgstmatroska.so'` for the MKV reader). Then add a row here.
-- **A TV that has the app already must be told.** The app asks for **Apply** when a staged file
-  differs from the one it ships. A new file needs its `w25_pd_cmp` line in
-  `app/service/lib/detect.js`, and a test like "an app update with a new MKV reader asks for Apply" in
+- **A TV that has the app already must get it.** After an update the app runs Enable by itself when a
+  staged file differs from the one it ships. A new file needs its `w25_pd_cmp` line in
+  `app/service/lib/detect.js`, or such a TV keeps the old one, and a test like "an app update with a new MKV reader asks for Apply" in
   `app/service/test/app-folder.test.js`.
 - **Describe it for that TV too:** the file's row in `app/licenses/NOTICE.md`, the TV's section in
   `app/README.md`, and `webos25/README.md`, with what has run on a real TV and what hasn't.

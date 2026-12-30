@@ -7,6 +7,7 @@ var c2Config = require("./c2-shell").c2Config;
 var c2InspectorLines = require("./c2-shell").c2InspectorLines;
 var OLD_HOME = require("./constants").OLD_HOME;
 var PAYLOAD_C1 = require("./constants").PAYLOAD_C1;
+var PAYLOAD_LM21U = require("./constants").PAYLOAD_LM21U;
 var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
 var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var PAYLOAD_W25_DMX = require("./constants").PAYLOAD_W25_DMX;
@@ -26,8 +27,11 @@ var W25_THD_DEST = require("./constants").W25_THD_DEST;
 var W25_THD_LIBS = require("./constants").W25_THD_LIBS;
 var C2_HOOK = require("./cx-constants").C2_HOOK;
 var C2_OLD_STATE = require("./cx-constants").C2_OLD_STATE;
+var C1_FEL = require("./cx-constants").C1_FEL;
+var C1_FEL_FLAG = require("./cx-constants").C1_FEL_FLAG;
 var CX_DIRS = require("./cx-constants").CX_DIRS;
 var CX_GST = require("./cx-constants").CX_GST;
+var C1_GST = require("./cx-constants").C1_GST;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
 var CX_OPTED_IN = require("./cx-constants").CX_OPTED_IN;
 var OLD_CX = require("./cx-constants").OLD_CX;
@@ -37,6 +41,7 @@ var c2MatchSet = require("./cx-constants").c2MatchSet;
 var cxTested = require("./cx-constants").cxTested;
 var dtsxProbeLines = require("./dtsx").dtsxProbeLines;
 var rootExec = require("./root-exec").rootExec;
+var wifiProbeLines = require("./wifi-check").wifiProbeLines;
 
 /* =======================================================================
  * Detection probe (embeds webos25/detect-target.sh logic, read-only)
@@ -314,6 +319,10 @@ var DETECT_PROBE = [
   "fi",
   "echo \"APP_GATE_VERSION=$W25_GATE_VERSION\"",
   "echo \"HOOK_SCRIPT_PRESENT=$HOOK_PRESENT\"",
+  // The app was removed and installed again, and the guard of the removed one (w25_guard) has
+  // not put LG's files back yet. Until then LG's own files can't be read.
+  "GP=$(cat \"$GUARD_PID\" 2>/dev/null)",
+  "if [ \"$HOOK_PRESENT\" = 0 ] && w25_alive \"$GP\" && grep -q dts25 \"/proc/$GP/cmdline\" 2>/dev/null; then echo \"CLEANING_UP=1\"; else echo \"CLEANING_UP=0\"; fi",
   "echo \"HOOK_GATE_VERSION=$HOOK_VER\"",
   "echo \"HOOK_SCRIPT_MD5=$HOOK_MD5\"",
   "if [ -e \"$HOOK\" ]; then echo \"HOOK_LINKED=1\"; else echo \"HOOK_LINKED=0\"; fi",
@@ -334,10 +343,9 @@ var DETECT_PROBE = [
   "# bundle under the app dir, the staged copy under $W25_HOME), so the",
   "# comparison is a local md5 of two files: no hash has to be embedded in the app.",
   "#",
-  "# Read-only by construction: it measures and reports. It deliberately does NOT",
-  "# re-stage -- that is Enable's job, and silently re-staging because someone",
-  "# opened the app would re-apply a mechanism a user may have chosen to Disable",
-  "# (the same reason PROBE 7 only reports).",
+  "# Read-only by construction: it measures and reports. Re-staging is Enable's job,",
+  "# and finishUpdate runs that only while DTS is on, so nothing a user disabled",
+  "# comes back.",
   "PD_DRIFT=",
   "PD_MISSING=",
   "PD_PRESENT=0",
@@ -367,11 +375,14 @@ var DETECT_PROBE = [
   "# The ffmpeg libs move as a set with libgstlibav.so, so one representative is",
   "# enough to detect a TrueHD payload swap without hashing a dozen files.",
   "w25_pd_cmp \"" + PAYLOAD_W25_THD + "/libavcodec.so.58\" \"" + W25_THD_LIBS + "/libavcodec.so.58\" libavcodec.so.58",
-  "# webOS 5, 6 and 22-24: the MKV reader, while DTS is on.",
+  "# webOS 5, 6 and 22-24: the MKV reader, while DTS is on. A C1 also the Full Dolby Vision plugin.",
   "MKV=libgstmatroska.so",
   "case \"$PROFILE\" in",
   "  " + PROFILE_CX + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV ;;",
-  "  " + PROFILE_C1 + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV ;;",
+  "  " + PROFILE_C1 + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV",
+  "    [ ! -e " + CX_HOOK + " ] || [ ! -f \"" + C1_FEL_FLAG + "\" ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/libgstdovifel.so\" \"" + C1_FEL + "/libgstdovifel.so\" libgstdovifel.so",
+  "    # An LM21U TV that got the C1 dtsdec from an older version needs Apply for its own.",
+  "    case \"$HARDWARE_ID\" in *_W21U_*) [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdtsdec.so\" \"" + C1_GST + "/libgstdtsdec.so\" libgstdtsdec.so ;; esac ;;",
   "  " + PROFILE_C2 + ") [ ! -e " + C2_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"$C2_GST/$MKV\" $MKV ;;",
   "esac",
   "echo \"PAYLOAD_STAGED_PRESENT=$PD_PRESENT\"",
@@ -386,7 +397,10 @@ var DETECT_PROBE = [
   "echo \"KMOD_LOADER=$(grep -m1 '^earc-route: ' \"$KMOD_OUT\" 2>/dev/null | tail -c 300)\"",
   "",
   "# --- PROBE 10: DTS:X opt-in, arccontroller's env file (read-only) ---",
-  dtsxProbeLines().join("\n")
+  dtsxProbeLines().join("\n"),
+  "",
+  "# --- PROBE 11: the Wi-Fi check and its last result (read-only) ---",
+  wifiProbeLines().join("\n")
 ]).join("\n");
 
 /**
@@ -438,8 +452,8 @@ function addCompatFields(res, c) {
  * is already enabled keeps enforcing the OLD gate -- including its old
  * verified-sets table -- while the app's embedded probe judges with the new one.
  * In that window the two genuinely disagree, so it is reported rather than
- * papered over. Refreshing it is a privileged write and stays behind the user's
- * explicit Enable; opening the app is not consent.
+ * papered over. Refreshing it is Enable's job, which finishUpdate runs after an
+ * app update while DTS is on.
  *
  * The stamp is the primary signal. The md5 is a cross-check that catches the case
  * the stamp cannot: a script whose behaviour changed without the stamp being
@@ -550,11 +564,10 @@ function addHookFields(res, h) {
  * detect/status contract.
  *
  * Reports only. Re-staging is Enable's job: doing it here would re-apply a
- * mechanism the user may have deliberately Disabled, the same trap hookStaleness()
- * documents for the hook-version nag.
+ * mechanism the user may have deliberately Disabled. finishUpdate runs it while DTS is on.
  *
- * On the other profiles only the MKV reader is compared, and the missing files are
- * webOS 25's. While it matches this returns null, and the caller omits the fields.
+ * On the other profiles only the MKV reader is compared (on a C1 also the Full Dolby Vision
+ * plugin), and the missing files are webOS 25's. While it matches this returns null, and the caller omits the fields.
  */
 function payloadStaleness(profile, kv) {
   var drift = (kv.PAYLOAD_DRIFT_FILES || "").split(/\s+/).filter(Boolean);

@@ -49,6 +49,8 @@ var w25MultichSteps = require("./w25-optin").w25MultichSteps;
 var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
 var w25RxPlaysDtshdSteps = require("./w25-optin").w25RxPlaysDtshdSteps;
+var wifiResult = require("./wifi-check").wifiResult;
+var wifiSteps = require("./wifi-check").wifiSteps;
 
 /* setHd44Passthrough: {enabled:boolean}. Kernel 4.4 (C1, CX) only, experimental and off by default. */
 service.register("setHd44Passthrough", function (message) {
@@ -190,24 +192,27 @@ service.register("setPassthrough", function (message) {
   var tryUntestedSink = !!(message.payload && message.payload.tryUntestedSink);
   var tryPlainDts = !!(message.payload && message.payload.tryPlainDts);
   detectProfile().then(function (d) {
-    if (d.profile === PROFILE_C1) {
-      return rootExec(c1PassthroughSteps(want)).then(function (r) {
+    if (d.profile === PROFILE_C1 || d.profile === PROFILE_CX) {
+      var cx = d.profile === PROFILE_CX;
+      var dd = want && !cx && !!(message.payload && message.payload.dolbyDigital);
+      return rootExec(c1PassthroughSteps(want, cx, dd)).then(function (r) {
         var kv = parseKv(r.stdout);
         var out = kv.PT_OUT || "";
         if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
           message.respond({ returnValue: false, errorText: kv.ERROR || "Passthrough settings could not be changed." });
           return;
         }
-        logActionResult("passthrough", d.profile, want ? "on" : "off", "soundOutput=" + out);
+        logActionResult("passthrough", d.profile, !want ? "off" : dd ? "on, as Dolby Digital" : "on", "soundOutput=" + out);
         message.respond({
           returnValue: true,
           profile: d.profile,
           enabled: want,
           soundOutput: out,
-          receiver: c1PtReceiver(out),
+          receiver: c1PtReceiver(out, cx),
           summary: !want ? "Passthrough off: DTS is decoded again."
-            : c1PtReceiver(out) ? "Passthrough on: DTS goes to your receiver from the next video."
-            : "Passthrough on. It starts once the TV sends sound to an optical or ARC receiver with Digital Sound Output on Pass Through."
+            : c1PtReceiver(out, cx) ? (dd ? "Dolby Digital 5.1 goes to your receiver from the next video."
+              : "Passthrough on: DTS goes to your receiver from the next video.")
+            : "Passthrough on. It starts once the TV sends sound to an " + (cx ? "ARC or eARC" : "optical or ARC") + " receiver with Digital Sound Output on Pass Through."
         });
       });
     }
@@ -309,6 +314,29 @@ service.register("setMkvFix", function (message) {
         summary: kv.WARN_UNMOUNT ? "Off after the TV restarts."
           : want ? "Smoother MKV films on, from the next video." : "Smoother MKV films off, from the next video." });
     });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setWifiCheck: {enabled:boolean}. Any TV on Wi-Fi, whatever its profile: it touches nothing of LG's
+ * player. Turning it on checks once at the same time. */
+service.register("setWifiCheck", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  rootExec(wifiSteps(want)).then(function (r) {
+    var kv = parseKv(r.stdout);
+    if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+      message.respond({ returnValue: false, errorText: kv.ERROR === "nowifi"
+        ? "This TV isn't on Wi-Fi right now." : "The setting could not be changed." });
+      return;
+    }
+    logActionResult("wifi-check", "", want ? "on" : "off", r.stdout);
+    var last = wifiResult(kv.WIFI_LAST);
+    message.respond({ returnValue: true, enabled: want, last: last,
+      summary: !want ? "Wi-Fi check off."
+        : !last ? "Wi-Fi check on. It looks slow now, so it checks again and reconnects if it stays slow."
+        : last.state === "none" ? "Wi-Fi check on. GitHub didn't answer, so the speed isn't known yet."
+        : "Wi-Fi check on. Your Wi-Fi is fine now." });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });
@@ -495,7 +523,7 @@ service.register("setHdmiDts", function (message) {
       logActionResult("hdmi-dts", d.profile, want ? "on" : "off", "listed=" + listed + "\nsoundOutput=" + (kv.PT_OUT || ""));
       // Turning it off can remove the hook, so a device that sleeps now can't be told later.
       message.respond({ returnValue: true, profile: d.profile, enabled: want, listed: listed,
-        summary: want && !listed ? "DTS from HDMI devices on. It starts once an optical or ARC receiver is the only sound output, on Pass Through."
+        summary: want && !listed ? "DTS from HDMI devices on. It starts once the sound goes to a receiver on ARC, or on optical without the TV speakers, on Pass Through."
           : want ? "DTS from HDMI devices on. A device picks it up about 10 seconds after its picture appears, and the screen goes black for a moment."
           : "DTS from HDMI devices off. If a device was asleep, unplug its HDMI cable and plug it back in." });
     });
@@ -522,7 +550,7 @@ service.register("setRxPlaysDtshd", function (message) {
       logActionResult("rx-plays-dtshd", d.profile, want ? "on" : "off", "");
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: want ? "On: DTS-HD goes to the receiver whatever its list says, from the next video."
-          : "Off: DTS is decoded on the TV again when the receiver lists no DTS-HD." });
+          : "Off: a receiver that lists no DTS-HD gets no DTS-HD, from the next video." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
@@ -554,11 +582,12 @@ service.register("setAppDts", function (message) {
         profile: d.profile,
         enabled: want,
         edidType: edid,
-        summary: live
-          ? (want ? "Apps will now be offered DTS tracks. Reopen Stremio if it was open. Kodi 22 can't play DTS while this is on."
-                  : "Back to stock: apps hide DTS tracks again.")
-          : (want ? (last ? last[1] : "Could not turn it on.")
-                  : "Could not turn it off. Press Turn off again.")
+        summary: !live ? undefined
+          : want ? "Apps will now be offered DTS tracks. Reopen Stremio if it was open. Plex needs a TV restart. Kodi 22 can't play DTS while this is on."
+          : "Back to stock: apps hide DTS tracks again.",
+        errorText: live ? undefined
+          : want ? (last ? last[1] : "Could not turn it on.")
+          : "Could not turn it off. Press Turn off again."
       });
     });
   }).catch(function (e) {

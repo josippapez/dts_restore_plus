@@ -285,6 +285,34 @@ static void test_control (void)
   g_assert_cmpint (fake_writes, ==, 0);
   g_assert_cmpint (logged ("ddp: eARC output back to"), ==, 0);
 
+  /* A switch to the file's E-AC-3 track (a C1, issue #146): LG's word for that track is the one
+   * this stream wrote, so nothing shows that LG wrote it. It stays. */
+  set_output (2, 1, 6, 0, 0);
+  start ("2");
+  push_group (0);
+  g_assert_true (output_is (2, 5, 0, 0, 0));
+  set_output (2, 5, 0, 0, 0);
+  end_track ();
+  g_assert_true (output_is (2, 5, 0, 0, 0));
+  g_assert_cmpint (fake_writes, ==, 0);
+  g_assert_cmpint (logged ("ddp: eARC output back to"), ==, 0);
+  g_assert_cmpint (logged ("ddp: another track follows, eARC output stays\n"), ==, 1);
+  stop ();
+
+  /* To a track that LG calls PCM: its word came while our buffers flowed and was written over. */
+  set_output (2, 1, 6, 0, 0);
+  start ("2");
+  push_group (0);
+  set_output (2, 1, 6, 0, 0);
+  g_mutex_lock (&bin->lock);
+  bin->wrote_at -= G_TIME_SPAN_SECOND;
+  g_mutex_unlock (&bin->lock);
+  push_group (32 * GST_MSECOND);
+  g_assert_true (output_is (2, 5, 0, 0, 0));
+  end_track ();
+  g_assert_true (output_is (2, 1, 6, 0, 0));
+  stop ();
+
   /* LG's PCM word for our own stream while buffers flow (a C1, issue #72) is written over
    * but not kept: the stop puts back the word from before the DTS-HD track. */
   set_output (2, 1, 0, 0, 1);
