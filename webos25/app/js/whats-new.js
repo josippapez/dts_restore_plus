@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.3", items: [
+      { type: "fix", text: "On webOS 5 and 6 the app never offered new versions or test versions. Now it does.", tvs: ["cx", "c1"] }
+    ] },
     { version: "2.124.2", items: [
       { type: "fix", text: "Making the full report while something was playing could leave the TV without sound until a restart. The part of the report that could do that is gone." }
     ] },
