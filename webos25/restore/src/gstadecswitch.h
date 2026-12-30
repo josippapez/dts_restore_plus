@@ -67,8 +67,9 @@ struct _GstAdecSwitch
   /* Bumped on every CAPS event and when playback stops, so a label check
    * started for an earlier track gives up. Atomic. */
   gint label_serial;
-  /* The current track has Dolby Digital Plus frames. Atomic. `ddp_look` is how many
-   * more of its buffers are looked at for one; streaming thread only. */
+  /* The current track has Dolby Digital Plus frames, and LG's label should say so.
+   * Atomic. `ddp_look` is how many more of its buffers are looked at for one;
+   * streaming thread only. */
   gint ddp_frames;
   guint ddp_look;
 
@@ -106,6 +107,12 @@ struct _GstAdecSwitch
   gboolean lg_flushing;
   /* LG's decoder was started for Dolby and had no sound yet. Under `lock`. */
   gboolean lg_silent;
+  /* What LG's Dolby decoder was started on (LG_FRESH and the others), and which frame of
+   * a track is looked at for that (LG_LOOK_NO and the others). Both atomic. `lg_core` is
+   * the first AC-3 frame, held until the next one; streaming thread only. */
+  gint lg_started;
+  gint lg_look;
+  GstBuffer *lg_core;
   /* For a segment that LG's element keeps (gst_adecswitch_lg_segment), under `lock`:
    * the thread that brings one, until it is out; a flush since the last one, or that
    * the decoder was parked; the last one kept, and whether it is of no use any more. */

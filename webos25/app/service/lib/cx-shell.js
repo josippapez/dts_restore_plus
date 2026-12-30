@@ -9,6 +9,7 @@ var HD44_TRY_FLAG = require("./constants").HD44_TRY_FLAG;
 var LOG = require("./constants").LOG;
 var PAYLOAD_44 = require("./constants").PAYLOAD_44;
 var PAYLOAD_C1 = require("./constants").PAYLOAD_C1;
+var PAYLOAD_LM21U = require("./constants").PAYLOAD_LM21U;
 var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
 var PAYLOAD_CX_DTS = require("./constants").PAYLOAD_CX_DTS;
 var PAYLOAD_CX_THD = require("./constants").PAYLOAD_CX_THD;
@@ -30,6 +31,8 @@ var CX_NETTLE_SHA256 = require("./cx-constants").CX_NETTLE_SHA256;
 var C1_GAINS = require("./cx-constants").C1_GAINS;
 var C1_GST = require("./cx-constants").C1_GST;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
+var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
+var LM21U_SH = require("./cx-constants").LM21U_SH;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_RPU_LIB = require("./cx-constants").C1_RPU_LIB;
 var C1_RPU_SHA256 = require("./cx-constants").C1_RPU_SHA256;
@@ -319,69 +322,59 @@ function cxInitScriptBody() {
     "#    output is an optical/ARC receiver on Pass Through.",
     '#    The C1\'s kill -0 "" succeeds, so a missing pid is checked on its own.',
     'pid=$(cat "$PT_RUN/watcher.pid" 2>/dev/null)',
+    '# A watcher from before renderer-ok never answers dtsdec, and on a plain kill its guard puts the old',
+    '# metadata type back, which is noise once DTS plays.',
+    'if [ -n "$pid" ] && [ -z "$GAINS" ] && [ ! -f "$PT_RUN/renderer-ok" ]; then',
+    '  pkill -9 -P "$pid"; kill -9 "$pid" 2>/dev/null',
+    '  rm -f "$PT_RUN/sound-output" "$PT_RUN/watcher.pid"; pid=',
+    'fi',
     'if [ -n "$GST116" ] && [ -f "$PT_FLAG" ] && { [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; }; then',
     '  mkdir -p "$PT_RUN"',
+    '  : > "$PT_RUN/renderer-ok"',
     '  (',
     '    read -r MY _ < /proc/self/stat',
     '    echo "$MY" > "$PT_RUN/watcher.pid"',
-    '    trap \'rm -f "$PT_RUN/sound-output" "$PT_RUN/watcher.pid"\' EXIT',
+    '    trap \'rm -f "$PT_RUN/sound-output" "$PT_RUN/watcher.pid" "$PT_RUN/renderer-ok"\' EXIT',
     "    trap 'exit 0' INT TERM HUP",
   ].concat(marsGuardLines(), [
-    '    # LG\'s PCM renderer scales the samples while its metadata type is above 1, and',
-    '    # Dolby MAT leaves it at 3: the bitstream turns into noise. Set it to 0 when',
-    '    # dtsdec starts to pass DTS through, and put the old value back once dtsdec\'s',
-    '    # process is gone (a media pipeline exits with its video).',
-    '    # Reading /proc/aaudio waits for the DSP, for ever if it never answers, and holds',
-    '    # a lock every other reader needs, so each read has a time limit.',
-    '    (',
-    '      # The C1\'s busybox predates 1.30: its timeout takes the seconds as -t SECS.',
-    '      if timeout -t 1 true; then T=\'timeout -t 2\'; else T=\'timeout 2\'; fi',
-    '      REN=/proc/aaudio/module/PCMREN_P0/status',
-    '      inst= old= maps= last=',
-    '      ren_type() { $T sed -n \'s/.*Param *: *metadata type *: *\\([0-9]*\\).*/\\1/p\' "$REN" | head -n 1; }',
-    '      # The renderer\'s instance is the one whose prop has the id its status shows.',
-    '      ren_find() {',
-    '        id=$($T sed -n \'s/.*](\\([0-9]*\\)).*/\\1/p\' "$REN" | head -n 1)',
-    '        [ -n "$id" ] || return 1',
-    '        for d in ${inst:+"$inst"} /proc/aaudio/instances/*; do',
-    '          $T grep -qx "id=(int)$id" "$d/prop" && { inst=$d; return 0; }',
+    '    # LG\'s PCM renderer scales the samples while its metadata type is above 1, and Dolby MAT leaves',
+    '    # it at 3: the bitstream turns into noise. dtsdec names each stream it wants to pass through and',
+    '    # waits. The type is set to 0 here, as root, and the stream\'s name goes into renderer-ok.',
+    '    # Without that answer dtsdec decodes. Nothing is put back: LG sets the type itself for each',
+    '    # stream it decodes.',
+    '    # Never read a status, lstatus or prop file below /proc/aaudio: that makes the audio DSP print,',
+    '    # which has crashed one.',
+    '    # A Realtek TV has no such renderer.',
+    '    if [ -z "$GAINS" ]; then (',
+    '      # Any LG decoder that is open sets a type above 1, except AC-3, E-AC-3 and AAC.',
+    '      ren_zero() {',
+    '        for d in /proc/aaudio/processors/*/[Dd][Ee][Cc]_*/*/; do',
+    '          case "$d" in *"*"*|*/dec_ddp/*|*/dec_heaac/*) ;; *) why="LG\'s decoder ${d#*/processors/} is open"; return 1 ;; esac',
     '        done',
-    '        return 1',
+    '        why="LG\'s PCM renderer was not found"',
+    '        for d in /proc/aaudio/processors/dsp1/PCMREN_P0/*/; do',
+    '          [ -d "$d" ] || return 1',
+    '          echo "0x64040004 0" > "${d}cmd" || { why="LG\'s PCM renderer did not take the order"; return 1; }',
+    '        done',
     '      }',
-    '      ren_set() {',
-    '        if ren_find && echo "0x64040004 $2" > "$inst/cmd"; then log "PCM renderer metadata type $1 -> $2 ($inst)"',
-    '        else log "WARN: could not set the PCM renderer metadata type $1 -> $2"; return 1; fi',
-    '      }',
-    '      ren_restore() {',
-    '        [ -z "$old" ] || [ "$(ren_type)" != 0 ] || ren_set 0 "$old"',
-    '        old= maps=',
-    '      }',
-    '      # On Turn off: dtsdec may pass DTS through for up to a second more.',
-    '      trap \'[ -z "$old" ] || sleep 2; ren_restore\' EXIT',
-    '      trap \'exit 0\' INT TERM HUP',
+    '      last= ask=',
     '      read -r last < "$PT_RUN/last-decision"',
-    '      ren_find   # slow, so not left for the first passthrough',
     '      while w= && read -r w < "$PT_RUN/watcher.pid" && [ "$w" = "$MY" ]; do',
     '        line=',
     '        read -r line < "$PT_RUN/last-decision"',
     '        if [ -n "$line" ] && [ "$line" != "$last" ]; then',
-    '          last=$line',
-    '          case "${line#* }" in',
-    '            "passthrough "*)',
-    '              t=$(ren_type)',
-    '              case "$t" in \'\'|0|1) ;; *) ren_set "$t" 0 && old=$t ;; esac',
-    '              [ -z "$old" ] || maps=$($T grep -l /gst116/libgstdtsdec.so /proc/[0-9]*/maps)',
-    '              ;;',
-    '          esac',
+    '          last=$line ask= said=',
+    '          case "${line#* }" in "passthrough "*) ask=${line##*#} ;; esac',
     '        fi',
-    '        if [ -n "$maps" ]; then',
-    '          live=',
-    '          for m in $maps; do [ -e "$m" ] && live=1; done',
-    '          [ -n "$live" ] || ren_restore',
+    '        if [ -n "$ask" ]; then',
+    '          if ren_zero; then',
+    '            echo "$ask" > "$PT_RUN/renderer-ok.tmp" && mv -f "$PT_RUN/renderer-ok.tmp" "$PT_RUN/renderer-ok"',
+    '            log "PCM renderer at metadata type 0 for DTS"; ask=',
+    '          elif [ "$why" != "$said" ]; then said=$why; log "WARN: $why, so DTS is decoded"; fi',
     '        fi',
     '        usleep 200000 || sleep 1',
     '      done',
-    '    ) &',
+    '    ) & fi',
     '    while [ -f "$PT_FLAG" ]; do',
     '      out= digital=',
     '      luna-send -i luna://com.webos.settingsservice/getSystemSettings \\',
@@ -533,7 +526,7 @@ function cxInitScriptWrite() {
  * cx_drop_old deletes the old folders once nothing uses them. The SSH installer's folder
  * (dts_restore) is not ours. Its passthrough choice is in dtsc1 too, and Enable has always
  * taken that over. */
-var CX_SETTINGS = "dtsc1/passthrough dtsc1/truehd dtsc1/dv-fel dts25/4.4/enabled dts25/4.4/hbr dts25/4.4/ddp-test dts25/4.4/try-untested-libs dts25/passthrough dts25/passthrough-hd";
+var CX_SETTINGS = "dtsc1/passthrough dtsc1/passthrough-dd dtsc1/truehd dtsc1/dv-fel dts25/4.4/enabled dts25/4.4/hbr dts25/4.4/ddp-test dts25/4.4/try-untested-libs dts25/passthrough dts25/passthrough-hd";
 var CX_MOVE_FNS = [
   'cx_carry() {',
   '  mkdir -p "$DTS_HOME/dtsc1" "$DTS_HOME/log" || return 1',
@@ -598,7 +591,8 @@ function cxEnable(c1, forced) {
     'log "staged $n .so from ' + PAYLOAD_CX + '"'
   ].concat(c1 ? [
     // Optional: without it, DTS decodes through the CX payload as before.
-    'if mkdir -p "' + C1_GST + '" && cp -f "' + PAYLOAD_C1 + '/libgstdtsdec.so" "' + C1_GST + '/"; then log "staged the GStreamer 1.16 dtsdec";',
+    'DTSDEC="' + PAYLOAD_C1 + '"; if ' + LM21U_SH + '; then DTSDEC="' + PAYLOAD_LM21U + '"; fi',
+    'if mkdir -p "' + C1_GST + '" && cp -f "$DTSDEC/libgstdtsdec.so" "' + C1_GST + '/"; then log "staged the GStreamer 1.16 dtsdec from ${DTSDEC##*/}";',
     'else rm -rf "' + C1_GST + '"; log "WARN: GStreamer 1.16 dtsdec not staged; DTS decodes with the CX payload only"; fi',
     // C1 Dolby Vision Profile 7: matroska gated on /run/dts25/p7-dv + dovip7parse wrapper.
     'if [ -f "' + PAYLOAD_C1 + '/libgstmatroska.so" ]; then cp -f "' + PAYLOAD_C1 + '/libgstmatroska.so" "' + CX_GST + '/libgstmatroska.so" || cx_fail "$NO_ROOM"; log "staged the P7 matroskademux"; fi',
@@ -953,14 +947,17 @@ function c1PtReceiver(out, cx) {
   return (cx ? /^external_arc passThrough$/ : /^external_(arc|optical) passThrough$/).test(out || "");
 }
 
-/** Stop the C1 sound-output watcher: the subshell, then its luna-send and reader. */
+/** Stop the C1 sound-output watcher with its luna-send, reader and noise guard. On a plain kill an
+ *  older version's guard makes the audio DSP print and puts the renderer's old type back. A Realtek
+ *  TV's guard needs the plain kill, to put LG's gains back. */
 function c1WatcherStop() {
-  return 'W=$(cat ' + C1_PT_RUN + '/watcher.pid 2>/dev/null); if [ -n "$W" ]; then kill "$W" 2>/dev/null; pkill -P "$W" 2>/dev/null; fi; rm -rf ' + C1_PT_RUN;
+  return 'W=$(cat ' + C1_PT_RUN + '/watcher.pid 2>/dev/null); if [ -n "$W" ]; then if [ -f "' + C1_GAINS + '" ]; then kill "$W"; pkill -P "$W"; else pkill -9 -P "$W"; kill -9 "$W"; fi 2>/dev/null; fi; rm -rf ' + C1_PT_RUN;
 }
 
 /** C1 passthrough on/off. On re-runs the boot script, which starts the watcher. On a Realtek webOS 5 TV
- *  (cx) the decoder is there only while this is on, so both ways stage it or take it out first. */
-function c1PassthroughSteps(on, cx) {
+ *  (cx) the decoder is there only while this is on, so both ways stage it or take it out first.
+ *  dd: send Dolby Digital 5.1 made from DTS, which only the LM21U decoder can. */
+function c1PassthroughSteps(on, cx, dd) {
   var lines = ["set -u", cxMoveFirst(!cx)];
   if (cx) {
     lines.push('LOG=' + LOG);
@@ -973,13 +970,16 @@ function c1PassthroughSteps(on, cx) {
     lines.push(marsStage() + ' || { echo "ERROR=The DTS decoder could not be copied."; exit 1; }');
     lines = lines.concat(cxInitScriptWrite());
   }
+  if (on && dd) {
+    lines.push(LM21U_SH + ' || { echo "ERROR=Dolby Digital 5.1 from DTS is not available on this TV."; exit 1; }');
+  }
   if (on) {
     lines.push('[ -f "' + C1_GST + '/libgstdtsdec.so" ] && [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first."; exit 1; }');
-    lines.push('mkdir -p "$(dirname "' + C1_PT_FLAG + '")" && : > "' + C1_PT_FLAG + '"');
+    lines.push('mkdir -p "$(dirname "' + C1_PT_FLAG + '")" && ' + (dd ? ': > "' : 'rm -f "') + C1_PT_DD_FLAG + '" && : > "' + C1_PT_FLAG + '"');
     lines.push('sh "' + CX_INIT_SCRIPT + '" </dev/null >/dev/null 2>&1');
     lines.push('i=0; while [ "$i" -lt 10 ]; do [ -s ' + C1_PT_RUN + '/sound-output ] && break; sleep 1; i=$((i + 1)); done');
   } else {
-    lines.push('rm -f "' + C1_PT_FLAG + '"');
+    lines.push('rm -f "' + C1_PT_FLAG + '" "' + C1_PT_DD_FLAG + '"');
     lines.push(c1WatcherStop());
     if (cx) {
       lines.push('rm -rf "' + C1_GST + '"');

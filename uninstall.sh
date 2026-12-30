@@ -47,8 +47,10 @@ fi
 # Stop the webOS 6 passthrough watcher and drop its opt-in.
 W=$(cat /run/dtsc1/watcher.pid 2>/dev/null)
 if [ -n "$W" ]; then
-  kill "$W" 2>/dev/null
-  pkill -P "$W" 2>/dev/null
+  # On a plain kill an older version's noise guard makes the audio DSP print, and sets the PCM
+  # renderer back to a type that makes noise of DTS.
+  pkill -9 -P "$W" 2>/dev/null
+  kill -9 "$W" 2>/dev/null
 fi
 rm -rf /run/dtsc1 /var/lib/webosbrew/dtsc1
 rm -f /run/dts25/p7-dv /run/dts25/fel /run/dts25/https-on /run/dts25/home

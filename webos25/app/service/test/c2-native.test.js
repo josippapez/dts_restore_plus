@@ -155,6 +155,11 @@ test("native status is complete without libav/config binds, and the self-test on
   });
   r = run(f, service.c2SelfTest(o), {FAIL_LAUNCH: "1"});
   assert.match(r.stdout, /^mp4=FAIL:demux$/m);
+  var m2ts = path.join(o.clips, "DTS-HD-MA-5.1.m2ts");
+  fs.renameSync(m2ts, m2ts + ".away");
+  r = run(f, service.c2SelfTest(o));
+  assert.match(r.stdout, /^ts=PASS:demux$/m); assert.doesNotMatch(r.stdout, /m2ts/, "a clip that isn't on the TV is left out");
+  fs.renameSync(m2ts + ".away", m2ts);
 
   var selfTest = run(f, service.c2SelfTest(o)).stdout, status = run(f, service.c2StatusProbe(o)).stdout;
   var m = loadService({

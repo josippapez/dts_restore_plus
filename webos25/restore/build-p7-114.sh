@@ -13,7 +13,9 @@
 #                           patches from build-demux.sh (dv_profile <= 7 gated
 #                           on /run/dts25/p7-dv, and BlockAddIDExtraData gated
 #                           on dvcC/dvvC so hvcE never overwrites dv_profile),
-#                           and fewer GAP events for silent tracks.
+#                           fewer GAP events for silent tracks, and
+#                           Blu-ray style Dolby Digital Plus tracks named so
+#                           (src/matroska-ddp-core.h).
 #
 # Built on pinned debian:11-slim (armel cross-toolchain, meson 0.56.2) against
 # pinned LG GStreamer 1.14.4 commits so both binaries rebuild byte for byte.
@@ -110,6 +112,11 @@ echo "=== DV7 matroska patch OK ==="
 
 # Fewer GAP events for silent tracks, the same change as in build-demux.sh.
 python3 "$HERE/patch-mkv-gaps.py" "$MKVDEMUX"
+# Jump over more than 50 MB of fonts in a web stream, also in build-demux.sh.
+python3 "$HERE/patch-mkv-large-fonts.py" "$MKVDEMUX"
+
+# A Blu-ray style Dolby Digital Plus track (AC-3 core) reaches the receiver as Dolby Digital Plus.
+python3 "$HERE/patch-mkv-ddp-core.py" "$MKVDEMUX"
 
 # ---------------------------------------------------------------------------
 # LG meson bug (build-system only -- NOT a source patch): gst/isomp4_1_8
@@ -207,6 +214,8 @@ arm-linux-gnueabi-readelf -d "\$OUT/libgstmatroska.so" | grep -Fq '[libbz2.so.1]
   || { echo "ERROR: libbz2.so.1 not linked in libgstmatroska.so"; exit 1; }
 grep -aFq 'without our RPU parser' "\$OUT/libgstmatroska.so" \
   || { echo "ERROR: DV7 gate string missing in libgstmatroska.so"; exit 1; }
+grep -aFq 'dts-restore-ddp-core' "\$OUT/libgstmatroska.so" \
+  || { echo "ERROR: DD+ core part missing in libgstmatroska.so"; exit 1; }
 grep -aFq '/run/dts25/p7-dv' "\$OUT/libgstmatroska.so" \
   || { echo "ERROR: DV7 gate path missing in libgstmatroska.so"; exit 1; }
 echo "BUILD OK"

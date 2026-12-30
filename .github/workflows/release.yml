@@ -65,7 +65,7 @@ jobs:
                    demux-out/libgstmatroska.so demux-out/libgstmpegpsdemux.so \
                    demux-out/libgstvideoparsersbad.so fel-out/libgstdovifel.so \
                    gst116-out/libgstdtsdec.so gst116-out/libgsttruehddec.so \
-                   gst114-out/libgsttruehddec.so gst114-out/libgstdtsdec.so \
+                   gst114-out/libgsttruehddec.so gst114-out/libgstdtsdec.so lm21u-out/libgstdtsdec.so \
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
                    fel-114-out/libgstdovifel.so \
@@ -167,6 +167,10 @@ jobs:
           for f in libgstdtsdec.so libgsttruehddec.so libgstdovip7.so libgstmatroska.so libgstdovifel.so libnettle-fast.so libgstsoup.so; do
             [ -s "payload/c1/$f" ] || { echo "MISSING C1 payload: $f"; exit 1; }
           done
+          # The dtsdec for webOS 6 TVs with the LM21U chip, in place of the C1's.
+          mkdir -p payload/c1-lm21u
+          cp -f ../restore/lm21u-out/libgstdtsdec.so payload/c1-lm21u/
+          [ -s "payload/c1-lm21u/libgstdtsdec.so" ] || { echo "MISSING LM21U DTS payload"; exit 1; }
           # GStreamer 1.14.4 truehddec, for the CX and the C2 profile. Kept OUT of payload/cx because that
           # directory is shared with the C2 profile, and out of payload/c1 because
           # the C1 runs GStreamer 1.16.

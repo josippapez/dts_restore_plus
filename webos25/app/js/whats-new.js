@@ -11,6 +11,21 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.125.0", items: [
+      { type: "new", text: "A B1, a QNED91 and other webOS 6 TVs with the same chip can now send DTS to the receiver as Dolby Digital 5.1. Pick it on the Sound screen. Works on a B1 and a QNED91.", tvs: ["c1"] },
+      { type: "new", text: "DTS from HDMI devices now also works while the TV's speakers and a soundbar play together (WOW Orchestra). Tried on a G5 with an LG soundbar.", tvs: ["w25"] },
+      { type: "fix", text: "Dolby Digital Plus 7.1 without Atmos was only chopped clicks on an eARC receiver. Now it plays. Tried on a C5 with a Marantz.", tvs: ["w25"] },
+      { type: "fix", text: "In MKV films, Dolby Digital Plus 7.1 from a Blu-ray reached the receiver as plain Dolby Digital, without its Atmos. Now it arrives as Dolby Digital Plus. Tried on a C1 with a Denon.", tvs: ["c1"] },
+      { type: "better", text: "The app keeps DTS from turning into loud noise at the receiver after Dolby Atmos or an MP3. It now does that without a step that could crash the TV's sound chip. Tried on a C1 with DTS picked, not on a G1 or CX yet.", tvs: ["c1", "cx"] },
+      { type: "better", text: "The app is much smaller: 10 MB to download instead of 41 MB. The TV now gets the test clips from GitHub the first time you run a test." },
+      { type: "better", text: "Full-rate DTS-HD now says that TrueHD only goes to the receiver with it on.", tvs: ["c1", "cx"] },
+      { type: "fix", text: "The message about a playing test clip stayed on the screen after the clip had ended. Now it goes away." }
+    ] },
+    { version: "2.124.4", items: [
+      { type: "fix", text: "Films with very large subtitle fonts in the file, like some anime, stopped with a playback error when they were streamed. Now they play. Tried on a C5, not on a C1 yet.", tvs: ["w25", "c1"] },
+      { type: "fix", text: "With 5.1 when the TV decodes on, films with DTS or TrueHD didn't open. Now they should, no TV has run it yet.", tvs: ["c2"] },
+      { type: "better", text: "A G4 on firmware 43.21.73 or 43.21.96 is now on the tested list, so DTS turns on without Try anyway.", tvs: ["w25"] }
+    ] },
     { version: "2.124.3", items: [
       { type: "fix", text: "On webOS 5 and 6 the app never offered new versions or test versions. Now it does.", tvs: ["cx", "c1"] }
     ] },

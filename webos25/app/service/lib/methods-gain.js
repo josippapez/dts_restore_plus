@@ -101,7 +101,7 @@ service.register("getMakeupGain", function (message) {
   });
 });
 
-/* abPreview: render the bundled DTS sample twice -- A with the DRC/gain
+/* abPreview: render the DTS test clip twice -- A with the DRC/gain
  * path fully inert, B with the user's SAVED settings -- measure both, and
  * return the paths the UI can play plus the measured dB delta. Takes no
  * parameters: B is read from the on-disk config, never from the caller,
@@ -129,7 +129,7 @@ service.register("abPreview", function (message) {
         if (kv.ERR === "sample-missing") {
           message.respond({
             returnValue: false,
-            errorText: "Bundled DTS sample " + AB_SAMPLE + " not found in " + (kv.DIR || "the app's payload") + "."
+            errorText: "The test clip isn't on the TV yet."
           });
           return;
         }
