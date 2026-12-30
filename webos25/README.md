@@ -536,7 +536,7 @@ and DTS in MKV are unaffected.
     setting the decoder has for that (`ed_delay_count`). It leaves the setting alone when the video
     memory (`vpb` in `/proc/hma/status`) is too small for them. In LG's decoder code on a computer,
     one of those films stops without them and plays with them. The C4 above dropped 299 of 3,338
-    pictures of such a film with app 2.125.0, and none of 2,711 with the fix (issue #161).
+    pictures of such a film with app 2.125.0. With the fix it dropped none of 9,843, skips included (issue #161).
   - Films with more than 30 pictures a second play without their enhancement layer. The decoder draws
     four pictures for each of the film's, and a C5 dropped 12 % of a clip with 50 a second and 11 % of
     one with 60.
