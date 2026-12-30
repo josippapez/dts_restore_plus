@@ -387,9 +387,10 @@
     return lock({
       show: true,
       checked: s.multichRequested === true,
-      desc: "Needs eARC. 7.1 is mixed down to 5.1." + (c2 ? " Not tested on a TV yet."
-        : choiceOf(s) === "dtshd" && plainDtsPossible(s) ? " While this is off, your receiver gets DTS tracks as plain DTS."
-        : /^tv_speaker_external_arc/.test(outputOf(s)) ? " With the TV speakers and a soundbar together, the soundbar gets Dolby. Not tested on a TV yet." : ""),
+      desc: "Needs eARC. " + (c2 ? "7.1 is mixed down to 5.1. Not tested on a TV yet."
+        : "7.1 stays 7.1 if your receiver takes it. Otherwise it's mixed down to 5.1."
+          + (choiceOf(s) === "dtshd" && plainDtsPossible(s) ? " While this is off, your receiver gets DTS tracks as plain DTS."
+          : /^tv_speaker_external_arc/.test(outputOf(s)) ? " With the TV speakers and a soundbar together, the soundbar gets Dolby. Not tested on a TV yet." : "")),
       text: !s.multichRequested ? "Off"
         : c2 && !s.multichReady ? "On, not registered yet. Use Restart TV in More settings."
         : s.multichToReceiver ? "On"

@@ -139,7 +139,7 @@ test("webOS 25 and a receiver with plain DTS but no DTS-HD: TrueHD and plain DTS
   var decoded = "TrueHD goes to the receiver. The TV decodes DTS, because the receiver doesn't take DTS-HD.";
   assert.deepStrictEqual(seen(s), [plain, "dts"]);
   assert.match(V.receiver(s).rxPlaysDtshd.text, /gets plain DTS/);
-  assert.match(V.receiver(s).multich.desc, /While this is off, your receiver gets DTS tracks as plain DTS/);
+  assert.match(V.receiver(s).multich.desc, /^Needs eARC\. 7\.1 stays 7\.1 if your receiver takes it\. .*While this is off, your receiver gets DTS tracks as plain DTS/);
   // Decoded where the decoder decodes it: 5.1 PCM picked, no DTS on the list, Auto, webOS 26, or the old decoder before Apply.
   [{ multichRequested: true }, { rxNoDts: true }, { passthroughOutput: "external_arc auto" }, { webosVersion: "11.2.0" },
     { payloadStaleFiles: ["libgstdtsdec.so"] }].forEach(function (extra) {
