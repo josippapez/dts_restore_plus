@@ -769,6 +769,8 @@ The boot-script side is `restore/init_dts25.sh`.
   `/run/dts25/home/fel25/`, or takes it out again. `/run/dts25/fel` marks it live. Any
   failure with it in the registry scan is retried without it, so sound never depends on it.
   LG's waiting player is retired after a change, so it counts from the next video.
+  On a TV with the new video decoder (webOS 26, G4, G5) the plugin asks LG's decoder for two more
+  picture buffers before a film starts and gives them back after it.
   With the switch on, the MP4 reader joins the two tracks of a dual-track profile 7
   video before the FEL parser sees it. See
   [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).

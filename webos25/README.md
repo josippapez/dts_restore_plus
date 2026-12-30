@@ -496,8 +496,8 @@ and DTS in MKV are unaffected.
     Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
     FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
     A C4 (OLED77C47LA, 43.21.96) played Kodi's FEL test clips in Plex, with five skips forward and back (issue #161). A G4
-    (OLED65G48LW, 43.21.96) plays FEL films, but a very heavy one of 90 Mbit/s showed only 21.9 pictures a
-    second, and played smoothly with the switch off (issue #163).
+    (OLED65G48LW, 43.21.96) plays FEL films, but two of them stuttered up to app 2.125.0 and played
+    smoothly with the switch off (issue #163). The fix below hasn't run on it yet.
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
     fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
     test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
@@ -527,8 +527,18 @@ and DTS in MKV are unaffected.
   - webOS 26: the 4K layer gets 8 buffers, whatever the stream asks for, and one more reference
     than the stream declares drops the picture. So no grey picture holds a buffer there, and the
     stream declares level 6. The decoder shows the enhancement layer whenever a frame's 4K picture
-    is hidden, so all pictures of that layer are marked as not for display. A film that uses all
-    six reference pictures the format allows may still stop.
+    is hidden, so all pictures of that layer are marked as not for display.
+  - Some films keep six pictures for the ones after them, and up to app 2.125.0 the decoder ran out of
+    picture buffers with them: a C5 dropped 33 pictures in 38 seconds of one. The bitrate isn't the
+    reason, a film of 99 Mbit/s that keeps fewer played fine. The plugin now takes a picture out of
+    the list as soon as nothing uses it any more, and the C5 plays two such films without a drop.
+  - webOS 26: the plugin also asks LG's decoder for two more buffers while a film plays, with a
+    setting the decoder has for that (`ed_delay_count`). It leaves the setting alone when the video
+    memory (`vpb` in `/proc/hma/status`) is too small for them. In LG's decoder code on a computer,
+    one of those films stops without them and plays with them. No TV with that decoder has run it yet.
+  - Films with more than 30 pictures a second play without their enhancement layer. The decoder draws
+    four pictures for each of the film's, and a C5 dropped 12 % of a clip with 50 a second and 11 % of
+    one with 60.
   - It logs to `/run/dts25/fel.log`: whether a film uses its enhancement layer, and why not.
     If the picture breaks, send the [full report](#reporting-a-tv) right after playing the file.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
