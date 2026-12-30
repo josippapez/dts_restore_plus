@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.909", items: [
+      { type: "fix", text: "Test version. With 5.1 when the TV decodes on, TVs with a Realtek chip now send 7.1 PCM on webOS 26, or 5.1 PCM on webOS 25, to an eARC receiver. 5.0, 6.1 and some 7.1 tracks came out as stereo before. No TV has run it yet, so start with the volume low.", tvs: ["w25"] }
+    ] },
     { version: "2.124.3", items: [
       { type: "fix", text: "On webOS 5 and 6 the app never offered new versions or test versions. Now it does.", tvs: ["cx", "c1"] }
     ] },
