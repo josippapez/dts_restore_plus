@@ -530,6 +530,20 @@ On a C5 (33.31.68), with 60 s of H.264, silent TrueHD and 40 subtitle tracks:
   - LG's web player, bound over LG's file: 3 s played after 14 s and 308 % CPU before,
     13 s played and 21 % with this file. A skip to 0:40 works in both.
 
+Fonts over 50 MB in a web stream (libgstmatroska.so, 2026-12-30)
+----------------------------------------------------------------
+patch-mkv-large-fonts.py: jumps over an Attachments element that LG's code refuses to
+collect ("reading large block of size ... not supported"), and counts a skipped element
+once, also when it arrives in pieces. Only libgstmatroska.so changed: the other four
+rebuilt byte-identical. p7-114-out/libgstmatroska.so (C1) has the same change.
+
+  sha256   : 5ca5e9c1dfa404e118f7c72e0d9b2b69df75ae2aafd2fa38d8687d2b42c7903b
+  size     : 404697 bytes
+
+On a C5, an episode with 615 MB of fonts that gave "Fail To Demultiplex" before plays in LG's
+player over HTTP. In QEMU, src/test/mkv-fonts/run.py and mkv-gaps/run.py pass, and a skip works.
+The C1 file has only run in QEMU.
+
 VC-1 only where the TV has it (libgstvideoparsersbad.so, 2026-12-25, issue #124)
 -------------------------------------------------------------------------------
 patch-vc1-optional.py: the five gst_vc1_* imports are weak, and vc1parse is registered only

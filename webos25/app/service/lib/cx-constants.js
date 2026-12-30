@@ -97,9 +97,11 @@ var CX_OPTED_IN    = "$DTS_HOME/dtsc1/opted-in";
  * that one goes by its webOS version. */
 var CX_TESTED = [
   { model: /^OLED\d\dCX/, firmware: ["04.64.00"], gst: "1.14.4", label: "LG CX (firmware 04.64.00)" },
+  { model: /^OLED\d\dBX/, firmware: ["04.64.00"], gst: "1.14.4", label: "LG BX (firmware 04.64.00)" },
   { model: /^\d\dNANO91/, firmware: ["04.63.25"], gst: "1.14.4", label: "LG NANO91 (firmware 04.63.25)" },
   { model: /^\d\dNANO79/, firmware: ["04.64.00"], gst: "1.14.4", label: "LG NANO79 (firmware 04.64.00)" },
   { model: /^OLED\d\dC1/, firmware: ["03.53.45", "03.41.05", "03.40.87"], gst: "1.16.2", label: "LG C1 (firmware 03.53.45, 03.41.05 or 03.40.87)" },
+  { model: /^OLED\d\dG1/, firmware: ["03.53.45"], gst: "1.16.2", label: "LG G1 (firmware 03.53.45)" },
   { model: /^OLED\d\dA1/, webos: ["6.5.3"], gst: "1.16.2", label: "LG A1 (webOS 6.5.3)" }
 ];
 function cxTested(kv) {
@@ -180,6 +182,7 @@ var C2_DTS_FLAG    = C2_STATE + "/dts-send.on";   // Send DTS to the receiver
 var C2_RUN         = "/run/dtsc2";   // where the 5.1 decoders write 51.log, and the DTS watcher's pid and log
 var C2_HOOK        = "/var/lib/webosbrew/init.d/restore_dts_c2";
 var MKV_HOOK       = "/var/lib/webosbrew/init.d/restore_dts_mkv";
+var WIFI_HOOK      = "/var/lib/webosbrew/init.d/restore_dts_wifi";
 /* Accepted C2/G2 stock artifact SETS. Each entry is one exact firmware -- the gate
  * stays exact-match; this is a list of known sets, NOT a loosened check.
  *
@@ -297,6 +300,7 @@ module.exports = {
   C2_RUN: C2_RUN,
   C2_HOOK: C2_HOOK,
   MKV_HOOK: MKV_HOOK,
+  WIFI_HOOK: WIFI_HOOK,
   C2_EXPECTED_SETS: C2_EXPECTED_SETS,
   C2_NATIVE_SETS: C2_NATIVE_SETS,
   c2MatchSet: c2MatchSet,

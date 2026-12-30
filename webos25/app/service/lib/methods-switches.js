@@ -49,6 +49,8 @@ var w25MultichSteps = require("./w25-optin").w25MultichSteps;
 var w25PassthroughSteps = require("./w25-optin").w25PassthroughSteps;
 var w25PtReceiver = require("./w25-optin").w25PtReceiver;
 var w25RxPlaysDtshdSteps = require("./w25-optin").w25RxPlaysDtshdSteps;
+var wifiResult = require("./wifi-check").wifiResult;
+var wifiSteps = require("./wifi-check").wifiSteps;
 
 /* setHd44Passthrough: {enabled:boolean}. Kernel 4.4 (C1, CX) only, experimental and off by default. */
 service.register("setHd44Passthrough", function (message) {
@@ -315,6 +317,29 @@ service.register("setMkvFix", function (message) {
   });
 });
 
+/* setWifiCheck: {enabled:boolean}. Any TV on Wi-Fi, whatever its profile: it touches nothing of LG's
+ * player. Turning it on checks once at the same time. */
+service.register("setWifiCheck", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  rootExec(wifiSteps(want)).then(function (r) {
+    var kv = parseKv(r.stdout);
+    if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+      message.respond({ returnValue: false, errorText: kv.ERROR === "nowifi"
+        ? "This TV isn't on Wi-Fi right now." : "The setting could not be changed." });
+      return;
+    }
+    logActionResult("wifi-check", "", want ? "on" : "off", r.stdout);
+    var last = wifiResult(kv.WIFI_LAST);
+    message.respond({ returnValue: true, enabled: want, last: last,
+      summary: !want ? "Wi-Fi check off."
+        : !last ? "Wi-Fi check on. It looks slow now, so it checks again and reconnects if it stays slow."
+        : last.state === "none" ? "Wi-Fi check on. GitHub didn't answer, so the speed isn't known yet."
+        : "Wi-Fi check on. Your Wi-Fi is fine now." });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
 /* setDvL5Full: {enabled:boolean}. webOS 25 only: the Dolby Vision parser is in no other payload. */
 service.register("setDvL5Full", function (message) {
   var want = !!(message.payload && message.payload.enabled);
@@ -523,7 +548,7 @@ service.register("setRxPlaysDtshd", function (message) {
       logActionResult("rx-plays-dtshd", d.profile, want ? "on" : "off", "");
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: want ? "On: DTS-HD goes to the receiver whatever its list says, from the next video."
-          : "Off: DTS is decoded on the TV again when the receiver lists no DTS-HD." });
+          : "Off: a receiver that lists no DTS-HD gets no DTS-HD, from the next video." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
@@ -555,11 +580,12 @@ service.register("setAppDts", function (message) {
         profile: d.profile,
         enabled: want,
         edidType: edid,
-        summary: live
-          ? (want ? "Apps will now be offered DTS tracks. Reopen Stremio if it was open. Kodi 22 can't play DTS while this is on."
-                  : "Back to stock: apps hide DTS tracks again.")
-          : (want ? (last ? last[1] : "Could not turn it on.")
-                  : "Could not turn it off. Press Turn off again.")
+        summary: !live ? undefined
+          : want ? "Apps will now be offered DTS tracks. Reopen Stremio if it was open. Plex needs a TV restart. Kodi 22 can't play DTS while this is on."
+          : "Back to stock: apps hide DTS tracks again.",
+        errorText: live ? undefined
+          : want ? (last ? last[1] : "Could not turn it on.")
+          : "Could not turn it off. Press Turn off again."
       });
     });
   }).catch(function (e) {

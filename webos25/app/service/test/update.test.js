@@ -108,3 +108,60 @@ test("updateStatus follows what the Homebrew Channel reports, and a second insta
   installs[1].onMsg({ statusText: "Finished.", finished: true });
   assert.strictEqual((await call(svc, "updateStatus")).finished, true);
 });
+
+/* ---- Test versions ---- */
+var GH = "https://github.com/josippapez/dts_restore_plus/releases/download/";
+// A GitHub pre-release as its API answers it.
+function release(tag, version, extra) {
+  var name = APP_ID + "_" + version + "_all.ipk";
+  return Object.assign({ tag_name: tag, prerelease: true, name: "Test: DTS Enabler " + version + ", Plex offers DTS, after a start",
+    body: "Test only, not an app release. For webOS 25 TVs where **Plex** offers no DTS.\r\n\r\n- More\r\n\r\n<!-- tvs: w25 c1 -->",
+    assets: [{ name: "rtk-mat-probe", digest: "sha256:" + "0".repeat(64) }, { name: name, digest: "sha256:" + SHA }] }, extra || {});
+}
+function offered(tag, version) {
+  return { version: version, installed: false, tvs: ["w25", "c1"], title: "Plex offers DTS, after a start",
+    text: "For webOS 25 TVs where Plex offers no DTS.", ipkUrl: GH + tag + "/" + APP_ID + "_" + version + "_all.ipk", ipkHash: SHA };
+}
+
+test("the list has the marked test builds above the installed version, newest first", async function () {
+  var list = [release("test-a-1", "99.0.901"), release("test-b-2", "99.0.910"), release("test-old-1", "1.0.901")];
+  var res = await call(load(JSON.stringify(list)), "testVersions");
+  assert.deepStrictEqual(res, { returnValue: true, items: [offered("test-b-2", "99.0.910"), offered("test-a-1", "99.0.901")] });
+});
+
+test("the installed test build is listed as installed, and can't be installed again", async function () {
+  var installs = [];
+  var svc = h.loadService({ __dirname: SERVICE_DIR, installedVersion: function () { return "99.0.901"; },
+    httpsGetText: function () { return Promise.resolve(JSON.stringify([release("test-a-1", "99.0.901")])); },
+    hbcInstall: function (a) { installs.push(a); } });
+  var item = (await call(svc, "testVersions")).items[0];
+  assert.deepStrictEqual([item.version, item.installed], ["99.0.901", true]);
+  assert.strictEqual((await call(svc, "installTestVersion", { ipkUrl: item.ipkUrl, ipkHash: item.ipkHash })).returnValue, false);
+  assert.strictEqual(installs.length, 0);
+});
+
+test("releases, unmarked builds, other files and missing checksums stay out of the list", async function () {
+  var list = [release("webos25-99.0.901", "99.0.901"), release("test-a-1", "99.0.901", { prerelease: false }),
+    release("test-a-1", "99.0.901", { body: "Test only, not an app release. Replaced." }),
+    release("test-a-1/../../evil", "99.0.901"), release("test-a-1", "99.0.1"), release("test-a-1", "99.0.901", { assets: [] }),
+    release("test-a-1", "99.0.901", { assets: [{ name: "evil_99.0.901_all.ipk", digest: "sha256:" + SHA }] }),
+    release("test-a-1", "99.0.901", { assets: [{ name: APP_ID + "_99.0.901_all.ipk", digest: null }] })];
+  assert.deepStrictEqual((await call(load(JSON.stringify(list)), "testVersions")).items, []);
+});
+
+test("offline or an unexpected answer fails with the reason", async function () {
+  assert.deepStrictEqual(await call(load(new Error("timed out")), "testVersions"), { returnValue: false, errorText: "timed out" });
+  assert.strictEqual((await call(load('{"message":"API rate limit exceeded"}'), "testVersions")).returnValue, false);
+});
+
+test("installTestVersion hands the Homebrew Channel only a build from the list", async function () {
+  var installs = [];
+  var svc = load(JSON.stringify([release("test-a-1", "99.0.901")]), installs);
+  var item = offered("test-a-1", "99.0.901");
+  assert.strictEqual((await call(svc, "installTestVersion", { ipkUrl: "https://evil.example/a.ipk", ipkHash: SHA })).returnValue, false);
+  assert.strictEqual((await call(svc, "installTestVersion", { ipkUrl: item.ipkUrl, ipkHash: "0".repeat(64) })).returnValue, false);
+  assert.strictEqual((await call(svc, "installTestVersion", {})).returnValue, false);
+  assert.strictEqual(installs.length, 0);
+  assert.strictEqual((await call(svc, "installTestVersion", { ipkUrl: item.ipkUrl, ipkHash: item.ipkHash })).returnValue, true);
+  assert.deepStrictEqual([installs[0].args.ipkUrl, installs[0].args.ipkHash], [item.ipkUrl, item.ipkHash]);
+});

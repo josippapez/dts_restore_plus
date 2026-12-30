@@ -20,7 +20,7 @@ function tv(t) {
   t.after(function () { fs.rmSync(dir, {recursive: true, force: true}); });
   function file(name) { return path.join(dir, name); }
   var env = ["set -u", "HDMI_DTS_FLAG=" + file("hdmi-dts"), "HDMI_DTS_LIST=" + file("list"), "EARC_OPTICAL=" + file("optical"),
-    "HDMI_DTS_PENDING=" + file("pending"), "HDMI_PORTS=" + file("ports"),
+    "HDMI_DTS_PENDING=" + file("pending"), "HDMI_DTS_HELD=" + file("held"), "HDMI_PORTS=" + file("ports"),
     "PT_OUT=" + file("out"), "RX_NODTS=" + file("rx-no-dts"), "APPDTS_FLAG=" + file("appdts"),
     // Records each call with what the module and the list said at that moment.
     'script() { echo "$4 list=$([ -e ' + file("list") + ' ] && echo 1 || echo 0) optical=$(cat ' + file("optical") + ' 2>/dev/null)" >> ' + file("calls") + "; }",
@@ -28,9 +28,10 @@ function tv(t) {
     initFn("w25_hdmi_refresh"), initFn("w25_hdmi_pending"), initFn("w25_hdmi_dts_set"), initFn("w25_hdmi_dts_sync")].join("\n");
   return {
     file: file, env: env,
-    sync: function (out) {
+    // The state after an output change and two 5 s looks, or after the given calls only.
+    sync: function (out, cmd) {
       if (out) write(file("out"), "123 " + out + "\n"); else fs.rmSync(file("out"), {force: true});
-      var r = sh(env + "\nw25_hdmi_dts_sync");
+      var r = sh(env + "\n" + (cmd || "w25_hdmi_dts_sync; w25_hdmi_dts_sync look; w25_hdmi_dts_sync look"));
       assert.strictEqual(r.status, 0, r.stderr);
       assert.strictEqual(r.stderr, "");
       var optical = fs.existsSync(file("optical")) ? fs.readFileSync(file("optical"), "utf8").trim() : "-";
@@ -90,6 +91,30 @@ test("LG rebuilds each input's list once per change, after the module is set", f
   assert.deepStrictEqual(tvs.calls(), [], "nothing changed");
   tvs.sync("tv_speaker auto");
   assert.strictEqual(tvs.calls().filter(function (c) { return / list=0 optical=0$/.test(c); }).length, 4);
+});
+
+test("a short drop of the sound output doesn't reconnect the HDMI devices", function (t) {
+  var tvs = tv(t), change = "w25_hdmi_dts_sync", look = "w25_hdmi_dts_sync look";
+  write(tvs.file("hdmi-dts"), "");
+  assert.strictEqual(tvs.sync("external_arc passThrough", look), "stock -", "the module isn't loaded yet");
+  write(tvs.file("optical"), "0\n");
+  assert.strictEqual(tvs.sync("external_arc passThrough", look), "listed 0", "the first look applies at once");
+  tvs.calls();
+  // eARC drops to the TV's speakers and comes back 1.5 s later, also when a look falls in between.
+  assert.strictEqual(tvs.sync("tv_speaker passThrough", change), "listed 0");
+  assert.strictEqual(tvs.sync("external_arc passThrough", change), "listed 0");
+  assert.strictEqual(tvs.sync("tv_speaker passThrough", change + "; " + look), "listed 0");
+  assert.strictEqual(tvs.sync("external_arc passThrough", change), "listed 0");
+  assert.strictEqual(tvs.sync("tv_speaker passThrough", change + "; " + look), "listed 0", "a second drop starts over");
+  assert.strictEqual(tvs.sync("external_arc passThrough", change + "; " + look), "listed 0");
+  assert.deepStrictEqual(tvs.calls(), []);
+  assert.strictEqual(tvs.sync("tv_speaker passThrough", change + "; " + look + "; " + look), "stock 0", "it stays on the speakers");
+  assert.strictEqual(tvs.calls().length, 4);
+  // What may go to optical doesn't wait: the TV's speakers would play it.
+  tvs.sync("external_optical passThrough");
+  assert.strictEqual(tvs.sync("tv_external_speaker passThrough", change), "listed 0");
+  assert.strictEqual(sh(tvs.env + "\nw25_hdmi_dts_set 0 0 now").status, 0);
+  assert.strictEqual(tvs.sync("external_arc passThrough", change), "listed 0", "off and on again starts fresh");
 });
 
 /* One HDMI port as a C5 (33.31.68) shows it. */
@@ -154,10 +179,10 @@ test("a stopping watcher leaves no input waiting", function (t) {
   assert.match(service.w25InitScriptBody(), /rm -f "\$HDMI_DTS_FLAG"\n      w25_hdmi_dts_set 0 0 now\n/);
 });
 
-test("the watcher applies it at once on an output change and follows the module every 5 s", function () {
+test("the watcher looks on an output change and every 5 s", function () {
   var watch = initFn("w25_pt_watch");
   assert.ok(watch.indexOf('mv -f "$PT_OUT.tmp" "$PT_OUT"') < watch.indexOf("w25_hdmi_dts_sync"));
-  assert.match(initFn("w25_pt_reread_loop"), /w25_pt_reread "\$1"\n    w25_hdmi_dts_sync\n    w25_hdmi_pending\n/);
+  assert.match(initFn("w25_pt_reread_loop"), /w25_pt_reread "\$1"\n    w25_hdmi_dts_sync look\n    w25_hdmi_pending\n/);
   var body = service.w25InitScriptBody();
   assert.match(body, /if \[ -f "\$HDMI_DTS_FLAG" \]; then \( w25_wait_boot; w25_hdmi_hook_on \)/, "boot puts the hook in");
 });
@@ -173,7 +198,7 @@ test("the HDMI hook stays in eim while either switch needs it, and eim restarts 
       "w25_eim_hooked() { true; }", "w25_eim_stale() { " + (stale ? "true" : "false") + "; }", "sleep() { :; }",
       'systemctl() { echo "$*" >> ' + log + "; echo remap > " + tvs.file("state") + "; }",
       "W25_HOME=" + tvs.file("home"), initFn("w25_env_on"), initFn("w25_env_ours"), initFn("w25_eim_env"),
-      initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), cmd].join("\n"));
+      initFn("w25_eim_restart"), initFn("w25_hdmi_hook_on"), initFn("w25_hdmi_hook_off"), cmd].join("\n"));
     assert.strictEqual(r.status, 0, r.stderr);
     return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim() : "";
   }
@@ -186,6 +211,62 @@ test("the HDMI hook stays in eim while either switch needs it, and eim restarts 
   fs.unlinkSync(tvs.file("hdmi-dts"));
   assert.strictEqual(run("w25_hdmi_hook_off"), "restart eim");
   assert.strictEqual(fs.existsSync(envFile), false);
+});
+
+/* eim starts without the eARC receiver's list and is on the bus a moment later. LG's HDMI
+ * service keeps what it gave each input and doesn't send it again by itself. The hook code is
+ * taken as one piece, so this also runs on a script that restarts eim directly. */
+test("an eim restart leaves the HDMI inputs with the eARC receiver's own list", function (t) {
+  var body = service.w25InitScriptBody();
+  var code = body.slice(body.indexOf("w25_env_on() {"), body.indexOf("# Appended to the"));
+  // $1: what LG's service last gave, $2: the calls eim misses after the restart.
+  function restart(data, missed, cmd) {
+    var tvs = tv(t), hook = tvs.file("libedidaudio.so"), eim = tvs.file("eim"), calls = tvs.file("calls");
+    write(hook, "");
+    write(tvs.file("home/dts25/keep"), "");
+    write(tvs.file("eim.env"), "LD_PRELOAD=" + hook + "\n");
+    write(tvs.file("lists"), data ? JSON.stringify({deviceInfo: [{dynamicEdid: true, SADs: "3d1ec0", inputPort: 1}], data: data, returnValue: true}) + "\r\n" : "");
+    write(eim, "old\n");
+    var r = sh([tvs.env, "EIM_ENV=" + tvs.file("eim.env"), "EIM_UNIT=" + tvs.file("none"), "MYEDID=" + hook, "EDID_STATE=" + tvs.file("state"),
+      "W25_HOME=" + tvs.file("home"), code,
+      "w25_eim_hooked() { " + (cmd === "w25_hdmi_hook_off" ? "true" : "false") + "; }", "w25_eim_stale() { false; }",
+      "sleep() { echo sleep >> " + calls + "; }",
+      "systemctl() { echo \"$*\" >> " + calls + "; : > " + eim + "; echo " + missed + " > " + tvs.file("missed") + "; echo remap > " + tvs.file("state") + "; }",
+      "script() {",
+      "  case $4 in",
+      "    *extinputs.hdmi/getProperties*) cat " + tvs.file("lists") + " ;;",
+      "    *eim/updateEdid*)",
+      "      n=$(cat " + tvs.file("missed") + ")",
+      "      if [ \"$n\" -gt 0 ]; then echo $((n - 1)) > " + tvs.file("missed") + "; printf '{\"returnValue\":false,\"errorText\":\"com.webos.service.eim is not running.\"}\\r\\n'",
+      "      else printf '%s\\n' \"$4\" >> " + eim + "; printf '{\"returnValue\":true}\\r\\n'; fi ;;",
+      "  esac",
+      "}", cmd].join("\n"));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stderr, "");
+    var lists = {};
+    fs.readFileSync(eim, "utf8").split("\n").filter(Boolean).forEach(function (c) {
+      var m = JSON.parse(c.replace(/^[^']*'|'[^']*$/g, ""));
+      lists[m.id] = JSON.parse(m.values);
+    });
+    var log = fs.readFileSync(calls, "utf8").split("\n").filter(Boolean);
+    return {lists: lists, restarts: log.filter(function (c) { return c === "restart eim"; }).length, waits: log.filter(function (c) { return c === "sleep"; }).length};
+  }
+  function input(n, type, sads, sadb) { return {inputType: "hdmi", inputPort: n, sads: sads, sadb: sadb, ctrlType: type}; }
+  function given(sads, sadb) {
+    return {hpd_reset: true, is_earc: true, earc_audio: sads, earc_speaker_allocation: sadb, is_earc_speaker_allocation: sadb !== ""};
+  }
+  // The order of the keys isn't fixed, and an input can have another list than the rest.
+  var receiver = [input(1, 2, "351748095707", "4f0000"), {ctrlType: 2, sadb: "", sads: "095707", inputPort: 3, inputType: "hdmi"}, input(4, 0, "", "")];
+  ["w25_hdmi_hook_on", "w25_hdmi_hook_off"].forEach(function (cmd) {
+    var r = restart(receiver, 3, cmd);
+    assert.deepStrictEqual(r, {lists: {HDMI_1: given("351748095707", "4f0000"), HDMI_3: given("095707", "")}, restarts: 1, waits: 3}, cmd);
+    // Without an eARC receiver, or without an answer, nothing is sent and nothing waits.
+    [[input(1, 0, "", ""), input(2, 1, "", "")], [], null].forEach(function (data) {
+      assert.deepStrictEqual(restart(data, 3, cmd), {lists: {}, restarts: 1, waits: 0}, cmd + " " + JSON.stringify(data));
+    });
+    r = restart(receiver, 1000, cmd);
+    assert.deepStrictEqual(r, {lists: {}, restarts: 1, waits: 20}, "an eim that never comes back holds nothing up");
+  });
 });
 
 test("the switch checks what it needs, fits a luna message, and leaves nothing behind", function () {

@@ -45,6 +45,8 @@ var TEST_CASES = require("./self-test").TEST_CASES;
 var w25SelfTest = require("./self-test").w25SelfTest;
 var cxStatusProbe = require("./state-probe").cxStatusProbe;
 var w25StatusProbe = require("./state-probe").w25StatusProbe;
+var addWifiFields = require("./wifi-check").addWifiFields;
+var wifiCleanup = require("./wifi-check").wifiCleanup;
 var w25HdOutput = require("./w25-optin").w25HdOutput;
 var w25HdReason = require("./w25-optin").w25HdReason;
 var w25KmodReason = require("./w25-optin").w25KmodReason;
@@ -99,6 +101,7 @@ service.register("status", function (message) {
     addHookFields(base, hookStaleness(profile, p, w25ExpectedInitMd5()));
     addPayloadFields(base, payloadStaleness(profile, p));
     addDtsxFields(base, p);
+    addWifiFields(base, p);
     base.cleaningUp = p.CLEANING_UP === "1";
     logDiagnostic("status", base, p);
 
@@ -159,6 +162,7 @@ service.register("status", function (message) {
         base.passthroughToReceiver = base.passthroughRequested && w25PtReceiver(kv.PT_OUT);
         base.passthroughHdRequested = kv.HD_FLAG === "1";
         base.decodeDtsRequested = kv.DECODE_DTS === "1";
+        base.rxNoDts = kv.RX_NO_DTS === "1";
         base.multichRequested = kv.MULTICH === "1";
         base.rxPlaysDtshd = kv.RX_PLAYS_DTSHD === "1";
         base.hdmiDtsRequested = kv.HDMI_DTS === "1";
@@ -475,6 +479,7 @@ function runMechanism(message, action) {
 
     // A TV that gets the app's own reader drops what the MKV switch left before an update.
     var cleanup = mkvEligible(profile, d.probes || {}) ? "" : mkvCleanup() + "\n";
+    if (action === "uninstall") cleanup += wifiCleanup() + "\n";
     return rootExec(cleanup + builder()).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR) {

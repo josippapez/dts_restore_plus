@@ -46,6 +46,12 @@ Read from LG's code in three firmwares, `04.40.93`, `13.30.56` and `23.25.55`, w
 newer minor version, so a 1.18.4 build loads on 1.18.2 and 1.18.5. Both rank above the stereo
 decoders, which stay in place for when the switch is off.
 
+They must not post a latency message when they start, which `gst_audio_decoder_set_latency` does. LG's
+own `decodebin3`, on webOS 23 and 24, starts a decoder while it holds the lock it takes for that message. The
+decoder then waits for itself, and no film opens with the switch on (issue #61). The first build of
+both did that. It shows only with LG's files under QEMU (`13.30.50`, `23.25.55`): Debian's
+`decodebin3` never hangs. So `build-gst118.sh` and `src/test/run-pcm51.sh` check for the message itself.
+
 | Situation | What goes out |
 |---|---|
 | Track with more than 2 channels, eARC on | 8 slots of S32LE, 5.1 in the first six |

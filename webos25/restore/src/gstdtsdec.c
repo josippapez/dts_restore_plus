@@ -157,8 +157,11 @@ enum
  * <soundOutputDigital>". A bitstream played on speakers is loud noise, so a
  * missing file, a dead watcher or any other output means decode as usual. */
 #define DTS_PASSTHROUGH_MARKER "/run/dts25/home/dts25/passthrough"
+#ifndef DTS_DECODE_MARKER
 #define DTS_DECODE_MARKER "/run/dts25/home/dts25/decode-dts"
 #define DTS_RX_NODTS_MARKER "/run/dts25/home/dts25/rx-no-dts"
+#define DTS_MULTICH_MARKER "/run/dts25/home/dts25/multich"
+#endif
 #ifndef DTS_TRY_PLAIN_MARKER
 #define DTS_TRY_PLAIN_MARKER "/run/dts25/home/dts25/try-plain-dts"
 #endif
@@ -1825,6 +1828,33 @@ gst_dtsdec_passthrough_allowed (GstDtsDec * dts)
       && dts_sound_output_is_receiver ();
 }
 
+#if GST_CHECK_VERSION (1, 20, 0)
+/* On webOS 26 the plain DTS core is loud noise at the receiver. */
+static gboolean
+gst_dtsdec_core_is_noise (void)
+{
+  guint major, minor, micro, nano;
+
+  gst_version (&major, &minor, &micro, &nano);
+  return dtsdec_core_is_noise (major, minor, micro, DTS_TRY_PLAIN_MARKER);
+}
+
+/* The receiver takes plain DTS but no DTS-HD, and the TV can send it the core. On Digital
+ * Sound Output Auto LG encodes the sound again, which makes noise of a bitstream (#76). */
+static gboolean
+gst_dtsdec_core_for_receiver (void)
+{
+  gchar mode[64];
+
+  return dtsdec_core_for_rx (LGROUTE_HD, DTS_DECODE_MARKER, DTS_RX_NODTS_MARKER,
+      DTS_MULTICH_MARKER) && !gst_dtsdec_core_is_noise ()
+      && lgroute_core_output (mode) && !strcmp (mode, "passThrough");
+}
+#else /* the webOS 5 and 6 build: no such noise, and nothing writes the receiver markers */
+#define gst_dtsdec_core_is_noise() FALSE
+#define gst_dtsdec_core_for_receiver() FALSE
+#endif
+
 /* Decides once per stream, on its first frame that starts with a core: a
  * DTS-HD stream can open with a stray extension-only frame, which is dropped
  * while waiting (at most 8). Returns TRUE when this frame must be dropped. */
@@ -1835,6 +1865,7 @@ gst_dtsdec_passthrough_decide (GstDtsDec * dts, const guint8 * d, gsize size)
   GstAudioChannelPosition pos[2] = { GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT,
     GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT
   };
+  gboolean core_only = FALSE;
   gint period;
 
   if (!gst_dtsdec_passthrough_allowed (dts)) {
@@ -1846,9 +1877,12 @@ gst_dtsdec_passthrough_decide (GstDtsDec * dts, const guint8 * d, gsize size)
   if (dts->passthrough == GST_DTSDEC_PASSTHROUGH_AUTO
       && dtsdec_decode_dts_rx (LGROUTE_HD, DTS_DECODE_MARKER,
           DTS_RX_NODTS_MARKER)) {
-    dts->pt_decided = TRUE;
-    lgroute_log ("dts: decoding, only TrueHD goes to the receiver");
-    return FALSE;
+    core_only = gst_dtsdec_core_for_receiver ();
+    if (!core_only) {
+      dts->pt_decided = TRUE;
+      lgroute_log ("dts: decoding, only TrueHD goes to the receiver");
+      return FALSE;
+    }
   }
   if (dts_core_size (d, (gint) size) <= 0 && dts->pt_skipped < 8) {
     dts->pt_skipped++;
@@ -1862,7 +1896,9 @@ gst_dtsdec_passthrough_decide (GstDtsDec * dts, const guint8 * d, gsize size)
     return FALSE;
   }
 
-  if (!dts_hd_period_ok (period, DTS_HD_RATE)) {
+  if (core_only) {
+    lgroute_log ("dts: the receiver lists no DTS-HD, sending plain DTS");
+  } else if (!dts_hd_period_ok (period, DTS_HD_RATE)) {
     GST_INFO_OBJECT (dts, "passthrough: %d-byte core period is too long for "
         "DTS-HD at %d Hz, core only", period, DTS_HD_RATE);
     lgroute_log ("dts: %d-byte core period too long for HD, core only", period);
@@ -1885,16 +1921,11 @@ gst_dtsdec_passthrough_decide (GstDtsDec * dts, const guint8 * d, gsize size)
     lgroute_log ("dts: HD route not armed, core only");
   }
 
-#if GST_CHECK_VERSION (1, 20, 0)        /* not in the webOS 5 and 6 build */
   /* Also where DTS-HD is on but its route is not: the fallback is the same core. */
-  guint major, minor, micro, nano;
-  gst_version (&major, &minor, &micro, &nano);
-  if (dts->passthrough == GST_DTSDEC_PASSTHROUGH_AUTO
-      && dtsdec_core_is_noise (major, minor, micro, DTS_TRY_PLAIN_MARKER)) {
+  if (dts->passthrough == GST_DTSDEC_PASSTHROUGH_AUTO && gst_dtsdec_core_is_noise ()) {
     lgroute_log ("dts: plain DTS is noise on webOS 26, decoding");
     return FALSE;
   }
-#endif
 
   gst_audio_info_init (&info);
   gst_audio_info_set_format (&info, GST_AUDIO_FORMAT_S16LE, 48000, 2, pos);

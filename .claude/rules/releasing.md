@@ -15,7 +15,7 @@ it does **not** rebuild from source. Three obligations follow:
      `gstadecswitch.h`, `truehd-mat.h`, `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`, `audio-label.h`, `luna-call.h`,
      `edidaudio.c`, `edidaudio.h`, `earcdtsx.c`, `earcdtsx.h`, `gst116/gstdtsdec116.c` (the C1/G1
      dtsdec: re-verify it on a C1, not a C5), `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
-     `gst114-out/`, which includes that one: an off-by-default opt-in, verified on one 55NANO916NA), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
+     `gst114-out/`, which includes that one: an off-by-default opt-in, verified on a 55NANO916NA and an OLED55BX6LB), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
      decoder, an off-by-default experimental opt-in no TV has run: QEMU tests only; its CX build in
      `gst114-out/` comes from the same file and has run on two CX TVs), `gst118/gstpcm51dec.c` (the
      C2/G2/CS 5.1 decoders in `gst118-out/`, an off-by-default opt-in no TV has run),
@@ -27,7 +27,7 @@ it does **not** rebuild from source. Three obligations follow:
      `https/nettle-2.7.1-armv8.patch` (the off-by-default https speed-up in `https-out/`, verified on one
      C1 and one CX: re-verify it there, not on the C5)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`, and the
-     files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mkv-gaps.py` (also in `p7-114-out/`; the CX and C2 have the same change
+     files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mkv-large-fonts.py` (also in `p7-114-out/`), `patch-mkv-gaps.py` (also in `p7-114-out/`; the CX and C2 have the same change
      in `gst/libgstmatroska.so`, made by `patch-cx-mkv-gaps.py`, which no TV has run yet), `patch-mp4-truehd.py`,
      `patch-mp4-p7.py`, `patch-p7-rpu-state.py`, `patch-vc1-optional.py`, `src/tsdemux-p7.h`,
      `src/qtdemux-p7.h` and `src/qtdemux-truehd-index.h`

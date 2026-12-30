@@ -11,6 +11,7 @@ var os = require("node:os");
 var path = require("node:path");
 var h = require("./helpers");
 var mkv = require("../lib/mkv-fix");
+var wifiCleanup = require("../lib/wifi-check").wifiCleanup;
 
 var APP = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
 var DIR = APP + "/installed/mkv", LIB = "usr/lib/gstreamer-1.0/libgstmatroska.so";
@@ -231,11 +232,13 @@ test("only TVs that keep LG's reader are offered it", async function () {
 test("Remove turns it off on a TV with nothing else of ours, and other profiles clean it up first", async function () {
   var seen = [], r = await call(service("native-dts", "OK\n", seen), "uninstall");
   assert.equal(r.returnValue, true, r.errorText);
-  assert.equal(seen[0], mkv.mkvSteps(false));
+  // Remove takes the Wi-Fi check too. Turn on and Turn off leave it alone.
+  assert.equal(seen[0], wifiCleanup() + "\n" + mkv.mkvSteps(false));
   for (var action of ["enable", "disable", "uninstall"]) {
     seen = [];
     await call(service("webos25-armel-gst124", "OK\n", seen), action);
     assert.ok(seen[0].indexOf(mkv.mkvCleanup()) === 0, action);
+    assert.equal(seen[0].indexOf(wifiCleanup()) > 0, action === "uninstall", action);
   }
   var uninstall = fs.readFileSync(path.join(h.ROOT, "webos25/restore/uninstall.sh"), "utf8");
   assert.match(uninstall, /rm -f \/var\/lib\/webosbrew\/init\.d\/restore_dts_mkv/);
