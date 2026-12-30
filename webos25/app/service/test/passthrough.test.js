@@ -851,7 +851,7 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
     // A tester's report lists it with the other opt-ins.
     var report = fs.readFileSync(path.join(ROOT, "webos25", "restore", "report-tv.sh"), "utf8");
     assert.match(report, /^for f in passthrough .* dv-hdr10\b[^;]*; do$/m);
-    assert.match(report, /^echo "report_version=20"$/m);
+    assert.match(report, /^echo "report_version=21"$/m);
     assert.ok(report.includes('echo "optin_dv-fel=on" || echo "optin_dv-fel=off"'));
     assert.ok(report.includes('echo "fel_live=$([ -e /run/dts25/fel ]'));
     assert.ok(report.includes("tail -n 40 /run/dts25/fel.log"));
@@ -1179,11 +1179,14 @@ test("the verified set covers the B4 OLED55B46LA on firmware 43.22.79", function
   assert.strictEqual(r.stdout.trim(), "verified|LG B4 OLED55B46LA (firmware 43.22.79, GStreamer 1.24.10)", r.stderr);
 });
 
-test("the verified set covers the C4, G3 and C2 on webOS 26, the B3 and A2 on 33.31.75, the C4 on 33.31.69, the C3 and the G3 on 43.21.71", function () {
+test("the verified set covers the C4, G4, G3 and C2 on webOS 26, the B3 and A2 on 33.31.75, the C4 on 33.31.69, the C3 and the G3 on 43.21.71", function () {
   var webos26 = "M_LIBAV=b6bd548d7ce362613fff6674a4556b85 M_ISOMP4=fc669a9c2b03581fcb2f88654129989d M_MPEGTS=45eade4fe51301b9b736fe6789669018";
   [
     ["OLED77C47LA.DVSQLJP", webos26, "LG C4 OLED77C47LA (firmware 43.21.96, GStreamer 1.24.10)"],
     ["OLED77G36LA", webos26, "LG G3 OLED77G36LA (firmware 43.22.04, GStreamer 1.24.10)"],
+    ["OLED65G48LW.DEUQDJP", webos26, "LG G4 OLED77G45LW (firmware 43.21.96, GStreamer 1.24.10)"],
+    ["OLED55G42LW.DEUQLJP", "M_LIBAV=cb40b8b3bcda13d2c5a662762f8ff1b2 M_ISOMP4=d4e37523bcd2b00c16fc8792d75e1ae4 M_MPEGTS=66ac51a0c81efbb8a705d0c60ab62cfa",
+      "LG G4 OLED55G42LW (webOS 11.2.0, GStreamer 1.24.10)"],
     ["OLED48C24LA", webos26, "LG C2 OLED48C24LA (firmware 43.22.27, GStreamer 1.24.10)"],
     ["OLED55B33LA", "M_LIBAV=73e01f3d1ed9d9feb95f1260bfdda2f9 M_ISOMP4=cf4d9bb9e3c3ad83f1a75a399d2f0b93 M_MPEGTS=772fb3b29e224423035eec9e93615b23",
       "LG B3 OLED55B33LA (webOS 10.3.2, GStreamer 1.24.0)"],

@@ -82,7 +82,9 @@ function tv(t) {
 
   var place = function (s) {
     return s.replace(/(^|[^\w.*}"\/-]|\$\(|")\/(var|run|proc|media|usr\/lib\/gstreamer|usr\/lib\/librpu|usr\/bin\/gst|usr\/palm|etc|mnt|sys|tmp|lib)(?=[\/-])/gm, function (m, pre, d) { return pre + r + "/" + d; })
-      .replace("read -r P _ < " + r + "/proc/self/stat", "P=$(exec sh -c 'echo $PPID'); echo \"$P\" >> " + r + "/guards")
+      .replace("read -r P _ < " + r + "/proc/self/stat", "P=$(exec sh -c 'echo $PPID')")
+      // Noted by its parent, so that stopGuards also stops one that has only just started.
+      .replace("( w25_guard ) </dev/null >/dev/null 2>&1 &", "$&\n  echo $! >> " + r + "/guards")
       .replace("( w25_pt_watch )", "( : )");
   };
   var boot = place(service.w25InitScriptBody());

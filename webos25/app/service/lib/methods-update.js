@@ -32,13 +32,15 @@ function compareVersions(a, b) {
 }
 
 /* GET a text body over https, following redirects (GitHub sends the asset to another
- * host). Node 16 here has no fetch. Only GitHub hosts are followed. */
+ * host). The TVs' Node has no fetch. Only GitHub hosts are followed. */
 function httpsGetText(url, timeoutMs, maxChars, hops) {
   return new Promise(function (resolve, reject) {
     var u;
     try { u = new (require("url").URL)(url); } catch (e) { reject(new Error("bad url")); return; }
     if (u.protocol !== "https:" || !UPDATE_HOSTS.test(u.hostname)) { reject(new Error("refused host " + u.hostname)); return; }
-    var req = require("https").get(url, { headers: { "User-Agent": "dts-enabler-update-check", "Accept-Encoding": "gzip" } }, function (res) {
+    // Not get(url, options, callback): Node 8 (webOS 5 and 6) doesn't know that form.
+    var req = require("https").get({ protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.pathname + u.search,
+      headers: { "User-Agent": "dts-enabler-update-check", "Accept-Encoding": "gzip" } }, function (res) {
       var code = res.statusCode;
       if (code >= 300 && code < 400 && res.headers.location) {
         res.resume();

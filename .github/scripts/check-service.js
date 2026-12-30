@@ -15,3 +15,10 @@ commands.forEach(function (command) {
 
 // Exercise Buffer and zlib while generating the script, without executing it.
 assert.ok(service.get("w25Enable")(false).length > 0);
+
+// The update check fails quietly in the app, so a call this Node doesn't know has to show here.
+service.get("httpsGetText")("https://github.com/", 1, 1000).then(function () { process.exit(0); }, function (e) {
+  if (!/^TypeError/.test(e.name)) process.exit(0);
+  console.error(e);
+  process.exit(1);
+});

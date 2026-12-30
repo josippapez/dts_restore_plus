@@ -118,7 +118,7 @@ test("webOS 26 warns about DTS noise on the DTS tile and the tested list", funct
   assert.strictEqual(V.testedRows(with_(s, { kmodRefusal: "Not on this TV.", kmodCanTry: false }))[1].note, "Loud noise on webOS 26");
   assert.strictEqual(tile(V.receiver(s), "dtshd").desc, "DTS, DTS-HD and TrueHD tracks over eARC.");
   assert.strictEqual(V.testedRows(s)[2].state, "ok");
-  assert.strictEqual(V.testedRows(s)[2].note, "Works on a C2, C3, C4, G3 and G5");
+  assert.strictEqual(V.testedRows(s)[2].note, "Works on a C2, C3, C4, G3, G4 and G5");
   for (var v of ["10.3.1", "6.5.0", "unknown"]) {
     assert.strictEqual(tile(V.receiver(with_(s, { webosVersion: v })), "dts").note, "", v);
   }
