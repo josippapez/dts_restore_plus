@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.126.904", items: [
+      { type: "fix", text: "Test version. With Send TrueHD to the receiver on, a TrueHD film did not open. Now it should play, and on firmware 13.30.50 (webOS 23) go to an eARC receiver untouched, with Dolby Atmos. No TV has run it yet, so start with a low volume.", tvs: ["c2"] }
+    ] },
     { version: "2.126.0", items: [
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },
