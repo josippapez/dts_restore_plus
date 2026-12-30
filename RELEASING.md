@@ -192,13 +192,15 @@ off the film stopped once or twice a minute, with it on not at all, and the play
 
 **The C2/G2/CS 5.1 decoders are an opt-in no TV has played with.** A CS with 13.30.50 ran an earlier build, and no
 film opened (#61). `gst118-out/libgstdtsdec51.so` and
-`libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. Its QEMU
+`libgsttruehddec51.so` are `src/gst118/gstpcm51dec.c` built twice by `build-gst118.sh`. The second one
+also sends TrueHD, with `lgroute.c`: a change there means a rebuild too, and `run-pcm51.sh` tests it. The script's QEMU
 tests cover the stereo output on a 1.18.4 core, bit-exact against FFmpeg. The 5.1 output, its
 timing and the fall back to stereo are tested on the host by `src/test/run-pcm51.sh`, against a
-stand-in for LG's sink. Neither shows what a receiver plays. The same goes for sending TrueHD, which
-`libgsttruehddec51.so` does with `lgroute.c`: a change there means a rebuild with `build-gst118.sh` too. Both
-play through LG's own `decodebin3` under QEMU, on the system files of 13.30.50 and 23.25.55. After a
-rebuild repeat that: Debian's `decodebin3` in `build-gst118.sh` doesn't hang where LG's does.
+stand-in for LG's sink. Neither shows what a receiver plays.
+
+Both also play a clip through LG's own `decodebin3` under QEMU, on the system files of 13.30.50 and
+23.25.55. Repeat that after a rebuild: a decoder that hangs LG's player can still pass
+`build-gst118.sh`, which has Debian's `decodebin3`.
 
 **The kernel 4.4 DTS-HD binaries run on testers' C1 and CX TVs, not on the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4*.ko` go into `payload/4.4/` with

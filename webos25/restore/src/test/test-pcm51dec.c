@@ -271,6 +271,24 @@ whole (const Clip * clip, const Played * played)
   return ok;
 }
 
+/* A film that gets no data. */
+static void
+test_stall (void)
+{
+  GstElement *decoder = gst_element_factory_make (PCM51_NAME, NULL);
+  gchar *text = NULL;
+
+  g_unlink (PCM51_LOG);
+  gst_element_set_state (decoder, GST_STATE_PAUSED);
+  g_usleep (PCM51_STALL_US + 10 * PCM51_POLL_US);
+  g_file_get_contents (PCM51_LOG, &text, NULL, NULL);
+  CHECK (count (text, "nothing played yet: the decoder runs, the player has not told it the format") == 1,
+      "a film that gets no further says so in the log, once");
+  g_free (text);
+  gst_element_set_state (decoder, GST_STATE_NULL);
+  gst_object_unref (decoder);
+}
+
 /* --- mixing without a pipeline ----------------------------------------------------------- */
 
 /* Mixes one sample where channel @c is 1<<24 and the rest are silent. */
@@ -336,10 +354,7 @@ test_start (void)
   GstBus *bus = gst_element_get_bus (pipeline);
   GstMessage *message;
   gint latency = 0;
-  gchar *text = NULL;
 
-  g_unlink (PCM51_LOG);
-  receiver_is (2);
   gst_bin_add (GST_BIN (pipeline), decoder);
   gst_element_set_state (pipeline, GST_STATE_READY);
   while ((message = gst_bus_pop (bus)) != NULL)
@@ -350,12 +365,6 @@ test_start (void)
     gst_message_unref (message);
   }
   CHECK (latency == 0, "the start posts no latency message");
-
-  g_usleep (PCM51_STALL_US + 10 * PCM51_POLL_US);
-  g_file_get_contents (PCM51_LOG, &text, NULL, NULL);
-  CHECK (count (text, "nothing played yet: the decoder runs, the player has not told it the format") == 1,
-      "a film that gets no further says so in the log, once");
-  g_free (text);
   gst_element_set_state (pipeline, GST_STATE_NULL);
   gst_object_unref (bus);
   gst_object_unref (pipeline);
@@ -401,6 +410,7 @@ main (int argc, char **argv)
   test_start ();
   stereo = clip_load (argv[3]);
 
+  test_stall ();
   p = play (&clip, -1, TRUE, NULL, FALSE);
   CHECK (p.pieces->len == 1 && piece (&p, 0)->channels == 2 && !piece (&p, 0)->multi
       && whole (&clip, &p) && p.calls6 == 0, "no eARC: the whole clip in stereo");
