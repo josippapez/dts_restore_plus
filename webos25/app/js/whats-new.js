@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.124.915", items: [
+      { type: "fix", text: "Test version. A Blu-ray style Dolby Digital Plus track (7.1 or Atmos) in an MKV film reached the receiver as plain Dolby Digital. It now goes out as Dolby Digital Plus. It works on one C1.", tvs: ["c1"] }
+    ] },
     { version: "2.124.4", items: [
       { type: "fix", text: "Films with very large subtitle fonts in the file, like some anime, stopped with a playback error when they were streamed. Now they play. Tried on a C5, not on a C1 yet.", tvs: ["w25", "c1"] },
       { type: "fix", text: "With 5.1 when the TV decodes on, films with DTS or TrueHD didn't open. Now they should, no TV has run it yet.", tvs: ["c2"] },
