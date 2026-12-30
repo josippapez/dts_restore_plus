@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.125.905", items: [
+      { type: "fix", text: "Test version. With Send TrueHD to the receiver on, a TrueHD film did not open. Now it should play, and on firmware 13.30.50 (webOS 23) go to an eARC receiver untouched, with Dolby Atmos. No TV has run it yet, so start with a low volume.", tvs: ["c2"] }
+    ] },
     { version: "2.125.0", items: [
       { type: "new", text: "A B1, a QNED91 and other webOS 6 TVs with the same chip can now send DTS to the receiver as Dolby Digital 5.1. Pick it on the Sound screen. Works on a B1 and a QNED91.", tvs: ["c1"] },
       { type: "new", text: "DTS from HDMI devices now also works while the TV's speakers and a soundbar play together (WOW Orchestra). Tried on a G5 with an LG soundbar.", tvs: ["w25"] },
