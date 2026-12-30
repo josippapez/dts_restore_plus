@@ -237,7 +237,7 @@ function doAbPlay(which) {
   var p = $("abPlayer");
   p.hidden = false;
   p.src = v.url;
-  toast("Playing " + v.label, "busy");
+  toast("Playing " + v.label);
   var pr = p.play();
   if (pr && typeof pr.catch === "function") {
     pr.catch(function () {

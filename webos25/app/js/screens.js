@@ -453,7 +453,7 @@ function showSample(key, src) {
   v.hidden = false;
   v.src = src;
   v.setAttribute("data-nav", "");   // make it focusable/scrollable
-  toast("Playing " + key + " sample… (listen for audio)", "busy");
+  toast("Playing " + key + " sample… (listen for audio)");
   var p = v.play();
   if (p && typeof p.catch === "function") {
     p.catch(function () {
