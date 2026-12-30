@@ -7,6 +7,9 @@ var PKG_ID = "io.github.josippapez.dtsenabler.service";
 var HBC_EXEC = "luna://org.webosbrew.hbchannel.service/exec";
 var HBC_REBOOT = "luna://org.webosbrew.hbchannel.service/reboot";
 
+// Every download starts at github.com, which sends it on to its file hosts.
+var GITHUB_HOSTS = /(^|\.)(github\.com|githubusercontent\.com)$/;
+
 /* ---- App install tree (payload ships under the APP, not the service) ---- */
 // On webOS the app and its JS service install into SEPARATE trees, so the
 // service cannot reach the payload via a path relative to __dirname. Address
@@ -43,13 +46,14 @@ var PAYLOAD_W25_KMOD = APP_INSTALL + "/payload/webos25-hdmi";    // earc_route-5
 var W25_KMOD_DEST = "$W25_HOME/dts25/hdmi";
 var PAYLOAD_CX      = APP_INSTALL + "/payload/cx";               // CX demuxer/libav .so set
 var PAYLOAD_C1      = APP_INSTALL + "/payload/c1";               // GStreamer 1.16 dtsdec (C1 only)
+var PAYLOAD_LM21U   = APP_INSTALL + "/payload/c1-lm21u";         // the dtsdec for webOS 6 TVs with the LM21U chip
 var PAYLOAD_C2_51   = APP_INSTALL + "/payload/c2-51";             // GStreamer 1.18 dtsdec51 and truehddec51 (C2/G2/CS)
 var PAYLOAD_CX_THD  = APP_INSTALL + "/payload/cx-truehd";        // GStreamer 1.14.4 truehddec (CX, and C2/G2/CS)
 var PAYLOAD_CX_DTS  = APP_INSTALL + "/payload/cx-dts";           // GStreamer 1.14.4 dtsdec (Realtek webOS 5 TVs)
 // C2-only, deliberately NOT in payload/cx: that directory is shared with the
 // cx-armv7-gst114 profile, and adding a TS demuxer there would change CX behaviour.
 var PAYLOAD_C2_TS   = APP_INSTALL + "/payload/c2-ts";            // LG 1.14.4 TS demuxer (C2 only)
-var PAYLOAD_TESTS   = APP_INSTALL + "/payload/testfiles";        // DTS container samples (self-test)
+var PAYLOAD_TESTS   = APP_INSTALL + "/payload/testfiles";        // the test clips, once get-clip.js got them
 // Kernel 4.4 (webOS 6) DTS-HD opt-in, EXPERIMENTAL: dtsdec built for GStreamer 1.16,
 // earc_route-4.4.ko and its loader, and init_4.4.sh. Staged only when the user opts in.
 var PAYLOAD_44      = APP_INSTALL + "/payload/4.4";
@@ -169,6 +173,7 @@ module.exports = {
   PKG_ID: PKG_ID,
   HBC_EXEC: HBC_EXEC,
   HBC_REBOOT: HBC_REBOOT,
+  GITHUB_HOSTS: GITHUB_HOSTS,
   APP_ID: APP_ID,
   APPBASE_PRELUDE: APPBASE_PRELUDE,
   HOME_PRELUDE: HOME_PRELUDE,
@@ -181,6 +186,7 @@ module.exports = {
   W25_KMOD_DEST: W25_KMOD_DEST,
   PAYLOAD_CX: PAYLOAD_CX,
   PAYLOAD_C1: PAYLOAD_C1,
+  PAYLOAD_LM21U: PAYLOAD_LM21U,
   PAYLOAD_C2_51: PAYLOAD_C2_51,
   READ_SOUND_OUTPUT: READ_SOUND_OUTPUT,
   PAYLOAD_CX_THD: PAYLOAD_CX_THD,

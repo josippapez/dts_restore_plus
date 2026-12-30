@@ -4,6 +4,10 @@ Ready-to-play samples to verify the webOS 25 container-DTS patch (mp4/ts/m2ts).
 Copy them to a USB stick, plug it into the TV, and open each in the **Media Player**.
 You should hear audio; before the patch these containers played silent.
 
+The app plays the same four files on **Check it works**. They aren't in its package: it downloads
+each one from the `test-clips-1` release when it needs it. These are the originals. After a change,
+publish them again: [RELEASING.md](../../../RELEASING.md#the-test-clips).
+
 | File | Container | Content | Exercises |
 |------|-----------|---------|-----------|
 | `DTS-HD-MA-5.1.ts`   | MPEG-TS, 188-byte packets       | H.262 video + **DTS-HD MA 5.1** | `tsdemux`, 188-byte stride (.ts) |
@@ -50,10 +54,19 @@ Verified on the dev host after generation:
   **byte-identical** WAV from both files (sha256 `52cfe4b0…`), so the wrapping
   does not disturb the audio.
 
-**Do NOT "dedupe" this back to a copy of the `.ts`.** And do not re-mux either
-file with ffmpeg — see the warning in
-[`../../app/payload/testfiles/README`](../../app/payload/testfiles/README): on the
-C5, LG's demuxer exposes no audio stream at all from an ffmpeg-muxed TS.
+**Do NOT "dedupe" this back to a copy of the `.ts`.**
+
+## Don't trim or re-mux the `.ts` and `.m2ts`
+
+- **No size-trimming.** They used to be cut to 2,444,000 bytes, which is only 0.874 s. That ends
+  before the dialogue starts, so the play-by-ear check played background music and stopped
+  (reported 2026-07-22). The full length is 3.877 s.
+- **No re-muxing with ffmpeg.** Re-encoding the video with `-c:a copy` gives the same 3.88 s in
+  1.7 MB, with a bit-identical DTS stream (md5 `241ba06f…`). But on the C5 the patched `tsdemux`
+  exposes no audio stream at all from an ffmpeg-muxed TS: `gst-discoverer-1.0` finds
+  "audio #2: DTS" in this Blu-ray original and nothing in the ffmpeg one, and the decode fails with
+  `not-linked`. Retyping the PMT from `0x82` (DTS core) to `0x86` (DTS-HD MA) doesn't fix it, so
+  LG's demuxer needs something else of the Blu-ray layout.
 
 ## TrueHD test vector
 

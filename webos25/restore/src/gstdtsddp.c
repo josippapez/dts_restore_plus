@@ -25,10 +25,17 @@
 static gboolean ddp_register (GstPlugin *plugin);
 #undef GST_ELEMENT_REGISTER
 #define GST_ELEMENT_REGISTER(e, p) (gst_element_register_##e (p) && ddp_register (p))
+/* "dtsdec" is the gated subclass below: on this kernel the core needs the noise guard. */
+GType gst_dtsdec_gated_get_type (void);
+#define gst_element_register(plugin, name, rank, type) \
+  gst_element_register (plugin, name, rank, \
+      strcmp (name, "dtsdec") ? (type) : gst_dtsdec_gated_get_type ())
 #include "gstdtsdec.c"
+#undef gst_element_register
 
 #include "eac3-silence.h"
 #include "lgroute-4.4.h"
+#include "gst116/renderer-gate.h"
 
 /* '1': LG's decoder runs on the silent frames and its ES buffers pass untouched, which
  * measures them. '2': they are swapped. Anything else, or no file: plain dtsdec. */
@@ -49,6 +56,9 @@ static gboolean ddp_register (GstPlugin *plugin);
 #ifndef DDP_PARAMS
 #define DDP_PARAMS "/sys/module/earc_route/parameters"
 #endif
+
+/* The noise guard's answer (init_4.4.sh). */
+#define DTS_RENDERER_OK LGROUTE_RUN "/renderer-ok"
 
 #define DDP_RATE 192000
 #define DDP_HBR_RATE 768000
@@ -82,6 +92,57 @@ static gboolean ddp_register (GstPlugin *plugin);
 
 /* LG's own word for E-AC-3 in Pass Through: st, ct, channel, rate, mix. */
 static const long ddp_output[5] = { 2, 5, 0, 0, 0 };
+
+/* ---- dtsdec, with the noise guard's gate in front of the core ---- */
+
+typedef struct { GstDtsDec parent; } GstDtsDecGated;
+typedef struct { GstDtsDecClass parent; } GstDtsDecGatedClass;
+G_DEFINE_TYPE (GstDtsDecGated, gst_dtsdec_gated, GST_TYPE_DTSDEC)
+
+/* The watcher reads the last "dts:" line: a name asks, "decoding" takes that back. */
+static GstFlowReturn
+gst_dtsdec_gated_handle_frame (GstAudioDecoder * bdec, GstBuffer * buffer)
+{
+  GstDtsDec *dts = GST_DTSDEC (bdec);
+  GstPad *pad = GST_AUDIO_DECODER_SINK_PAD (bdec);
+  gchar name[RENDERER_GATE_NAME];
+  GstMapInfo map;
+  gboolean drop;
+
+  if (buffer && !dts->pt_decided) {
+    if (!gst_buffer_map (buffer, &map, GST_MAP_READ))
+      return GST_FLOW_ERROR;
+    drop = gst_dtsdec_passthrough_decide (dts, map.data, map.size);
+    gst_buffer_unmap (buffer, &map);
+    if (drop)
+      return gst_audio_decoder_finish_frame (bdec, NULL, 1);
+    if (dts->pt_active && !dts->pt_hd && dts->passthrough == GST_DTSDEC_PASSTHROUGH_AUTO) {
+      renderer_gate_name (name);
+      lgroute_log ("dts: waiting for LG's sound renderer #%s", name);
+      if (!renderer_gate_wait (DTS_RENDERER_OK, name, pad)) {
+        /* A seek cut the wait short: ask again after it, or the whole film would be decoded. */
+        gboolean flushing = GST_PAD_IS_FLUSHING (pad);
+        gst_dtsdec_hd_stop (dts, flushing);
+        if (flushing)
+          return GST_FLOW_FLUSHING;
+        lgroute_log ("dts: " RENDERER_GATE_REFUSED ", decoding");
+      }
+    }
+  }
+  return GST_AUDIO_DECODER_CLASS (gst_dtsdec_gated_parent_class)->handle_frame (bdec, buffer);
+}
+
+static void
+gst_dtsdec_gated_class_init (GstDtsDecGatedClass * klass)
+{
+  GST_AUDIO_DECODER_CLASS (klass)->handle_frame = gst_dtsdec_gated_handle_frame;
+}
+
+static void
+gst_dtsdec_gated_init (GstDtsDecGated * self)
+{
+  (void) self;
+}
 
 typedef struct
 {

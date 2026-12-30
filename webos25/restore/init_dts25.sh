@@ -198,9 +198,12 @@ EXPECT_GST=1.24
 #   108 apps that ask the web engine, such as Plex, see DTS from the TV's start again.
 #   109 HDMI inputs keep an eARC receiver's sound list when eim restarts, and a short eARC
 #      drop no longer reconnects the HDMI devices.
-#  110 no-module: DTS-HD and TrueHD without the kernel module on a TV that refuses it,
+#   115 verified sets for the G4 on 43.21.73 (issue #160) and 43.21.96 (issue #157).
+#   116 hdmi-dts also with the TV speakers and a soundbar together (WOW Orchestra), and
+#      rx-no-dts holds there too (issue #134).
+#   117 no-module: DTS-HD and TrueHD without the kernel module on a TV that refuses it,
 #      with the LG audio sink of the C6 and G6 (w25_hd_no_module).
-W25_GATE_VERSION=110
+W25_GATE_VERSION=117
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -314,11 +317,12 @@ w25_drop_binds() {
 # binds are off, one that names our plugins is replaced. w25_stock_registry scans LG's
 # plugin directories ONLY, so that happens once, and it works without our libraries.
 w25_luna() { script -q -e -c "luna-send -n 1 $1 '$2'" /dev/null 2>/dev/null; }
-# --- Basic DTS from HDMI devices (the app's switch) for a receiver on optical or normal
-# ARC. earc_route carries it, and libedidaudio.so adds it to what the HDMI inputs list
-# while $HDMI_DTS_LIST exists. The module can't tell optical alone from optical with the
-# TV's speakers on, where raw DTS could come out as noise, so its "optical" parameter is 1
-# only for external_optical.
+# --- Basic DTS from HDMI devices (the app's switch) for a receiver on optical or ARC.
+# earc_route carries it, and libedidaudio.so adds it to what the HDMI inputs list while
+# $HDMI_DTS_LIST exists. On ARC the TV's speakers may play along (WOW Orchestra): a G5
+# played an Onn's DTS-HD clean on an LG soundbar and its speakers (#134). The module can't
+# tell optical alone from optical with the TV's speakers on, where raw DTS could come out
+# as noise, so its "optical" parameter is 1 only for external_optical.
 HDMI_DTS_FLAG=$W25_HOME/dts25/hdmi-dts
 HDMI_DTS_LIST=/run/dts25/hdmi-dts-core
 EARC_OPTICAL=/sys/module/earc_route/parameters/optical
@@ -405,7 +409,7 @@ w25_hdmi_dts_sync() {
   if [ -f "$HDMI_DTS_FLAG" ] && [ -e "$EARC_OPTICAL" ]; then
     case $(cut -d' ' -f2- "$PT_OUT" 2>/dev/null) in
       'external_optical passThrough') hdmi_list=1; hdmi_optical=1 ;;
-      'external_arc passThrough') [ -f "$RX_NODTS" ] || hdmi_list=1 ;;
+      'external_arc passThrough'|'tv_speaker_external_arc passThrough') [ -f "$RX_NODTS" ] || hdmi_list=1 ;;
     esac
     hdmi_held=$(cat "$HDMI_DTS_HELD" 2>/dev/null)
     if [ "$hdmi_list" = "$hdmi_have" ] || [ -z "$hdmi_held" ] || [ "${1:-}" = look ]; then
@@ -879,6 +883,11 @@ w25_verdict() {
 # G3 on webOS 11.2 (43.21.71): the same stock plugins again. An OLED65G33LA sent TrueHD Atmos
 # to a Sonos Arc and played a profile 7 FEL film after opting in (#140).
 1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*G3*|LG G3 OLED65G33LA (webOS 11.2.0, GStreamer 1.24.10)
+# G4 on webOS 26: on 43.21.73 the same stock plugins as the C3 and G3 on 43.21.71, on 43.21.96 as
+# the C4 (owner reports). After opting in, an OLED55G42LW on 43.21.73 sent DTS-HD and TrueHD to a
+# Samsung HW-Q930D (#160), and an OLED77G45LW on 43.21.96 TrueHD to a Denon AVR-X6700H (#157).
+1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*G4*|LG G4 OLED55G42LW (webOS 11.2.0, GStreamer 1.24.10)
+1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*G4*|LG G4 OLED77G45LW (firmware 43.21.96, GStreamer 1.24.10)
 W25_SETS
   [ "$VERDICT" = verified ] && return 0
   # A hash match on an untested model leaves VERDICT=unverified + CANFORCE=1 and must
@@ -1246,13 +1255,14 @@ w25_rx_anydts() {
     echo no
   fi
 }
-# The list is the HDMI ARC receiver's, so it counts on external_arc only. A soundbar
-# moved from ARC to optical kept the marker, and an empty list never cleared it (#94).
+# The list is the HDMI ARC receiver's, so it counts on ARC only, with or without the TV's
+# speakers. A soundbar moved from ARC to optical kept the marker, and an empty list never
+# cleared it (#94).
 w25_rx_nodts() {
   rx_v=$1
   rx_out=
   read -r _ rx_out _ < "$PT_OUT" 2>/dev/null || rx_out=
-  [ -n "$rx_out" ] && [ "$rx_out" != external_arc ] && rx_v=other
+  case $rx_out in ''|external_arc|tv_speaker_external_arc) ;; *) rx_v=other ;; esac
   case $rx_v in
     no)
       [ -f "$RX_NODTS" ] && return 0
@@ -1270,7 +1280,7 @@ w25_rx_nodts() {
 # is read once, because arccontroller may send nothing new.
 w25_rx_output() {
   case $1 in
-    external_arc)
+    external_arc|tv_speaker_external_arc)
       rx_line=$(timeout 3 luna-send -n 1 luna://com.webos.service.arccontroller/getARCState '{}' </dev/null 2>/dev/null) || return 0
       w25_rx_nodts "$(w25_rx_anydts "$rx_line")" ;;
     *) w25_rx_nodts unknown ;;

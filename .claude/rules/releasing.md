@@ -13,9 +13,10 @@ it does **not** rebuild from source. Three obligations follow:
      `gstdtsdec.c`, `gstdtsdec.h`, `dtsdec-track.h`, `lgroute.c`, `lgroute.h`,
      `lgroute-graph.h`, `lgroute-delay.c`, `lgroute-delay.h`, `lgroute-control.c`, `lgroute-control.h`, `gstadecswitch.c`,
      `gstadecswitch.h`, `truehd-mat.h`, `truehd-atmos.h`, `mlp-bitstream.h`, `atmos-state.h`, `audio-label.h`, `luna-call.h`,
-     `edidaudio.c`, `edidaudio.h`, `earcdtsx.c`, `earcdtsx.h`, `gst116/gstdtsdec116.c` (the C1/G1
-     dtsdec: re-verify it on a C1, not a C5), `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
-     `gst114-out/`, which includes that one: an off-by-default opt-in, verified on a 55NANO916NA and an OLED55BX6LB), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
+     `edidaudio.c`, `edidaudio.h`, `earcdtsx.c`, `earcdtsx.h`, `gst116/gstdtsdec-c1.c` and `gst116/gstdtsdec116.c` (the C1/G1
+     dtsdec: re-verify it on a C1, not a C5), `gst116/renderer-gate.h` (its wait for the noise guard, also in
+     `4.4-out/`), `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
+     `gst114-out/`, which includes `gstdtsdec116.c`: an off-by-default opt-in, verified on a 55NANO916NA and an OLED55BX6LB), `gst116/gstdtsdeclm21u.c` (the LM21U dtsdec in `lm21u-out/`, which includes it too: verified on a B1 and a QNED91, not a C5), `gst116/gsttruehddec116.c` (the C1/G1 TrueHD
      decoder, an off-by-default experimental opt-in no TV has run: QEMU tests only; its CX build in
      `gst114-out/` comes from the same file and has run on two CX TVs), `gst118/gstpcm51dec.c` (the
      C2/G2/CS 5.1 decoders in `gst118-out/`, an off-by-default opt-in no TV has run),
@@ -27,20 +28,21 @@ it does **not** rebuild from source. Three obligations follow:
      `https/nettle-2.7.1-armv8.patch` (the off-by-default https speed-up in `https-out/`, verified on one
      C1 and one CX: re-verify it there, not on the C5)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`, and the
-     files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mkv-gaps.py` (also in `p7-114-out/`; the CX and C2 have the same change
+     files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mkv-large-fonts.py` (also in `p7-114-out/`), `patch-mkv-gaps.py` (also in `p7-114-out/`; the CX and C2 have the same change
      in `gst/libgstmatroska.so`, made by `patch-cx-mkv-gaps.py`, which no TV has run yet), `patch-mp4-truehd.py`,
+     `patch-mkv-ddp-core.py` with `src/matroska-ddp-core.h` (only in `p7-114-out/`, verified on a C1),
      `patch-mp4-p7.py`, `patch-p7-rpu-state.py`, `patch-vc1-optional.py`, `src/tsdemux-p7.h`,
      `src/qtdemux-p7.h` and `src/qtdemux-truehd-index.h`
-   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
+   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
    - the kernel module: `webos25/kmod/core/`, `platform/`, `target/`, `earc_route_brk.c`,
      `build.sh`, `build.py`
 
    The committed binaries live in
-   `webos25/restore/{out,truehd-out,demux-out,switch-out,edid-out,ts114-out,p7-114-out,gst116-out,gst114-out,gst118-out,fel-out,fel-114-out,https-out,kmod-out,4.4-out}`.
+   `webos25/restore/{out,truehd-out,demux-out,switch-out,edid-out,ts114-out,p7-114-out,gst116-out,gst114-out,lm21u-out,gst118-out,fel-out,fel-114-out,https-out,kmod-out,4.4-out}`.
    (`out/` holds `libgstdtsdec.so` and `lgroute-control`; `p7-114-out/` holds `libgstdovip7.so`
    and the 1.14.4 `libgstmatroska.so` for C1 Dolby Vision Profile 7; `kmod-out/` holds
    `earc_route-{5.4,6.12,4.4,4.4-cx}.ko`, copied from `webos25/kmod/out/`; `4.4-out/` holds the
-   webOS 6 `libgstdtsdec.so`; `gst114-out/` holds the CX `libgsttruehddec.so` and the Realtek webOS 5 `libgstdtsdec.so`; `gst118-out/` holds the C2/G2/CS
+   webOS 6 `libgstdtsdec.so`; `gst114-out/` holds the CX `libgsttruehddec.so` and the Realtek webOS 5 `libgstdtsdec.so`; `lm21u-out/` holds the LM21U `libgstdtsdec.so`; `gst118-out/` holds the C2/G2/CS
    `libgstdtsdec51.so` and `libgsttruehddec51.so`; `fel-out/` holds `libgstdovifel.so`, `fel-114-out/` its C1/G1 build; `https-out/` holds the C1/G1 and CX `libnettle-fast.so` and `libgstsoup.so`. The 4.4 pair is for
    the C1, and `earc_route-4.4-cx.ko` has run on one CX. Neither can be checked on the C5: see
    RELEASING.md.)
