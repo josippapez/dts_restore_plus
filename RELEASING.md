@@ -190,6 +190,10 @@ tests cover the stereo output on a 1.18.4 core, bit-exact against FFmpeg. The 5.
 timing and the fall back to stereo are tested on the host by `src/test/run-pcm51.sh`, against a
 stand-in for LG's sink. Neither shows what a receiver plays.
 
+Both also play a clip through LG's own `decodebin3` under QEMU, on the system files of 13.30.50 and
+23.25.55. Repeat that after a rebuild: a decoder that hangs LG's player can still pass
+`build-gst118.sh`, which has Debian's `decodebin3`.
+
 **The kernel 4.4 DTS-HD binaries run on testers' C1 and CX TVs, not on the C5.**
 `4.4-out/libgstdtsdec.so` and `kmod-out/earc_route-4.4*.ko` go into `payload/4.4/` with
 `init_4.4.sh`. The app stages and loads them only after the user picks **DTS-HD**. We have no C1
