@@ -231,6 +231,7 @@ arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -shared -fPIC -O2 \
   -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed
 }
 plugin /work/gstdtsdeclm21u.c /out/libgstdtsdec.so
+arm-linux-gnueabi-strip --strip-unneeded /out/libgstdtsdec.so
 
 so=/out/libgstdtsdec.so
 echo; echo "===== libgstdtsdec.so ====="

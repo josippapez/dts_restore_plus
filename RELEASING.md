@@ -248,7 +248,7 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   again after each switch. Repeat switches in both directions when the module changes.
 
 **Rebuilt on 2026-12-23 for a new settings path, not run on a TV yet:**
-`gst116-out/libgstdtsdec.so`, `fel-114-out/libgstdovifel.so` and both files in `gst118-out/`. They
+`fel-114-out/libgstdovifel.so` and both files in `gst118-out/`. They
 read their settings under `/run/dts25/home` instead of `/var/lib/webosbrew`. The disassembly has the
 same instructions as before, with only addresses changed, and the QEMU tests pass.
 
@@ -258,7 +258,8 @@ before the loader runs.
 Editing `install.sh` / `init_dts25.sh` / the app JS/HTML does **not** require a
 rebuild — but still cut a new release so the tarball/`.ipk` carry the change.
 The root `gst/*.so` files are inherited prebuilt artifacts and must remain unchanged
-unless a separately verified CX/C2 binary update is intentionally being shipped.
+unless a separately verified CX/C2 binary update is intentionally being shipped. They are upstream's
+files (`git show 730f00d:gst/<file>`) without the debug info, except `libgstmatroska.so`.
 
 **`gst/libgstmatroska.so` is upstream's file with one patch, and no CX or C2 has run it yet.**
 `webos25/restore/patch-cx-mkv-gaps.py` changes the code that sends GAP events for silent tracks and
@@ -268,6 +269,56 @@ change the patch, take upstream's file (`git show 730f00d:gst/libgstmatroska.so`
 and run the [comparison with upstream's file](webos25/restore/src/test/cx-mkv/README.md): every track,
 buffer and event has to stay the same. `patch-cx-mkv-gaps.py --check` undoes the patch in memory and
 expects upstream's exact file.
+
+## The test clips
+
+The app's package has no test clips. A TV downloads them from the pre-release **`test-clips-1`** when
+somebody runs a test (`webos25/app/service/get-clip.js`). GitHub has no bandwidth limit on release
+files. It does limit downloads from `raw.githubusercontent.com`, so don't move them there.
+
+**Never delete that release or its files.** Every installed app that names it needs them.
+
+To change or add a clip:
+
+1. Put it in `webos25/restore/testfiles/` and read the warnings in
+   [its README](webos25/restore/testfiles/README.md) first.
+2. Publish all clips under the next number. Apps that are already installed keep using the old one:
+
+   ```sh
+   cd webos25/restore/testfiles
+   gh release create test-clips-2 --prerelease --latest=false --target main \
+     --title "Test clips for DTS Enabler" \
+     --notes "The short clips DTS Enabler downloads when you run a sound test. There's nothing to install here." \
+     DTS-in-mp4.mp4 DTS-HD-MA-5.1.ts DTS-HD-MA-5.1.m2ts TrueHD-5.1.mkv
+   ```
+
+3. Put the new address, size and SHA-256 in `webos25/app/service/lib/clips.js`, and the size in
+   `TEST_FILES` in `webos25/app/js/screens.js`. `clips.test.js` compares both with the files.
+
+Packaging leaves `webos25/app/payload/testfiles/` out, so a copy that lies there doesn't get into an
+`.ipk` again.
+
+## No debug info in the libraries
+
+Every build script strips its libraries (`arm-linux-gnueabi-strip --strip-unneeded`), and three of
+the `gst/` files are stripped too. The debug info was FFmpeg's and upstream's, 20 MB of it, and no TV reads it.
+What a TV loads is byte for byte the same as before. `stripped.test.js` fails when a library with
+debug info comes back.
+
+**Merging a branch from before 2026-12-29:** if it changed `out/`, `4.4-out/` or `gst116-out/`, Git
+reports a conflict on the library. Take the branch's file and strip it in the image that built it.
+That gives the same file as a rebuild, so the reproducibility check passes:
+
+```sh
+docker run --rm -v "$PWD/webos25/restore:/r" dts25-dtsdec-build \
+  arm-linux-gnueabi-strip --strip-unneeded /r/out/libgstdtsdec.so
+```
+
+`4.4-out/` has the image `dts25-dtsdec-4.4-build`, `gst116-out/` has `dts-gst116-build`. If the image
+isn't there, run the folder's build script instead.
+
+**Never strip `gst/libgstmatroska.so`.** Our patch sits outside every section of the file, so `strip`
+wipes it and the MKV reader crashes. `patch-cx-mkv-gaps.py --check` notices that.
 
 ## The boot script's three copies must match
 

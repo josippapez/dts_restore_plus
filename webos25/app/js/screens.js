@@ -13,6 +13,7 @@ var currentFocus = null;
 var testRun = null;         // {step, codec, display, skip, where}
 var lastAnswers = {};       // the last finished test of each codec, for the report
 var jumpTimer = null;
+var playAsk = 0;            // counts Play presses, and leaving the screen: only the last one may play
 var SCREENS = { sound: "screenSound", test: "screenTest", volume: "screenVolume", settings: "screenSettings", report: "screenReport", news: "screenNews",
   testVersions: "screenTestVersions" };
 
@@ -20,6 +21,7 @@ function showScreen(name) {
   currentScreen = name;
   $("home").hidden = !!name;
   Object.keys(SCREENS).forEach(function (n) { $(SCREENS[n]).hidden = n !== name; });
+  hideClipNote();
   if (name !== "test") stopTestVideo();
 }
 
@@ -59,6 +61,7 @@ function titleIn(list, id) {
 }
 
 function stopTestVideo() {
+  playAsk++;
   if (jumpTimer) { clearTimeout(jumpTimer); jumpTimer = null; }
   var v = $("tVideo");
   v.pause();
@@ -133,6 +136,10 @@ function renderTest() {
 
 // codec: "dts" or "truehd". The answers list only what that clip can show, and on the TV speakers only what you hear.
 function testPlay(codec) {
+  playClip(codec === "truehd" ? "truehd" : "mp4", function (src) { showTestClip(codec, src); });
+}
+
+function showTestClip(codec, src) {
   testRun.codec = codec;
   var tv = testRun.where === "tv";
   var dd = V.testExpected(lastStatus, codec, testRun.where) === "dd";
@@ -143,7 +150,7 @@ function testPlay(codec) {
   $("tAskLead").textContent = (tv ? "Listen to the TV speakers." : "Look at the receiver or soundbar, not the TV.") +
     (codec === "truehd" ? " This clip is a steady tone over a black picture." : "");
   var v = $("tVideo");
-  v.src = codec === "truehd" ? TEST_FILES.truehd : TEST_FILES.mp4;
+  v.src = src;
   var p = v.play();
   if (p && typeof p.catch === "function") {
     p.catch(function () {
@@ -350,12 +357,34 @@ function doShare() {
 }
 
 // auto: the screen opened it, so the answer goes on the "Checked automatically" line, not in a toast.
-var selfTestBusy = false;
+// It only gets the two small clips. The button gets every clip this TV can play.
+var selfTestBusy = false, selfTestAsk = 0;
 function runSelfTest(auto) {
   if (selfTestBusy) return;
-  selfTestBusy = true;
+  var ask = ++selfTestAsk;
+  // False once the screen was left or a later press took over.
+  function wanted() { return ask === selfTestAsk && currentScreen === "test"; }
   var what = V.kind(lastStatus) === "w25" ? "DTS and TrueHD play" : "DTS plays";
-  $("tAuto").textContent = "Checking that " + what + " on this TV. This takes a few seconds.";
+  var checking = "Checking that " + what + " on this TV. This takes a few seconds.";
+  $("tAuto").textContent = checking;
+  var keys = ["mp4"].concat(V.canPlayThd(lastStatus) ? ["truehd"] : [],
+    auto || $("btnPlayTs").disabled ? [] : ["ts", "m2ts"]);
+  needClips(keys, function (text) {
+    if (!wanted()) return;
+    if (auto) $("tAuto").textContent = text; else sayClip(text);
+  }).then(function () {
+    if (!wanted()) return;
+    $("tAuto").textContent = checking;
+    selfTest(auto, what);
+  }, function (e) {
+    if (!wanted()) return;
+    $("tAuto").textContent = "The automatic check didn't run. " + errText(e);
+    if (!auto) toast(errText(e), "err");
+  });
+}
+
+function selfTest(auto, what) {
+  selfTestBusy = true;
   if (!auto) toast("Running self-test (decoding samples)…", "busy");
   ["tRmp4", "tRts", "tRm2ts", "tRtruehd"].forEach(function (id) { setVal(id, "testing…"); });
   callService("test", {}).then(function (res) {
@@ -371,17 +400,57 @@ function runSelfTest(auto) {
   }).then(function () { selfTestBusy = false; });
 }
 
-// Play a bundled sample in-app (relative path resolves under the app root).
+// The test clips, played in-app (the relative path resolves under the app root), and their bytes.
+// They aren't in the package: the service gets each one the first time (lib/clips.js, same names and sizes).
 var TEST_FILES = {
-  mp4:  "payload/testfiles/DTS-in-mp4.mp4",
-  ts:   "payload/testfiles/DTS-HD-MA-5.1.ts",
-  m2ts: "payload/testfiles/DTS-HD-MA-5.1.m2ts",
-  truehd: "payload/testfiles/TrueHD-5.1.mkv"
+  mp4:    { src: "payload/testfiles/DTS-in-mp4.mp4",     size: 2687264 },
+  ts:     { src: "payload/testfiles/DTS-HD-MA-5.1.ts",   size: 10240000 },
+  m2ts:   { src: "payload/testfiles/DTS-HD-MA-5.1.m2ts", size: 10457856 },
+  truehd: { src: "payload/testfiles/TrueHD-5.1.mkv",     size: 585933 }
 };
+var clipsHere = {};         // the clips the service said are on the TV
+var clipNote = "";          // the toast about a download, while it is up
+
+function sayClip(text) { clipNote = text; toast(text, "busy"); }
+function hideClipNote() {
+  if (clipNote && $("toast").textContent === clipNote) $("toast").hidden = true;
+  clipNote = "";
+}
+
+/* Gets the clips that aren't on the TV yet. Only the service knows which, and it answers at once
+ * for one that is, so say(text) waits half a second before it talks about a download. */
+function needClips(keys, say) {
+  var missing = keys.filter(function (k) { return !clipsHere[k]; });
+  if (!missing.length) return Promise.resolve();
+  var name = missing.length > 1 ? "the test clips" : "the test clip";
+  var bytes = missing.reduce(function (n, k) { return n + TEST_FILES[k].size; }, 0);
+  var wait = setTimeout(function () { say("Getting " + name + ", " + Math.max(1, Math.round(bytes / 1e6)) + " MB…"); }, 500);
+  function done() { clearTimeout(wait); hideClipNote(); }
+  return missing.reduce(function (before, k) {
+    return before.then(function () { return callService("getClip", { clip: k }); })
+      .then(function () { clipsHere[k] = true; });
+  }, Promise.resolve()).then(done, function (e) {
+    done();
+    throw { errorText: "Couldn't get " + name + ". " + errText(e) + " It needs the internet once for this." };
+  });
+}
+
+// Calls play(src) once the clip is on the TV, unless the screen was left or another Play pressed meanwhile.
+function playClip(key, play) {
+  var ask = ++playAsk;
+  needClips([key], function (text) { if (ask === playAsk) sayClip(text); }).then(function () {
+    if (ask === playAsk) play(TEST_FILES[key].src);
+  }, function (e) {
+    if (ask === playAsk) toast(errText(e), "err");
+  });
+}
+
 function doPlay(key) {
+  playClip(key, function (src) { showSample(key, src); });
+}
+
+function showSample(key, src) {
   var v = $("testVideo");
-  var src = TEST_FILES[key];
-  if (!src) return;
   v.hidden = false;
   v.src = src;
   v.setAttribute("data-nav", "");   // make it focusable/scrollable

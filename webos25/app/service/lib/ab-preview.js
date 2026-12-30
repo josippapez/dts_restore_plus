@@ -14,7 +14,7 @@ var TEST_WAV_MIN = require("./self-test").TEST_WAV_MIN;
 /* =======================================================================
  * In-app A/B preview (webOS 25; DTS path only)
  * ---------------------------------------------------------------------
- * Renders the bundled DTS sample TWICE through `dtsdec` -- once with the
+ * Renders the DTS test clip TWICE through `dtsdec` -- once with the
  * whole DRC/gain path inert (A: drc-mode=off, gain 0, centre 0) and once
  * with the user's SAVED gain.conf settings (B) -- so the difference can be
  * heard on identical content, back to back, without leaving the app.
@@ -28,7 +28,7 @@ var TEST_WAV_MIN = require("./self-test").TEST_WAV_MIN;
  * merely asserted.
  *
  * WHERE THE RENDERED WAVs GO -- the app's own install dir, next to the
- * bundled samples ($APPBASE/payload/testfiles). Reason: the shipped
+ * test clips ($APPBASE/payload/testfiles). Reason: the shipped
  * play-by-ear buttons already load `payload/testfiles/DTS-in-mp4.mp4` as
  * a RELATIVE URL from index.html and that works on the device, so a file
  * dropped in that same directory is reachable by the same mechanism.
@@ -61,7 +61,7 @@ var TEST_WAV_MIN = require("./self-test").TEST_WAV_MIN;
  * `level` is not registered on this TV the numbers are reported as "na"
  * rather than invented.
  * ===================================================================== */
-var AB_SAMPLE    = "DTS-in-mp4.mp4";              // bundled clip used for both variants
+var AB_SAMPLE    = "DTS-in-mp4.mp4";              // the test clip used for both variants
 var AB_PREFIX    = "dtsenabler_ab_";              // every render matches AB_PREFIX + "*.wav"
 var AB_REL_URL   = "payload/testfiles/";          // relative to index.html (see above)
 var AB_MIN_BYTES = TEST_WAV_MIN;                  // same "real PCM" floor as the self-test

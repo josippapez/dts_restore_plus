@@ -40,7 +40,7 @@ The rest of this file was written on the C2. On the C5 use `c5` for `webos-tv`.
 | `restore/init_dts25.sh` | `/run/dts25/home/dts25/init_dts25.sh` (the boot hook `/var/lib/webosbrew/init.d/restore_dts25` runs it) |
 | `kmod-out/*.ko`, `kmod/earc-route-load.sh` | `/run/dts25/home/dts25/hdmi/` |
 | app `index.html`, `css/`, every changed `js/*.js` | `/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/` |
-| app `service/service.js`, `report-server.js`, every changed `lib/*.js` | `/media/developer/apps/usr/palm/services/io.github.josippapez.dtsenabler.service/`, then `pkill -f io.github.josippapez.dtsenabler.service` |
+| app `service/service.js`, `report-server.js`, `get-clip.js`, every changed `lib/*.js` | `/media/developer/apps/usr/palm/services/io.github.josippapez.dtsenabler.service/`, then `pkill -f io.github.josippapez.dtsenabler.service` |
 
 Copy with `scp -O FILE webos-tv:/tmp/x`, or `ssh HOST 'cat > /tmp/x' < FILE`, then
 `cat /tmp/x > TARGET`. Whole-product install is `sh install.sh` from
@@ -57,7 +57,8 @@ ssh -tt c5 'unset LD_PRELOAD; luna-send -n 1 -w 270000 luna://io.github.josippap
 `silent-decoder.sh OLD.so NEW.so` runs both builds in a private mount namespace with faked
 opt-ins and sound output and a silent sink. It prints what each case sends (S16LE 2 channels is
 a bitstream, S32LE is decoded) and the md5 of the decoded samples. It changes nothing on the TV.
-It cannot show HD or TrueHD reaching a receiver.
+It cannot show HD or TrueHD reaching a receiver. It plays the app's test clips, which the TV
+downloads: press **Run self-test** in the app once before the first run.
 
 ```sh
 ssh c5 'cat > /tmp/silent-decoder.sh' < .claude/skills/tv-testing/silent-decoder.sh
@@ -79,7 +80,8 @@ Run modes with `</dev/null`, detached ones with `setsid`.
 2. Launch the app: `luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"io.github.josippapez.dtsenabler"}'`.
 3. Click a sample with [cdp.py](cdp.py) (needs `websocket-client`):
    `python3 cdp.py 'document.getElementById("btnPlayTs").click()'`.
-   Buttons: `btnPlayTs` (DTS-HD MA 5.1 .ts), `btnPlayTrueHd`. Read UI state the same way
+   Buttons: `btnPlayTs` (DTS-HD MA 5.1 .ts), `btnPlayTrueHd`. The first press downloads the clip,
+   so wait for it to start. Read UI state the same way
    (`document.getElementById("tileSoundSum").textContent`). After replacing `index.html`, run
    `location.reload(true)`.
 

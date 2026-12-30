@@ -46,8 +46,8 @@ gst_plugin_dtsdec_register
 === GStreamer/glib imports (all must exist in 1.16.2 / glib 2.40+) ===
 g_byte_array_append g_byte_array_free g_byte_array_new g_byte_array_set_size g_enum_register_static g_free g_get_monotonic_time g_get_real_time g_getenv g_intern_static_string g_log g_malloc_n g_object_class_install_property g_once_init_enter g_once_init_leave g_param_spec_enum g_realloc_n g_snprintf g_strcmp0 g_strdup g_strlcat g_strlcpy g_type_check_class_cast g_type_check_instance_cast g_type_class_adjust_private_offset g_type_class_peek_parent g_type_name g_type_register_static_simple g_value_get_enum g_value_set_enum gst_adapter_available gst_adapter_map gst_adapter_unmap gst_audio_decoder_allocate_output_buffer gst_audio_decoder_finish_frame gst_audio_decoder_get_type gst_audio_decoder_merge_tags gst_audio_decoder_negotiate gst_audio_decoder_set_estimate_rate gst_audio_decoder_set_output_caps gst_audio_decoder_set_output_format gst_audio_decoder_set_use_default_pad_acceptcaps gst_audio_info_init gst_audio_info_set_format gst_buffer_copy_region gst_buffer_extract gst_buffer_get_size gst_buffer_map gst_buffer_memset gst_buffer_new_allocate gst_buffer_unmap gst_caps_features_new gst_caps_get_structure gst_caps_intersect_full gst_caps_new_simple gst_caps_set_features gst_core_error_quark gst_debug_log gst_element_class_add_static_pad_template gst_element_class_set_static_metadata gst_element_get_type gst_element_message_full gst_element_register gst_event_parse_stream_start gst_library_error_quark gst_mini_object_replace gst_mini_object_unref gst_pad_get_pad_template_caps gst_pad_peer_query_accept_caps gst_pad_set_chain_function_full gst_plugin_register_static gst_stream_error_quark gst_structure_has_name gst_tag_list_new gst_util_uint64_scale 
 
-851ef5f0d3d38d8082b0091fabcc11d9af250e216cbac256fbb283eb24b21b07  /out/libgstdtsdec.so
--rwxr-xr-x 1 root root 2965872 Dec 29  2026 /out/libgstdtsdec.so
+fa510f6ba6a565f711f2b6fac45c3df7109eba83b8a3666541bf132911ca801c  /out/libgstdtsdec.so
+-rwxr-xr-x 1 root root 912460 Dec 30  2026 /out/libgstdtsdec.so
 
 === qemu-arm tests (GStreamer 1.16.2, soft-float) ===
 --- t1
@@ -58,6 +58,8 @@ g_byte_array_append g_byte_array_free g_byte_array_new g_byte_array_set_size g_e
 --- t2
 348 frames, 1403436 bytes, identical to the stream: dts-native forced, accepted by the sink
 --- t3
+/test/lm21u-tests.sh: line 36:   161 Aborted                 $GST_LAUNCH -q "$@" 2> "$T/gl.err"
+(qemu futex abort, run again)
 core stream identical; core-only switch: 700176 of 1403436 bytes
 --- t4
   Stream #0:0: Audio: ac3, 48000 Hz, 5.1(side), fltp, 640 kb/s
@@ -69,17 +71,11 @@ channel 4: follows 4 (0.998), own 0.998, level -0.01 dB
 channel 5: follows 5 (0.999), own 0.999, level -0.00 dB
 dolby-digital forced, 5.1(side) 48000 Hz at 640 kb/s, accepted by the sink
 --- t5
-/test/lm21u-tests.sh: line 36:   224 Aborted                 $GST_LAUNCH -q "$@" 2> "$T/gl.err"
-(qemu futex abort, run again)
-/test/lm21u-tests.sh: line 36:   229 Aborted                 $GST_LAUNCH -q "$@" 2> "$T/gl.err"
-(qemu futex abort, run again)
   Stream #0:0: Audio: ac3, 48000 Hz, stereo, fltp, 320 kb/s
 channel 0: follows 0 (0.997), own 0.997, level -0.02 dB
 channel 1: follows 1 (0.992), own 0.992, level +0.01 dB
   Stream #0:0: Audio: ac3, 44100 Hz, 5.1(side), fltp, 640 kb/s
-/test/lm21u-tests.sh: line 36:   295 Aborted                 $GST_LAUNCH -q "$@" 2> "$T/gl.err"
-(qemu futex abort, run again)
-/test/lm21u-tests.sh: line 36:   300 Aborted                 $GST_LAUNCH -q "$@" 2> "$T/gl.err"
+/test/lm21u-tests.sh: line 36:   276 Aborted                 $GST_LAUNCH -q "$@" 2> "$T/gl.err"
 (qemu futex abort, run again)
 24 kHz: decode not a DTS core at 32, 44.1 or 48 kHz
 --- t6
@@ -103,7 +99,7 @@ dead watcher   -> decode watcher not running
 dts-native: 2.5 s after switching to TV speakers -> decode sound output is tv_speaker, 659456 bytes of PCM follow
 passthrough-dd: 2.5 s after switching to TV speakers -> decode sound output is tv_speaker, 661504 bytes of PCM follow
 --- t10
-56 buffers before the seek, first after it 0.0 ms from the new position, played to 3.71 s
+57 buffers before the seek, first after it 0.0 ms from the new position, played to 3.71 s
 17 buffers before the seek, first after it -4.0 ms from the new position, played to 3.71 s
 --- t11
 decodebin: dts-native forced, accepted by the sink
@@ -121,8 +117,8 @@ the watcher is not checked again -> FAIL: t9: 2.5 s after the switch: dts-native
 === CPU cost under qemu (user+system seconds for the 3.71 s clip) ===
 no decoder (qemu and GStreamer start)  0.15 s
 stereo decode, as on a C1              0.51 s
-dts-native                             0.17 s
+dts-native                             0.16 s
 dolby-digital                          0.37 s
-without the start: decode 0.36 s, dts-native 0.02 s, dolby-digital 0.22 s = 0.61 x the decode
+without the start: decode 0.36 s, dts-native 0.01 s, dolby-digital 0.22 s = 0.61 x the decode
 
 ALL QEMU TESTS PASSED

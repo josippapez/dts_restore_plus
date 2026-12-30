@@ -632,3 +632,18 @@ and with DTS-HD picked, DTS-HD films played as DTS-HD. A plain DTS track with 4.
                   libgobject-2.0.so.0 libglib-2.0.so.0 libm.so.6 libdl.so.2
                   libpthread.so.0 libc.so.6
     e_flags     : 0x05000200   [EABI5 soft-float], 0 exported ffmpeg symbols
+
+The next out and 4.4-out builds have no debug info: build.sh and build-4.4.sh now strip the plugin, as the
+other build scripts did already. The source is the same. Each rebuild is byte for byte the file before it,
+stripped with the strip of its own image (Binutils 2.40 and 2.31.1), and all the bytes that a process maps
+are the same as before, apart from the ELF header's fields about the section table. Under qemu both decode
+DTS-in-mp4.mp4 to the same samples before and after. On an OLED C5 (33.31.68) the out/ file gives the same
+samples as the one before it and plays all four test clips. The 4.4-out/ file below has the wait for the noise
+guard too: it is byte for byte the file the C1 ran in 2.124.910, stripped. lgroute-control rebuilt
+byte-identically.
+  out/libgstdtsdec.so
+    size        : 925128 bytes
+    sha256      : 2441de85939b7a0396f2bdcb5c9a06923b071299a2c271d0af2df1afeaca4d74
+  4.4-out/libgstdtsdec.so
+    size        : 1003088 bytes
+    sha256      : 872510ad68fca39b1cb420bab0f1bef95435382a7658c73e163e04bf96d50a8c

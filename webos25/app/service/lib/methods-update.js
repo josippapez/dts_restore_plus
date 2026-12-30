@@ -3,6 +3,7 @@
 "use strict";
 
 var APP_ID = require("./constants").APP_ID;
+var GITHUB_HOSTS = require("./constants").GITHUB_HOSTS;
 var SERVICE_DIR = require("./constants").SERVICE_DIR;
 var service = require("./runtime").service;
 
@@ -16,7 +17,6 @@ var service = require("./runtime").service;
 var UPDATE_MANIFEST_URL = "https://github.com/josippapez/dts_restore_plus/releases/latest/download/" + APP_ID + ".manifest.json";
 var UPDATE_ASSET_BASE = "https://github.com/josippapez/dts_restore_plus/releases/download/webos25-";
 var HBC_INSTALL = "luna://org.webosbrew.hbchannel.service/install";
-var UPDATE_HOSTS = /(^|\.)(github\.com|githubusercontent\.com)$/;
 var VERSION_RE = /^\d+(\.\d+){1,3}$/;
 
 var updateState = { running: false };      // what installUpdate has seen from HBC so far
@@ -37,7 +37,7 @@ function httpsGetText(url, timeoutMs, maxChars, hops) {
   return new Promise(function (resolve, reject) {
     var u;
     try { u = new (require("url").URL)(url); } catch (e) { reject(new Error("bad url")); return; }
-    if (u.protocol !== "https:" || !UPDATE_HOSTS.test(u.hostname)) { reject(new Error("refused host " + u.hostname)); return; }
+    if (u.protocol !== "https:" || !GITHUB_HOSTS.test(u.hostname)) { reject(new Error("refused host " + u.hostname)); return; }
     // Not get(url, options, callback): Node 8 (webOS 5 and 6) doesn't know that form.
     var req = require("https").get({ protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.pathname + u.search,
       headers: { "User-Agent": "dts-enabler-update-check", "Accept-Encoding": "gzip" } }, function (res) {

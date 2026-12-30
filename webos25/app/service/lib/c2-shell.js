@@ -403,14 +403,16 @@ function c2SelfTest(testOverrides) {
     'c2_inspect || { echo "REFUSED=foreign"; echo "REASON=$C2_INSPECT_REASON"; exit 0; }',
     'C2_WANT=owned; c2_baseline_native && C2_WANT=none',
     '[ "$C2_MOUNT_LIBAV" = "$C2_WANT" ] && [ "$C2_MOUNT_ISO" = owned ] && [ "$C2_MOUNT_MKV" = owned ] && { [ ! -f "$C2_GSTTARGET/libgstisomp4_1_8.so" ] || [ "$C2_MOUNT_ISO18" = owned ]; } && [ "$C2_MOUNT_CONFIG" = "$C2_WANT" ] && [ "$C2_MOUNT_REGISTRY" = owned ] || { echo "REFUSED=inactive"; echo "REASON=C2 app-owned overrides are not fully active"; exit 0; }',
-    'OUT=/tmp/dtsenabler_c2.wav; F="' + PAYLOAD_TESTS + '/DTS-in-mp4.mp4"',
+    'OUT=/tmp/dtsenabler_c2.wav; CLIPS="' + (c.clips || PAYLOAD_TESTS) + '"; F="$CLIPS/DTS-in-mp4.mp4"',
+    // A clip that isn't on the TV yet (get-clip.js) is skipped. The app always gets this one first.
+    '[ -f "$F" ] || { echo "mp4=MISSING:0"; exit 0; }',
     'export GST_REGISTRY_1_0="$C2_REGISTRY" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no',
     // The decoders LG's player picks: ours where they are registered.
     'c2_live() { [ -f "$C2_DEC/libgst$1.so" ] && grep -q "$C2_DEC/libgst$1.so" "$C2_REGISTRYSOURCE" 2>/dev/null; }',
     'TD=; c2_live truehddec && TD=truehddec; c2_live truehddec51 && TD=truehddec51; DD=avdec_dca; c2_live dtsdec51 && DD=dtsdec51',
     // Only while Decode TrueHD is registered, for the same reason as TS below.
-    'if [ -n "$TD" ]; then',
-    '  rm -f "$OUT"; timeout 60 gst-launch-1.0 -q filesrc location="' + PAYLOAD_TESTS + '/TrueHD-5.1.mkv" ! matroskademux name=d d. ! queue ! "$TD" ! audioconvert ! wavenc ! filesink location="$OUT" >/dev/null 2>&1',
+    'if [ -n "$TD" ] && [ -f "$CLIPS/TrueHD-5.1.mkv" ]; then',
+    '  rm -f "$OUT"; timeout 60 gst-launch-1.0 -q filesrc location="$CLIPS/TrueHD-5.1.mkv" ! matroskademux name=d d. ! queue ! "$TD" ! audioconvert ! wavenc ! filesink location="$OUT" >/dev/null 2>&1',
     '  SZ=$(stat -c%s "$OUT" 2>/dev/null || echo 0); rm -f "$OUT"',
     '  if [ "$SZ" -ge ' + TEST_WAV_MIN + ' ]; then echo "truehd=PASS:$SZ"; else echo "truehd=FAIL:$SZ"; fi',
     'fi',
@@ -421,7 +423,7 @@ function c2SelfTest(testOverrides) {
     '  if timeout 60 gst-launch-1.0 -q filesrc location="$F" ! qtdemux ! audio/x-dts ! fakesink >/dev/null 2>&1; then echo "mp4=PASS:demux"; else echo "mp4=FAIL:demux"; fi',
     '  if [ "$C2_MOUNT_TS" = owned ]; then',
     '    for c in ts m2ts; do',
-    '      F="' + PAYLOAD_TESTS + '/DTS-HD-MA-5.1.$c"',
+    '      F="$CLIPS/DTS-HD-MA-5.1.$c"; [ -f "$F" ] || continue',
     '      if timeout 60 gst-launch-1.0 -q filesrc location="$F" ! tsdemux ! audio/x-dts ! fakesink >/dev/null 2>&1; then echo "$c=PASS:demux"; else echo "$c=FAIL:demux"; fi',
     '    done',
     '  fi',
@@ -435,7 +437,7 @@ function c2SelfTest(testOverrides) {
     // given. Same 5.1 DTS-HD MA samples the webOS-25 self-test uses.
     'if [ "$C2_MOUNT_TS" = owned ]; then',
     '  for c in ts m2ts; do',
-    '    F="' + PAYLOAD_TESTS + '/DTS-HD-MA-5.1.$c"',
+    '    F="$CLIPS/DTS-HD-MA-5.1.$c"; [ -f "$F" ] || continue',
     '    rm -f "$OUT"',
     '    timeout 60 gst-launch-1.0 -q filesrc location="$F" ! tsdemux name=d d. ! queue ! "$DD" ! audioconvert ! wavenc ! filesink location="$OUT" >/dev/null 2>&1',
     '    SZ=$(stat -c%s "$OUT" 2>/dev/null || echo 0); rm -f "$OUT"',
