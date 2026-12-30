@@ -639,6 +639,7 @@ then, these hooks are armed (`target/legacy-audio/hdmi.h`):
 | `decoder_config+0x638` | the same type for the decoder LG sets up; one for another format ends the route. LG's PCM decoder, which DTS gets, does not pass here |
 | `sndout_earc_output_type` | with no lease held: LG's eARC word becomes `2,6,..,0` (as for TrueHD) or `2,2,..,0` for DTS |
 | `MIXED_IP_AUDIO_SetEarcOutputFormat` | with no lease held: eARC is labelled compressed for DTS |
+| `aud_log_default` | reads the lines the audio DSP logs by itself, for `earc: underflow` and `earc: feed`. Changes nothing |
 
 The stream's bytes are not read or changed. The hook changes the eARC word only when something
 writes it, and LG's service does not always do so when DTS starts: a film with DTS-HD MA then stayed
@@ -646,13 +647,18 @@ silent, with the word at PCM. So a thread, `earc_hdmi`, writes it for each start
 the "Sndout EARC Outputtype" control, under ALSA's lock. It also gives LG's own word back when PCM follows
 or the TV plays something else: LG's service took DTS for PCM, so it sees no change and writes nothing.
 "No audio" alone does not do that, or each pause would restart eARC. For DTS-HD the thread also starts what LG leaves
-stopped. It reads `/proc/aaudio/module/{HDMI_IN_0,INCTRL_1x}/status` and writes to their
-`cmd` files: the data-drop flag (`0x43040008 1 0x100`), then rate, unmute and start (`0x52040004
+stopped. It writes to the `cmd` files of two DSP modules under `/proc/aaudio`: to HDMI_IN_0 the
+data-drop flag (`0x43040008 1 0x100`), then to INCTRL_1x rate, unmute and start (`0x52040004
 192000`, `0x53030004 0`, `0x10010000`). INCTRL_11 feeds the output from LG's decoder 1, INCTRL_10
 from decoder 0, and `_gMainAudioIndex` says which one plays: 0 when the TV comes back to this input
-from another HDMI input. It starts them again when INCTRL_1x has been stopped for half a second with
-DTS-HD coming in, at most five times in a row. A player that reopens its output
-after a long pause causes that.
+from another HDMI input. It sends them 150 ms after a stream starts or LG sets up a decoder for it, and
+once more 250 ms later if the DSP has not logged `earc: feed` by then.
+
+The thread never reads the modules' `status` files: each read makes the DSP print, and LG's driver waits
+for that without a limit. The DSP says by itself when its eARC output stays empty: it logs `earc:
+underflow` every 2 seconds. At the second such line within 3 seconds, with no `earc: feed` in between, the
+thread sends the commands again, and then with each further line. A player that reopens its output after a
+long pause causes that.
 
 DTS is routed only while the sound of that input goes to eARC: `_gSndOutEarcOnOff` is set, and LG's
 main audio decoder is connected to the input. LG keeps the connected input in `decoder_info[]`
@@ -664,10 +670,10 @@ On a C1 no noise was heard when the sound moved to the TV speakers, or the recei
 during DTS and DTS-HD.
 
 An app's lease wins over HDMI. `hdmi` set to 0 stops the thread and restores LG's code at the
-three sites of its own. An unknown build refuses `hdmi` (`ENODEV`) and keeps the rest.
+sites of its own. An unknown build refuses `hdmi` (`ENODEV`) and keeps the rest.
 
 Read-only: `hdmi_route` (0 none, 1 DTS-HD, 2 DTS), `hdmi_commands` (DSP commands sent),
-`hdmi_restarts`. `overrides` counts the changed words and formats.
+`hdmi_restarts` (times they were sent again for an empty output, also during a long pause). `overrides` counts the changed words and formats.
 
 A source sends DTS only if the input's EDID lists it, and on webOS 6 LG leaves the receiver's DTS
 formats out of that list. `libedidhdmi.so` (`../restore/src/edidhdmi.c`), preloaded into `eim`, adds

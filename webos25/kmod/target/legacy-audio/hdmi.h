@@ -6,7 +6,8 @@
  *   DTS core (48 kHz)              ->  PCM, with the eARC word and transmitter set to compressed
  * Nothing is decoded and no byte of the stream changes. A thread then sets the eARC word LG's
  * service may leave at PCM, starts the two DSP modules LG leaves stopped for a type it did not
- * expect, and starts them again after a stall.
+ * expect, and starts them again when the DSP logs that its eARC output stays empty. It never reads the
+ * modules' status files: each read has the DSP print, and LG's driver waits for that without a limit.
  * Included by core/core.h. Hooks run in BRK context: saved registers, the hooked function's
  * stack and atomics only. */
 #ifndef EARC_TARGET_LEGACY_AUDIO_HDMI_H
@@ -14,7 +15,6 @@
 
 extern void *filp_open(const char *path, int flags, unsigned short mode);
 extern int filp_close(void *file, void *owner);
-extern int kernel_read(void *file, long long offset, char *to, unsigned long length);
 extern long kernel_write(void *file, const char *from, unsigned long length, long long offset);
 extern void *kthread_create_on_node(int (*run)(void *), void *data, int node, const char *name, ...);
 extern int wake_up_process(void *task);
@@ -32,9 +32,9 @@ enum { DTS_LG = 1, DTS_ROUTED };  /* how the last DTS was reported */
 /* LG's service reopens its decoder only after it has seen "no audio", so DTS right after PCM, or
  * when eARC goes on or off, is reported as that first. */
 #define HDMI_LEAD_NS (450 * HDMI_MS)
-#define HDMI_STALL_NS (500 * HDMI_MS)
-#define HDMI_ROUNDS 15    /* 200 ms apart */
-#define HDMI_RESTARTS 5   /* in a row, without the DSP input running in between */
+/* The DSP logs "earc: underflow" at most every 2 s, and goes on while its output stays empty. */
+#define HDMI_STARVED_NS (3000 * HDMI_MS)
+#define HDMI_LOG_LENGTH 512
 
 static u32 earc_hdmi, earc_hdmi_route, earc_hdmi_commands, earc_hdmi_restarts;
 /* The newest reading's ticket << 32 | ROUTE_: readings come from several CPUs, and an older one
@@ -42,6 +42,8 @@ static u32 earc_hdmi, earc_hdmi_route, earc_hdmi_commands, earc_hdmi_restarts;
 static u64 hdmi_state, hdmi_run_ns;
 static u32 hdmi_ticket, hdmi_hd_starts, hdmi_last_type, hdmi_reported, hdmi_reported_dts, hdmi_turned;
 static u32 hdmi_word_due;
+static u64 hdmi_underflow_ns;             /* the DSP's last underflow line with no feed line after it, or 0 */
+static u32 hdmi_feeds, hdmi_starvations;  /* feed lines; underflow lines that followed another */
 static u64 hdmi_lg_word;  /* 1 << 63 | ct << 1 | mo: what LG wrote, while its driver holds the route's word instead */
 static void *hdmi_task;
 
@@ -160,10 +162,45 @@ static void hdmi_word_given(u64 *word)
     __atomic_store_n(&hdmi_lg_word, lg, __ATOMIC_RELEASE);
 }
 
+static int hdmi_begins(const char *text, const char *with)
+{
+    while (*with && *text == *with) {
+        text++;
+        with++;
+    }
+    return !*with;
+}
+
+/* A line of the output DSP's log. "earc: underflow": its eARC output ran empty, "earc: feed": it is fed
+ * again. One underflow is normal when a stream starts or stops, a second one soon after is a stall. */
+static void hdmi_log(u32 core, const char *text)
+{
+    u64 now, last;
+    u32 at;
+    if (core != 3 || !text)
+        return;
+    for (at = 0; at < HDMI_LOG_LENGTH && text[at] && !hdmi_begins(text + at, "earc: "); at++)
+        ;
+    if (at == HDMI_LOG_LENGTH || !text[at])
+        return;
+    text += at + 6;
+    if (hdmi_begins(text, "feed")) {
+        __atomic_store_n(&hdmi_underflow_ns, 0, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&hdmi_feeds, 1, __ATOMIC_RELEASE);
+    } else if (hdmi_begins(text, "underflow")) {
+        now = ktime_get_mono_fast_ns();
+        last = __atomic_exchange_n(&hdmi_underflow_ns, now, __ATOMIC_RELAXED);
+        if (last && now - last < HDMI_STARVED_NS)
+            __atomic_add_fetch(&hdmi_starvations, 1, __ATOMIC_RELEASE);
+    }
+}
+
 static void hdmi_apply(const struct earc_hook *hook, struct target_pt_regs *regs, u32 leased)
 {
     if (hook->action == EARC_HDMI_INFO) {
         hdmi_info((u32)regs->regs[hook->reg], (u32 *)(regs->sp + hook->a), (int)hook->value);
+    } else if (hook->action == EARC_HDMI_LOG) {
+        hdmi_log((u32)regs->regs[0], (const char *)regs->regs[2]);
     } else if (leased) {
         if (hook->function == EF_sndout_earc_output_type)
             __atomic_store_n(&hdmi_lg_word, 0, __ATOMIC_RELEASE);
@@ -235,59 +272,9 @@ static void hdmi_write_word(void)
 /* The DSP modules, through LG's own /proc/aaudio: HDMI_IN_0 receives the input, INCTRL_10 or
  * INCTRL_11 feeds it to the output: for LG's decoder 0 or 1. LG plays HDMI on 1, but on 0 after a change from
  * another HDMI input. */
-#define HDMI_IN_STATUS "/proc/aaudio/module/HDMI_IN_0/status"
 #define HDMI_IN_COMMAND "/proc/aaudio/processors/dsp0/HDMI_IN_0/cmd"
-static const char *const hdmi_feed_status[2] = {"/proc/aaudio/module/INCTRL_10/status", "/proc/aaudio/module/INCTRL_11/status"};
 static const char *const hdmi_feed_command[2] = {"/proc/aaudio/processors/dsp1/INCTRL_10/cmd",
                                                  "/proc/aaudio/processors/dsp1/INCTRL_11/cmd"};
-
-static char hdmi_text[4096];  /* the thread's */
-
-static int hdmi_status(const char *path)
-{
-    void *file = filp_open(path, 0, 0);
-    int length, used = 0;
-    hdmi_text[0] = 0;
-    if ((u64)file >= (u64)-4095)
-        return 0;
-    while (used < (int)sizeof hdmi_text - 1
-           && (length = kernel_read(file, used, hdmi_text + used, sizeof hdmi_text - 1 - (unsigned long)used)) > 0)
-        used += length;
-    filp_close(file, 0);
-    hdmi_text[used] = 0;
-    return used > 0;
-}
-
-/* The number on the first line "= name   : number" (decimal or 0x), or -1. */
-static long hdmi_field(const char *name)
-{
-    const char *line = hdmi_text, *at, *want;
-    for (; *line; line += *line != 0) {
-        if (line[0] == '=' && line[1] == ' ') {
-            for (at = line + 2, want = name; *want && *at == *want; at++)
-                want++;
-            while (*at == ' ')
-                at++;
-            if (!*want && *at == ':') {
-                long value = 0, digit, base = 10, digits = 0;
-                do at++; while (*at == ' ');
-                if (at[0] == '0' && at[1] == 'x') {
-                    base = 16;
-                    at += 2;
-                }
-                for (;; at++, digits++) {
-                    digit = *at >= '0' && *at <= '9' ? *at - '0' : (*at | 32) >= 'a' && (*at | 32) <= 'f' ? (*at | 32) - 'a' + 10 : 16;
-                    if (digit >= base)
-                        return digits ? value : -1;
-                    value = value * base + digit;
-                }
-            }
-        }
-        while (*line && *line != '\n')
-            line++;
-    }
-    return -1;
-}
 
 /* Sends one command, unless the DTS-HD start it is for is over. */
 static int hdmi_command(u32 start, const char *path, const char *command)
@@ -311,76 +298,21 @@ static int hdmi_command(u32 start, const char *path, const char *command)
     return 1;
 }
 
-/* Starts whichever of the two modules does not run. Returns 1 when both already did. */
-static int hdmi_round(u32 start)
+/* Starts both modules: HDMI_IN_0 passes the input on (it drops the decoder's branch, not the
+ * passthrough's), then the feed's rate, unmute and start. */
+static void hdmi_start(u32 start)
 {
-    long state, drop, mute;
-    int running = 0;
-    u32 feed = *earc_main_index & 1;
-    if (hdmi_status(HDMI_IN_STATUS)) {
-        state = hdmi_field("State");
-        drop = hdmi_field("Data drop flag");
-        if (state == 2 && hdmi_field("Hdmi Port No.") == 4 - (long)__atomic_load_n(&earc_hdmi, __ATOMIC_RELAXED)) {
-            if (drop == 2)  /* 2: the passthrough branch is dropped, 1: the decoder's */
-                hdmi_command(start, HDMI_IN_COMMAND, "0x43040008 1 0x100\n");
-            running = drop == 1;
-        }
-    }
-    if (!hdmi_status(hdmi_feed_status[feed]) || hdmi_field("input steam type") != 0x100)
-        return 0;
-    state = hdmi_field("Module State");
-    mute = hdmi_field("Mute");
-    if (state == 2 && !mute)
-        return running;
-    if (state == 2 && mute == 1)
-        hdmi_command(start, hdmi_feed_command[feed], "0x53030004 0\n");
-    else if ((state == 1 || state == 3) && hdmi_command(start, hdmi_feed_command[feed], "0x52040004 192000\n")
-             && hdmi_command(start, hdmi_feed_command[feed], "0x53030004 0\n"))
-        hdmi_command(start, hdmi_feed_command[feed], "0x10010000\n");
-    return 0;
-}
-
-struct hdmi_stall { u64 since; long bytes; u32 tries; };
-
-/* A player that reopens its output after a long pause leaves INCTRL stopped, with no change
- * at the receiver. Returns 1 when it has been stopped for a while with DTS-HD coming in. */
-static int hdmi_stalled(struct hdmi_stall *stall)
-{
-    long bytes;
-    int stopped;
-    u32 feed = *earc_main_index & 1;
-    u64 now = ktime_get_mono_fast_ns();
-    if (!hdmi_status(hdmi_feed_status[feed]) || hdmi_field("input steam type") != 0x100) {
-        stall->since = 0;
-        return 0;
-    }
-    stopped = hdmi_field("Module State") != 2 || hdmi_field("Mute") == 1;
-    bytes = hdmi_field("inbyte/outbyte");
-    if (!hdmi_status(HDMI_IN_STATUS))
-        return 0;
-    stopped |= hdmi_field("Data drop flag") == 2;
-    if (!stopped) {
-        if (bytes >= 0 && stall->bytes >= 0 && bytes != stall->bytes)
-            stall->tries = 0;
-        stall->bytes = bytes;
-        stall->since = 0;
-        return 0;
-    }
-    if (!stall->since)
-        stall->since = now;
-    if (now - stall->since < HDMI_STALL_NS || stall->tries >= HDMI_RESTARTS || hdmi_field("ES data type") <= 0
-        || hdmi_field("Check data type") != 1)
-        return 0;
-    stall->tries++;
-    stall->since = 0;
-    return 1;
+    const char *feed = hdmi_feed_command[*earc_main_index & 1];
+    if (hdmi_command(start, HDMI_IN_COMMAND, "0x43040008 1 0x100\n") && hdmi_command(start, feed, "0x52040004 192000\n")
+        && hdmi_command(start, feed, "0x53030004 0\n"))
+        hdmi_command(start, feed, "0x10010000\n");
 }
 
 /* data: hdmi_hd_starts when the hooks were armed, so a start before the thread first runs counts. */
 static int hdmi_thread(void *data)
 {
-    struct hdmi_stall stall = {0, -1, 0};
-    u32 seen = (u32)(u64)data, start, route, live, was = ROUTE_NONE, was_live = ROUTE_NONE, wait = 0, rounds = 0;
+    u32 seen = (u32)(u64)data, start, route, live, due, was = ROUTE_NONE, was_live = ROUTE_NONE, wait = 0, rounds = 0;
+    u32 fed = 0, starved = 0;
     while (!kthread_should_stop()) {
         msleep_interruptible(50);
         /* The input was left or eARC went off: no reading may follow. */
@@ -390,31 +322,39 @@ static int hdmi_thread(void *data)
         route = hdmi_route();
         live = hdmi_route_live();
         /* decoder_config's hook does not see the PCM decoder that DTS core gets, or PCM after it. */
-        if (__atomic_exchange_n(&hdmi_word_due, 0, __ATOMIC_ACQ_REL) || (live == ROUTE_CORE && was_live != ROUTE_CORE) || hdmi_word_over())
+        due = __atomic_exchange_n(&hdmi_word_due, 0, __ATOMIC_ACQ_REL);
+        if (due || (live == ROUTE_CORE && was_live != ROUTE_CORE) || hdmi_word_over())
             hdmi_write_word();
         was_live = live;
         if (route != was)
             printk("\0016" EARC_NAME ": from HDMI: %s\n",
                    route == ROUTE_HD ? "DTS-HD" : route == ROUTE_CORE ? "DTS" : "no DTS");
         was = route;
-        if (start != seen) {
+        /* A new stream, or LG set up another decoder for it: 150 ms later its modules are connected. */
+        if (start != seen || (due && route == ROUTE_HD)) {
             seen = start;
-            stall = (struct hdmi_stall){0, -1, 0};
-            rounds = HDMI_ROUNDS;
+            rounds = 2;
             wait = 3;
         }
         if (live != ROUTE_HD || (wait && --wait))
             continue;
-        if (rounds) {
-            rounds = hdmi_round(start) ? 0 : rounds - 1;
-            wait = 4;
-        } else {
+        if (rounds == 2) {
+            fed = __atomic_load_n(&hdmi_feeds, __ATOMIC_ACQUIRE);
+            starved = __atomic_load_n(&hdmi_starvations, __ATOMIC_ACQUIRE);
+            hdmi_start(start);
+            rounds = 1;
             wait = 5;
-            if (hdmi_stalled(&stall)) {
-                __atomic_add_fetch(&earc_hdmi_restarts, 1, __ATOMIC_RELAXED);
-                rounds = HDMI_ROUNDS;
-                wait = 1;
-            }
+        } else if (rounds) {
+            /* The DSP does not log every feed, and some starts do not take. */
+            if (fed == __atomic_load_n(&hdmi_feeds, __ATOMIC_ACQUIRE))
+                hdmi_start(start);
+            rounds = 0;
+        } else if (starved != __atomic_load_n(&hdmi_starvations, __ATOMIC_ACQUIRE)) {
+            /* A player that reopens its output after a long pause leaves the feed stopped, with no
+             * change at the receiver. While nothing comes in, this repeats with each line. */
+            starved = __atomic_load_n(&hdmi_starvations, __ATOMIC_ACQUIRE);
+            __atomic_add_fetch(&earc_hdmi_restarts, 1, __ATOMIC_RELAXED);
+            hdmi_start(start);
         }
     }
     return 0;

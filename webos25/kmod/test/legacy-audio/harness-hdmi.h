@@ -9,6 +9,8 @@ extern void *snd_ctl_new1(const void *, void *);
 extern int snd_ctl_add(void *, void *);
 extern const u8 sndout_controls[];
 extern int sndout_earc_output_type_get(void *, void *);
+extern void aud_log_default(u32, u32, const char *);
+extern volatile u32 __logm_fd_aud_imc;
 extern int decoder_config(void), MIXED_IP_AUDIO_SetEarcOutputFormat(u32, u32);
 
 enum { NO_AUDIO = 1, PCM = 2, AC3 = 3, DTS = 4, MAT = 16, DTS_HD = 202, RAW_HBR = 0x3f8 };
@@ -162,64 +164,30 @@ static u32 earc_held(void)
     return (u32)(value[10] * 2 + value[13]);
 }
 
-/* The DSP modules: state 2 runs, drop 2 discards the passthrough, es is the burst type. INCTRL_10 and
- * INCTRL_11 belong to LG's decoders 0 and 1. */
-static volatile struct { u32 state, port, drop, es, bytes; } hdmi_module;
-static volatile struct { u32 state, type, mute, rate, bytes, deaf; } inctrls[2];
+/* The DSP modules: state 2 runs, drop 2 discards the passthrough. INCTRL_10 and INCTRL_11 belong to LG's
+ * decoders 0 and 1. dead: how many starts do not take. */
+static volatile struct { u32 drop; } hdmi_module;
+static volatile struct { u32 state, mute, rate, dead; } inctrls[2];
 #define inctrl inctrls[_gMainAudioIndex & 1]
-static u32 dsp_errors;
+static u32 dsp_errors, status_reads, dsp_quiet;  /* quiet: a start that takes is not logged */
 
-static u32 put(char *text, u32 at, const char *name, u32 value)
+/* Lines as the output's DSP logs them, through LG's own function. */
+static void dsp_underflow(u32 core)
 {
-    char digits[10];
-    u32 count = 0;
-    while (*name)
-        text[at++] = *name++;
-    do digits[count++] = (char)('0' + value % 10); while (value /= 10);
-    while (count)
-        text[at++] = digits[--count];
-    text[at++] = ' ';
-    text[at++] = '\n';
-    return at;
+    aud_log_default(core, 1, "irq_out  0x604b4978 NOT                 do_underflow. 377: (ignored:2988)      earc: underflow..");
 }
 
-static long status_read(void *file, char *to, u64 length, long long *position, int which)
+static void dsp_feed(void)
 {
-    char text[512];
-    volatile typeof(inctrls[0]) *feed = &inctrls[which == 2];
-    u32 used = 0, count = 0;
-    (void)file;
-    if (which) {
-        feed->bytes += feed->state == 2 && !feed->mute && hdmi_module.drop == 1 && hdmi_module.es;
-        used = put(text, used, "===== INCTRL_1x(0x5c) \n= Module State            : ", feed->state);
-        used = put(text, used, "= input steam type        : ", feed->type);
-        used = put(text, used, "= Mute                    : ", feed->mute);
-        used = put(text, used, "= inbyte/outbyte          : ", feed->bytes);
-    } else {
-        used = put(text, used, "= State                      : ", hdmi_module.state);
-        used = put(text, used, "= Hdmi Port No.              : ", hdmi_module.port);
-        used = put(text, used, "= ES data type               : ", hdmi_module.es);
-        used = put(text, used, "  (0:NULL, 1:DD, 11~13:DTS, 21:DD+) \n= Check data type            : ", hdmi_module.es != 0);
-        used = put(text, used, "= Data drop flag             : ", hdmi_module.drop);
-    }
-    for (; count < length && (u64)*position < used; count++)
-        to[count] = text[(*position)++];
-    return count;
+    aud_log_default(3, 1, "irq_out  0x604b4978 NOT           handle_output_data. 532: (ignored:  0)      earc: feed..");
 }
 
-static long hdmi_status_read(void *file, char *to, u64 length, long long *position)
+/* Each read of a status file has the real DSP print: the module must not read any. */
+static long status_read(void *file, char *to, u64 length, long long *position)
 {
-    return status_read(file, to, length, position, 0);
-}
-
-static long inctrl_10_status_read(void *file, char *to, u64 length, long long *position)
-{
-    return status_read(file, to, length, position, 1);
-}
-
-static long inctrl_11_status_read(void *file, char *to, u64 length, long long *position)
-{
-    return status_read(file, to, length, position, 2);
+    (void)file; (void)to; (void)length; (void)position;
+    status_reads++;
+    return 0;
 }
 
 static int is(const char *text, u64 length, const char *expected)
@@ -248,9 +216,14 @@ static long inctrl_command_write(u32 index, const char *text, u64 length)
         feed->rate = 192000;
     else if (is(text, length, "0x53030004 0\n"))
         feed->mute = 0;
-    else if (is(text, length, "0x10010000\n"))
-        feed->state = feed->deaf ? feed->state : 2;
-    else
+    else if (is(text, length, "0x10010000\n")) {
+        if (feed->dead)
+            feed->dead--;
+        else
+            feed->state = 2;
+        if (feed->state == 2 && !feed->mute && feed->rate == 192000 && hdmi_module.drop == 1 && !dsp_quiet)
+            dsp_feed();
+    } else
         dsp_errors++;
     return (long)length;
 }
@@ -278,9 +251,9 @@ static void dsp_setup(void)
     u32 index;
     for (index = 0; index < sizeof directories / sizeof directories[0]; index++)
         check(proc_mkdir(directories[index], 0) != 0, directories[index]);
-    dsp_operations[0][2] = (u64)hdmi_status_read;
-    dsp_operations[1][2] = (u64)inctrl_10_status_read;
-    dsp_operations[2][2] = (u64)inctrl_11_status_read;
+    dsp_operations[0][2] = (u64)status_read;
+    dsp_operations[1][2] = (u64)status_read;
+    dsp_operations[2][2] = (u64)status_read;
     dsp_operations[3][3] = (u64)hdmi_command_write;
     dsp_operations[4][3] = (u64)inctrl_10_command_write;
     dsp_operations[5][3] = (u64)inctrl_11_command_write;
@@ -297,10 +270,10 @@ static void dsp_setup(void)
 /* The DSP as LG leaves it for an HBR input it did not expect. */
 static void dsp_stopped(void)
 {
-    hdmi_module.state = 2; hdmi_module.port = 3; hdmi_module.drop = 2; hdmi_module.es = 17;
+    hdmi_module.drop = 2;
     for (u32 index = 0; index < 2; index++) {
         inctrls[index].state = inctrls[index].mute = 1;
-        inctrls[index].type = 0x100; inctrls[index].rate = 48000; inctrls[index].deaf = 0;
+        inctrls[index].rate = 48000; inctrls[index].dead = 0;
     }
 }
 
@@ -313,7 +286,8 @@ static int hdmi_sites_are(int brk)
 {
     return *(volatile u32 *)HDMI_READ_SITE == (brk ? 0xd4298620 : 0xb9409fe1)
         && *(volatile u32 *)HDMI_DECODER_SITE == (brk ? 0xd4298620 : 0xb94133e2)
-        && *(volatile u32 *)HDMI_FORMAT_SITE == (brk ? 0xd4298620 : 0xa9be7bfd);
+        && *(volatile u32 *)HDMI_FORMAT_SITE == (brk ? 0xd4298620 : 0xa9be7bfd)
+        && *(volatile u32 *)aud_log_default == (brk ? 0xd4298620 : 0xd10143ff);
 }
 
 static void hdmi_stock_tests(void)
@@ -332,6 +306,7 @@ static int hdmi_stress_worker(void *argument)
             answer = mode(port);
             stress_expect(port == 3 ? answer == MODE_DTS || answer == MODE_MAT || answer == MODE_NONE : answer == MODE_AC3);
             stress_expect(earc_word(9, 1, 1) == 3);
+            dsp_feed();
             __atomic_add_fetch(&stress_calls, 1, __ATOMIC_RELAXED);
         }
         msleep(1);
@@ -453,15 +428,84 @@ static void hdmi_word_tests(void)
     poll(3, 600, 0);
 }
 
+/* The DSP's log of its eARC output, with DTS-HD on the route. */
+static void hdmi_stall_tests(void)
+{
+    u32 commands = param("hdmi_commands");
+    inctrl.state = 3;
+    dsp_underflow(3);
+    poll(3, 300, 0);
+    check(param("hdmi_restarts") == 0 && inctrl.state == 3, "one underflow: nothing to restart yet");
+    dsp_feed();
+    dsp_underflow(3);
+    poll(3, 200, 0);
+    check(param("hdmi_restarts") == 0, "underflow, feed, underflow: not a stall");
+    dsp_underflow(2);
+    aud_log_default(3, 1, "mod_arc  0x604c0a10 NOT        _ArcCmd_Set_Outformat. 640:      earc: fs 192000 in_ch 8");
+    aud_log_default(3, 1, "earc: ");
+    aud_log_default(3, 1, "underflow..");
+    aud_log_default(3, 1, "");
+    poll(3, 200, 0);
+    check(param("hdmi_restarts") == 0 && param("hdmi_commands") == commands, "other lines, and the other DSP's: no command");
+    dsp_underflow(3);
+    poll(3, 150, 0);
+    check(param("hdmi_restarts") == 1 && dsp_runs(), "stall: the DSP's input is started again at the second underflow");
+    inctrl.state = 3;
+    inctrl.dead = 2;
+    dsp_underflow(3);
+    dsp_underflow(3);
+    poll(3, 150, 0);
+    dsp_underflow(3);
+    poll(3, 150, 0);
+    check(param("hdmi_restarts") == 3 && !dsp_runs(), "a long pause: a start with each line does not take yet");
+    commands = param("hdmi_commands");
+    poll(3, 400, 0);
+    check(param("hdmi_commands") == commands, "no line: no command");
+    dsp_underflow(3);
+    poll(3, 150, 0);
+    check(param("hdmi_restarts") == 4 && dsp_runs(), "pause over: started again");
+    dsp_underflow(3);
+    msleep(3100);
+    dsp_underflow(3);
+    poll(3, 150, 0);
+    check(param("hdmi_restarts") == 4, "two underflows far apart: not a stall");
+    dsp_feed();
+
+    /* A start that does not take, or takes and is not logged, is sent once more. */
+    input(3, NO_AUDIO, 0);
+    poll(3, 100, 0);
+    dsp_stopped();
+    inctrl.dead = 1;
+    commands = param("hdmi_commands");
+    input(3, DTS_HD, 192000);
+    poll(3, 700, 0);
+    check(dsp_runs() && param("hdmi_commands") - commands == 8, "DTS-HD: a start that did not take is sent again");
+    input(3, NO_AUDIO, 0);
+    poll(3, 100, 0);
+    dsp_stopped();
+    dsp_quiet = 1;
+    commands = param("hdmi_commands");
+    input(3, DTS_HD, 192000);
+    poll(3, 900, 0);
+    check(dsp_runs() && param("hdmi_commands") - commands == 8, "DTS-HD: started, nothing logged: sent twice, not more");
+    dsp_quiet = 0;
+    dsp_stopped();
+    commands = param("hdmi_commands");
+    decoder_type(3, DTS_HD, 192000);
+    poll(3, 400, 0);
+    check(dsp_runs() && param("hdmi_commands") - commands == 4, "another decoder set up for DTS-HD: started for it");
+    check(param("hdmi_restarts") == 4, "none of these counts as a stall");
+}
+
 static void hdmi_tests(void)
 {
     static const u32 nop = 0xd503201f, format_return[2] = {0xa8c27bfd, 0xd65f03c0};  /* ldp x29, x30, [sp], #32; ret */
     u32 back = 0x14000000U | (u32)((((s64)(harness_site_return - (u8 *)(HDMI_DECODER_SITE + 1))) >> 2) & 0x3ffffff);
-    u32 original = *(volatile u32 *)(HDMI_DECODER_SITE + 1), held, commands, restarts, overrides;
+    u32 original = *(volatile u32 *)(HDMI_DECODER_SITE + 1), held, commands, overrides;
     u32 format_words[2] = {HDMI_FORMAT_SITE[1], HDMI_FORMAT_SITE[2]};
     long holder;
 
-    __logm_fd_alsa_dec = 0;
+    __logm_fd_alsa_dec = __logm_fd_aud_imc = 0;
     dsp_setup();
     control_setup();
     check(set_param("hdmi", "5") == -22 && set_param("hdmi", "x") == -22 && param("hdmi") == 0, "HDMI: invalid input rejected");
@@ -485,26 +529,14 @@ static void hdmi_tests(void)
     check(param("hdmi_route") == 1 && decoder_type(3, DTS_HD, 192000) == RAW_HBR, "DTS-HD: LG's decoder is set up for raw HBR");
     poll(3, 400, 0);
     check(earc_held() == 12, "DTS-HD: the module writes it for the decoder");
-    commands = param("hdmi_commands");
-    check(dsp_runs() && commands == 4, "DTS-HD: the DSP's input is started, once");
+    check(dsp_runs() && param("hdmi_commands") == 8, "DTS-HD: the DSP's input is started, for the stream and for its decoder");
     overrides = param("overrides");
     check(earc_word(2, 1, 1) == 12 && earc_word(2, 2, 0) == 12 && earc_word(2, 6, 1) == 12 && param("overrides") - overrides == 3,
           "DTS-HD: the eARC word is TrueHD's passthrough");
     check(earc_word(2, 6, 0) == 12 && earc_word(1, 1, 1) == 3 && earc_word(2, 5, 1) == 11 && format(0) == 0 && format(1) == 1
           && param("overrides") - overrides == 3, "DTS-HD: every other word and the transmitter format are LG's");
 
-    inctrl.state = 3;
-    poll(3, 400, 0);
-    check(param("hdmi_restarts") == 0 && inctrl.state == 3, "stall: not touched at once");
-    poll(3, 800, 0);
-    check(param("hdmi_restarts") == 1 && dsp_runs(), "stall: the DSP's input is started again");
-    inctrl.state = 3;
-    hdmi_module.es = 0;
-    poll(3, 1200, 0);
-    check(param("hdmi_restarts") == 1 && inctrl.state == 3, "paused: nothing to restart without DTS-HD coming in");
-    hdmi_module.es = 17;
-    poll(3, 600, 0);
-    check(param("hdmi_restarts") == 2 && dsp_runs(), "pause over: started again");
+    hdmi_stall_tests();
 
     input(3, NO_AUDIO, 0);
     check(poll(3, 100, 0) == MODE_NONE && param("hdmi_route") == 0 && earc_word(2, 1, 1) == 3, "DTS-HD stopped: the route ends");
@@ -609,7 +641,9 @@ static void hdmi_tests(void)
     check(poll(3, 900, 0) == MODE_MAT && param("hdmi_route") == 1 && dsp_runs() && inctrls[1].state == 1 && inctrls[1].mute,
           "DTS-HD on LG's decoder 0: that decoder's DSP input is started");
     inctrl.state = 3;
-    poll(3, 1200, 0);
+    dsp_underflow(3);
+    dsp_underflow(3);
+    poll(3, 150, 0);
     check(dsp_runs() && inctrls[1].state == 1, "DTS-HD on LG's decoder 0, stall: started again");
     decoder_open_is(0, 0);
     dsp_stopped();
@@ -636,19 +670,18 @@ static void hdmi_tests(void)
     check(param("hdmi_route") == 0 && set_param("enabled", "1") == 1 && mode(3) == MODE_PCM, "enabled=1: DTS again");
 
     dsp_stopped();
-    inctrl.deaf = 1;
     input(3, DTS_HD, 192000);
     input(1, DTS_HD, 192000);
     check(set_param("hdmi", "3") == 1 && mode(3) == MODE_DTS, "HDMI 3 named instead: HDMI 1 is LG's");
-    restarts = param("hdmi_restarts");
-    commands = param("hdmi_commands");
     connect(0, 6);
-    check(poll(1, 1000, 0) == MODE_MAT && hdmi_module.drop == 2 && param("hdmi_commands") > commands
-          && param("hdmi_restarts") == restarts, "the receiver module of another input gets no command");
+    check(poll(1, 1000, 0) == MODE_MAT && dsp_runs(), "HDMI 3: DTS-HD is started");
     check(!dsp_errors, "no unexpected DSP command");
+    check(!status_reads, "no status file of the DSP was ever read");
 
     check(set_param("hdmi", "0") == 1 && hdmi_sites_are(0) && param("hdmi_route") == 0, "HDMI off removes the hooks");
     commands = param("hdmi_commands");
+    dsp_underflow(3);
+    dsp_underflow(3);
     msleep(500);
     check(param("hdmi_commands") == commands, "HDMI off: no DSP command");
     hdmi_stock_tests();
