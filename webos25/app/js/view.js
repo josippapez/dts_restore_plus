@@ -148,6 +148,14 @@
             : "Tested on firmware 04.64.00 only. You can try it on the Sound screen")
       ];
     }
+    if (k === "c2" && s.c2Own) {
+      return [
+        row("DTS on the TV", "warn", "Experimental. Plays in stereo, quieter than Dolby. No TV has run it yet"),
+        row("DTS to a receiver", "no", "Not available on this TV yet"),
+        row("TrueHD on the TV", "warn", "Not tested on a TV yet"),
+        row("5.1 PCM to a receiver", "no", "Not possible on this TV")
+      ];
+    }
     if (k === "c2") {
       return [
         row("DTS on the TV", "warn", "Experimental. Works on a CS and a C2. No G2 owner has reported yet"),
@@ -692,6 +700,13 @@
     if (s.hookStale || s.payloadStale) {
       return { state: "refresh", title: "One more step to finish the update",
         text: "The app was updated. Press Apply so the TV uses the new version too." };
+    }
+    // On a UR73 only DTS plays, until Decode TrueHD is on.
+    if (s.c2Own) {
+      return s.active ? { state: "on", title: "DTS sound is on",
+        text: "Videos with DTS sound now play in stereo. DTS is quieter than Dolby. It stays on after a restart." }
+        : { state: "off", title: "DTS sound is off",
+          text: "Turn it on to hear videos with DTS sound, in stereo. It stays on after a restart." };
     }
     if (s.active) {
       return { state: "on", title: "DTS and TrueHD sound is on",

@@ -22,10 +22,10 @@ function forceButtonReset() {
   if (btn) { btn.textContent = "Try anyway (risky)"; }
 }
 
-function mechLabel(profile, mech, c2Native) {
+function mechLabel(profile, mech, s) {
   if (profile === "webos25-armel-gst124") return "decoder-inject (patched dtsdec)";
   if (profile === "cx-armv7-gst114" || profile === "webos6-armel-gst116") return "demuxer-override (rebuilt LG libs)";
-  if (profile === "webos22-o22-gst118") return c2Native ? "experimental demuxers for LG's own DTS decoder" : "experimental legacy payload (C2/G2)";
+  if (profile === "webos22-o22-gst118") return s.c2Native ? "experimental demuxers for LG's own DTS decoder" : s.c2Own ? "experimental DTS decoder (stereo) and file readers" : "experimental legacy payload (C2/G2)";
   return mech || "none";
 }
 
@@ -49,7 +49,7 @@ function renderStatus(s) {
   lastStatus = s;
 
   setVal("stProfile", profile, supported ? "ok" : "warn");
-  setVal("stMech", mechLabel(profile, s.mechanism, s.c2Native), supported ? null : "warn");
+  setVal("stMech", mechLabel(profile, s.mechanism, s), supported ? null : "warn");
   setVal("stModel", s.model || "unknown");
   setVal("stOta", s.otaId || "unknown");
   setVal("stFirmware", s.firmwareVersion || "unknown");
