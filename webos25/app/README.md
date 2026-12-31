@@ -829,6 +829,14 @@ The boot-script side is `restore/init_dts25.sh`.
   module fits and a TV not on the tested list keep their own Try anyway. On webOS 25 and 26 a
   Digital Sound Output other than Pass Through takes a second press for **DTS-HD and TrueHD**: LG
   keeps that setting per input, and answers for the last one used (#76).
+  The Sound screen also warns when the setup can't do what is picked, on the "Right now"
+  line (which is the home Sound tile's line too), a choice's note or the test result: DTS on
+  webOS 26, DTS-HD with a receiver on plain ARC, a receiver that lists no DTS, a TV that can
+  never send DTS-HD, and a receiver that gets stereo because the TV decodes. ARC or eARC is
+  LG's `arcActivation` (`getARCState`), or the `Sndout EARC OnOff` control where LG gives no
+  answer (webOS 5), asked only while the sound goes to HDMI ARC. The page warns about ARC only
+  after two reads about five seconds apart.
+
   - **DTS** writes the `passthrough` flag and starts the sound-output watcher. While the
     TV's output is ARC/eARC or optical with Digital Sound Out on Pass Through (or Auto on
     webOS 25), `dtsdec` sends the DTS core as IEC 61937 instead of decoding it. Videos only.
