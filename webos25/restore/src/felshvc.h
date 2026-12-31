@@ -93,11 +93,12 @@ typedef enum {
 } FelShvcLayer;
 
 typedef struct {
-  uint8_t *data;                /* one access unit, Annex B; release it with free () */
+  uint8_t *data;                  /* one access unit, Annex B; release it with free () */
   size_t size;
-  int64_t pts;                  /* negative if unknown */
-  bool key;                     /* decoding can start here: the first unit, and the last after a drain */
-  bool fel;                     /* its film frame gets the enhancement layer */
+  int64_t pts;                    /* negative if unknown */
+  bool key;                       /* decoding can start here: the first unit, and the last after a drain */
+  bool fel;                       /* its film frame gets the enhancement layer */
+  unsigned picture_buffer_demand; /* new decoder, 4K film picture: held + made + two on screen; 0 otherwise */
 } FelShvcUnit;
 
 /* length_size: bytes of the length in front of each NAL unit (1 to 4), 0 for

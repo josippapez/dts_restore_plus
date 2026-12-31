@@ -544,6 +544,10 @@ and DTS in MKV are unaffected.
     four pictures for each of the film's, and a C5 dropped 12 % of a clip with 50 a second and 11 % of
     one with 60.
   - It logs to `/run/dts25/fel.log`: whether a film uses its enhancement layer, and why not.
+    On the new decoder it also logs a new peak in picture buffer demand near, at or over
+    the limit, with the film time. After a skip it starts logging new peaks again, but the
+    `FEL picture buffers:` summary when the film ends or stops counts the whole playback.
+    This is calculated buffer demand, not a reading of the decoder's actual buffer occupancy.
     If the picture breaks, send the [full report](#reporting-a-tv) right after playing the file.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.

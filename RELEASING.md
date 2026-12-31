@@ -198,9 +198,10 @@ of those, and switch to the TV speakers mid-play.
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
 (03.53.45) played about 5 minutes of a profile 7 MKV with TrueHD Atmos with the test build, in a
 web app with direct play: 13 pauses and skips, 6,769 frames, none dropped. A second C1 played
-30 minutes of a film smoothly with the file of 2.120.1. The committed file (2.126.0) played 2.5
+30 minutes of a film smoothly with the file of 2.120.1. The file of 2.126.0 played 2.5
 minutes of A Bronx Tale smoothly in LG's Media Player on a C1 (03.53.45), and Gemini Man with 60
-pictures a second without the second layer, as meant. A whole film is not tested. Since 2.120.1 it adds the full frame for
+pictures a second without the second layer, as meant. The committed file only adds a log for the new
+decoder (#169), which a C1 doesn't have. A whole film is not tested. Since 2.120.1 it adds the full frame for
 **Full-frame Dolby Vision**, a switch the C1 doesn't have, takes pictures that nothing uses any
 more out of the stream's lists, and leaves the second layer out of films above 30 pictures a
 second. The last two have run on a C5, whose decoder works the same way. One more difference to
@@ -461,7 +462,10 @@ dropped. A profile 7 file with 50 or 60 pictures a second must play and log `mor
 a second`. The line in `fel.log` ends in `(old decoder)` or `(new decoder)`. The new one, on webOS
 26 and on a G4 or G5, gets another form of the stream (`felshvc_set_webos26 ()`), which a C5 on
 webOS 25 never plays: it needs its own test on a TV with that decoder. There `fel.log` must also
-say `2 more picture buffers`, and `dmesg` `ed_delay_count=2`.
+say `2 more picture buffers`, and `dmesg` `ed_delay_count=2`. For a film that comes near the picture
+buffer limit, skip back before the warning: a new peak in picture buffer demand must be logged
+again with its film time. Stop playback and check that `FEL picture buffers:` summarizes the pictures from
+before and after the skip.
 
 The TrueHD `.ts`/`.m2ts` case is easy to skip and easy to be fooled by: BD TrueHD
 carries an AC-3 compatibility substream on the **same PID**, so if the TrueHD pad is
