@@ -1,6 +1,7 @@
 #!/bin/sh
 # Host test of ../gst114/gstdtseac3.c (Linux, GStreamer, FFmpeg). run-tests.sh runs it.
 set -eu
+exec </dev/null # ffmpeg reads stdin, which in Docker is the script that runs the tests
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
