@@ -802,21 +802,145 @@ symbols and the URI `luna://com.webos.notification/createToast`:
 - `DolbyManager::dolbyAtmosVisionPopup()`
 - `DolbyManager::startDolbyAtmosVisionPopupTimer()`
 
-Disassembly of the timer function in each of these builds confirms a
-call to `g_timeout_add()` with a 2000 ms timeout. This includes all five
-examined C2/C3 firmware releases. The timer interval does not establish
-the exact interval between two displayed notifications. In the
-C4 webOS 26 build, the timer logic compares pipeline IDs and
-checks for an existing timer. A timer for the same pipeline
-can remain active, whereas a timer for another pipeline can
-be removed and replaced. Repeated metadata reports therefore
-do not necessarily create a new timer each time.
+### What requests the popup timer
+
+In all 12 examined webOS 22–26 `audiod` builds, `DolbyManager` keeps the
+immersive value and connection status together for each pipeline. Either
+update can complete the pair.
+
+| Update for an existing pipeline | When it requests the timer |
+|---|---|
+| `setImmersiveValue()` | The incoming value is `atmos` and the stored connection flag is true. |
+| `updateAtmosConnectionStatus()` | The incoming flag is true and the stored immersive value is `atmos`. |
+
+When the pipeline ID is new, either handler calls
+`addToDolbyPopupNotificationInfo()` to create the entry. That branch
+returns without requesting the timer. For a matching entry, the handlers
+call `startDolbyAtmosVisionPopupTimer()` directly on webOS 22 and through
+the `DolbyManager` vtable on webOS 23–26.
+
+Other events can request the same timer independently of that pair.
+
+- `addDolbyVisionPopupStatus()` requests it when the incoming Vision
+  flag is true.
+- `eventUpdateDeviceAtmosCapability()` compares the incoming receiver
+  capability with the stored flag. A change in either direction requests
+  the timer before the handler stores the new flag.
+- `eventSoundOutputDigitalMode()` requests it when a nonempty digital
+  output mode differs from the stored mode.
+
+The last two handlers pass the stored timer pipeline ID. The receiver
+capability is separate from the per-pipeline connection flag. A timer
+request alone does not imply a new notification. The static trace cannot
+identify which events occurred in
+[#90](https://github.com/josippapez/dts_restore_plus/issues/90).
+
+### Timer scheduling and reuse
+
+Disassembly of the timer function in every examined webOS 5–26
+`audiod` build (CX, C1 and all 12 webOS 22–26 samples) confirms the
+same pipeline-ID and existing-source checks:
+
+- It compares the length and contents of the incoming pipeline ID with
+  the stored pipeline ID.
+- For the same pipeline with a nonzero timer source ID, it retains the
+  existing timer instead of scheduling another.
+- For a different pipeline with an existing timer, it calls
+  `g_source_remove()` and clears the stored source ID before creating
+  the replacement.
+- With no existing timer, it schedules `g_timeout_add()`, stores the
+  returned source ID and updates the stored pipeline ID.
+
+The configured timeout differs by generation:
+
+| webOS | Timer implementation | Timeout |
+| --- | --- | --- |
+| 5–6 | `TV::startDolbyAtmosVisionPopupTimer()` | 1300 ms |
+| 22–26 | `DolbyManager::startDolbyAtmosVisionPopupTimer()` | 2000 ms |
 
 The examined CX (webOS 5) and C1 (webOS 6) builds instead contain
 `TV::getDolbyPopupStatus()`, `TV::setImmersiveValue()`,
 `TV::startDolbyAtmosVisionPopupTimer()`, `TV::_dolbyPopupTimerCallBack()`
 and `soundSettings::dolbyAtmosVisionPopup()`. Both timer functions call
 `g_timeout_add()` with a 1300 ms timeout.
+
+### Timer callback and notification dispatch
+
+The callback and subsequent popup dispatch have been traced in all 14
+examined webOS 5–26 `audiod` binaries.
+
+- The callback checks notification-server availability. In webOS 5–6 it
+  calls `soundSettings::getNotificationServerStatus()`; in webOS
+  22–26 it reads the same member used by DolbyManager's notification
+  server status getter and setter.
+- When the server is unavailable, it calls `reserveToShowDolbyPopup()`
+  instead of immediately calling `dolbyAtmosVisionPopup()`.
+  `showReservedDolbyPopup()` can subsequently invoke the same popup
+  policy.
+- The popup policy retrieves the active Dolby pipeline ID and
+  `getDolbyPopupStatus()`, evaluates the audio-output conditions,
+  and obtains the message through `getToastPopupMessage()`.
+  All builds check `getDolbyPopupDisplay()` in the relevant
+  display-policy branch; a false display status takes the no-popup path.
+- The light-toast payload is constructed with `message`, `type`
+  (value `light`), `iconUrl` and `opacity`. The CX implementation
+  references `DolbyVision_toast_bk_160.png`; the later examined
+  implementations reference `light_toast_icon_dolby.png` in the
+  corresponding Dolby payload construction.
+- CX serializes the payload and calls `LSCallOneReply()` from
+  `soundSettings::dolbyAtmosVisionPopup()` itself. C1 and every
+  webOS 22–26 build dispatch the constructed payload through the
+  virtual `showDolbypopup()` method, which serializes the JSON and
+  calls `LSCallOneReply()` for the toast notification.
+
+In all these builds the toast endpoint is
+`luna://com.webos.notification/createToast`.
+
+| webOS | Popup policy implementation | Additional audio-output capability checks identified |
+|---|---|---|
+| 5 | `soundSettings::dolbyAtmosVisionPopup()` | Active sound output |
+| 6 | `soundSettings::dolbyAtmosVisionPopup()` | TV Atmos support |
+| 22 | `DolbyManager::dolbyAtmosVisionPopup()` | TV and ARC Atmos support |
+| 23 | `DolbyManager::dolbyAtmosVisionPopup()` | TV, ARC and WOWCAST Atmos support |
+| 24; 25 (G2) | `DolbyManager::dolbyAtmosVisionPopup()` | TV, ARC, WOWCAST and Bluetooth Dolby Atmos support |
+| 25 (C4/C5); 26 | `DolbyManager::dolbyAtmosVisionPopup()` | TV, ARC, WOWCAST and Atmos-capable Bluetooth earbuds |
+
+The callback-to-notification path does not imply that every audio
+output or pipeline state permits a toast. The configured timer delay
+is not a guaranteed interval between displayed notifications.
+
+### eARC receiver capability
+
+In the six examined C4–C6 firmware releases, `ArcController::sendArcState()`
+reports both `earcATMOS` and `earcMatProfile`. The receiving side was
+traced in all 12 webOS 22–26 `audiod` builds.
+
+1. `TVManager::getARCStateCallback()` reads `earcATMOS` with
+   `pbnjson::JValue::asBool(bool&)` and passes the result to
+   `ModuleManager::notifyUpdateDeviceAtmosCapablity()` (LG's spelling).
+2. The corresponding virtual method in `DolbyManager`,
+   `eventUpdateDeviceAtmosCapability()`, checks for a change as described
+   [above](#what-requests-the-popup-timer) and stores the flag.
+3. `isActiveSoundOutArcAndSoundBarSupportAtmos()` reads that flag.
+   `dolbyAtmosVisionPopup()` branches on the result of this check.
+
+On the C4 (43.21.96), `getARCState` returned `earcATMOS=true` and
+`earcMatProfile=matprofile3`. Receiver support alone cannot establish
+whether a particular track triggered a popup. None of the 12 examined
+`audiod` binaries contains the literal key `earcMatProfile`. The trace
+establishes no direct role for that field in the popup decision.
+
+#### Codec latency
+
+In the six C4–C6 releases, `ArcController::setARCDeviceInfo()` sends
+`codecLatencyTime` and `offsetGain` to
+`luna://com.webos.service.audio/tv/setARCDeviceInfo`.
+The Atmos names `DDP_ATMOS`, `MAT2PCM_ATMOS` and `TrueHD_ATMOS` identify
+entries in the latency table. In `audiod`, `QualityManager::_setARCDeviceInfo()`
+forwards the settings to `AudioMixer::setSettings()`. This request
+carries neither `earcATMOS` nor the track's `immersive` value.
+
+### C9 notification timers
 
 Neither the earlier TV/soundSettings symbols nor the later DolbyManager
 popup symbols were found in the examined C9 `audiod` binary. Instead,
@@ -860,6 +984,8 @@ registrations in the C9 policy.
 The C9, CX and C1 therefore have identified Dolby notification
 implementations predating the 2000 ms DolbyManager timer. This
 does not establish support for the newer MAT caps reporting path.
+
+### Further firmware observations
 
 The C2/C3 webOS 26 sink builds also match the HD passthrough allowlist
 and implement the same Atmos caps contract as C4. The earlier C2/C3
@@ -1050,6 +1176,15 @@ None of these builds match the HD passthrough allowlist.
 | C3/C4 43.21.96 | 26 | `9f562514c7b87120b6ccae05f2955a0dee40f4287a7824c11ab5a6afc302cc16` | `2193f2863f61a63adc3a12f35b1ab97cde1b9546` |
 | C5 43.21.96 | 26 | `319498ec5460a94839eb8225d5cdd76bfb86aa518e8b627069df5d90f4d21f77` | `427c751d40eb69b641741eefa7eed51689245e97` |
 | C6 43.21.98 | 26 | `c60e797dc7fbf9c8b6999dca7e9f83b57b842d5f6482e650cb0d2417c8a39849` | `e227dd20e371bba26d5997cd68a7ccd0c6a0ecd5` |
+
+### `/usr/sbin/arccontroller`
+
+| Model and firmware | webOS | SHA-256 | ELF build ID |
+|---|---|---|---|
+| C4 23.23.30 | 24 | `c0dd82f5acc26304f70f866a5ed2f39a3351f78711885e6954e7ec7f1e1c1fc7` | `55cb096ea770243d47aa2edaf29bb310aa224ce1` |
+| C4/C5 33.31.69 | 25 | `29d640ae64eb2d9dd4496ae33b6b2257e9ad8a14b4d97d335ed742f1f75d5d0a` | `c070b0e65cb146f5f14dc7b745cab04ecbdd9c83` |
+| C4/C5 43.21.96 | 26 | `8a7cd16899e1bef396ed50cf85fc1a5a1026802e4b6445f699ce8c06877dd102` | `49a792aac7d9ab72f72f0ad9b8988c2a578fbc91` |
+| C6 43.21.98 | 26 | `53b9cc7443cea8e1d46b5297ad39cc399b0ec6d9755ed628dfa0732c7f3b0edb` | `5dfe45fa78698d3ad42ebf03819989a92cb2b9bc` |
 
 ### `/usr/sbin/audiod`
 
