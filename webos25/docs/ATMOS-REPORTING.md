@@ -167,24 +167,112 @@ flowchart TD
 
 ### C9 GStreamer and ACB reporting
 
-On C9 (05.50.00, webOS 4.5), disassembly of
-`/usr/lib/gstreamer-1.0/libgstlxaudiodec.so` identifies
-`_gst_lx_adec_send_media_info()`. It calls
-`lxadec_get_atmos()` and constructs a `media-info` application message
-with `stream-id` and `immersive` metadata.
+On C9 (05.50.00, webOS 4.5), the LX decoder in
+`/usr/lib/gstreamer-1.0/libgstlxaudiodec.so` implements
+`_gst_lx_adec_send_media_info()`. It calls `lxadec_get_atmos()`,
+normalizes the returned status to 0/1, compares it with its previous
+`isAtmos` state (confirmed by DWARF), and reports changes
+as `immersive=ATMOS` or `immersive=none` in a `media-info` application
+message with `stream-id`. Other audio fields can also trigger a message.
+
+In `liblxa.so.2.0.0`, `lxadec_get_atmos()` queries
+`KADP_AUDIO_GetDecoderInfo()`. It selects the reported Atmos byte
+only for the internal values 2 or 3 in the decoder context
+and when `KADP_AUDIO_IsAtmosDecodingAvailable()` returns zero;
+otherwise it reports zero on the successful decoder-info path.
+The meaning of those internal values and the KADP implementation
+are not established by this trace. This is not evidence that the
+decoder can detect Atmos in TrueHD or MAT passthrough.
 
 The examined C9 `libgstlxaudiosink.so` contains none of the standalone
 strings `atmos`, `immersive`, `bAtmos` or `media-info`.
 
-The C9 player factory contains `Pipeline::handleBusApplication()`
-and `Pipeline::handleAudioInfo()`. The latter dispatches the audio-info
-callback (event 7). On C9, `StarfishMediaAPIs::handleAudioInfoEvent()`
-processes the `track` and `dualMono` JSON fields.
+The C9 player factory's `Pipeline::handleBusApplication()` recognizes
+`media-info`, resolves the audio track index from `stream-id` and
+calls `Pipeline::handleAudioInfo()` when `dual-mono` or `immersive`
+is present. The latter copies a nonempty immersive string into the
+audio-info JSON and dispatches callback event 7.
+
+In the C9 `/usr/sbin/starfish-media-pipeline` executable, both
+`CreateConnection()` (via `preCreatePlayer()`) and the player-creation
+path in `LoadCommon()` pass `StarfishMediaPipe::callbackFunction()`
+to `smp::MediaApiPrivate::createPlayer()`. This saves the callback
+and registers the Starfish API callback thunk with the player.
+The vtable slot resolves to `AbstractPlayer::registerEventCallback()`,
+which calls `Pipeline::registerEventCallback()` and stores the
+callback and context used for event 7 in `handleAudioInfo()`.
+
+The registered thunk calls `StarfishMediaAPIs::callbackFunctionHook()`.
+For event 7, the hook calls `handleAudioInfoEvent()` for a present
+payload; that handler processes `track` and `dualMono` without
+converting `immersive`. The event then reaches
+`smp::MediaApiPrivate::sendCallbackEvent()`, which invokes the saved
+`StarfishMediaPipe::callbackFunction()`. Its event-7 branch parses
+the JSON and calls `sendEventToUMS("audioInfo", ...)`.
+The later `generateAudioDecodeInfo()` and `avcConnectedCallback()`
+symbols are absent from the examined C9 Starfish executable.
+The corresponding event-7 sender also exists in
+`libplayerAPIs.so.1.0.0`.
+
+#### C9 UMS subscription and forwarding
+
+The C9 firmware implements two subscription stages:
+
+1. **Per-pipeline subscription.** In `libpipeline.so.1.0.0`,
+   `Pipeline::readyEvent()` subscribes to
+   `com.webos.pipeline.<mediaId>/stateChange` with an empty JSON object
+   and the callback `Pipeline::pipelineProcessStateEvent()`.
+   The Starfish executable registers the `stateChange` method with
+   `PropertyChangeSubscriptionEvent()`, which adds the subscriber
+   using an empty subscription key.
+2. **Client subscription.** In `libumedia_api.so.1.0.0`,
+   `uMediaClient::subscribe()` subscribes to
+   `com.webos.media/subscribe` with a JSON `mediaId`.
+   In `umediaserver`, the `subscribe` handler dispatches to
+   `stateChangeCommand()`, which adds the subscriber using the
+   requested media ID as the key. On the applicable resource
+   connection path it calls `PipelineManager::stateChange(id, true)`;
+   the manager looks up the pipeline and calls `Pipeline::stateChange()`
+   to set its forwarding flag.
+
+When event 7 is emitted, `StarfishMediaPipe::sendEventToUMS()`
+adds `mediaId` inside the `audioInfo` object and serializes the
+event. `sendJsonStringToUMS()` calls
+`UMSConnector::sendChangeNotificationJsonString(payload, "")`.
+The empty key selects the service name in the connector implementation,
+matching the per-pipeline subscription registration.
+
+The media server's `Pipeline::pipelineProcessStateEvent()`
+retrieves the message text, calls `updateState()`, and, when
+forwarding is enabled and the connector exists, sends the original
+JSON text through `sendChangeNotificationJsonString()` using the
+pipeline's media ID as the key. This is the same ID field used to
+construct the per-pipeline service name.
+
+In the examined `libums_connector.so.1.0.0` and
+`libums_connector_impl.so.1.0.0`, the subscription implementation
+registers the callback and calls `LSCall()`;
+`SubscriptionHandlerProxy()` dispatches through
+`EventHandler::handleEvent()` to the registered callback.
+Subscriber registration uses `LSSubscriptionAdd()`, and
+notification sending uses `LSSubscriptionReply()`. These mechanisms
+are used at both subscription stages.
+
+The client subscription callback resolves to
+`uMediaClient::stateChange()`, which parses the string
+`audioInfo.immersive`, substitutes `none` when the string is
+empty, and invokes the virtual audio-info callback through the vtable. The browser plugin's `MediaClient` derives from `uMediaClient`;
+its vtable relocation for the same slot resolves to
+`MediaClient::onAudioInfo()`.
+
+#### C9 browser and ACB forwarding
 
 The browser media plugin provides an ACB reporting entry point.
-`PlayerBase::handleAudioInfo()` compares the immersive value with
-`none` and returns early for that value. For other values it
-constructs JSON with a context identifier and an audio object:
+`MediaClient::onAudioInfo()` conditionally dispatches to
+`PlayerBase::handleAudioInfo()`, as confirmed by the PlayerBase and
+derived-class vtables. The latter compares the immersive value with
+`none` and returns early for that value. For other values it constructs
+JSON with a context identifier and an audio object:
 
 ```json
 {
@@ -195,40 +283,54 @@ constructs JSON with a context identifier and an audio object:
 }
 ```
 
-The HbbTV plugin also calls `Acb::setMediaAudioData()`.
-The ACB library contains `Acb::setMediaAudioData()` and
-`ACB::AcbCore::setMediaAudioData()`.
-The service URI fragments `luna://com.webos.service.acb` and
-`/setAudioInfo` occur in libAcb; `luna://com.webos.service.tv.sound`
-and `/setMediaAudioData` occur in AcbService.
+`PlayerBase::setAcbAudioInfo()` calls `Acb::setMediaAudioData()`.
+The HbbTV plugin also calls this method. In libAcb, the method calls
+`ACB::AcbCore::setMediaAudioData()`, which parses the input, adds
+`appId`, `pipelineId` and the `audioInfo` object to the request,
+and calls `LSClient::callAsync()` using
+`luna://com.webos.service.acb/setAudioInfo`. The service prefix is
+resolved through `ACB_SERVICE_URI_`; `callAsync()` calls
+`LSCallOneReply()`.
 
-The following diagram groups the identified C9 reporting stages by
-component. Arrows denote the recorded local metadata or call paths.
+In AcbService, `setAudioInfo()` parses the request and binds
+`setAudioInfoMsgHandler()` to a task. The handler obtains a
+`SetAITask` through the ACB object's task-creation interface and
+submits it to the task manager. The task dispatch in
+`TaskMgr::doNextTask()` calls `doAudioInfoTask()`.
+That function updates the ACB clone's audio information and
+conditionally dispatches an action through `TaskMgr::doAction()`.
+The action dispatcher can call `RendererMgr::setAudioInfo()`;
+the latter obtains the audio-info parameter from the clone,
+rejects an empty parameter, and calls `LSClient::callAsync()` with
+`luna://com.webos.service.tv.sound/setMediaAudioData`.
+`RendererMgr::retryAudioInfo()` also uses that endpoint.
+
+The two subscriptions use different keys. The pipeline sends its event
+to the media server, which can forward it to clients for that media ID.
 
 ```mermaid
 flowchart TD
-    subgraph GST["GStreamer"]
-        LX["lxadec_get_atmos"] --> DEC["_gst_lx_adec_send_media_info"]
-        DEC --> MSG["media-info: stream-id, immersive"]
-    end
-    subgraph PF["Player factory"]
-        AI["Pipeline::handleAudioInfo"] --> EV["Callback event 7"]
-    end
-    subgraph BROWSER["Browser MediaPlugin"]
-        H["PlayerBase::handleAudioInfo"] --> J["context / audio.immersive"]
-        J --> A["PlayerBase::setAcbAudioInfo"]
-        A --> ACB["Acb::setMediaAudioData"]
-    end
-    HBB["HbbTV MediaPlayer::setMediaAudioData"] --> ACB
-    subgraph TV["tvservice"]
-        HANDLER["handler_sound_setMediaAudioData"] --> IFACE["interface_sound_setMediaAudioData"]
-        IFACE --> API["API_AUDIO_SetMediaAudioData"]
-        API --> OBS["Media audio data observer event"]
-        OBS --> POLICY["observerpolicy_ux_policy_toastPopUpForDolby"]
-        POLICY --> TIMER["700 ms audio timer"]
-        TIMER --> POP["_av_ux_policy_excutePopup"]
-    end
+    LX["LX decoder"] --> PF["Player factory, event 7"]
+    PF --> SF["Starfish audioInfo"]
+    SF -->|stateChange| UMS["Media server"]
+    UMS -->|Forwarding enabled| CLIENT["MediaClient.onAudioInfo"]
+    CLIENT --> PLAYER["PlayerBase.handleAudioInfo"]
+    PLAYER -->|Immersive value other than none| ACB["Acb.setMediaAudioData"]
+    HBB["HbbTV plugin"] --> ACB
+    ACB --> TASK["AcbService audio task"]
+    TASK -->|Renderer action| TV["tvservice setMediaAudioData"]
+    TV --> OBS["Media audio observer"]
+    OBS --> TIMER["700 ms audio timer"]
+    TIMER --> CHECK["Atmos check and popup policy"]
 ```
+
+The callback registration, two UMS subscription stages, conditional
+media-server forwarding and browser virtual callback are established
+by the static call targets, vtable relocations and service/key
+construction. The ACB-to-tvservice request path is likewise identified
+by its call targets and service endpoints. Actual Luna bus delivery,
+the runtime pipeline selection and notification behavior have not been
+tested. No TrueHD/MAT passthrough support is inferred from these findings.
 
 ### Metadata producers and consumers
 
@@ -621,6 +723,7 @@ None of these builds match the HD passthrough allowlist.
 
 | Model and firmware | webOS | SHA-256 | ELF build ID |
 |---|---|---|---|
+| C9 05.50.00 | 4.5 | `628f52f3d0f5c7211779b8ea6042aecc3f4a98c4ead9a0575ff9a843b744f1bb` | `72bbdfdb9d808d9b35cf2374194a0ba7af84807a` |
 | C2 04.40.93 | 22 | `6c51dba6ac68cf3c5d7350b6a1cc28970324a1cbdc46062db1613d963cd5d016` | `d6abe61cc1526da19644666eb7a9f2bc9b3f95d1` |
 | C3 13.40.76 | 23 | `b2c44284deb0fa6c1806937f2570b23e415894c6c32ac00bbf1d0e8f7b4b1fcc` | `24b92eb293a7b7a8674700dcd0136e9912d93163` |
 | C2 23.25.55 | 24 | `bb4572801b43d56f2b395e03b6ae562996f48defb8bafbec76358dc69b29a262` | `6398a0dfeffa462c96a778bb9e8ffe576a55dac5` |
@@ -634,6 +737,7 @@ None of these builds match the HD passthrough allowlist.
 
 | Model and firmware | webOS | SHA-256 | ELF build ID |
 |---|---|---|---|
+| C9 05.50.00 | 4.5 | `19d9d60de81e15a84b39d284e9f7ebaa17aac90bfd426b88d4b55220b48d073f` | `2daa5cbb3175ce7d0d6f206f856144459b3feec4` |
 | C2 04.40.93 | 22 | `104b8438b09150b12f645df2d14b839eb0094da5b43f292ab81a353a174ba9e5` | `f34fc950f7b29d8bf5eb4d9e6a387989cdb01523` |
 | C3 13.40.76 | 23 | `e6ef86beaddcaf9427860fca703cfafb90db19139a46142e41668070b02d4221` | `ab5267dcda4562294d2f13ee6298ab8606aa910f` |
 | C2 23.25.55 | 24 | `5320077cd6c8b532801990d2992314364ba996554f99620d532a6b4f3f619bec` | `b9d13206b6fad713e0b731cd7994f83bcee03369` |
@@ -714,9 +818,14 @@ None of these builds match the HD passthrough allowlist.
 
 | Stock artifact | SHA-256 | ELF build ID |
 |---|---|---|
+| `libplayerAPIs.so.1.0.0` | `42d4ba02a22653c63fe18fda5a1f7f7cb64c985b333e1295ab3ad5c6936d70a9` | `2f7c492fdc49c496410990afe691d571d5a9fa2d` |
+| `libumedia_api.so.1.0.0` | `84d060e3baa2f6f41e99bea82769b63e2735890fff0089a226a2b95f9eae67b0` | `fd7c7d2a1d28dd47bab118e16f2009be0d142716` |
+| `/usr/sbin/umediaserver` | `dad544dffe93105f79822a2650c3454ff8d5ee412ea889c6fba6b2429c09a8b7` | `70595270ad89cb6c93bd48a066e8e22c6298eb01` |
+| `libpipeline.so.1.0.0` | `2269d8ba4412bf85b57895e19453b039726af3556b4a1737e4f20d18c6bb77b8` | `2b381cfb9f01bf43955b1661a0424098d1b42c6c` |
+| `libpipeline_mgr.so.1.0.0` | `e9f89a4adfd2980af26a72492d2182e3dc4ff2cabf39ec8285bfa225cc92a079` | `08803447d37f2dddab3e99a07bbe47fd8789e12c` |
+| `libums_connector.so.1.0.0` | `9bb31d67f568495f36b778743024f1f1b780d8302dda24170edca09848fb33f7` | `d0433fa70fb292fa8a242130cd85dc1ff6294c30` |
+| `libums_connector_impl.so.1.0.0` | `0cb7a5785686fe0aceddf95b4985c73fdfcf06e2aff3eebd9aa27b48443e229c` | `f709b7bbed217c12957498ab0cd717f07130bce4` |
 | `liblxa.so.2.0.0` | `ebb438aab11f3847f05df7c0e8a2f06af4130d47398106aab8dc21571e604bee` | `eb69b14670b6808ef169c54c4b9a93c35b64fbc6` |
-| `libpf-1.0.so.1.0.0` | `628f52f3d0f5c7211779b8ea6042aecc3f4a98c4ead9a0575ff9a843b744f1bb` | `72bbdfdb9d808d9b35cf2374194a0ba7af84807a` |
-| `starfish-media-pipeline` | `19d9d60de81e15a84b39d284e9f7ebaa17aac90bfd426b88d4b55220b48d073f` | `2daa5cbb3175ce7d0d6f206f856144459b3feec4` |
 | `libMediaPlugin.so` | `f3b189b7d725330569f9f692649bc899e42eafe0f020099ded730cef85897264` | `61fc0c6b9482010c4d25a555837e90450a0e232f` |
 | `libHbbtv2Plugin.so` | `3869046beda2d6568d606b08be783db4f0c933a8f79b86d19ebb2f61a8b0dee7` | `a74d6eb9dcbc45b2c13932a22b583038e8220c58` |
 | `libAcb.so.1.0.0` | `1e42cf8db6db9c9f7d955c96443d19f70c4f71b86b7595e93e1cdd566839003a` | `576964228923294a3816a54247988fc86b9381ad` |
