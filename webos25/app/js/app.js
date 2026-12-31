@@ -120,6 +120,9 @@ function init() {
   });
   wireSwitch("hdmiDts", doHdmiDts);
   $("hdmiDts").addEventListener("blur", function () { if (armedChoice === "hdmiDts") renderReceiver(lastStatus); });
+  [1, 2, 3, 4].forEach(function (n) {
+    $("hdmiDtsIn" + n).addEventListener("click", function () { pickHdmiDtsInput(n); });
+  });
   wireSwitch("rxPlaysDtshd", function (on) {
     runPlan([{ method: "setRxPlaysDtshd", params: { enabled: on } }],
       on ? "Sending DTS-HD to the receiver…" : "Letting the TV decode DTS again…");

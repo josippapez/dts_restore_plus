@@ -108,6 +108,7 @@ pre code { background: none; padding: 0; }
 .btn--ghost-danger { color: var(--danger); }
 .btn:disabled { opacity: .45; }
 .btn--sm { font-size: 26px; padding: 14px 28px; border-radius: 14px; }
+.btn[role="radio"][aria-checked="true"] { background: var(--accent); color: var(--accent-ink); }
 .row { display: flex; flex-wrap: wrap; margin: 16px -10px 0; }
 .row > * { margin: 10px; }
 

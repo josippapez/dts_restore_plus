@@ -6,13 +6,17 @@ var HD44_C1_KERNEL = require("./constants").HD44_C1_KERNEL;
 var HD44_CX_KERNEL = require("./constants").HD44_CX_KERNEL;
 var HD44_DIR = require("./constants").HD44_DIR;
 var HD44_FILES = require("./constants").HD44_FILES;
+var HD44_HDMI_BUILD = require("./constants").HD44_HDMI_BUILD;
 var HD44_INIT_SCRIPT = require("./constants").HD44_INIT_SCRIPT;
 var HD44_TRY_FLAG = require("./constants").HD44_TRY_FLAG;
+var LOG = require("./constants").LOG;
 var PAYLOAD_44 = require("./constants").PAYLOAD_44;
 var CX_EAC3_FLAG = require("./cx-constants").CX_EAC3_FLAG;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
 var CX_INIT_SCRIPT = require("./cx-constants").CX_INIT_SCRIPT;
+var LM21U_SH = require("./cx-constants").LM21U_SH;
 var cxMoveFirst = require("./cx-shell").cxMoveFirst;
+var hd44RefreshSteps = require("./cx-shell").hd44RefreshSteps;
 
 /* Full-rate DTS-HD, experimental: init_4.4.sh sets earc_route up for it while the marker is
  * there, and dtsddp then sends 768 kHz bursts. Off puts the three settings back to 0, as
@@ -74,7 +78,53 @@ function hd44Steps(on, tryUntested, cx) {
   ].join("\n");
 }
 
+/** Sets HDMI_NO to why DTS from HDMI devices can't work on this C1, or to nothing. Asked before the
+ *  switch is offered and again when it is pressed. The module needs none of Full-rate's settings, only
+ *  to be loaded, which DTS-HD does. */
+function hd44HdmiPrereq() {
+  return [
+    'HDMI_NO=""',
+    'if [ ! -s "' + PAYLOAD_44 + '/libedidhdmi.so" ]; then HDMI_NO="The app is incomplete. Install it again."',
+    'elif ' + LM21U_SH + '; then HDMI_NO="Not available on this TV."',
+    'elif [ "$(uname -v)" != "' + HD44_HDMI_BUILD + '" ]; then HDMI_NO="Only works with TV firmware 03.53.45 so far."',
+    'elif [ ! -f "' + HD44_DIR + '/enabled" ]; then HDMI_NO="Pick DTS-HD on the Sound screen first."',
+    'elif [ ! -d /sys/module/earc_route ]; then HDMI_NO="Needs the kernel module, which isn\'t loaded. Use Restart TV in More settings."',
+    'elif [ ! -w /sys/module/earc_route/parameters/hdmi ]; then HDMI_NO="The TV still runs the last version\'s kernel module. Use Restart TV in More settings."; fi'
+  ].join("\n");
+}
+
+/** DTS from HDMI devices on a C1 or G1, experimental. input: 1 to 4, or 0 for off. init_4.4.sh does the
+ *  work, at once and at each boot, and keeps the choice. */
+function hd44HdmiSteps(input) {
+  return [
+    cxMoveFirst(true),
+    'LOG=' + LOG,
+    'log() { echo "[dts_restore-hdmi-dts $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }'
+  ].concat(input ? [
+    hd44HdmiPrereq(),
+    '[ -z "$HDMI_NO" ] || { echo "ERROR=$HDMI_NO"; exit 1; }',
+    hd44RefreshSteps() + ' || { echo "ERROR=The files could not be copied."; exit 1; }'
+  ] : []).concat([
+    '[ ! -f "' + HD44_INIT_SCRIPT + '" ] || HD44=hdmi HD44_INPUT=' + input + ' sh "' + HD44_INIT_SCRIPT + '" </dev/null',
+    hd44HdmiProbe(),
+    'echo OK'
+  ]).join("\n");
+}
+
+/** HDMI_SET: the input that is set up now, in the module and in LG's HDMI service. HDMI_LIST: what the
+ *  library could list there, for example "hdmi1: DTS and DTS-HD", once LG handed over a receiver's list. */
+function hd44HdmiProbe() {
+  return [
+    'echo "HDMI_INPUT=$(head -c 1 "' + HD44_DIR + '/hdmi-dts" 2>/dev/null)"',
+    'echo "HDMI_SET=$(grep -q libedidhdmi "/proc/$(pidof eim | cut -d" " -f1)/maps" 2>/dev/null && cat /sys/module/earc_route/parameters/hdmi 2>/dev/null)"',
+    'echo "HDMI_LIST=$(head -n1 /run/dts25/edidhdmi 2>/dev/null)"'
+  ].join("\n");
+}
+
 module.exports = {
+  hd44HdmiPrereq: hd44HdmiPrereq,
+  hd44HdmiProbe: hd44HdmiProbe,
+  hd44HdmiSteps: hd44HdmiSteps,
   hd44HbrSteps: hd44HbrSteps,
   hd44Steps: hd44Steps
 };

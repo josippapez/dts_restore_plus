@@ -25,6 +25,8 @@ var W25_REG_TARGET = require("./constants").W25_REG_TARGET;
 var W25_STOCK_FP = require("./constants").W25_STOCK_FP;
 var W25_THD_DEST = require("./constants").W25_THD_DEST;
 var W25_TSD_LIVE = require("./constants").W25_TSD_LIVE;
+var hd44HdmiPrereq = require("./hd44").hd44HdmiPrereq;
+var hd44HdmiProbe = require("./hd44").hd44HdmiProbe;
 var C1_GAINS = require("./cx-constants").C1_GAINS;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
@@ -190,6 +192,8 @@ function cxStatusProbe(cx) {
     'echo "HD44_HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"',
     'echo "HD44_DDP=$([ -f /run/dts25/ddp-ok ] && echo 1 || echo 0)"',
     'echo "HD44_TRY=$([ -f "' + HD44_TRY_FLAG + '" ] && echo 1 || echo 0)"',
+    // DTS from HDMI devices, C1 only: the input, whether it is set up, and why it can't be turned on.
+    cx ? ':' : hd44HdmiProbe() + '\n' + hd44HdmiPrereq() + '\necho "HDMI_NO=$HDMI_NO"',
     // Are LG's sink, decoder and liblxa the builds init_4.4.sh analysed? Its own lists decide, as at boot.
     c1Hd44MatchSh()
   ].join("\n");

@@ -623,6 +623,20 @@ test("full-rate DTS-HD needs the kernel module and a decoder build that gets DTS
   assert.strictEqual(V.receiver(with_(s, { hd44Ddp: false, hd44HbrRequested: true })).hbr.disabled, false);
 });
 
+test("DTS from HDMI devices on a C1 says what it waits for", function () {
+  var on = with_(fx("c1-03.53.45-hd44"), { hdmiDtsRequested: true, hdmiDtsInput: 1, hdmiDtsReady: true, hdmiDtsList: "hdmi1: DTS and DTS-HD" });
+  function state(more) { var v = V.receiver(with_(on, more)).hdmiDts; return [v.text, v.cls]; }
+  assert.deepStrictEqual(state({}), ["On. HDMI 1 can send DTS and DTS-HD", "ok"]);
+  assert.deepStrictEqual(state({ hdmiDtsList: "hdmi1: DTS" }), ["On. HDMI 1 can send DTS, but its list has no room for DTS-HD", "ok"]);
+  assert.deepStrictEqual(state({ hdmiDtsList: "hdmi1: no room for DTS" }), ["On, but the list of HDMI 1 has no room for DTS. Try another input.", "warn"]);
+  assert.deepStrictEqual(state({ hdmiDtsList: "" }), ["On, waiting for the receiver's list of formats", "warn"]);
+  assert.deepStrictEqual(state({ hd44Output: "external_arc auto" }), ["On, waiting for an eARC receiver with Digital Sound Output on Pass Through", "warn"]);
+  assert.match(state({ hdmiDtsReady: false })[0], /^On, not in use yet\. It starts about a minute after the TV\./);
+  // Already on: it can still be turned off.
+  assert.strictEqual(V.receiver(with_(on, { hdmiDtsRefusal: "Why." })).hdmiDts.disabled, false);
+  assert.strictEqual(V.receiver(with_(on, { hdmiDtsRequested: false, hdmiDtsRefusal: "Why." })).hdmiDts.disabled, true);
+});
+
 test("Show DTS tracks in apps is greyed on an edidType it has no DTS form for", function () {
   var s = with_(fx("w25-c5"), { edidType: "TrueHD" });
   assert.strictEqual(V.appDtsView(s).disabled, false);

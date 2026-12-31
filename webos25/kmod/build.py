@@ -41,6 +41,9 @@ AUD_HAL = {'source': 'target/aud-hal/earc_route.c', 'flags': [],
 BRK_FLAGS = ['-fno-common', '-fno-unwind-tables', '-mcmodel=large', '-mpc-relative-literal-loads']
 BRK_IMPORTS = {'printk', 'kallsyms_lookup_name', 'misc_register', 'misc_deregister', '__copy_from_user',
                'get_online_cpus', 'put_online_cpus', 'param_set_uint', 'param_get_uint'}
+# target/legacy-audio/hdmi.h: its thread, and the DSP commands it writes to LG's /proc/aaudio.
+HDMI_IMPORTS = {'filp_open', 'filp_close', 'kernel_read', 'kernel_write', 'kthread_create_on_node', 'wake_up_process',
+                'kthread_stop', 'kthread_should_stop', 'msleep_interruptible', 'ktime_get_mono_fast_ns'}
 
 # Per kernel generation: vermagic, struct module (size, init offset, exit offset)
 # of the stock module, the kernel's name for printk, the target built for it
@@ -52,7 +55,7 @@ GENERATIONS = {
     '4.4': {'vermagic': '4.4.84 SMP preempt mod_unload aarch64', 'abi': (0x300, 0x158, 0x2d8),
                'printk': 'printk', 'source': 'earc_route_brk.c', 'flags': BRK_FLAGS + [
                    '-DEARC_PLATFORM="platform/linux-4.4.h"', '-DEARC_TARGET="target/legacy-audio/target.h"'],
-               'imports': BRK_IMPORTS, 'exports': 'absolute', 'exit': None, 'release': '4.4.84-229.'},
+               'imports': BRK_IMPORTS | HDMI_IMPORTS, 'exports': 'absolute', 'exit': None, 'release': '4.4.84-229.'},
     # CX (2020, 04.64.00): the C1's vermagic and stock ABI, another LG audio build.
     '4.4-cx': {'vermagic': '4.4.84 SMP preempt mod_unload aarch64', 'abi': (0x300, 0x158, 0x2d8),
                'printk': 'printk', 'source': 'earc_route_brk.c', 'flags': BRK_FLAGS + [
