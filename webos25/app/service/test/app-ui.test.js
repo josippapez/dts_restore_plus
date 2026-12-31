@@ -120,6 +120,8 @@ async function render(status, homeNav, opts) {
     navEls.push(el);
   });
   vm.createContext(sandbox);
+  // opts.now: the page's clock.
+  if (opts.now) { sandbox.testNow = opts.now; vm.runInContext("Date.now = testNow", sandbox); }
   APP_FILES.forEach(function (f) {
     vm.runInContext(fs.readFileSync(path.join(APPDIR, "js", f), "utf8"), sandbox);
   });
@@ -1594,4 +1596,19 @@ test("Send DTS to the receiver is a switch on a C2 that can do it", async functi
   assert.strictEqual(c2.els.sDtsSend.textContent, "Off");
   await click(c2, "dtsSend");
   assert.deepStrictEqual(serviceCalls(c2), ['setDtsSend {"enabled":true}']);
+});
+
+test("plain ARC is warned only after a second read, which the page asks for itself", async function () {
+  var status = Object.assign({}, fx("w25-c5"), { active: true, passthroughRequested: true, passthroughHdRequested: true,
+    passthroughOutput: "external_arc passThrough", passthroughToReceiver: true, arcLink: "arc" });
+  var later = [], store = {};
+  var at = 1000000;
+  var page = await render(status, [], { later: later, store: store, now: function () { return at; } });
+  assert.doesNotMatch(page.els.tileSoundSum.textContent, /receiver is on ARC/);
+  assert.ok(later.length, "the page looks again");
+  assert.doesNotMatch(store["dtsenabler.lastStatus"], /arcPlain/, "a kept status is not one of the two reads");
+  at += 5000;
+  later.shift()();
+  await settle();
+  assert.match(page.els.tileSoundSum.textContent, /^Your receiver is on ARC, and this needs eARC\./);
 });
