@@ -674,6 +674,7 @@ webos25/app/
 ├── service/
 │   ├── service.js            # entry point: requires lib/ (Luna methods register on load)
 │   ├── report-server.js      # serves the full report to a phone for 10 minutes
+│   ├── live-server.js        # serves the Live view (live-page.html) while a film plays
 │   ├── get-clip.js           # downloads one test clip, started as root by getClip
 │   ├── lib/                  # one CommonJS module per area (detect, shell builders, Luna methods, ...)
 │   ├── test/                 # node tests for the service and the screens
@@ -898,6 +899,37 @@ The boot-script side is `restore/init_dts25.sh`.
     The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
     On a CX with DTS-HD on `init_4.4.sh` also keeps `earc_route`'s counters in
     `/run/dts25/earc-route.log` each time they move during a play, and the report prints them (#86).
+  - <a id="live-view"></a>**Live view** (experimental, no TV has run it) calls `shareLive`. It starts
+    `service/live-server.js` as root, detached and at a low priority, on port 8798. It answers only
+    `/<32 hex token>` (the page) and `/<token>/now.json`, only to a GET and only to a home network
+    address, with no-store. It goes on when the app closes, ends 30 minutes after the last question
+    or after 6 hours, and at once with **Turn off** and **Remove from TV**, or within 10 seconds of
+    an app update. Its folder, `/tmp/dts25-live`, is in memory. Started again, it keeps its token,
+    so a page that is open on a phone goes on.
+    - **What it reads** (`lib/live-sample.js`), only while a phone has the page open, one sample at
+      most every 2 seconds for all phones together, each command with a time limit and never twice
+      at a time: LG's eARC output word through `amixer` (memory, it doesn't ask the sound chip),
+      LG's sound settings and `getAudioInputProperty` every 10 seconds, `videooutput/getStatus` and
+      `getARCState` as subscriptions, our logs in `/run`, and new lines of the kernel log. LG's
+      `sndout` file asks the sound chip, so it is read once after a change has settled. Nothing
+      below `/proc/aaudio` is ever read.
+    - **The output word**, "Sndout EARC Outputtype", is `2,codec,channels,rate,mixed`. LG's codec
+      numbers, read in a C6's `libumi`: 1 PCM, 2 Dolby Digital, 3 and 9 AAC, 4 DTS, 5 Dolby Digital
+      Plus, 6 TrueHD, 7 MAT, 8 DTS-HD, 10 DTS-HD MA, 11 DTS:X. Mixed 0 is a track passed on, 1 is
+      sound the TV made. Our own route is called 8-channel PCM there (`2,1,8,0,0`), and Dolby
+      Digital Plus on webOS 6 (`2,5,0,0,0`), so the route log names it.
+    - **What each TV can tell**: the output word, the sound output and the receiver's list come on
+      every profile. The picture's size, rate and HDR kind come from LG's `videooutput` service,
+      measured on a C5 and expected on the others. LG's name for a
+      track that it plays itself comes on webOS 25 and 26 only. Elsewhere it is read from the word,
+      when the track goes out untouched. On webOS 25 and 26 our route log names DTS-HD and TrueHD,
+      on a C1 or CX with DTS-HD on it can't tell the two apart, and on a C1, G1 or a Realtek TV
+      `last-decision` says what happens to DTS. C2, G2 and CS have it in `51.log` with **5.1 when
+      the TV decodes** on. Pictures shown and dropped need LG's own video chip. What can't be told
+      reads as unknown.
+    - **Private data**: the page and the copied text hold only words from `lib/live-words.js` and
+      numbers. Log lines, app names and pipeline ids are never passed on. The copied text names
+      the model, webOS, firmware and app version.
 - The boot watcher writes the `decode-dts` flag when the eARC receiver lists no DTS-HD. TrueHD
   still goes to it. DTS goes out as plain DTS on webOS 25 (tested on one C5 with a Sonos soundbar), and the TV
   decodes it on webOS 26, with **5.1 when the TV decodes** on, or when the `rx-no-dts` flag says the

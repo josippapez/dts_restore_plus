@@ -79,6 +79,9 @@ video decoder logged. It also prints `KERNEL_RELEASE` (`uname -r`), which decide
 kernel module in [`kmod/`](kmod/README.md) can support the TV. Run it right after the problem,
 before a restart: the route log and the kernel log start over at every boot.
 
+To see what the TV does while the film plays, start the **Live view** on the same screen and open it
+on your phone ([details](app/README.md#live-view)). No TV has run it yet.
+
 ## How it works
 
 ### Folder layout
