@@ -1186,7 +1186,7 @@ test("the verified set covers the B4 OLED55B46LA on firmware 43.22.79", function
   assert.strictEqual(r.stdout.trim(), "verified|LG B4 OLED55B46LA (firmware 43.22.79, GStreamer 1.24.10)", r.stderr);
 });
 
-test("the verified set covers the C4, G4, G3 and C2 on webOS 26, the B3 and A2 on 33.31.75, the C4 on 33.31.69, the C3 and the G3 on 43.21.71", function () {
+test("the verified set covers the C4, G4, G3 and C2 on webOS 26, the B3 and A2 on 33.31.75, the C4 on 33.31.69, the C3 and the G3 on 43.21.71, the C5 on 33.30.80", function () {
   var webos26 = "M_LIBAV=b6bd548d7ce362613fff6674a4556b85 M_ISOMP4=fc669a9c2b03581fcb2f88654129989d M_MPEGTS=45eade4fe51301b9b736fe6789669018";
   [
     ["OLED77C47LA.DVSQLJP", webos26, "LG C4 OLED77C47LA (firmware 43.21.96, GStreamer 1.24.10)"],
@@ -1206,7 +1206,9 @@ test("the verified set covers the C4, G4, G3 and C2 on webOS 26, the B3 and A2 o
     ["OLED65G33LA", "M_LIBAV=cb40b8b3bcda13d2c5a662762f8ff1b2 M_ISOMP4=d4e37523bcd2b00c16fc8792d75e1ae4 M_MPEGTS=66ac51a0c81efbb8a705d0c60ab62cfa",
       "LG G3 OLED65G33LA (webOS 11.2.0, GStreamer 1.24.10)"],
     ["OLED55A29LA", "M_LIBAV=73e01f3d1ed9d9feb95f1260bfdda2f9 M_ISOMP4=cf4d9bb9e3c3ad83f1a75a399d2f0b93 M_MPEGTS=772fb3b29e224423035eec9e93615b23",
-      "LG A2 OLED55A29LA (webOS 10.3.2, GStreamer 1.24.0)"]
+      "LG A2 OLED55A29LA (webOS 10.3.2, GStreamer 1.24.0)"],
+    ["OLED65C5PUA.DUSQLJR", "M_LIBAV=cda26d25d5f5ea2dac269b79f50bf2b6 M_ISOMP4=393fafc4eab7bfc7e84166cff8778115 M_MPEGTS=7e8dd94b0b3659b5eb9f0f7735b14cb3",
+      "LG C5 OLED65C5PUA (webOS 10.3.0, GStreamer 1.24.0)"]
   ].forEach(function (tv) {
     var script = [
       initFn("w25_fp_differs"), initFn("w25_verdict"),
