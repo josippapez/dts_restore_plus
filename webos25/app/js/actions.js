@@ -34,7 +34,7 @@ function holdUntilLive(e) {
 var arcMemory = null;   // the ARC readings so far (V.arcSeen)
 
 function refreshStatus(quiet) {
-  if (!quiet) toast("Detecting target…", "busy");
+  if (!quiet) toast("Checking this TV…", "busy");
   return callService("status", {}).then(function (res) {
     statusLive = true;
     try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(res)); } catch (e) {}
@@ -45,7 +45,7 @@ function refreshStatus(quiet) {
     if (res.arcLink === "arc" && !res.arcPlain) recheckIn(5000, true);
     renderNewsButton();
     if (!quiet && res.cleaningUp) toast("The TV is cleaning up");
-    else if (!quiet) toast("Detected: " + (res.profile || "unknown"), res.supported ? "ok" : "err");
+    else if (!quiet) $("toast").hidden = true;   // the page says the rest
     return res;   // callers poll on this (see doAppDts)
   }).catch(function (err) {
     statusLive = true;
