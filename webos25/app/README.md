@@ -231,7 +231,7 @@ number can be a new one, because LG ships the same plugins under several.
   `dts_audiodec`, whatever its OTA ID, board and model say, since it brings no decoder. That covers a
   C3, G3 or M3 on webOS 23 ([#173](https://github.com/josippapez/dts_restore_plus/issues/173): an
   `OLED48C36LA` on 13.40.75). **No C3 or other unlisted TV has tried it.** `dts_audiodec` is checked
-  again at each Turn on and start. Without it the app refuses and says why. Such a TV gets DTS and
+  again at each Turn on. Without it the app refuses and says why. Such a TV gets DTS and
   **Decode TrueHD** only: **5.1 when the TV decodes** and **Send DTS to the receiver** were read from
   C2 and CS firmware and stay with the TVs above. If **Smoother MKV films** is on, turn it off first.
 
