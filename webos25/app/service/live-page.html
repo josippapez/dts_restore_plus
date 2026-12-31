@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>DTS Enabler live view</title>
+<style>
+:root { --bg: #f4f6f8; --card: #ffffff; --text: #10151b; --muted: #4c5866; --line: #d9dfe6; --ok: #11683c; --warn: #8a4b00; --btn: #10151b; --btntext: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0b0f14; --card: #161d26; --text: #f1f5f9; --muted: #a9b6c4; --line: #2a3542; --ok: #6ee7a8; --warn: #fbbf67; --btn: #f1f5f9; --btntext: #0b0f14; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #f4f6f8; background: var(--bg); color: #10151b; color: var(--text); font: 18px/1.4 system-ui, -apple-system, Roboto, sans-serif; }
+main { max-width: 40rem; margin: 0 auto; padding: 24px 16px 40px; }
+h1 { margin: 0 0 4px; font-size: 16px; font-weight: 600; color: var(--muted); }
+.big { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; }
+.line { margin: 8px 0 0; font-size: 21px; }
+.ok { color: var(--ok); }
+.warn { color: var(--warn); }
+.state { margin: 12px 0 0; font-size: 16px; color: var(--muted); }
+.state.warn { color: var(--warn); font-weight: 600; }
+section { margin-top: 24px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+h2 { margin: 0 0 4px; font-size: 20px; }
+dl { margin: 0; }
+dt { margin-top: 12px; font-size: 16px; color: var(--muted); }
+dd { margin: 0; font-size: 20px; font-weight: 600; word-wrap: break-word; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }
+.note { margin: 14px 0 0; font-size: 16px; color: var(--muted); }
+button { margin-top: 24px; min-height: 48px; padding: 10px 22px; font: inherit; font-weight: 600; color: var(--btntext); background: var(--btn); border: 0; border-radius: 10px; }
+button:focus { outline: 3px solid var(--ok); outline-offset: 3px; }
+pre { margin: 16px 0 0; padding: 12px; font-size: 15px; white-space: pre-wrap; word-wrap: break-word; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.stale section, .stale .line { opacity: .6; }
+[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main id="main">
+  <h1>On your TV now</h1>
+  <div role="status">
+    <p class="big" id="title">Asking the TV&hellip;</p>
+    <p class="line" id="line"></p>
+  </div>
+  <p class="state" id="state"></p>
+  <section id="soundBox" hidden><h2>Sound</h2><dl id="sound"></dl></section>
+  <section id="pictureBox" hidden><h2>Picture</h2><dl id="picture"></dl><p class="note" id="note"></p></section>
+  <button id="copy" type="button" hidden>Copy for an issue</button>
+  <pre id="text" hidden></pre>
+</main>
+<script>
+(function () {
+  "use strict";
+  var EVERY = 2000, LIMIT = 8000;
+  var url = location.pathname.replace(/\/$/, "") + "/now.json";
+  var timer = null, asking = null, answered = 0, copy = "";
+  function $(id) { return document.getElementById(id); }
+  // Only what changed is written, so nothing flickers and a selection stays.
+  function text(el, s) { if (el.textContent !== s) el.textContent = s; }
+  function cls(el, s) { if (el.className !== s) el.className = s; }
+  function show(el, on) { if (el.hidden === on) el.hidden = !on; }
+
+  function rows(id, list) {
+    var dl = $(id), i;
+    show($(id + "Box"), list.length > 0);
+    while (dl.children.length > list.length * 2) dl.removeChild(dl.lastChild);
+    for (i = 0; i < list.length; i++) {
+      if (!dl.children[i * 2]) { dl.appendChild(document.createElement("dt")); dl.appendChild(document.createElement("dd")); }
+      text(dl.children[i * 2], list[i][0]);
+      text(dl.children[i * 2 + 1], list[i][1]);
+      cls(dl.children[i * 2 + 1], list[i][2]);
+    }
+  }
+  function render(v) {
+    text($("title"), v.title);
+    text($("line"), v.line);
+    cls($("line"), "line " + v.tone);
+    rows("sound", v.sound);
+    rows("picture", v.picture);
+    text($("note"), v.note);
+    show($("note"), !!v.note);
+    show($("copy"), true);
+    copy = v.copy;
+  }
+  function state(s, bad) {
+    text($("state"), s);
+    cls($("state"), bad ? "state warn" : "state");
+    cls($("main"), bad ? "stale" : "");
+  }
+  function next(ms) { clearTimeout(timer); timer = setTimeout(ask, ms); }
+  function failed() {
+    var s = Math.round((new Date().getTime() - answered) / 1000);
+    if (!answered) state("The TV doesn't answer. Is your phone on the same network, and is the TV on?", true);
+    else if (s > 9) state("The TV stopped answering " + (s < 90 ? s + " seconds" : Math.round(s / 60) + " minutes") + " ago. These are its last values.", true);
+    next(EVERY);
+  }
+  function ask() {
+    clearTimeout(timer);
+    if (asking || document.hidden) return;
+    var x = asking = new XMLHttpRequest(), v;
+    x.open("GET", url);
+    x.timeout = LIMIT;
+    x.onload = function () {
+      asking = null;
+      if (x.status === 404) { state("This link has ended. Open Live view on the TV again and scan the new code.", true); return; }
+      try { v = JSON.parse(x.responseText); } catch (e) { failed(); return; }
+      answered = new Date().getTime();
+      render(v);
+      state("Live, straight from the TV", false);
+      next(EVERY);
+    };
+    x.onerror = x.ontimeout = function () { asking = null; failed(); };
+    x.send();
+  }
+  document.addEventListener("visibilitychange", ask);
+
+  // The page is plain http, where phones have no clipboard API: select the text and copy it.
+  $("copy").onclick = function () {
+    var pre = $("text"), r = document.createRange(), s = window.getSelection(), ok = false;
+    pre.textContent = copy;
+    pre.hidden = false;
+    r.selectNodeContents(pre);
+    s.removeAllRanges();
+    s.addRange(r);
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    text(this, ok ? "Copied. Paste it into your issue" : "Selected below. Copy it now");
+    var b = this;
+    setTimeout(function () { text(b, "Copy for an issue"); }, 4000);
+  };
+  ask();
+})();
+</script>
+</body>
+</html>

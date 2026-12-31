@@ -33,6 +33,7 @@ var payloadStaleness = require("./detect").payloadStaleness;
 var addDtsxFields = require("./dtsx").addDtsxFields;
 var logActionResult = require("./logging").logActionResult;
 var logDiagnostic = require("./logging").logDiagnostic;
+var liveStopSteps = require("./methods-live").liveStopSteps;
 var addMkvFields = require("./mkv-fix").addMkvFields;
 var mkvCleanup = require("./mkv-fix").mkvCleanup;
 var mkvEligible = require("./mkv-fix").mkvEligible;
@@ -511,6 +512,7 @@ function runMechanism(message, action) {
     // A TV that gets the app's own reader drops what the MKV switch left before an update.
     var cleanup = mkvEligible(profile, d.probes || {}) ? "" : mkvCleanup() + "\n";
     if (action === "uninstall") cleanup += wifiCleanup() + "\n";
+    if (action !== "enable") cleanup += liveStopSteps() + "\n";
     return rootExec(cleanup + builder()).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR) {

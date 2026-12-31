@@ -232,8 +232,9 @@ test("only TVs that keep LG's reader are offered it", async function () {
 test("Remove turns it off on a TV with nothing else of ours, and other profiles clean it up first", async function () {
   var seen = [], r = await call(service("native-dts", "OK\n", seen), "uninstall");
   assert.equal(r.returnValue, true, r.errorText);
-  // Remove takes the Wi-Fi check too. Turn on and Turn off leave it alone.
-  assert.equal(seen[0], wifiCleanup() + "\n" + mkv.mkvSteps(false));
+  // Remove takes the Wi-Fi check and the Live view too. Turn on and Turn off leave the first alone.
+  assert.ok(seen[0].indexOf(wifiCleanup() + "\n(\nP=$(cat \"/tmp/dts25-live/server.pid\"") === 0, seen[0]);
+  assert.ok(seen[0].endsWith("\nrm -rf \"/tmp/dts25-live\"\n)\n" + mkv.mkvSteps(false)), seen[0]);
   for (var action of ["enable", "disable", "uninstall"]) {
     seen = [];
     await call(service("webos25-armel-gst124", "OK\n", seen), action);

@@ -119,4 +119,5 @@ require("./lib/methods-clips");
 require("./lib/methods-switches");
 require("./lib/methods-gain");
 require("./lib/methods-report");
+require("./lib/methods-live");
 require("./lib/methods-update");
