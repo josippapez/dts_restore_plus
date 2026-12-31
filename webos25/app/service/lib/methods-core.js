@@ -44,6 +44,7 @@ var service = require("./runtime").service;
 var TEST_CASES = require("./self-test").TEST_CASES;
 var w25SelfTest = require("./self-test").w25SelfTest;
 var cxStatusProbe = require("./state-probe").cxStatusProbe;
+var arcLink = require("./state-probe").arcLink;
 var w25StatusProbe = require("./state-probe").w25StatusProbe;
 var addWifiFields = require("./wifi-check").addWifiFields;
 var wifiCleanup = require("./wifi-check").wifiCleanup;
@@ -166,6 +167,8 @@ function status(message) {
         base.passthroughRequested = kv.PT_FLAG === "1";
         base.passthroughOutput = kv.PT_OUT || "";
         base.soundOutputNow = kv.SOUND_OUT || "";
+        base.arcLink = arcLink(kv.ARC_ACT, kv.EARC_ON);
+        base.realtekSink = kv.RTK_SINK === "1";
         base.passthroughSinkOk = kv.PT_SINK_OK === "1";
         // Try anyway is in effect only where the tested list does not already take the sink.
         base.passthroughSinkForced = kv.PT_SINK_TRY === "1" && !base.passthroughSinkOk;
@@ -196,6 +199,7 @@ function status(message) {
         base.kmodKernel = p.KMOD_KERNEL || "";
         base.kmodRefusal = w25KmodReason(p.KMOD_REFUSAL, p.KMOD_KERNEL);
         base.kmodCanTry = p.KMOD_REFUSAL === "unverified";
+        base.kmodCode = p.KMOD_REFUSAL || "";
         base.kmodCrashed = p.KMOD_REFUSAL === "crashed";
         base.kmodLoaded = p.KMOD_LOADED === "1";
         base.kmodLoader = p.KMOD_LOADER || "";
@@ -228,6 +232,8 @@ function status(message) {
         base.passthroughRequested = kv.PT_FLAG === "1";
         base.passthroughDdRequested = kv.PT_DD === "1";
         base.passthroughOutput = kv.PT_OUT || "";
+        base.soundOutputNow = kv.SOUND_OUT || "";
+        base.arcLink = arcLink(kv.ARC_ACT, kv.EARC_ON);
         base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT, profile === PROFILE_CX);
         // On webOS 5 only a Realtek TV has it: where the probe found it usable, or once it is on (to turn it off).
         base.passthroughAvailable = profile === PROFILE_C1 || kv.MARS_OK === "1" || kv.MARS_ON === "1";
