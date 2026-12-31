@@ -861,7 +861,7 @@ test("Dolby Vision as HDR10 writes and removes its marker and reports it", funct
     assert.match(report, /^echo "report_version=21"$/m);
     assert.ok(report.includes('echo "optin_dv-fel=on" || echo "optin_dv-fel=off"'));
     assert.ok(report.includes('echo "fel_live=$([ -e /run/dts25/fel ]'));
-    assert.ok(report.includes("tail -n 40 /run/dts25/fel.log"));
+    assert.ok(report.includes("tail -n 200 /run/dts25/fel.log"));
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }

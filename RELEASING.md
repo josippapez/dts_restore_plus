@@ -198,9 +198,10 @@ of those, and switch to the TV speakers mid-play.
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
 (03.53.45) played about 5 minutes of a profile 7 MKV with TrueHD Atmos with the test build, in a
 web app with direct play: 13 pauses and skips, 6,769 frames, none dropped. A second C1 played
-30 minutes of a film smoothly with the file of 2.120.1. The committed file (2.126.0) played 2.5
+30 minutes of a film smoothly with the file of 2.120.1. The file of 2.126.0 played 2.5
 minutes of A Bronx Tale smoothly in LG's Media Player on a C1 (03.53.45), and Gemini Man with 60
-pictures a second without the second layer, as meant. A whole film is not tested. Since 2.120.1 it adds the full frame for
+pictures a second without the second layer, as meant. The committed file only adds a log for the new
+decoder (#169), which a C1 doesn't have. A whole film is not tested. Since 2.120.1 it adds the full frame for
 **Full-frame Dolby Vision**, a switch the C1 doesn't have, takes pictures that nothing uses any
 more out of the stream's lists, and leaves the second layer out of films above 30 pictures a
 second. The last two have run on a C5, whose decoder works the same way. One more difference to
