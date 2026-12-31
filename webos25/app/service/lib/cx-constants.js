@@ -208,6 +208,10 @@ var WIFI_HOOK      = "/var/lib/webosbrew/init.d/restore_dts_wifi";
  *   by binding only the demuxers, so this set takes DESIGN-C3-PROFILE.md's mechanism:
  *   no libgstlibav, no gstcool.conf, no rank change. Which set matched is the only
  *   record of that; no baseline key is added.
+ * Set 4 (own): 13.40.90 / webOS 8.4.0 on a 65UR73006LA (issue #166), chip LM21A. That chip
+ *   plays 32-bit PCM as stereo only, and the legacy libgstlibav hands LG's sink six channels of
+ *   it, which comes out garbled. So LG's libgstlibav and gstcool.conf stay, and the LM21U dtsdec
+ *   decodes DTS to 16-bit stereo. Tried with LG's own files in an emulator, no TV has run it.
  *
  * Adding a set does NOT promote the profile to verified. It only makes the exact
  * gate recognise one more firmware as opt-in-eligible. */
@@ -223,23 +227,32 @@ var C2_EXPECTED_SETS = [
   { libav: "99156a09fec83e869533f3e1359732fed8f83b4f70dcca44871fd5facadea2df",
     iso:   "ddd4ee8af9181f74dc93c2bc5de9c053fd114bcf387f742ae153f56024ac023d",
     mkv:   "d07223a1cf35739690df9cc35f1a3303e3251b303085550816fbe67e8e879f6c",
-    label: "CS9 13.30.56 (webOS 8.3.0, GStreamer 1.18.5, LG dts_audiodec)", native: true }
+    label: "CS9 13.30.56 (webOS 8.3.0, GStreamer 1.18.5, LG dts_audiodec)", native: true },
+  { libav: "789666f6a00d809151bd9657876c61f8b78dffc9e5e338e2aee527fc9e2b8941",
+    iso:   "9f4e3fda483645ec5484ba37f3bf775961d233066b2f434fb0e61ddead20eb95",
+    mkv:   "14b8a32b96c82df9a64b805ce6887f278772e8a3ee39129be789b072093f2e53",
+    label: "UR73 13.40.90 (webOS 8.4.0, GStreamer 1.18.5, chip LM21A)", own: true }
 ];
 var C2_NATIVE_SETS = C2_EXPECTED_SETS.filter(function (t) { return t.native; });
+/* The hardware ID that goes with the own sets, and only with those: the other sets put the legacy
+ * decoder on a TV, which is wrong for this chip. */
+var C2_OWN_SETS = C2_EXPECTED_SETS.filter(function (t) { return t.own; });
+var C2_OWN_HW = "HE_DTV_W23A_AFADATAA";
 /* Does this measured triple match ONE accepted set exactly? Returns the set (so the
  * label is available) or null. Deliberately all-three-from-one-set: comparing each
  * hash against "any set" independently would let a chimera of two firmwares pass. */
-function c2MatchSet(libav, iso, mkv) {
+function c2MatchSet(libav, iso, mkv, hw) {
   for (var i = 0; i < C2_EXPECTED_SETS.length; i++) {
     var t = C2_EXPECTED_SETS[i];
+    if (!t.own === (hw === C2_OWN_HW)) continue;
     if (libav === t.libav && iso === t.iso && mkv === t.mkv) return t;
   }
   return null;
 }
-/* A native install leaves the stock libgstlibav in place, so its baseline libav hash
+/* A native or own install leaves the stock libgstlibav in place, so its baseline libav hash
  * alone names the mode once installed. */
-function c2IsNativeLibav(libav) {
-  return C2_NATIVE_SETS.some(function (t) { return libav === t.libav; });
+function c2KeepsLibav(libav) {
+  return C2_NATIVE_SETS.concat(C2_OWN_SETS).some(function (t) { return libav === t.libav; });
 }
 
 module.exports = {
@@ -310,6 +323,8 @@ module.exports = {
   WIFI_HOOK: WIFI_HOOK,
   C2_EXPECTED_SETS: C2_EXPECTED_SETS,
   C2_NATIVE_SETS: C2_NATIVE_SETS,
+  C2_OWN_SETS: C2_OWN_SETS,
+  C2_OWN_HW: C2_OWN_HW,
   c2MatchSet: c2MatchSet,
-  c2IsNativeLibav: c2IsNativeLibav
+  c2KeepsLibav: c2KeepsLibav
 };

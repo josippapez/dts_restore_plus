@@ -11,7 +11,7 @@ test("accepted C2 artifact sets match per-set and reject chimeras", function () 
   var sets = C.sets, match = C.matchSet;
   assert.ok(sets.length >= 2, "more than one analyzed C2 firmware should be accepted");
   sets.forEach(function (t, i) {
-    assert.ok(match(t.libav, t.iso, t.mkv), "set " + (i + 1) + " must match itself exactly");
+    assert.ok(match(t.libav, t.iso, t.mkv, t.own && C.ownHw), "set " + (i + 1) + " must match itself exactly");
     assert.ok(t.label && t.label.length, "set " + (i + 1) + " must carry a human label");
     [t.libav, t.iso, t.mkv].forEach(function (h) {
       assert.match(h, /^[0-9a-f]{64}$/, "hashes must be lowercase sha256");

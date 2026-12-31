@@ -269,11 +269,14 @@ function status(message) {
         var owned = kv.OWNER === "1";
         var allBinds = kv.INSPECT === "1" && c2StatusBindsComplete(kv);
         // Before an install there is no baseline, so name what Enable would apply.
-        base.c2Native = owned ? kv.NATIVE === "1" :
-          !!(c2MatchSet(p.C2_LIBAV_SHA256, p.C2_ISOMP4_SHA256, p.C2_MATROSKA_SHA256) || {}).native;
+        var set = c2MatchSet(p.C2_LIBAV_SHA256, p.C2_ISOMP4_SHA256, p.C2_MATROSKA_SHA256, p.HARDWARE_ID) || {};
+        base.c2Native = owned ? kv.NATIVE === "1" : !!set.native;
+        base.c2Own = owned ? kv.OWN === "1" : !!set.own;
         base.tsBound = kv.TS === "owned";
         base.mechanism = base.c2Native
           ? "experimental demuxers for LG's own DTS decoder (" + (kv.TS === "owned" ? "MKV/MP4 + TS/M2TS)" : "MKV/MP4)")
+          : base.c2Own
+          ? "experimental DTS decoder and demuxers (" + (kv.TS === "owned" ? "MKV/MP4 + TS/M2TS)" : "MKV/MP4)")
           : kv.TS === "owned"
           ? "experimental legacy payload (C2/G2, MP4 + TS/M2TS)"
           : "experimental legacy payload (C2/G2, MP4 only)";
