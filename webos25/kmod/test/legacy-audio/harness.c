@@ -701,6 +701,7 @@ static void hbr_on_tests(long holder)
 
 #ifndef EARC_CX
 #include "harness-hdmi.h"
+#include "harness-hold.h"
 #endif
 
 static void policy_tests(void)
@@ -765,6 +766,7 @@ static void policy_tests(void)
     switch_tests();
 #else
     hdmi_tests();
+    false_format_tests();
 #endif
     check(sys_delete_module("earc_route", 0) == -16, "rmmod refused: module is permanent (no exit)");
     check(sys_init_module(real_module, real_module_end - real_module, "") == -17, "second load refused");

@@ -508,6 +508,10 @@ EARC_PARAM_TABLE = {
 #ifdef EARC_TARGET_HDMI
     {"hdmi", &__this_module, &earc_hdmi_operations, 0644, -1, 0, &earc_hdmi},
     EARC_PARAM_UINT("hdmi_commands", 0444, earc_hdmi_commands),
+    EARC_PARAM_UINT("hdmi_hold_ms", 0644, hdmi_hold_ms),
+    EARC_PARAM_UINT("hdmi_hold_passed", 0444, hdmi_hold_passed),
+    EARC_PARAM_UINT("hdmi_holds", 0444, hdmi_holds),
+    EARC_PARAM_UINT("hdmi_pcm_holds", 0444, hdmi_pcm_holds),
     EARC_PARAM_UINT("hdmi_restarts", 0444, earc_hdmi_restarts),
     EARC_PARAM_UINT("hdmi_route", 0444, earc_hdmi_route),
 #endif

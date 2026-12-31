@@ -29,7 +29,9 @@
     X(decoder_config, 580, 0x377f23a1, 0) \
     X(MIXED_IP_AUDIO_SetEarcOutputFormat, 152, 0xd0b1de00, 0) \
     X(decoder_connect, 112, 0x0b147202, 0) \
-    X(aud_log_default, 118, 0xe2c3a844, 0)
+    X(aud_log_default, 118, 0xe2c3a844, 0) \
+    X(HDMI21_HAL_Rx_Check_CSDIrq, 354, 0xa3965c16, 0) \
+    X(HDMI21_HAL_Rx_Get_AudioType, 862, 0xcf961bc5, 0)
 #include "../../core/code.h"
 
 /* From these on, functions are checked and hooks armed only while HBR is configured: the load
@@ -73,6 +75,9 @@ static const struct earc_hook earc_hooks[] = {
     {EF_MIXED_IP_AUDIO_SetEarcOutputFormat, 0, 0xa9be7bfd, HDMI_FORMAT(0)},
     /* aud_log_default(core, time, text): LG's driver prints each line of the audio DSPs' own logs here. */
     {EF_aud_log_default, 0, 0xd10143ff, HDMI_LOG()},
+    /* The receiver's interrupt and LG's 30 ms poll, each just after reading the format detectors. */
+    {EF_HDMI21_HAL_Rx_Check_CSDIrq, 0x160, 0x12190019, HDMI_HOLD(1)},
+    {EF_HDMI21_HAL_Rx_Get_AudioType, 0xa4, 0x397a9a62, HDMI_HOLD(0)},
 };
 
 /* LG's eARC-on byte and main renderer index: the one byte store in sndout_earc_onoff and the

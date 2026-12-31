@@ -195,12 +195,16 @@ static void hdmi_log(u32 core, const char *text)
     }
 }
 
+#include "hold.h"
+
 static void hdmi_apply(const struct earc_hook *hook, struct target_pt_regs *regs, u32 leased)
 {
     if (hook->action == EARC_HDMI_INFO) {
         hdmi_info((u32)regs->regs[hook->reg], (u32 *)(regs->sp + hook->a), (int)hook->value);
     } else if (hook->action == EARC_HDMI_LOG) {
         hdmi_log((u32)regs->regs[0], (const char *)regs->regs[2]);
+    } else if (hook->action == EARC_HDMI_HOLD) {
+        hold_apply(regs, (int)hook->value);
     } else if (leased) {
         if (hook->function == EF_sndout_earc_output_type)
             __atomic_store_n(&hdmi_lg_word, 0, __ATOMIC_RELEASE);
@@ -313,6 +317,7 @@ static int hdmi_thread(void *data)
 {
     u32 seen = (u32)(u64)data, start, route, live, due, was = ROUTE_NONE, was_live = ROUTE_NONE, wait = 0, rounds = 0;
     u32 fed = 0, starved = 0;
+    u32 held = hdmi_holds + hdmi_pcm_holds, passed = hdmi_hold_passed;
     while (!kthread_should_stop()) {
         msleep_interruptible(50);
         /* The input was left or eARC went off: no reading may follow. */
@@ -330,6 +335,12 @@ static int hdmi_thread(void *data)
             printk("\0016" EARC_NAME ": from HDMI: %s\n",
                    route == ROUTE_HD ? "DTS-HD" : route == ROUTE_CORE ? "DTS" : "no DTS");
         was = route;
+        if (held != hdmi_holds + hdmi_pcm_holds || passed != hdmi_hold_passed) {
+            held = hdmi_holds + hdmi_pcm_holds;
+            passed = hdmi_hold_passed;
+            printk("\0016" EARC_NAME ": from HDMI: format changes held %u, in PCM %u, passed on %u\n",
+                   hdmi_holds, hdmi_pcm_holds, passed);
+        }
         /* A new stream, or LG set up another decoder for it: 150 ms later its modules are connected. */
         if (start != seen || (due && route == ROUTE_HD)) {
             seen = start;
@@ -394,8 +405,10 @@ static int earc_hdmi_set(const char *text, const void *parameter)
     }
     if (result)
         return result;
-    if (value != earc_hdmi)
+    if (value != earc_hdmi) {
         hdmi_publish(__atomic_add_fetch(&hdmi_ticket, 1, __ATOMIC_RELAXED), ROUTE_NONE);
+        hold_reset();
+    }
     __atomic_store_n(&earc_hdmi, value, __ATOMIC_RELAXED);
     if (value)
         return 0;
