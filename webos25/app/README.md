@@ -53,11 +53,11 @@ Those collapse to a **profile**, and the profile selects the mechanism:
 ```
 PROFILE                         ACTION
 webos25-armel-gst124            verified/experimental webOS-25 mechanism
-webos22-o22-gst118              C2/G2/CS opt-in, known LG files only
+webos22-o22-gst118              C2/G2/CS opt-in, known LG files only; also a webOS 23 TV with the CS's files and LG's decoder
 cx-armv7-gst114                 inherited CX demuxer override, tested list or opt-in
 webos6-armel-gst116             the same + GStreamer 1.16 dtsdec (C1 class)
 native-dts                      LG's own DTS decoder: nothing to offer
-native-dts-gated                DTS switched off by LG, no profile here: nothing to offer
+native-dts-gated                LG's decoder, avdec_dca at rank 0, no fix here: nothing to offer
 webos22/23 diagnostic profiles  refuse with family-specific evidence
 unknown / unknown-*             refuse cleanly
 ```
@@ -202,8 +202,8 @@ app closed, and 19 seconds after opening the app. No other TV has run it yet.
 
 ### `webos22-o22-gst118`: C2, G2 and CS (opt-in)
 
-For OLED C2, G2 and CS TVs before webOS 25, and the `75UR91006LA` class, which has the
-same plugins. It is app-only: the root installer and the webOS 25 CLI don't use it. It
+For OLED C2, G2 and CS TVs before webOS 25, the `75UR91006LA` class, which has the
+same plugins, and any webOS 23 TV with the CS's files and LG's DTS decoder. It is app-only: the root installer and the webOS 25 CLI don't use it. It
 reuses the legacy files in `payload/cx/` and adds a TS demuxer from `payload/c2-ts/` and two
 optional sets of decoders, with its own state, boot hook and recovery.
 
@@ -219,10 +219,23 @@ optional sets of decoders, with its own state, boot hook and recovery.
 
 Not reported yet: a G2, a C2 on webOS 24, and any TV on 04.40.93 (webOS 7.4.0).
 
-**Which TVs it accepts.** Every field must match: the OTA ID, the model, the webOS version with
-its GStreamer version, the soft-float ABI, and the SHA-256 of the three stock plugins as one set. The
-hash sets are `C2_EXPECTED_SETS` in `service/lib/cx-constants.js`. The firmware number can be a new
-one, because LG ships the same plugins under several. Anything else is refused and can't be forced. A match still needs the two presses of **Try anyway (risky)**.
+**Which TVs it accepts.** The SHA-256 of the three stock plugins must match as one set, with the
+soft-float ABI. The hash sets are `C2_EXPECTED_SETS` in `service/lib/cx-constants.js`. The firmware
+number can be a new one, because LG ships the same plugins under several.
+
+- **The sets that bring our decoder** (04.40.93 and 23.25.55) also need the OTA ID, the model and
+  the webOS version with its GStreamer version to be a C2, G2, CS or `75UR91006LA`. The same files on
+  another chip could give garbled sound. The model check stays: the OTA ID alone would add LX and
+  ART90 models that nobody checked, and the `75UR91006LA` board isn't in the firmware evidence.
+- **The `native` set** takes any TV with webOS 23 and GStreamer 1.18.5 that registers LG's
+  `dts_audiodec`, whatever its OTA ID, board and model say, since it brings no decoder. That covers a
+  C3, G3 or M3 on webOS 23 ([#173](https://github.com/josippapez/dts_restore_plus/issues/173): an
+  `OLED48C36LA` on 13.40.75). **No C3 or other unlisted TV has tried it.** `dts_audiodec` is checked
+  again at each Turn on and start. Without it the app refuses and says why. Such a TV gets DTS and
+  **Decode TrueHD** only: **5.1 when the TV decodes** and **Send DTS to the receiver** were read from
+  C2 and CS firmware and stay with the TVs above. If **Smoother MKV films** is on, turn it off first.
+
+Anything else is refused and can't be forced. A match still needs the two presses of **Try anyway (risky)**.
 
 **Two ways it works:**
 
@@ -378,7 +391,8 @@ A TV where 2.113 or older turned DTS on counts as opted in.
 LG's `matroskademux` sends a GAP event for each silent track on nearly every sound block, so
 films with many subtitle or sound tracks stutter. TVs that get the app's own reader have the
 fix. **Smoother MKV films with many tracks** under **More settings**, off by default, is for the
-others: the `native-dts`, `native-dts-gated`, B2, B3, W23O and unknown profiles.
+others: the `native-dts`, `native-dts-gated`, B2, B3, W23O and unknown profiles. A TV that had it
+on and now gets the C2 profile keeps the switch, to turn it off before DTS.
 **Tested in an emulator (QEMU) only, on no TV.**
 
 - **What it does.** It copies the TV's own `libgstmatroska.so`, writes the few changed bytes from
@@ -725,10 +739,10 @@ install it again from the Homebrew Channel. How a build gets on the list:
 | Profile | TVs | What it does | Tested |
 |---|---|---|---|
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Try anyway (risky)** |
-| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet. DTS to a receiver works on one CS. No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
+| `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA, and webOS 23 TVs with the CS's LG files and `dts_audiodec` | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet, and no C3 or other model with those files. DTS to a receiver works on one CS. No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD, Smoother films over HTTPS on 04.64.00 | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs. Smoother films over HTTPS stopped the stutter on one CX |
 | `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. TVs with the LM21U chip (B1, QNED91) get the one from `payload/c1-lm21u/`, with Dolby Digital 5.1 as a second choice. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL) and Smoother films over HTTPS | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. A G1 (OLED55G13LA, 03.53.45) with a Samsung Q900A shows DTS:X and TrueHD Atmos with it on (#143). No TV has run Decode TrueHD. FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. The LM21U `dtsdec` plays DTS as Dolby Digital 5.1 on a B1 and a QNED91 |
-| `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
+| `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25, unless the row for `webos22-o22-gst118` fits | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
 | `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | DTS refused, can't be forced. The MKV reader switch, if it knows the TV's reader | No |
 | anything else | | DTS refused. The MKV reader switch, if it knows the TV's reader | No |
 

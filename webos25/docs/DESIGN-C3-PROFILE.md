@@ -1,14 +1,26 @@
-# DESIGN — C3/G3/M3 profile (`webos23-o22n-gst118`)
+# DESIGN — C3/G3/M3 (and other webOS 23 TVs with the CS's files)
 
-Status: **draft, not implemented for a C3.** No C3 on webOS 23 firmware has been available, and
-a bind mechanism has to run on a real TV before it ships. This is the spec to implement against
-when one appears.
-
-The same mechanism already ships for one C2-family firmware set. An OLED55CS9LA on `13.30.56`
-(webOS 23, GStreamer 1.18.5) has the same stock libav, MP4, Matroska and TS plugins as the C3
-image below. The app handles it, and `13.30.50`, as the `native` set of
+Status: **implemented through the C2 profile, untested on a C3.** There is no `webos23-o22n-gst118`
+profile and no state folder of its own: a C3 takes the `native` set of
 [`webos22-o22-gst118`](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in)
-(`C2_EXPECTED_SETS` in `app/service/lib/cx-constants.js`).
+(`C2_EXPECTED_SETS` in `app/service/lib/cx-constants.js`), with its state, boot hook and recovery.
+
+An `OLED48C36LA` on webOS `8.4.0` (firmware 13.40.75,
+[#173](https://github.com/josippapez/dts_restore_plus/issues/173)) reports the same stock libav, MP4
+and TS plugins (MD5) as CS and C2 sets where the owners confirmed DTS plays. Its report had no
+Matroska hash.
+
+The gate reads facts, not a model list: webOS 8 with GStreamer 1.18.5, soft-float, the SHA-256 of
+libav, MP4 and Matroska as that one set, and LG's `dts_audiodec` registered. The OTA ID, board and
+model can be anything. A webOS 24 or later TV isn't affected. A webOS 23 TV with other files stays
+where it was.
+
+Not offered outside C2, G2, CS and `75UR91006LA`: **5.1 when the TV decodes** and **Send DTS to the
+receiver**. The first relies on how LG's sound service and the sound chip take 8 channels, the second
+on LG's receiver list and the DTS output in the DSP and kernel. Both were read from C2 and CS
+firmware, and the app's live checks (a property name in LG's sink, the webOS version) don't prove
+them on another TV. **Decode TrueHD** is offered: it gives LG's sink stereo PCM, and the TV's own
+GStreamer has to load the decoder first.
 
 Evidence base: extracted C3 webOS 23 firmware (see
 [`FIRMWARE-COMPATIBILITY.md`](FIRMWARE-COMPATIBILITY.md#c3-o22n--w23o-lgs-decoder-is-there-the-demuxers-hide-dts-from-it)),
@@ -25,7 +37,7 @@ In the webOS 23 image the stock demuxers hide DTS from it: Matroska emits
 
 That is not true for every C3. An OLED55C35LA on webOS 24 (`23.25.55`) sent DTS from MP4
 and TS to a receiver without this app (issue #68). So ask a webOS 23 owner which files fail
-before building anything.
+without the app.
 
 ## The mechanism: demuxers only — and no rank change
 
@@ -50,39 +62,10 @@ So: **bind demuxers, regenerate the registry, touch no ranks and no `gstcool.con
 
 ### Payload
 
-Four files, all already in the app package:
-
-| file | from | why |
-|---|---|---|
-| `libgstmatroska.so` | `payload/cx/` | MKV |
-| `libgstisomp4.so` | `payload/cx/` | MP4 DTS (`audio/x-gst-fourcc-dtsc` stock) |
-| `libgstisomp4_1_8.so` | `payload/cx/` | the `_1_8` variant, bound only when the stock target exists |
-| `libgstmpegtsdemux.so` | `payload/c2-ts/` | `.ts`/`.m2ts` |
-
-Deliberately **excluded: `libgstlibav.so`.** Binding it would inject ffmpeg's decoders
-and reintroduce the routing ambiguity this design exists to avoid. Its absence is what
-keeps decode on LG's native path.
-
-These are LG's GStreamer **1.14.4** builds loaded by a **1.18.5** runtime. That works on the CS
-TVs. It must still be gated by a loader check (below).
-
-## Gate
-
-Mirror the C2 profile's exact-match posture; do not invent a looser one.
-
-- OTA `HE_DTV_W23O_AFABATAA`, product `OLED*C3*`/`OLED*G3*`/`OLED*M3*`, known board
-  `o22n`
-- webOS release / platform 8.3.1, firmware `03.33.25.01`
-- GStreamer `1.18.5`, `/lib/ld-linux.so.3`, soft-float
-- The stock SHA-256s of that firmware, listed in
-  [`FIRMWARE-COMPATIBILITY.md`](FIRMWARE-COMPATIBILITY.md#c3-o22n--w23o-lgs-decoder-is-there-the-demuxers-hide-dts-from-it)
-- `LD_TRACE_LOADED_OBJECTS` must resolve for each bound `.so` before anything mounts
-- **Additionally, and specific to this profile:** `dts_audiodec` must be registered.
-  If it is not, this is not the C3 case the design was written for — refuse. That is
-  the behavioural check that makes the profile self-limiting.
-
-GStreamer 1.18.5 alone must never select it. It is a two-step experimental opt-in until someone
-runs it.
+The `native` set's: `libgstmatroska.so`, `libgstisomp4.so` (and `_1_8` where the TV has it) from
+`payload/cx/`, and `libgstmpegtsdemux.so` from `payload/c2-ts/`. No `libgstlibav.so`, which would
+inject ffmpeg's decoders next to LG's. These are LG's GStreamer 1.14.4 builds loaded by 1.18.5, which
+works on the CS TVs. Each is checked with the TV's loader before anything mounts.
 
 ### An upgraded C3 does NOT come here
 
@@ -90,19 +73,6 @@ A C3 on webOS 25 or 26 reports GStreamer 1.24 and uses `webos25-armel-gst124`. I
 `33.31.68` and `43.21.71` are in the
 [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). LG's `dts_audiodec` is
 still registered on both.
-
-## State, ownership, teardown
-
-Reuse the C2 engine's shape verbatim rather than writing a third one — dedicated
-namespace `/var/lib/webosbrew/dtsenabler/c3`, hook
-`/var/lib/webosbrew/init.d/restore_dts_c3`, complete-baseline requirement, recovery
-marker, mount-source ownership checks, allowlist-before-mutation, snapshot-and-restore
-on any cleanup failure, no recursive removal. First enable refuses if a legacy CX hook,
-a C2 install, or any managed bind is already live, so three mechanisms can never
-co-own a TV.
-
-Simpler than C2 in two ways: no `gstcool.conf` override to generate or bind, and no
-decoder payload to trace.
 
 ## What the CS TVs answered, and what a C3 must still show
 
@@ -117,7 +87,7 @@ By the owners' reports in issues #37 and #61, with this mechanism:
 
 Still open on a real C3, G3 or M3 on webOS 23:
 
-- [ ] Find an owner willing to test
+- [ ] An owner's test (#173)
 - [ ] Which containers fail on stock firmware
 - [ ] The same five points as above, plus Disable, Uninstall and the drift/recovery paths
 - [ ] What a receiver gets

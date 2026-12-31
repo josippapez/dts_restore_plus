@@ -148,6 +148,16 @@
             : "Tested on firmware 04.64.00 only. You can try it on the Sound screen")
       ];
     }
+    // Another TV with the same LG files, a C3 among them: DTS only, by LG's own decoder.
+    if (k === "c2" && s.c2Listed === false) {
+      return [
+        row("DTS on the TV", "warn", "Experimental. LG's own decoder plays DTS; works on a CS and a C2 with the same LG files, " +
+          (/_W23O_/.test(s.otaId || "") ? "no C3 has tried it yet" : "no TV like this one has tried it yet")),
+        row("DTS to a receiver", "no", "Not available on this TV yet"),
+        row("TrueHD on the TV", "warn", "Not tested on a TV yet"),
+        row("5.1 PCM to a receiver", "no", "Not available on this TV yet")
+      ];
+    }
     if (k === "c2") {
       return [
         row("DTS on the TV", "warn", "Experimental. Works on a CS and a C2. No G2 owner has reported yet"),
@@ -679,7 +689,7 @@
     var refused = verdict !== "verified" && verdict !== "forced" && !s.active;
     if (!supported || refused) {
       var title = verdict === "unverified" ? "This TV hasn't been tested yet"
-        : verdict === "drift" ? "DTS is paused" : verdict === "gated" ? "DTS isn't available on this TV"
+        : verdict === "drift" ? "DTS is paused" : verdict === "gated" ? "No DTS fix for this TV yet"
         : "This TV isn't supported";
       return { state: "unsupported", title: title,
         text: "To keep the TV safe, DTS stays off. Send a report and your model can be added." };

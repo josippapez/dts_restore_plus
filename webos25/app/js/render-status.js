@@ -104,10 +104,8 @@ function renderStatus(s) {
   } else if (verdict === "drift") {
     setVal("stActive", "Paused, the firmware changed", "warn");
   } else if (verdict === "gated") {
-    // gstcool.conf mentions avdec_dca but the decoder is absent from the firmware on
-    // every build checked, so this is not "switched off" and not fixable by a rank
-    // change. Do not imply the user can turn it on.
-    setVal("stActive", "Not available on this TV", "warn");
+    // LG's decoder is there; no fix for this firmware is shipped, so there is nothing to turn on.
+    setVal("stActive", "No fix for this TV yet", "warn");
   } else if (verdict === "native") {
     // Good news, so it must not land in the "unsupported TV" bucket below: this TV
     // never lost DTS (2023/2024 sets). Shown as ok, because DTS genuinely works.

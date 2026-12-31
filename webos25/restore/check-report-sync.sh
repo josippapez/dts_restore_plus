@@ -38,6 +38,7 @@ check "native DTS protected profiles" 'webos22-o22-gst118|webos22-o22-c2-diagnos
 check "native DTS override guard" 'if [ "$HAS_DTS_AUDIODEC" = "yes" ]; then'
 check "native DTS gated split" 'if [ "$DCA_RANK" = "0" ]; then PROFILE=native-dts-gated'
 check "native DTS fallback" 'else PROFILE=native-dts; fi'
+check "native set pick" 'case "$PROFILE:$HAS_DTS_AUDIODEC:$WEBOS_RELEASE:$GST_VERSION" in webos22-o22-gst118:*) ;; *:yes:8.*:1.18.5) NATIVE_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlibav.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlibav.so 2>/dev/null); if [ "${NATIVE_SHA%% *}" = 99156a09fec83e869533f3e1359732fed8f83b4f70dcca44871fd5facadea2df ] && [ "$LOADER" = "ld-linux.so.3" ] && [ "$FLOAT_ABI" = "soft" ] && [ "$HARDWARE_ID" != unknown ] && [ "$PRODUCT_ID" != unknown ] && [ "$BOARD_TYPE" != unknown ] && [ "$WEBOS_MANUFACTURING_VERSION" != unknown ]; then PROFILE=webos22-o22-gst118; fi ;; esac'
 check "GST_MM derivation" 'GST_MM=$(printf "%s" "$GST_VERSION" | cut -d. -f1-2)'
 # The loader must be chosen from the plugin's own ELF identity, not from which
 # loader filename sorts first -- a TV carrying BOTH loaders (issue #5) picked the

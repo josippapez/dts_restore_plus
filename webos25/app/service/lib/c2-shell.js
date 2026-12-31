@@ -10,6 +10,8 @@ var PAYLOAD_CX_THD = require("./constants").PAYLOAD_CX_THD;
 var PAYLOAD_TESTS = require("./constants").PAYLOAD_TESTS;
 var READ_SOUND_OUTPUT = require("./constants").READ_SOUND_OUTPUT;
 var C2_BASELINE = require("./cx-constants").C2_BASELINE;
+var C2_LISTED_HW = require("./cx-constants").C2_LISTED_HW;
+var C2_LISTED_PID = require("./cx-constants").C2_LISTED_PID;
 var C2_DEC = require("./cx-constants").C2_DEC;
 var C2_DTS_FLAG = require("./cx-constants").C2_DTS_FLAG;
 var C2_ENV_CONF = require("./cx-constants").C2_ENV_CONF;
@@ -113,7 +115,7 @@ function c2Vars(c) {
  * and wipes ours, so ours goes about 1 s after the event and once more 4 s later. The list editing
  * is that of restore/dts-native-test.sh, which a CS owner ran. */
 var C2_DTS_LINES = [
-  'c2_dts_tv() { c2_baseline_native && case "$(c2_fp webos)" in 8.*) :;; *) return 1;; esac; }',
+  'c2_dts_tv() { c2_baseline_native && c2_listed "$(c2_fp hardware_id)" "$(c2_fp product_id)" && case "$(c2_fp webos)" in 8.*) :;; *) return 1;; esac; }',
   'c2_dts_list() { printf \'%s\' "$2" | sed -n \'s/.*"\'"$1"\'" *: *\\(\\[[^]]*\\]\\).*/\\1/p\'; }',
   'c2_dts_luna() { timeout 5 luna-send -n 1 -w 3000 "$1" "$2" </dev/null 2>/dev/null | tr -d \'\\r\\n\\t\'; }',
   'c2_dts_send() { c2_dts_luna luna://com.webos.service.audiooutput/quality/setSettings "{\\"category\\":\\"external_arc\\",\\"value\\":$1}"; }',
@@ -129,6 +131,9 @@ var C2_DTS_LINES = [
   // Stops it and gives LG's sound service LG's own list again, so no restart is needed.
   'c2_dts_off() { [ -f "$C2_DTSON" ] || [ -f "$C2_RUN/dts-send.pid" ] || return 0; c2_dts_stop; if c2_dts_tv && c2_dts_read; then c2_dts_send "$OLD" >/dev/null; fi; return 0; }'
 ];
+
+// The TVs the sets with our own decoder, and the switches read from C2 and CS firmware, are for.
+var C2_LISTED_LINE = 'c2_listed() { case "$1" in ' + C2_LISTED_HW.join("|") + ') :;; *) return 1;; esac; case "$2" in ' + C2_LISTED_PID.join("|") + ') :;; *) return 1;; esac; }';
 
 function c2InspectorLines(c) {
   var targets = [
@@ -172,7 +177,7 @@ function c2InspectorLines(c) {
     'c2_dec_loads() { td=$(mktemp -d 2>/dev/null) && [ -d "$td" ] || return 1; GST_REGISTRY_1_0="$td/registry.bin" GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes GST_PLUGIN_SYSTEM_PATH_1_0="$td" GST_PLUGIN_SYSTEM_PATH="$td" GST_PLUGIN_PATH_1_0="$1" "$C2_INSPECT" "$2" >/dev/null 2>&1; trc=$?; rm -f "${td:?}"/*; rmdir "$td"; return "$trc"; }',
     'c2_thd_usable() { [ -f "$C2_PAYLOADTHD/libgsttruehddec.so" ] && grep -q "audio/x-true-hd" "$C2_PAYLOAD/libgstmatroska.so" 2>/dev/null && c2_dec_loads "$C2_PAYLOADTHD" truehddec; }',
     // LG's sink sends 5.1 PCM only where it has this property.
-    'c2_mc_usable() { [ -f "$C2_PAYLOAD51/libgstdtsdec51.so" ] && grep -q "pcm-multi-ch" "$C2_GSTTARGET/libgstlgaudiosink.so" 2>/dev/null && c2_dec_loads "$C2_PAYLOAD51" dtsdec51; }',
+    'c2_mc_usable() { c2_listed "$(c2_fp hardware_id)" "$(c2_fp product_id)" && [ -f "$C2_PAYLOAD51/libgstdtsdec51.so" ] && grep -q "pcm-multi-ch" "$C2_GSTTARGET/libgstlgaudiosink.so" 2>/dev/null && c2_dec_loads "$C2_PAYLOAD51" dtsdec51; }',
     'c2_canon() { p=$(readlink -f "$1" 2>/dev/null); [ -n "$p" ] && printf "%s" "$p" || printf "%s" "$1"; }',
     // C2_MOUNT_DEBUG carries the raw records for anything not `owned`: the classifier
     // is correct against that TV's root-namespace mountinfo, so a `foreign` verdict
@@ -187,6 +192,7 @@ function c2InspectorLines(c) {
   targets.forEach(function (t) { lines.push('  c2_mount_one ' + t.map(function (v) { return '"' + v + '"'; }).join(" ") + ' || rc=1;'); });
   lines.push('  if [ -n "$C2_REGISTRY" ]; then c2_registry_valid "$C2_REGISTRY" || { [ -n "$C2_INSPECT_REASON" ] || C2_INSPECT_REASON="invalid persisted registry target"; rc=1; }; if c2_registry_valid "$C2_REGISTRY"; then c2_mount_one REGISTRY "$C2_REGISTRY" "$C2_REGISTRYSOURCE" || rc=1; else C2_MOUNT_REGISTRY=none; fi; else C2_MOUNT_REGISTRY=none; fi');
   lines.push('  return "$rc"; }');
+  lines.push(C2_LISTED_LINE);
   lines.push.apply(lines, C2_DTS_LINES);
   lines.push('c2_any_mount() { for s in "$C2_MOUNT_LIBAV" "$C2_MOUNT_ISO" "$C2_MOUNT_MKV" "$C2_MOUNT_ISO18" "$C2_MOUNT_CONFIG" "$C2_MOUNT_REGISTRY"; do [ "$s" = none ] || return 0; done; return 1; }');
   return lines;
@@ -201,12 +207,16 @@ function c2EngineLines(c) {
     'c2_refuse() { echo "REFUSED=$1"; echo "REASON=$2"; exit 0; }',
     'c2_hash() { h=$(sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ -n "$h" ] || h=$(busybox sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ "${#h}" -eq 64 ] && case "$h" in *[!0-9a-f]*) return 1;; *) printf "%s" "$h";; esac; }',
     'c2_value() { nyx-cmd "$1" query "$2" 2>/dev/null | head -n1; }',
-    'c2_identity() { HW=$(c2_value DeviceInfo hardware_id); PID=$(c2_value DeviceInfo product_id); BT=$(c2_value DeviceInfo board_type); FW=$(c2_value OSInfo webos_manufacturing_version); WOS=$(c2_value OSInfo webos_release); GST=$(GST_REGISTRY_FORK=no "$C2_INSPECT" --version 2>/dev/null | grep -i GStreamer | head -n1 | awk \'{print $2}\'); { [ "$HW" = HE_DTV_W22O_AFABATAA ] || [ "$HW" = HE_DTV_W22O_AFABATPU ] || [ "$HW" = HE_DTV_W23M_AFADATAA ]; } || return 1; case "$PID" in OLED*C2*|OLED*G2*|OLED*CS*|[0-9][0-9]UR91*) :;; *) return 1;; esac; case "$WOS:$GST" in 7.*:1.18.2|8.*:1.18.5|9.*:1.18.5) :;; *) return 1;; esac; [ -n "$FW" ] && [ -n "$BT" ] && [ "$BT" != unknown ] && [ -x "$C2_LOADER" ] || return 1; bytes=$(od -An -t x1 -j 36 -N 4 "$C2_CORE" 2>/dev/null | tr -d " \\n"); [ "${#bytes}" -eq 8 ] || return 1; b0=$(printf "%s" "$bytes"|cut -c1-2); b1=$(printf "%s" "$bytes"|cut -c3-4); b2=$(printf "%s" "$bytes"|cut -c5-6); b3=$(printf "%s" "$bytes"|cut -c7-8); val=$(printf "%d" "0x$b3$b2$b1$b0" 2>/dev/null || echo 0); [ "$((val & 0x200))" -ne 0 ] && [ "$((val & 0x400))" -eq 0 ]; }',
+    'c2_identity() { HW=$(c2_value DeviceInfo hardware_id); PID=$(c2_value DeviceInfo product_id); BT=$(c2_value DeviceInfo board_type); FW=$(c2_value OSInfo webos_manufacturing_version); WOS=$(c2_value OSInfo webos_release); GST=$(GST_REGISTRY_FORK=no "$C2_INSPECT" --version 2>/dev/null | grep -i GStreamer | head -n1 | awk \'{print $2}\'); [ -n "$HW" ] && [ -n "$PID" ] || return 1; case "$WOS:$GST" in 7.*:1.18.2|8.*:1.18.5|9.*:1.18.5) :;; *) return 1;; esac; [ -n "$FW" ] && [ -n "$BT" ] && [ "$BT" != unknown ] && [ -x "$C2_LOADER" ] || return 1; bytes=$(od -An -t x1 -j 36 -N 4 "$C2_CORE" 2>/dev/null | tr -d " \\n"); [ "${#bytes}" -eq 8 ] || return 1; b0=$(printf "%s" "$bytes"|cut -c1-2); b1=$(printf "%s" "$bytes"|cut -c3-4); b2=$(printf "%s" "$bytes"|cut -c5-6); b3=$(printf "%s" "$bytes"|cut -c7-8); val=$(printf "%d" "0x$b3$b2$b1$b0" 2>/dev/null || echo 0); [ "$((val & 0x200))" -ne 0 ] && [ "$((val & 0x400))" -eq 0 ]; }',
     'c2_stock_hashes() { H_LIBAV=$(c2_hash "$C2_GSTTARGET/libgstlibav.so") && H_ISO=$(c2_hash "$C2_GSTTARGET/libgstisomp4.so") && H_MKV=$(c2_hash "$C2_GSTTARGET/libgstmatroska.so") && H_GC=$(c2_hash "$C2_GSTCOOL"); }',
     // One clause per accepted set; still an exact triple match, just more than one
     // known firmware. Generated from C2_EXPECTED_SETS so the JS and shell sides
     // cannot drift.
-    'c2_expected() { ' + C2_EXPECTED_SETS.map(c2SetTest).join(' || ') + '; }',
+    // A native set goes with LG's own decoder, on the listed TVs and on any other with webOS 23.
+    // A set with our decoder only on the listed TVs.
+    // Scanned into a registry of its own, so a missing or old cached one can't answer at a start.
+    'c2_dts_decoder() { td=$(mktemp -d 2>/dev/null) && [ -d "$td" ] || return 1; GST_REGISTRY_1_0="$td/registry.bin" GST_REGISTRY_UPDATE=yes GST_REGISTRY_FORK=no "$C2_INSPECT" dts_audiodec >/dev/null 2>&1; drc=$?; rm -f "${td:?}"/*; rmdir "$td"; return "$drc"; }',
+    'c2_expected() { if c2_expected_native; then c2_dts_decoder && { c2_listed "$HW" "$PID" || case "$WOS:$GST" in 8.*:1.18.5) :;; *) false;; esac; }; else c2_listed "$HW" "$PID" && { ' + C2_EXPECTED_SETS.filter(function (t) { return !t.native; }).map(c2SetTest).join(' || ') + '; }; fi; }',
     'c2_expected_native() { ' + C2_NATIVE_SETS.map(c2SetTest).join(' || ') + '; }',
     'c2_baseline_matches() { c2_baseline_complete && [ "$(c2_fp hardware_id)" = "$HW" ] && [ "$(c2_fp product_id)" = "$PID" ] && [ "$(c2_fp board_type)" = "$BT" ] && [ "$(c2_fp firmware)" = "$FW" ] && [ "$(c2_fp webos)" = "$WOS" ] && [ "$(c2_fp gstreamer)" = "$GST" ] && [ "$(c2_fp libgstlibav)" = "$H_LIBAV" ] && [ "$(c2_fp libgstisomp4)" = "$H_ISO" ] && [ "$(c2_fp libgstmatroska)" = "$H_MKV" ] && [ "$(c2_fp gstcool)" = "$H_GC" ]; }',
     // Report WHICH file failed and WHICH library is missing. "one of four payload
@@ -278,6 +288,8 @@ function c2InitScriptBody(testOverrides) {
     'c2_detach || c2_recovery_fail "pre-apply detach incomplete"',
     'c2_identity && c2_stock_hashes && c2_baseline_matches || c2_recovery_fail "persisted identity or hashes drifted"',
     'C2_NATIVE=0; c2_baseline_native && C2_NATIVE=1',
+    // Our detach above has LG's files back in place, so this asks the stock registry.
+    '[ "$C2_NATIVE" != 1 ] || c2_dts_decoder || c2_recovery_fail "LG\'s DTS decoder is not registered"',
     'c2_payload || c2_recovery_fail "payload or dynamic-loader trace failed: ${C2_PAYLOAD_FAIL:-no detail}"',
     'c2_link_home', 'c2_apply'
   ], c2LinksGuard(c), ['exit 0']).join("\n") + "\n";

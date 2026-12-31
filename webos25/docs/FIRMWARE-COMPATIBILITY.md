@@ -244,8 +244,10 @@ Two owner reports:
 
 The gate is the one this project already flips for webOS 25. In LG's published webOS 25
 `matroska-demux.c` the `enable-dts` property backs a `dts_support` field that defaults to
-false. The plan for a C3 still on webOS 23 is in
-[`DESIGN-C3-PROFILE.md`](DESIGN-C3-PROFILE.md).
+false. A C3 still on webOS 23 with the CS's files gets an experimental opt-in, not tried on one yet:
+[`DESIGN-C3-PROFILE.md`](DESIGN-C3-PROFILE.md). An `OLED48C36LA` on 13.40.75 reports libav, MP4 and TS
+MD5 `751a9729c360867befa3c4e2c56d1fd4`, `1cd6cb4ccf8aebec322d073d6309e2b9` and
+`c42052bb75560089d1787afaf89f0170`, the same as those CS files (issue #173).
 
 Selected artifact SHA-256: `libgstlgaudiodec.so`
 `698d578f00a50164770c30f5d1058f90c5824bf720b87ea6b9486ae8e00e90e9`;
@@ -323,7 +325,7 @@ nothing.
 | 2020 | CX | removed by a firmware update | the root installer or the app |
 | 2021 | C1 / G1 | absent | the app's webOS 6 profile, or the root installer |
 | 2022 | C2 / G2 / CS | absent on webOS 22 (`04.40.93`). On webOS 23, a CS (`13.30.50` or `13.30.56`) and a C2 (`13.30.85`), LG's decoder plays once the demuxers are replaced (issues #37, #61 and #139) | [an opt-in](../app/README.md#webos22-o22-gst118-c2-g2-and-cs-opt-in) |
-| 2023 | C3 / G3 / M3 | restored | nothing on webOS 23 and 24, where the demuxers can still hide DTS |
+| 2023 | C3 / G3 / M3 | restored | on webOS 23 with the CS's files, the same opt-in as a C2 (untested on these models); otherwise nothing, and the demuxers can still hide DTS |
 | 2024 | C4 / G4 / M4 / T4 | full decode and passthrough | nothing on webOS 24 |
 | 2025 | C5 / G5 and later | dropped again | the webOS 25 profile |
 

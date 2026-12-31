@@ -17,6 +17,7 @@ var PROFILE_CX = require("./constants").PROFILE_CX;
 var PROFILE_W25 = require("./constants").PROFILE_W25;
 var CX_DCA_RANK = require("./cx-constants").CX_DCA_RANK;
 var c2MatchSet = require("./cx-constants").c2MatchSet;
+var c2Listed = require("./cx-constants").c2Listed;
 var c1PtReceiver = require("./cx-shell").c1PtReceiver;
 var cxDisable = require("./cx-shell").cxDisable;
 var cxEnable = require("./cx-shell").cxEnable;
@@ -262,7 +263,8 @@ function status(message) {
       });
     }
 
-    if (profile === PROFILE_C2 || p.C2_OWNED === "1") {
+    // With the Smoother MKV switch still on, fall through to where it can be turned off.
+    if ((profile === PROFILE_C2 && p.MKV_SWITCH !== "1") || p.C2_OWNED === "1") {
       return rootExec(c2StatusProbe()).then(function (r) {
         var kv = parseKv(r.stdout);
         var hook = kv.HOOK === "exact";
@@ -271,6 +273,7 @@ function status(message) {
         // Before an install there is no baseline, so name what Enable would apply.
         base.c2Native = owned ? kv.NATIVE === "1" :
           !!(c2MatchSet(p.C2_LIBAV_SHA256, p.C2_ISOMP4_SHA256, p.C2_MATROSKA_SHA256) || {}).native;
+        base.c2Listed = c2Listed(p.HARDWARE_ID, p.PRODUCT_ID);
         base.tsBound = kv.TS === "owned";
         base.mechanism = base.c2Native
           ? "experimental demuxers for LG's own DTS decoder (" + (kv.TS === "owned" ? "MKV/MP4 + TS/M2TS)" : "MKV/MP4)")
@@ -493,7 +496,7 @@ function runMechanism(message, action) {
     }
 
     // Remove is all these TVs have to undo: the MKV reader switch.
-    var mkvRemove = !builder && action === "uninstall" && mkvEligible(profile, d.probes || {});
+    var mkvRemove = action === "uninstall" && mkvEligible(profile, d.probes || {}) && (!builder || (d.probes || {}).MKV_SWITCH === "1");
     if (mkvRemove) builder = function () { return mkvSteps(false); };
 
     if (!builder) {

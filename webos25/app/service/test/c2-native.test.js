@@ -66,7 +66,8 @@ test("the native CS9 set matches itself, rejects chimeras, and stays a two-step 
     assert.equal(C.matchSet(o.libav, o.iso, NATIVE.mkv), null);
   });
   var cv = service.compatVerdict(C.C2, {C2_HASH_TOOL: "1", C2_GSTCOOL_SHA256: "a".repeat(64),
-    C2_LIBAV_SHA256: NATIVE.libav, C2_ISOMP4_SHA256: NATIVE.iso, C2_MATROSKA_SHA256: NATIVE.mkv});
+    C2_LIBAV_SHA256: NATIVE.libav, C2_ISOMP4_SHA256: NATIVE.iso, C2_MATROSKA_SHA256: NATIVE.mkv,
+    HARDWARE_ID: "HE_DTV_W22O_AFABATPU", PRODUCT_ID: "OLED55CS9LA"});
   assert.equal(cv.verdict, "unverified", "never verified");
   assert.equal(cv.canForce, true, "offered only through the explicit opt-in");
   assert.match(cv.verdictReason, /LG's own DTS decoder/);
@@ -95,7 +96,8 @@ test("native enable binds the demuxers and registry with a dts_audiodec proof, n
   assert.match(r.stdout, /^OK$/m, r.stdout);
   assert.match(r.stdout, /TS_BOUND=1/);
   assert.deepEqual(mounted(f), demuxerTargets(f, false));
-  assert.equal(proof(f), "dts_audiodec qtdemux matroskademux tsdemux");
+  // The first one is the check that LG's decoder is there, before our readers go on.
+  assert.equal(proof(f), "dts_audiodec dts_audiodec qtdemux matroskademux tsdemux");
   assert.equal(fs.existsSync(path.join(f.gst, "libgstlibav.so")), false, "libgstlibav must not be staged");
   assert.equal(fs.existsSync(o.configSource), false, "gstcool.conf must not be rewritten");
   assert.equal(fs.readFileSync(f.gstcool, "utf8"), "avdec_dca=0\n");
@@ -113,7 +115,8 @@ test("native boot re-applies the demuxers only, decided by the persisted baselin
   ok(r, "native boot");
   assert.match(r.stdout, /^OK$/m, r.stdout);
   assert.deepEqual(mounted(f), demuxerTargets(f, false));
-  assert.equal(proof(f), "dts_audiodec qtdemux matroskademux tsdemux");
+  // The first one is the check that LG's decoder is there, before our readers go on.
+  assert.equal(proof(f), "dts_audiodec dts_audiodec qtdemux matroskademux tsdemux");
   assert.equal(fs.existsSync(path.join(f.gst, "libgstlibav.so")), false);
   assert.equal(fs.existsSync(o.configSource), false);
   assert.equal(fs.existsSync(o.recovery), false);
@@ -192,7 +195,8 @@ test("disable, re-enable, and uninstall of a native install clean up", function 
   r = run(f, service.c2Enable(false, o));
   ok(r, "native re-enable"); assert.match(r.stdout, /^OK$/m, r.stdout);
   assert.deepEqual(mounted(f), demuxerTargets(f, false));
-  assert.equal(proof(f), "dts_audiodec qtdemux matroskademux tsdemux");
+  // The first one is the check that LG's decoder is there, before our readers go on.
+  assert.equal(proof(f), "dts_audiodec dts_audiodec qtdemux matroskademux tsdemux");
   r = run(f, service.c2Disable(true, o));
   ok(r, "native uninstall"); assert.match(r.stdout, /^OK$/m, r.stdout);
   assert.deepEqual(mounted(f), []);

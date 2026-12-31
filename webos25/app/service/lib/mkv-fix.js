@@ -14,10 +14,12 @@ var MKV_READERS = require("./mkv-readers.json").readers;
 var cxc = require("./cx-constants");
 
 /* Not the C2 family's diagnostic profile either: a later version may give those TVs the app's
- * own reader, and the C2 mechanism refuses a TV where something else is already mounted. */
+ * own reader, and the C2 mechanism refuses a TV where something else is already mounted. A C3 that
+ * reached that profile with the switch still on keeps it, to turn it off. */
 function mkvEligible(profile, kv) {
-  return !!profile && [PROFILE_W25, PROFILE_CX, PROFILE_C1, PROFILE_C2, "webos22-o22-c2-diagnostic"].indexOf(profile) < 0 &&
-    kv.C2_OWNED !== "1";
+  if (!profile || kv.C2_OWNED === "1") return false;
+  if (profile === PROFILE_C2) return kv.MKV_SWITCH === "1";
+  return [PROFILE_W25, PROFILE_CX, PROFILE_C1, "webos22-o22-c2-diagnostic"].indexOf(profile) < 0;
 }
 
 function mkvSupported(sha) {

@@ -266,6 +266,9 @@ case "$GST_MM" in
     PROFILE="unknown-gst${GST_MM}-${arch_tag}"
     ;;
 esac
+# LG's own decoder and the native set's libgstlibav take the C2 profile on any webOS 23 TV, whatever
+# its hardware ID and model say. The plugin hashes are still checked as one set before anything.
+case "$PROFILE:$HAS_DTS_AUDIODEC:$WEBOS_RELEASE:$GST_VERSION" in webos22-o22-gst118:*) ;; *:yes:8.*:1.18.5) NATIVE_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlibav.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlibav.so 2>/dev/null); if [ "${NATIVE_SHA%% *}" = 99156a09fec83e869533f3e1359732fed8f83b4f70dcca44871fd5facadea2df ] && [ "$LOADER" = "ld-linux.so.3" ] && [ "$FLOAT_ABI" = "soft" ] && [ "$HARDWARE_ID" != unknown ] && [ "$PRODUCT_ID" != unknown ] && [ "$BOARD_TYPE" != unknown ] && [ "$WEBOS_MANUFACTURING_VERSION" != unknown ]; then PROFILE=webos22-o22-gst118; fi ;; esac
 echo "# ------------------------------------------------------------"
 emit PROFILE "$PROFILE"
 

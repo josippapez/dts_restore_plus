@@ -226,6 +226,14 @@ var C2_EXPECTED_SETS = [
     label: "CS9 13.30.56 (webOS 8.3.0, GStreamer 1.18.5, LG dts_audiodec)", native: true }
 ];
 var C2_NATIVE_SETS = C2_EXPECTED_SETS.filter(function (t) { return t.native; });
+/* The hardware IDs and models the C2 profile was made for (the same globs as in detect.js). The sets
+ * that bring our own decoder stay with them. A native set goes with any webOS 23 TV that registers
+ * LG's dts_audiodec, but the switches read from C2 and CS firmware are still only for these. */
+var C2_LISTED_HW = ["HE_DTV_W22O_AFABATAA", "HE_DTV_W22O_AFABATPU", "HE_DTV_W23M_AFADATAA"];
+var C2_LISTED_PID = ["OLED*C2*", "OLED*G2*", "OLED*CS*", "[0-9][0-9]UR91*"];
+function c2Listed(hw, pid) {
+  return C2_LISTED_HW.indexOf(hw) >= 0 && /^(OLED.*(C2|G2|CS)|\d\dUR91)/.test(pid || "");
+}
 /* Does this measured triple match ONE accepted set exactly? Returns the set (so the
  * label is available) or null. Deliberately all-three-from-one-set: comparing each
  * hash against "any set" independently would let a chimera of two firmwares pass. */
@@ -310,6 +318,9 @@ module.exports = {
   WIFI_HOOK: WIFI_HOOK,
   C2_EXPECTED_SETS: C2_EXPECTED_SETS,
   C2_NATIVE_SETS: C2_NATIVE_SETS,
+  C2_LISTED_HW: C2_LISTED_HW,
+  C2_LISTED_PID: C2_LISTED_PID,
+  c2Listed: c2Listed,
   c2MatchSet: c2MatchSet,
   c2IsNativeLibav: c2IsNativeLibav
 };

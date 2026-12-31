@@ -33,6 +33,8 @@ var CX_DIRS = require("./cx-constants").CX_DIRS;
 var CX_GST = require("./cx-constants").CX_GST;
 var C1_GST = require("./cx-constants").C1_GST;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
+var MKV_HOOK = require("./cx-constants").MKV_HOOK;
+var c2Listed = require("./cx-constants").c2Listed;
 var CX_OPTED_IN = require("./cx-constants").CX_OPTED_IN;
 var OLD_CX = require("./cx-constants").OLD_CX;
 var C2_EXPECTED_SETS = require("./cx-constants").C2_EXPECTED_SETS;
@@ -236,6 +238,13 @@ var DETECT_PROBE = [
   '      else PROFILE=native-dts; fi',
   '    fi ;;',
   'esac',
+  // LG's own decoder and the native set's libgstlibav take the C2 profile on any webOS 23 TV,
+  // whatever its hardware ID and model say. compatVerdict() then matches all three plugins as
+  // one set. Keep report-tv.sh in sync.
+  'case "$PROFILE:$HAS_DTS_AUDIODEC:$WEBOS_RELEASE:$GST_VERSION" in webos22-o22-gst118:*) ;; *:yes:8.*:1.18.5) NATIVE_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlibav.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlibav.so 2>/dev/null); if [ "${NATIVE_SHA%% *}" = 99156a09fec83e869533f3e1359732fed8f83b4f70dcca44871fd5facadea2df ] && [ "$LOADER" = "ld-linux.so.3" ] && [ "$FLOAT_ABI" = "soft" ] && [ "$HARDWARE_ID" != unknown ] && [ "$PRODUCT_ID" != unknown ] && [ "$BOARD_TYPE" != unknown ] && [ "$WEBOS_MANUFACTURING_VERSION" != unknown ]; then PROFILE=webos22-o22-gst118; fi ;; esac',
+  // The Smoother MKV switch such a TV could turn on before: LG's reader isn't the one the gate
+  // knows while it is over it.
+  'if [ -L ' + MKV_HOOK + ' ] && grep -q " /usr/lib/gstreamer-1.0/libgstmatroska.so " /proc/mounts 2>/dev/null; then echo "MKV_SWITCH=1"; fi',
   'echo "PROFILE=$PROFILE"',
   ''
 ].concat([
@@ -627,6 +636,8 @@ function addPayloadFields(res, p) {
   return res;
 }
 
+var NO_DECODER = "LG's files here are the same as on a TV where the app's DTS fix works, but this TV has no LG DTS decoder (dts_audiodec), so there would be nothing to play DTS. Nothing has been changed.";
+
 /**
  * Map the probe's COMPAT_ and FP_ output onto the detect/status contract.
  *
@@ -707,7 +718,13 @@ function compatVerdict(profile, kv) {
       (kv.C2_MOUNT_ISO === "owned" || kv.C2_FP_LIBGSTISOMP4 === kv.C2_ISOMP4_SHA256) &&
       (kv.C2_MOUNT_MKV === "owned" || kv.C2_FP_LIBGSTMATROSKA === kv.C2_MATROSKA_SHA256) &&
       (kv.C2_MOUNT_CONFIG === "owned" || kv.C2_FP_GSTCOOL === kv.C2_GSTCOOL_SHA256);
-    var reason = matchedSet && matchedSet.native
+    var listed = c2Listed(kv.HARDWARE_ID, kv.PRODUCT_ID);
+    var noDecoder = !!(matchedSet && matchedSet.native) && kv.HAS_DTS_AUDIODEC === "no";
+    var reason = matchedSet && matchedSet.native && !listed
+      ? "Experimental. LG's own decoder plays DTS; works on a CS and a C2 with the same LG files, " +
+        (kv.HARDWARE_ID === "HE_DTV_W23O_AFABATAA" ? "no C3 has tried it yet" : "no TV like this one has tried it yet") +
+        ". It requires an explicit two-step opt-in."
+      : matchedSet && matchedSet.native
       ? "LG's files on this TV are the same as on " + matchedSet.label + ", with LG's own DTS decoder; the experimental fix binds DTS-capable demuxers only, with no decoder and no rank change. It requires an explicit two-step opt-in."
       : "C2/G2 support is experimental and requires an explicit two-step opt-in.";
     var verdict = "unverified";
@@ -737,6 +754,8 @@ function compatVerdict(profile, kv) {
     }
     else if (ownerPresent && !owned) { verdict = "drift"; reason = "C2 owner exists without a complete valid baseline; recovery is never forceable."; canForce = false; }
     else if (kv.C2_RECOVERY_PRESENT === "1") { verdict = "drift"; reason = "C2 recovery state is active; Enable is refused until owned teardown succeeds."; canForce = false; }
+    else if (!ownerPresent && kv.MKV_SWITCH === "1") { verdict = "refused"; reason = "Smoother MKV films is on. Turn it off under More settings, then DTS can be tried."; canForce = false; }
+    else if (!ownerPresent && noDecoder) { verdict = "refused"; reason = NO_DECODER; canForce = false; }
     else if (foreign) { verdict = "refused"; reason = "A legacy hook or plugin bind exists without the DTS Enabler C2 owner marker; refusing to adopt or modify foreign state."; canForce = false; }
     else if (owned && (kv.C2_INIT_KIND === "foreign" || kv.C2_HOOK_KIND === "foreign")) { verdict = "drift"; reason = "The dedicated C2 init or hook content is foreign; refusing unconditionally."; canForce = false; }
     else if (owned && baselineIdentity && measurableBaseline && bound) { verdict = "forced"; reason = "App-owned experimental C2/G2 baseline is active; boot revalidates pristine hashes before every apply."; }
@@ -745,7 +764,7 @@ function compatVerdict(profile, kv) {
     else if (!exactHashes) { verdict = "refused"; reason = "LG's files on firmware " + (kv.WEBOS_MANUFACTURING_VERSION || "unknown") + " aren't the same as on any C2, G2 or CS firmware the app knows. Send a report and this one can be looked at."; canForce = false; }
     return {
       verdict: verdict, verdictReason: reason,
-      verifiedLabel: "EXPERIMENTAL C2/G2/CS opt-in — LG's files matched",
+      verifiedLabel: "EXPERIMENTAL " + (listed ? "C2/G2/CS " : "") + "opt-in — LG's files matched",
       canForce: canForce, loaderResolves: null, loaderDetail: "validated after inert staging",
       measured: { libgstlibav: kv.C2_LIBAV_SHA256 || null, libgstisomp4: kv.C2_ISOMP4_SHA256 || null, libgstmatroska: kv.C2_MATROSKA_SHA256 || null }
     };
@@ -772,16 +791,14 @@ function compatVerdict(profile, kv) {
    * misleading: it told C3/G3/M3 and C4/G4/M4/T4 owners their TV was unsupported
    * when in fact LG never took DTS away from them. There is nothing to enable, so
    * canForce stays false -- but the wording must not imply a missing capability. */
-  /* Decoder present but rank-disabled. The opposite message to PROFILE_NATIVE: this
-   * TV DOES need a fix. The mechanism is known and small -- raise avdec_dca's rank
-   * and override the nerfed demuxers, exactly what upstream dts_restore does -- but
-   * this project has no 2023-generation hardware, so it is reported rather than
-   * offered. Saying "unsupported" would be as wrong as saying "nothing to do". */
+  /* LG's dts_audiodec is registered and avdec_dca is at rank 0, which is where a C3 on webOS 24
+   * lands. No fix for this firmware is shipped. That says nothing about a missing decoder: LG's is
+   * there, and on a C3 it plays DTS from MP4 and TS (issue #68). */
   if (profile === PROFILE_NATIVE_GATED) {
     return {
       verdict: "gated",
-      verdictReason: "This TV's audio configuration mentions a DTS decoder (avdec_dca at rank 0 in gstcool.conf) but that is a leftover entry — on the builds checked so far the decoder is not actually present in the firmware, so there is nothing a rank change could switch on. Restoring DTS here needs a decoder supplied, which is a bigger job than this app does for your generation, and no such profile is shipped. Nothing has been changed on your TV. Please open an issue with your model and firmware version so this generation can be looked at properly.",
-      verifiedLabel: "DTS not available — needs a decoder supplied, no profile for this generation",
+      verdictReason: "LG's own DTS decoder (dts_audiodec) is on this TV, so no decoder needs to be added. LG's file readers can still hide DTS from it, and the app has no fix for that on this firmware. Some files may play DTS as they are. Nothing has been changed on your TV. If a DTS file stays silent, make the full report: Report a problem > Make the full report.",
+      verifiedLabel: "No DTS fix for this firmware yet",
       canForce: false,
       loaderResolves: null,
       loaderDetail: "",
@@ -813,6 +830,10 @@ function compatVerdict(profile, kv) {
    * not offer the C2 payload, which is a different GStreamer generation. */
   else if (profile === PROFILE_C3) diagnosticReason = "C3/W23O sets normally have native DTS (LG restored it in 2023), but no dts_audiodec was found on this build. Nothing is offered: the C2 payload targets a different GStreamer generation and is not compatible here. Please report this TV's firmware version.";
   else if (profile === PROFILE_B3) diagnosticReason = "B3/W23H firmware has a distinct proprietary decoder/sink path; no restore mechanism is verified.";
+  // The readers alone would leave DTS without a decoder here.
+  if (kv.HAS_DTS_AUDIODEC === "no" && (c2MatchSet(kv.C2_LIBAV_SHA256, kv.C2_ISOMP4_SHA256, kv.C2_MATROSKA_SHA256) || {}).native) {
+    diagnosticReason = NO_DECODER;
+  }
   return {
     verdict: "refused",
     verdictReason: diagnosticReason,
