@@ -131,6 +131,24 @@ var C1_PT_FLAG      = "$DTS_HOME/dtsc1/passthrough";
  * Dolby Digital 5.1 made from them. LM21U_SH is true on such a TV. */
 var LM21U_SH        = 'nyx-cmd DeviceInfo query hardware_id 2>/dev/null | grep -q _W21U_';
 var C1_PT_DD_FLAG   = "$DTS_HOME/dtsc1/passthrough-dd";
+/* The sound-output watcher's loop: while $PT_FLAG is there, LG's sound output and Digital Sound Output go
+ * to $PT_RUN/sound-output, after the watcher's own pid in $MY. The C1's boot script and a UR73's run it. */
+var PT_WATCH_LOOP = [
+    '    while [ -f "$PT_FLAG" ]; do',
+    '      out= digital=',
+    '      luna-send -i luna://com.webos.settingsservice/getSystemSettings \\',
+    '        \'{"category":"sound","keys":["soundOutput","soundOutputDigital"],"subscribe":true}\' \\',
+    '        </dev/null | while read -r line; do',
+    '          v=$(echo "$line" | sed -n \'s/.*"soundOutput" *: *"\\([^"]*\\)".*/\\1/p\'); [ -n "$v" ] && out=$v',
+    '          v=$(echo "$line" | sed -n \'s/.*"soundOutputDigital" *: *"\\([^"]*\\)".*/\\1/p\'); [ -n "$v" ] && digital=$v',
+    '          [ -n "$out" ] && [ -n "$digital" ] || continue',
+    '          echo "$MY $out $digital" > "$PT_RUN/sound-output.tmp" && mv -f "$PT_RUN/sound-output.tmp" "$PT_RUN/sound-output"',
+    '        done',
+    '      rm -f "$PT_RUN/sound-output"   # subscription ended: decode until it is back',
+    '      sleep 5',
+    '    done'
+];
+
 var C1_PT_RUN       = "/run/dtsc1";
 /* C1/G1 Dolby Vision Profile 7: thin GstBin wrapper around stock h265parse.
  * Registered at GST_RANK_NONE; ranked in gstcool.conf above h265parse (128)
@@ -286,6 +304,7 @@ module.exports = {
   C1_PT_FLAG: C1_PT_FLAG,
   C1_PT_DD_FLAG: C1_PT_DD_FLAG,
   LM21U_SH: LM21U_SH,
+  PT_WATCH_LOOP: PT_WATCH_LOOP,
   C1_PT_RUN: C1_PT_RUN,
   C1_DOVIP7: C1_DOVIP7,
   C1_DOVIP7_RANK: C1_DOVIP7_RANK,

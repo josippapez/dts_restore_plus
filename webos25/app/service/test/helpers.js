@@ -37,7 +37,7 @@ function loadService(mocks) {
     compatVerdict: get("compatVerdict"), hookStaleness: get("hookStaleness"), payloadStaleness: get("payloadStaleness"), isKnownProfile: get("isKnownProfile"),
     c2OwnerRoute: get("c2OwnerRoute"),
     c2Config: get("c2Config"), c2InitScriptBody: get("c2InitScriptBody"),
-    c2Enable: get("c2Enable"), c2Disable: get("c2Disable"), c2StatusProbe: get("c2StatusProbe"),
+    c2Enable: get("c2Enable"), c2Disable: get("c2Disable"), c2DdOff: get("c2DdOff"), c2StatusProbe: get("c2StatusProbe"),
     c2StatusBindsComplete: get("c2StatusBindsComplete"), c2SelfTest: get("c2SelfTest"),
     DETECT_PROBE: get("DETECT_PROBE"), w25AppDtsSteps: get("w25AppDtsSteps"), w25InitScriptBody: get("w25InitScriptBody"),
     w25PtReceiver: get("w25PtReceiver"), w25HdOutput: get("w25HdOutput"), w25PassthroughSteps: get("w25PassthroughSteps"), w25MultichSteps: get("w25MultichSteps"), w25ThdAtmosSteps: get("w25ThdAtmosSteps"), w25ThdAtmosKnownSh: get("w25ThdAtmosKnownSh"), W25_THD_ATMOS_DECODERS: get("W25_THD_ATMOS_DECODERS"), w25DvL5FullSteps: get("w25DvL5FullSteps"), w25DvHdr10Steps: get("w25DvHdr10Steps"), w25DvFelSteps: get("w25DvFelSteps"), w25TruehdNativeSteps: get("w25TruehdNativeSteps"), w25RxPlaysDtshdSteps: get("w25RxPlaysDtshdSteps"), w25Enable: get("w25Enable"), w25HdmiDtsSteps: get("w25HdmiDtsSteps"),

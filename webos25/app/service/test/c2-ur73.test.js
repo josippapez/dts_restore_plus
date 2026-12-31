@@ -150,18 +150,156 @@ test("without a decoder this TV can load, nothing is turned on", function () {
   assert.equal(fs.existsSync(f.state), false);
 });
 
-test("the decoder only ever decodes: what would make it send something to a receiver is taken away", function () {
-  var f = ur73(), home = path.dirname(f.state);
-  var flags = ["passthrough", "passthrough-dd", "passthrough-core"].map(function (n) { return path.join(home, "dtsc1", n); });
-  function left() { flags.forEach(function (p) { write(p, ""); }); }
-  function gone(when) { assert.deepEqual(flags.map(function (p) { return fs.existsSync(p); }), [false, false, false], when); }
-  left(); ok(f.enable(), "enable"); gone("Enable");
-  left(); ok(f.boot(), "boot"); gone("a restart");
+test("the decoder only decodes: a marker without its pair is taken away, and so is core only", function () {
+  var f = ur73(), flags = markers(f);
+  [["passthrough"], ["passthrough-dd"], ["passthrough-core"], ["passthrough", "passthrough-core"]].forEach(function (left) {
+    [function () { ok(run(f, service.c2Enable(true, f.o)), "enable"); }, function () { ok(f.boot(), "boot"); }].forEach(function (step) {
+      left.forEach(function (n) { write(path.join(flags.dir, n), ""); });
+      step();
+      assert.deepEqual(flags(), [false, false, false], left.join(" "));
+    });
+  });
   // Another C2 keeps what is there.
   var c2 = tv();
   write(path.join(path.dirname(c2.state), "dtsc1/passthrough"), "");
   ok(c2.enable(), "C2");
   assert.ok(fs.existsSync(path.join(path.dirname(c2.state), "dtsc1/passthrough")));
+});
+
+/* The switch: DTS to the receiver as Dolby Digital 5.1. */
+function markers(f) {
+  var dir = path.join(path.dirname(f.state), "dtsc1");
+  function flags() { return ["passthrough", "passthrough-dd", "passthrough-core"].map(function (n) { return fs.existsSync(path.join(dir, n)); }); }
+  flags.dir = dir;
+  return flags;
+}
+function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return false; } }
+/* LG's settings subscription stays open, so the watcher does too. */
+function switchable(t) {
+  var f = ur73();
+  exe(f.command("luna-send"), 'echo \'{"settings":{"soundOutput":"external_optical","soundOutputDigital":"passThrough"}}\'; case " $* " in *" -i "*) exec sleep 30;; esac');
+  f.flags = markers(f);
+  f.pids = [];
+  f.dd = function (on, env) { return run(f, on ? service.c2Enable(false, f.o, {dd: true}) : service.c2DdOff(f.o), env); };
+  // The running watcher's pid, once it has written the sound output with that pid.
+  f.watcher = function () {
+    var pid = +fs.readFileSync(path.join(f.o.lmrun, "watcher.pid"), "utf8"), out = path.join(f.o.lmrun, "sound-output");
+    for (var i = 0; i < 100 && !(fs.existsSync(out) && fs.readFileSync(out, "utf8")); i++) sh("sleep 0.05");
+    assert.equal(fs.readFileSync(out, "utf8"), pid + " external_optical passThrough\n");
+    assert.ok(alive(pid));
+    f.pids.push(pid);
+    return pid;
+  };
+  f.stopped = function (when) {
+    f.pids.forEach(function (pid) { for (var i = 0; i < 40 && alive(pid); i++) sh("sleep 0.05"); assert.equal(alive(pid), false, when); });
+    assert.deepEqual(["watcher.pid", "sound-output"].map(function (n) { return fs.existsSync(path.join(f.o.lmrun, n)); }), [false, false], when);
+  };
+  t.after(function () { run(f, service.c2DdOff(f.o)); f.pids.forEach(function (pid) { if (alive(pid)) process.kill(pid, 9); }); });
+  return f;
+}
+
+test("Dolby Digital 5.1 is off until picked, survives a restart, and has one watcher at most", function (t) {
+  var f = switchable(t);
+  ok(f.enable(), "enable");
+  assert.deepEqual([f.flags(), f.status().DD, fs.existsSync(path.join(f.o.lmrun, "watcher.pid"))], [[false, false, false], "0", false]);
+  var r = f.dd(true);
+  assert.match(r.stdout, /^OK$/m, r.stdout + r.stderr);
+  assert.match(r.stdout, /^PT_OUT=external_optical passThrough$/m);
+  assert.deepEqual(f.flags(), [true, true, false]);
+  var first = f.watcher();
+  assert.deepEqual([f.status().DD, f.status().PT_OUT], ["1", "external_optical passThrough"]);
+  // Pressed again, after an app update, after a restart: the old one goes first.
+  [function () { return f.dd(true); }, function () { return run(f, service.c2Enable(false, f.o)); }, function () { return f.boot(); }].forEach(function (again) {
+    var before = f.watcher();
+    assert.match(again().stdout, /^OK$/m);
+    var now = f.watcher();
+    assert.notEqual(now, before);
+    for (var i = 0; i < 40 && alive(before); i++) sh("sleep 0.05");
+    assert.equal(alive(before), false);
+    assert.deepEqual(f.flags(), [true, true, false]);
+  });
+  assert.notEqual(f.watcher(), first);
+  ok(f.dd(false), "off");
+  assert.deepEqual([f.flags(), f.status().DD, f.status().PT_OUT], [[false, false, false], "0", ""]);
+  f.stopped("switch off");
+  ok(f.boot(), "a restart");
+  f.stopped("a restart with the switch off");
+});
+
+test("Turn off and Remove stop the watcher; only Remove forgets the switch", function (t) {
+  var f = switchable(t);
+  ok(f.enable(), "enable");
+  ok(f.dd(true), "on");
+  f.watcher();
+  ok(run(f, service.c2Disable(false, f.o)), "Turn off");
+  f.stopped("Turn off");
+  assert.deepEqual(f.flags(), [true, true, false]);
+  // Off works while DTS is off too.
+  ok(f.dd(false), "off");
+  assert.deepEqual(f.flags(), [false, false, false]);
+  assert.match(f.dd(true).stdout, /^ERROR=Turn on DTS first\.$/m);
+  ok(run(f, service.c2Enable(false, f.o)), "Turn on");
+  ok(f.dd(true), "on");
+  f.watcher();
+  assert.match(run(f, service.c2Disable(true, f.o)).stdout, /^OK$/m);
+  f.stopped("Remove");
+  assert.deepEqual([mounted(f), fs.existsSync(f.state), fs.existsSync(f.flags.dir)], [[], false, false]);
+});
+
+test("no failure leaves `passthrough` alone, which would send DTS itself", function (t) {
+  var f = switchable(t), pt = path.join(f.flags.dir, "passthrough"), dd = pt + "-dd";
+  ok(f.enable(), "enable");
+  // The first marker can't be written: the second is not.
+  fs.mkdirSync(dd, {recursive: true});
+  assert.doesNotMatch(f.dd(true).stdout, /^OK$/m);
+  assert.equal(fs.existsSync(pt), false);
+  fs.rmdirSync(dd);
+  ok(run(f, service.c2Disable(true, f.o)), "remove");
+  ok(f.enable(), "enable again");
+  ok(f.dd(true), "on");
+  f.watcher();
+  // `passthrough` can't be removed: its partner stays. The other way round is harmless.
+  assert.match(f.dd(false, {FAIL_RM_PATH: pt}).stdout, /^ERROR=/m);
+  assert.deepEqual(f.flags(), [true, true, false]);
+  assert.match(f.dd(false, {FAIL_RM_PATH: dd}).stdout, /^ERROR=/m);
+  assert.deepEqual(f.flags(), [false, true, false]);
+});
+
+test("another C2 has no such switch", function () {
+  var f = tv();
+  ok(f.enable(), "enable");
+  [run(f, service.c2Enable(false, f.o, {dd: true})), run(f, service.c2DdOff(f.o))].forEach(function (r) {
+    assert.match(r.stdout, /^ERROR=Dolby Digital 5\.1 from DTS is not available on this TV\.$/m);
+  });
+  assert.equal(fs.existsSync(path.join(path.dirname(f.state), "dtsc1")), false);
+  assert.doesNotMatch(run(f, service.c2StatusProbe(f.o)).stdout, /^(DD|PT_OUT)=/m);
+});
+
+test("the service and the Sound screen: the B1's Dolby Digital 5.1 on a UR73, nothing else", async function () {
+  var scripts = [];
+  var m = loadService({
+    detectProfile: function () { return Promise.resolve({profile: C.C2, probes: installed()}); },
+    rootExec: function (s) { scripts.push(s); return Promise.resolve({stdout: "OK\nPT_OUT=external_optical passThrough\n", stderr: ""}); },
+    logActionResult: function () {}
+  });
+  function call(payload) { return new Promise(function (resolve) { m.handlers.setPassthrough({payload: payload, respond: resolve}); }); }
+  var on = await call({enabled: true, dolbyDigital: true});
+  assert.deepEqual([on.returnValue, on.summary], [true, "Dolby Digital 5.1 goes to your receiver from the next video."]);
+  assert.match(scripts[0], /c2_dd_set \|\| c2_recovery_fail/);
+  var off = await call({enabled: false});
+  assert.deepEqual([off.returnValue, off.summary], [true, "Passthrough off: DTS is decoded again."]);
+
+  var s = {profile: C.C2, c2Own: true, active: true, supported: true, webosVersion: "8.4.0"};
+  assert.deepEqual(V.planChoice(s, "dd"), {steps: [{method: "setPassthrough", params: {enabled: true, dolbyDigital: true}}], arm: ""});
+  assert.match(V.receiver(s).tiles[2].note, /^Experimental\. No TV has run it/);
+  var dd = Object.assign({passthroughRequested: true, passthroughDdRequested: true, passthroughOutput: "external_optical passThrough", passthroughToReceiver: true}, s);
+  var r = V.receiver(dd);
+  assert.deepEqual([r.choice, r.now.text, r.checks.map(function (c) { return c.ok; })], ["dd", "DTS goes to the receiver as Dolby Digital 5.1.", [true, true]]);
+  assert.deepEqual(V.planChoice(dd, "off").steps, [{method: "setPassthrough", params: {enabled: false}}]);
+  assert.equal(V.testExpected(dd, "dts", "rx"), "dd");
+  assert.match(V.hero(dd).text, /Dolby Digital 5\.1 on an optical or ARC receiver, in stereo otherwise/);
+  var auto = V.receiver(Object.assign({}, dd, {passthroughOutput: "external_optical auto", passthroughToReceiver: false}));
+  assert.equal(auto.checks[1].value, "Auto. Set it to Pass Through");
 });
 
 test("5.1 PCM and DTS to the receiver are refused and not offered", async function () {
@@ -179,16 +317,18 @@ test("5.1 PCM and DTS to the receiver are refused and not offered", async functi
     rootExec: function () { return Promise.resolve({stdout: out, stderr: ""}); }
   });
   function call(name, payload) { return new Promise(function (resolve) { m.handlers[name]({payload: payload || {}, respond: resolve}); }); }
-  for (var p of [{enabled: true}, {enabled: true, dolbyDigital: true}]) assert.equal((await call("setPassthrough", p)).returnValue, false);
+  for (var p of [{enabled: true}, {enabled: true, hd: true}, {enabled: true, dolbyDigital: true, hd: true}, {enabled: false, hd: true}]) {
+    assert.equal((await call("setPassthrough", p)).returnValue, false, JSON.stringify(p));
+  }
   assert.equal((await call("setHd44Passthrough", {enabled: true})).returnValue, false);
   var s = Object.assign(await call("status"), {webosVersion: "8.4.0"});
   assert.deepEqual([s.active, s.c2Own, s.c2Native, s.multichAvailable, s.dtsSendAvailable, s.tsBound], [true, true, false, false, false, true]);
   assert.match(s.mechanism, /DTS decoder and demuxers/);
 
   var r = V.receiver(s);
-  assert.deepEqual(r.tiles.map(function (t) { return t.disabled; }), [false, true, true]);
+  assert.deepEqual(r.tiles.map(function (t) { return [t.id, t.disabled]; }), [["off", false], ["dts", true], ["dd", false]]);
   assert.deepEqual([r.multich.show, r.dtsSend.show, r.hbr.show, V.planChoice(s, "dts").steps.length], [false, false, false, 0]);
-  assert.deepEqual(V.testedRows(s).map(function (x) { return x.state; }), ["warn", "no", "warn", "no"]);
+  assert.deepEqual(V.testedRows(s).map(function (x) { return x.state; }), ["warn", "warn", "warn", "no"]);
   assert.match(V.testedRows(s)[0].note, /stereo, quieter than Dolby\. No TV has run it/);
   assert.equal(V.hero(s).title, "DTS sound is on");
   assert.equal(V.hero(Object.assign({}, s, {active: false})).title, "DTS sound is off");
@@ -248,7 +388,7 @@ test("an app update with a new decoder asks for Apply, only where the decoder is
 });
 
 test("nothing of the C2 scripts reads the sound chip's files", function () {
-  [service.c2InitScriptBody(), service.c2Enable(true), service.c2Disable(true), service.c2StatusProbe(), service.c2SelfTest()].forEach(function (s) {
+  [service.c2InitScriptBody(), service.c2Enable(true), service.c2Enable(false, undefined, {dd: true}), service.c2DdOff(), service.c2Disable(true), service.c2StatusProbe(), service.c2SelfTest()].forEach(function (s) {
     assert.doesNotMatch(s, /aaudio|lstatus|dot_module/);
   });
 });

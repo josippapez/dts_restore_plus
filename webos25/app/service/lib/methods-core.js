@@ -298,6 +298,11 @@ function status(message) {
         base.dtsSendRequested = kv.DTS_FLAG === "1";
         base.dtsSendRunning = kv.DTS_RUN === "1";
         base.soundOutputNow = kv.SOUND_OUT || "";
+        if (base.c2Own) {
+          base.passthroughRequested = base.passthroughDdRequested = kv.DD === "1";
+          base.passthroughOutput = kv.PT_OUT || "";
+          base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT, false);
+        }
         base.ownershipRefusal = kv.INSPECT !== "1" ? (kv.REASON || "ambiguous C2 ownership") : "";
         base.verified = false;
         respond(base);
