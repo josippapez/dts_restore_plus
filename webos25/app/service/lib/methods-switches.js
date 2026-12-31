@@ -4,11 +4,13 @@
  * and MAT. Split out of service.js; the code is moved as it was. */
 "use strict";
 
+var C2_OWN_HW = require("./cx-constants").C2_OWN_HW;
 var HBC_REBOOT = require("./constants").HBC_REBOOT;
 var PROFILE_C1 = require("./constants").PROFILE_C1;
 var PROFILE_C2 = require("./constants").PROFILE_C2;
 var PROFILE_CX = require("./constants").PROFILE_CX;
 var PROFILE_W25 = require("./constants").PROFILE_W25;
+var c2DdOff = require("./c2-shell").c2DdOff;
 var c2Enable = require("./c2-shell").c2Enable;
 var c1PassthroughSteps = require("./cx-shell").c1PassthroughSteps;
 var c1PtReceiver = require("./cx-shell").c1PtReceiver;
@@ -198,6 +200,14 @@ function c2Switch(message, d, switches, name) {
       message.respond({ returnValue: false, errorText: kv.ERROR || name + " could not be changed" + (kv.REASON ? ": " + kv.REASON : ".") });
       return;
     }
+    if (switches.dd) {
+      var toReceiver = c1PtReceiver(kv.PT_OUT, false);
+      logActionResult("passthrough", d.profile, "on, as Dolby Digital", "soundOutput=" + (kv.PT_OUT || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: true, soundOutput: kv.PT_OUT || "", receiver: toReceiver,
+        summary: toReceiver ? "Dolby Digital 5.1 goes to your receiver from the next video."
+          : "Dolby Digital 5.1 is on. It starts once the TV sends sound to an optical or ARC receiver with Digital Sound Output on Pass Through." });
+      return;
+    }
     if ("dtssend" in switches) {
       logActionResult("dts-send", d.profile, want ? "on" : "off", "");
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
@@ -243,6 +253,21 @@ service.register("setPassthrough", function (message) {
             : "Passthrough on. It starts once the TV sends sound to an " + (cx ? "ARC or eARC" : "optical or ARC") + " receiver with Digital Sound Output on Pass Through."
         });
       });
+    }
+    // A UR73 has Dolby Digital 5.1 only: DTS itself must never leave its decoder.
+    if (d.profile === PROFILE_C2 && (d.probes || {}).HARDWARE_ID === C2_OWN_HW && !hd) {
+      if (want && message.payload.dolbyDigital) return c2Switch(message, d, { dd: true }, "Dolby Digital 5.1");
+      if (!want) {
+        return rootExec(c2DdOff()).then(function (r) {
+          var kv = parseKv(r.stdout);
+          if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+            message.respond({ returnValue: false, errorText: kv.ERROR || "Passthrough settings could not be changed." });
+            return;
+          }
+          logActionResult("passthrough", d.profile, "off", "");
+          message.respond({ returnValue: true, profile: d.profile, enabled: false, summary: "Passthrough off: DTS is decoded again." });
+        });
+      }
     }
     if (d.profile !== PROFILE_W25) {
       message.respond({

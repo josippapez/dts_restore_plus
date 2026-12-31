@@ -23,9 +23,10 @@ check() {
 }
 
 check "C2 model glob" 'OLED*C2*|OLED*G2*|OLED*CS*|[0-9][0-9]UR91*) C2_MODEL=1 ;; *) C2_MODEL=0 ;; esac'
+check "W23A model glob" 'if [ "$HARDWARE_ID" = HE_DTV_W23A_AFADATAA ]; then case "$PRODUCT_ID" in [0-9][0-9]UR7[35]*|[0-9][0-9]UR8[01]*) C2_MODEL=1 ;; *) C2_MODEL=0 ;; esac; fi'
 check "C2 webOS and GStreamer pairs" 'case "$WEBOS_RELEASE:$GST_VERSION" in 7.*:1.18.2|8.*:1.18.5|9.*:1.18.5) C2_FWOK=1 ;; *) C2_FWOK=0 ;; esac'
 check "C2 firmware number read" '[ "$WEBOS_MANUFACTURING_VERSION" != unknown ] || C2_FWOK=0'
-check "C2 hardware ids" 'HE_DTV_W22O_AFABATAA|HE_DTV_W22O_AFABATPU|HE_DTV_W23M_AFADATAA)'
+check "C2 hardware ids" 'HE_DTV_W22O_AFABATAA|HE_DTV_W22O_AFABATPU|HE_DTV_W23M_AFADATAA|HE_DTV_W23A_AFADATAA)'
 check "gate: model" '[ "$C2_MODEL" = 1 ] || C2_GATE_FAIL="$C2_GATE_FAIL model($PRODUCT_ID)"'
 check "gate: board-type" '[ "$BOARD_TYPE" != unknown ] || C2_GATE_FAIL="$C2_GATE_FAIL board-type"'
 check "gate: firmware" '[ "$C2_FWOK" = 1 ] || C2_GATE_FAIL="$C2_GATE_FAIL firmware($WEBOS_MANUFACTURING_VERSION/$WEBOS_RELEASE/$GST_VERSION)"'

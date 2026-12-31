@@ -68,6 +68,7 @@
       if (s.hd44Requested) return "dtshd";
       return !s.passthroughRequested ? "off" : isLm21u(s) && s.passthroughDdRequested ? "dd" : "dts";
     }
+    if (k === "c2" && s.c2Own) return s.passthroughRequested && s.passthroughDdRequested ? "dd" : "off";
     if (k === "cx") return s.hd44Requested ? "dtshd" : s.passthroughAvailable && s.passthroughRequested ? "dts" : "off";
     return "off";
   }
@@ -146,6 +147,14 @@
           !s.hd44Available ? "Not available on this TV yet"
             : s.hd44Match ? "Works on a CX with a Denon receiver"
             : "Tested on firmware 04.64.00 only. You can try it on the Sound screen")
+      ];
+    }
+    if (k === "c2" && s.c2Own) {
+      return [
+        row("DTS on the TV", "warn", "Experimental. Plays in stereo, quieter than Dolby. Works on a UR73"),
+        row("DTS to a receiver", "warn", "Experimental. As Dolby Digital 5.1 only. Not tested with a receiver yet"),
+        row("TrueHD on the TV", "warn", "Not tested on a TV yet"),
+        row("5.1 PCM to a receiver", "no", "Not possible on this TV")
       ];
     }
     if (k === "c2") {
@@ -258,6 +267,17 @@
     return [off, dts, hd];
   }
 
+  /** A UR73: the B1's Dolby Digital 5.1 in its place. DTS itself never goes out. */
+  function ur73Tiles(s) {
+    var tiles = unavailableTiles(s);
+    var dd = tile("dd", "Dolby Digital 5.1", "The TV turns DTS into Dolby Digital 5.1 for the receiver.");
+    dd.note = "Experimental. Not tested with a receiver yet. Keep it turned down at first.";
+    dd.noteKind = "warn";
+    if (!s.active && choiceOf(s) !== "dd") { dd.disabled = true; dd.note = TURN_ON_FIRST; }
+    tiles[2] = dd;
+    return tiles;
+  }
+
   /** A CX: DTS-HD over LG's E-AC-3 passthrough as on a C1. Only Full-rate loads the kernel module.
    * A Realtek webOS 5 TV: plain DTS over ARC or eARC instead. */
   function cxTiles(s) {
@@ -326,6 +346,11 @@
   }
 
   /** One sentence on what reaches the receiver right now. cls is ok, warn or null. */
+  function ddNow(s) {
+    return s.passthroughToReceiver ? { text: "DTS goes to the receiver as Dolby Digital 5.1.", cls: "ok" }
+      : { text: "Waiting for an ARC or optical receiver on Pass Through.", cls: "warn" };
+  }
+
   /** Whether our DTS decoder is on, which a receiver test needs. The C1 counts Enable as on. */
   function dtsOn(s) {
     return kind(s) === "c1" ? !!s.hookInstalled && !!s.payloadStaged : !!s.active;
@@ -363,12 +388,10 @@
         return s.passthroughToReceiver ? { text: "DTS goes to the receiver.", cls: "ok" }
           : { text: "Waiting for an ARC or optical receiver on Pass Through.", cls: "warn" };
       }
-      if (ch === "dd") {
-        return s.passthroughToReceiver ? { text: "DTS goes to the receiver as Dolby Digital 5.1.", cls: "ok" }
-          : { text: "Waiting for an ARC or optical receiver on Pass Through.", cls: "warn" };
-      }
+      if (ch === "dd") return ddNow(s);
       return { text: "The TV decodes DTS.", cls: null };
     }
+    if (k === "c2" && ch === "dd") return ddNow(s);
     if (k === "cx" && ch === "dtshd") {
       return s.hd44Output === EARC_PT ? { text: "DTS-HD goes to the eARC receiver.", cls: "ok" }
         : { text: "Waiting for an eARC receiver on Pass Through.", cls: "warn" };
@@ -732,7 +755,7 @@
     // Nobody has to send a report first: a TV only gets on the list after DTS has played on it.
     if (canTry(s) && refused) {
       return { state: "try", title: "You can try DTS on this TV",
-        text: (kind(s) === "c2" ? "It's still experimental on a C2, G2 and CS." : "Nobody has tried it on this model and firmware yet.") +
+        text: (kind(s) === "c2" ? "It's still experimental on this TV." : "Nobody has tried it on this model and firmware yet.") +
           " Turn it on, play a film with DTS sound at a low volume, then send a report, also when it works. We don't need one before that." +
           (kind(s) === "c2" ? " TrueHD has its own switch in More settings." : "") };
     }
@@ -751,6 +774,14 @@
     if (s.hookStale || s.payloadStale) {
       return { state: "refresh", title: "One more step to finish the update",
         text: "The app was updated. Press Apply so the TV uses the new version too." };
+    }
+    // On a UR73 only DTS plays, until Decode TrueHD is on.
+    if (s.c2Own) {
+      return s.active ? { state: "on", title: "DTS sound is on",
+        text: (choiceOf(s) === "dd" ? "Videos with DTS sound now play: in Dolby Digital 5.1 on an optical or ARC receiver, in stereo otherwise. "
+          : "Videos with DTS sound now play in stereo. DTS is quieter than Dolby. ") + "It stays on after a restart." }
+        : { state: "off", title: "DTS sound is off",
+          text: "Turn it on to hear videos with DTS sound, in stereo. It stays on after a restart." };
     }
     if (s.active) {
       if (verdict === "forced") {
@@ -865,7 +896,8 @@
     var out = outputOf(s);
     var cxHd = k === "cx" && !!s.hd44Available;
     var cxPt = cxHd || (k === "cx" && !!s.passthroughAvailable);
-    var available = k === "w25" || k === "c1" || cxPt;
+    var own = k === "c2" && !!s.c2Own;
+    var available = k === "w25" || k === "c1" || cxPt || own;
     var checks = ch === "off" ? [] : readiness(s, ch, out);
     var howTo = checks.some(function (c) { return c.ok === false; }) ? HOW_TO : "";
     var rc = receiverCheck(s, ch);
@@ -878,7 +910,7 @@
       intro: available ? "Pick one. When it works, your receiver shows the format on its display."
         : s.dtsSendAvailable ? "This TV decodes DTS itself. To send DTS to an eARC receiver, use Send DTS to the receiver under More settings."
         : "This TV decodes DTS itself. Sending DTS to a receiver isn't available on it yet.",
-      tiles: k === "w25" ? w25Tiles(s, out) : k === "c1" ? c1Tiles(s) : cxPt ? cxTiles(s) : unavailableTiles(s),
+      tiles: k === "w25" ? w25Tiles(s, out) : k === "c1" ? c1Tiles(s) : cxPt ? cxTiles(s) : own ? ur73Tiles(s) : unavailableTiles(s),
       checks: checks,
       howTo: howTo,
       listen: listening(s),
@@ -948,6 +980,9 @@
       if (to === "dd" && isLm21u(s)) steps.push({ method: "setPassthrough", params: { enabled: true, dolbyDigital: true } });
       if (to === "off" && s.passthroughRequested) steps.push({ method: "setPassthrough", params: { enabled: false } });
       return { steps: steps, arm: to === "dts" && isLm21u(s) ? TURNED_DOWN : "" };
+    }
+    if (k === "c2" && s.c2Own && (to === "dd" || to === "off")) {
+      return { steps: [{ method: "setPassthrough", params: to === "dd" ? { enabled: true, dolbyDigital: true } : { enabled: false } }], arm: "" };
     }
     return { steps: [], arm: "" };
   }

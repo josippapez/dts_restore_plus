@@ -36,7 +36,7 @@ var CX_HOOK = require("./cx-constants").CX_HOOK;
 var CX_OPTED_IN = require("./cx-constants").CX_OPTED_IN;
 var OLD_CX = require("./cx-constants").OLD_CX;
 var C2_EXPECTED_SETS = require("./cx-constants").C2_EXPECTED_SETS;
-var c2IsNativeLibav = require("./cx-constants").c2IsNativeLibav;
+var c2KeepsLibav = require("./cx-constants").c2KeepsLibav;
 var c2MatchSet = require("./cx-constants").c2MatchSet;
 var cxTested = require("./cx-constants").cxTested;
 var dtsxProbeLines = require("./dtsx").dtsxProbeLines;
@@ -190,8 +190,10 @@ var DETECT_PROBE = [
   '    else PROFILE="webos25-${LOADER}-${FLOAT_ABI}"; fi ;;',
   '  1.18)',
   '    case "$HARDWARE_ID" in',
-  '      HE_DTV_W22O_AFABATAA|HE_DTV_W22O_AFABATPU|HE_DTV_W23M_AFADATAA)',
+  '      HE_DTV_W22O_AFABATAA|HE_DTV_W22O_AFABATPU|HE_DTV_W23M_AFADATAA|HE_DTV_W23A_AFADATAA)',
   '        case "$PRODUCT_ID" in OLED*C2*|OLED*G2*|OLED*CS*|[0-9][0-9]UR91*) C2_MODEL=1 ;; *) C2_MODEL=0 ;; esac',
+  // This board has models and plugin hashes of its own (C2_OWN_SETS).
+  '        if [ "$HARDWARE_ID" = HE_DTV_W23A_AFADATAA ]; then case "$PRODUCT_ID" in [0-9][0-9]UR7[35]*|[0-9][0-9]UR8[01]*) C2_MODEL=1 ;; *) C2_MODEL=0 ;; esac; fi',
   // The firmware number itself is not checked: LG ships the same plugins under several (#139).
   // compatVerdict() and the boot script accept only the plugin hashes of a known set.
   '        case "$WEBOS_RELEASE:$GST_VERSION" in 7.*:1.18.2|8.*:1.18.5|9.*:1.18.5) C2_FWOK=1 ;; *) C2_FWOK=0 ;; esac',
@@ -375,7 +377,7 @@ var DETECT_PROBE = [
   "# The ffmpeg libs move as a set with libgstlibav.so, so one representative is",
   "# enough to detect a TrueHD payload swap without hashing a dozen files.",
   "w25_pd_cmp \"" + PAYLOAD_W25_THD + "/libavcodec.so.58\" \"" + W25_THD_LIBS + "/libavcodec.so.58\" libavcodec.so.58",
-  "# webOS 5, 6 and 22-24: the MKV reader, while DTS is on. A C1 also the Full Dolby Vision plugin.",
+  "# webOS 5, 6 and 22-24: the MKV reader, while DTS is on. Some also a plugin of their own.",
   "MKV=libgstmatroska.so",
   "case \"$PROFILE\" in",
   "  " + PROFILE_CX + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV ;;",
@@ -383,7 +385,9 @@ var DETECT_PROBE = [
   "    [ ! -e " + CX_HOOK + " ] || [ ! -f \"" + C1_FEL_FLAG + "\" ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/libgstdovifel.so\" \"" + C1_FEL + "/libgstdovifel.so\" libgstdovifel.so",
   "    # An LM21U TV that got the C1 dtsdec from an older version needs Apply for its own.",
   "    case \"$HARDWARE_ID\" in *_W21U_*) [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdtsdec.so\" \"" + C1_GST + "/libgstdtsdec.so\" libgstdtsdec.so ;; esac ;;",
-  "  " + PROFILE_C2 + ") [ ! -e " + C2_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"$C2_GST/$MKV\" $MKV ;;",
+  "  " + PROFILE_C2 + ") [ ! -e " + C2_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"$C2_GST/$MKV\" $MKV",
+  "    # The own sets' DTS decoder. No other TV has this file.",
+  "    [ ! -e " + C2_HOOK + " ] || [ ! -f \"$C2_DEC/libgstdtsdec.so\" ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdtsdec.so\" \"$C2_DEC/libgstdtsdec.so\" libgstdtsdec.so ;;",
   "esac",
   "echo \"PAYLOAD_STAGED_PRESENT=$PD_PRESENT\"",
   "echo \"PAYLOAD_HASHABLE=$PD_HASHABLE\"",
@@ -566,8 +570,8 @@ function addHookFields(res, h) {
  * Reports only. Re-staging is Enable's job: doing it here would re-apply a
  * mechanism the user may have deliberately Disabled. finishUpdate runs it while DTS is on.
  *
- * On the other profiles only the MKV reader is compared (on a C1 also the Full Dolby Vision
- * plugin), and the missing files are webOS 25's. While it matches this returns null, and the caller omits the fields.
+ * On the other profiles only the MKV reader is compared (and a C1's Full Dolby Vision plugin, or
+ * the DTS decoder of an LM21U or LM21A TV), and the missing files are webOS 25's. While it matches this returns null, and the caller omits the fields.
  */
 function payloadStaleness(profile, kv) {
   var drift = (kv.PAYLOAD_DRIFT_FILES || "").split(/\s+/).filter(Boolean);
@@ -690,18 +694,18 @@ function compatVerdict(profile, kv) {
     // Match the triple against EACH accepted set, never field-by-field across sets:
     // mixing set 1's libav with set 2's isomp4 must not pass. Mirrors the shell
     // c2_expected() exactly, and both are generated from C2_EXPECTED_SETS.
-    var matchedSet = c2MatchSet(kv.C2_LIBAV_SHA256, kv.C2_ISOMP4_SHA256, kv.C2_MATROSKA_SHA256);
+    var matchedSet = c2MatchSet(kv.C2_LIBAV_SHA256, kv.C2_ISOMP4_SHA256, kv.C2_MATROSKA_SHA256, kv.HARDWARE_ID);
     var exactHashes = matchedSet !== null;
     var ownerPresent = kv.C2_OWNED === "1";
     var owned = ownerPresent && kv.C2_BASELINE_VALID === "1";
-    // A native install never binds libgstlibav, so its first bind stands in.
-    var bound = (c2IsNativeLibav(kv.C2_FP_LIBGSTLIBAV) ? kv.C2_MOUNT_ISO : kv.C2_MOUNT_LIBAV) === "owned";
+    // A native or own install never binds libgstlibav, so its first bind stands in.
+    var bound = (c2KeepsLibav(kv.C2_FP_LIBGSTLIBAV) ? kv.C2_MOUNT_ISO : kv.C2_MOUNT_LIBAV) === "owned";
     var foreign = kv.C2_FOREIGN === "1";
     var baselineIdentity = kv.C2_FP_HARDWARE_ID === (kv.HARDWARE_ID || "") &&
       kv.C2_FP_PRODUCT_ID === (kv.PRODUCT_ID || "") && kv.C2_FP_BOARD_TYPE === (kv.BOARD_TYPE || "") &&
       kv.C2_FP_FIRMWARE === (kv.WEBOS_MANUFACTURING_VERSION || "") && kv.C2_FP_WEBOS === (kv.WEBOS_RELEASE || "") &&
       kv.C2_FP_GSTREAMER === (kv.GST_VERSION || "") &&
-      c2MatchSet(kv.C2_FP_LIBGSTLIBAV, kv.C2_FP_LIBGSTISOMP4, kv.C2_FP_LIBGSTMATROSKA) !== null &&
+      c2MatchSet(kv.C2_FP_LIBGSTLIBAV, kv.C2_FP_LIBGSTISOMP4, kv.C2_FP_LIBGSTMATROSKA, kv.C2_FP_HARDWARE_ID) !== null &&
       /^[0-9a-f]{64}$/.test(kv.C2_FP_GSTCOOL || "");
     var measurableBaseline = (kv.C2_MOUNT_LIBAV === "owned" || kv.C2_FP_LIBGSTLIBAV === kv.C2_LIBAV_SHA256) &&
       (kv.C2_MOUNT_ISO === "owned" || kv.C2_FP_LIBGSTISOMP4 === kv.C2_ISOMP4_SHA256) &&
@@ -709,6 +713,8 @@ function compatVerdict(profile, kv) {
       (kv.C2_MOUNT_CONFIG === "owned" || kv.C2_FP_GSTCOOL === kv.C2_GSTCOOL_SHA256);
     var reason = matchedSet && matchedSet.native
       ? "LG's files on this TV are the same as on " + matchedSet.label + ", with LG's own DTS decoder; the experimental fix binds DTS-capable demuxers only, with no decoder and no rank change. It requires an explicit two-step opt-in."
+      : matchedSet && matchedSet.own
+      ? "LG's files on this TV are the same as on the " + matchedSet.label + ". The experimental fix adds a DTS decoder, which plays DTS in stereo, and file readers that show DTS tracks. It worked in a test with LG's own files, but no TV has run it. It requires an explicit two-step opt-in."
       : "C2/G2 support is experimental and requires an explicit two-step opt-in.";
     var verdict = "unverified";
     var canForce = hashable && exactHashes && !foreign && !ownerPresent;

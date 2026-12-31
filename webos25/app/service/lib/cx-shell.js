@@ -34,6 +34,7 @@ var C1_GST = require("./cx-constants").C1_GST;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
 var LM21U_SH = require("./cx-constants").LM21U_SH;
+var PT_WATCH_LOOP = require("./cx-constants").PT_WATCH_LOOP;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_RPU_LIB = require("./cx-constants").C1_RPU_LIB;
 var C1_RPU_SHA256 = require("./cx-constants").C1_RPU_SHA256;
@@ -385,19 +386,7 @@ function cxInitScriptBody() {
     '        usleep 200000 || sleep 1',
     '      done',
     '    ) & fi',
-    '    while [ -f "$PT_FLAG" ]; do',
-    '      out= digital=',
-    '      luna-send -i luna://com.webos.settingsservice/getSystemSettings \\',
-    '        \'{"category":"sound","keys":["soundOutput","soundOutputDigital"],"subscribe":true}\' \\',
-    '        </dev/null | while read -r line; do',
-    '          v=$(echo "$line" | sed -n \'s/.*"soundOutput" *: *"\\([^"]*\\)".*/\\1/p\'); [ -n "$v" ] && out=$v',
-    '          v=$(echo "$line" | sed -n \'s/.*"soundOutputDigital" *: *"\\([^"]*\\)".*/\\1/p\'); [ -n "$v" ] && digital=$v',
-    '          [ -n "$out" ] && [ -n "$digital" ] || continue',
-    '          echo "$MY $out $digital" > "$PT_RUN/sound-output.tmp" && mv -f "$PT_RUN/sound-output.tmp" "$PT_RUN/sound-output"',
-    '        done',
-    '      rm -f "$PT_RUN/sound-output"   # subscription ended: decode until it is back',
-    '      sleep 5',
-    '    done',
+  ], PT_WATCH_LOOP, [
     '  ) </dev/null >/dev/null 2>&1 &',
     '  log "sound-output watcher started"',
     'fi',

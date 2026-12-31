@@ -37,7 +37,7 @@ function loadService(mocks) {
     compatVerdict: get("compatVerdict"), hookStaleness: get("hookStaleness"), payloadStaleness: get("payloadStaleness"), isKnownProfile: get("isKnownProfile"),
     c2OwnerRoute: get("c2OwnerRoute"),
     c2Config: get("c2Config"), c2InitScriptBody: get("c2InitScriptBody"),
-    c2Enable: get("c2Enable"), c2Disable: get("c2Disable"), c2StatusProbe: get("c2StatusProbe"),
+    c2Enable: get("c2Enable"), c2Disable: get("c2Disable"), c2DdOff: get("c2DdOff"), c2StatusProbe: get("c2StatusProbe"),
     c2StatusBindsComplete: get("c2StatusBindsComplete"), c2SelfTest: get("c2SelfTest"),
     DETECT_PROBE: get("DETECT_PROBE"), w25AppDtsSteps: get("w25AppDtsSteps"), w25InitScriptBody: get("w25InitScriptBody"),
     w25PtReceiver: get("w25PtReceiver"), w25HdOutput: get("w25HdOutput"), w25PassthroughSteps: get("w25PassthroughSteps"), w25MultichSteps: get("w25MultichSteps"), w25ThdAtmosSteps: get("w25ThdAtmosSteps"), w25ThdAtmosKnownSh: get("w25ThdAtmosKnownSh"), W25_THD_ATMOS_DECODERS: get("W25_THD_ATMOS_DECODERS"), w25DvL5FullSteps: get("w25DvL5FullSteps"), w25DvHdr10Steps: get("w25DvHdr10Steps"), w25DvFelSteps: get("w25DvFelSteps"), w25TruehdNativeSteps: get("w25TruehdNativeSteps"), w25RxPlaysDtshdSteps: get("w25RxPlaysDtshdSteps"), w25Enable: get("w25Enable"), w25HdmiDtsSteps: get("w25HdmiDtsSteps"),
@@ -48,7 +48,7 @@ function loadService(mocks) {
     cxInitScriptBody: get("cxInitScriptBody"), cxInitScriptWrite: get("cxInitScriptWrite"), cxEnable: get("cxEnable"), c1PtReceiver: get("c1PtReceiver"), c1PassthroughSteps: get("c1PassthroughSteps"), c1WatcherStop: get("c1WatcherStop"),
     c1TrueHdSteps: get("c1TrueHdSteps"), cxEac3Steps: get("cxEac3Steps"), c1DvFelSteps: get("c1DvFelSteps"), c1HttpsSteps: get("c1HttpsSteps"), hd44Steps: get("hd44Steps"), hd44RefreshSteps: get("hd44RefreshSteps"), hd44HbrSteps: get("hd44HbrSteps"), cxDisable: get("cxDisable"), cxUninstall: get("cxUninstall"),
     constants: {C2: get("PROFILE_C2"),
-    sets: get("C2_EXPECTED_SETS"), matchSet: get("c2MatchSet"),
+    sets: get("C2_EXPECTED_SETS"), matchSet: get("c2MatchSet"), ownHw: get("C2_OWN_HW"),
     libav: get("C2_EXPECTED_SETS")[0].libav, iso: get("C2_EXPECTED_SETS")[0].iso, mkv: get("C2_EXPECTED_SETS")[0].mkv}
   };
   Object.keys(mocks || {}).forEach(function (name) { loaded.mock(name, mocks[name]); });
@@ -135,8 +135,8 @@ function fixture() {
   var state = path.join(dir, "state"), gst = path.join(state, "gst");
   var target = path.join(dir, "target"), payload = path.join(dir, "payload");
   var mountinfo = path.join(dir, "mountinfo"), registry = path.join(dir, "registry.bin");
-  var payloadts = path.join(dir, "payload-ts"), payloadthd = path.join(dir, "payload-thd"), payload51 = path.join(dir, "payload-51");
-  [payloadts, payloadthd, payload51].forEach(function (p) { fs.mkdirSync(p, {recursive: true}); });
+  var payloadts = path.join(dir, "payload-ts"), payloadthd = path.join(dir, "payload-thd"), payload51 = path.join(dir, "payload-51"), payloadlm = path.join(dir, "payload-lm");
+  [payloadts, payloadthd, payload51, payloadlm].forEach(function (p) { fs.mkdirSync(p, {recursive: true}); });
   // The test clips, as after the app got all of them.
   var clips = path.join(dir, "clips");
   ["DTS-in-mp4.mp4", "DTS-HD-MA-5.1.ts", "DTS-HD-MA-5.1.m2ts", "TrueHD-5.1.mkv"].forEach(function (f) { write(path.join(clips, f), f); });
@@ -169,13 +169,13 @@ function fixture() {
   });
   exe(path.join(bin, "mount"), 'if [ "${FAIL_MOUNT:-}" = 1 ]; then case "${INJECT_STATE_ENTRY:-}" in file) printf foreign > "' + state + '/foreign-entry";; hidden) printf foreign > "' + state + '/.foreign-hidden";; dir) /bin/mkdir "' + state + '/foreign-dir";; symlink) /bin/ln -s "' + dir + '" "' + state + '/foreign-link";; esac; exit 1; fi; target=""; source=""; for a in "$@"; do source="$target"; target="$a"; done; printf "2 1 0:1 %s %s rw - fake fake rw\n" "$source" "$target" >> "' + mountinfo + '"');
   exe(path.join(bin, "umount"), '[ "${FAIL_UMOUNT:-}" = 1 ] && exit 1; target=""; for a in "$@"; do target="$a"; done; tmp="' + mountinfo + '.tmp"; grep -v " $target " "' + mountinfo + '" > "$tmp"; mv "$tmp" "' + mountinfo + '"');
-  return {dir: dir, bin: bin, state: state, gst: gst, target: target, payload: payload, payloadts: payloadts, payloadthd: payloadthd, payload51: payload51, clips: clips, dec: path.join(state, "decoders"),
+  return {dir: dir, bin: bin, state: state, gst: gst, target: target, payload: payload, payloadts: payloadts, payloadthd: payloadthd, payload51: payload51, payloadlm: payloadlm, clips: clips, dec: path.join(state, "decoders"),
     mountinfo: mountinfo, registry: registry, hook: path.join(dir, "hook"), legacy: path.join(dir, "legacy"),
     init: path.join(state, "init.sh"), env: path.join(state, "env"), hookSource: path.join(state, "hook.sh"), configSource: path.join(state, "gstcool.conf"),
     registrySource: path.join(state, "registry.bin"), gstcool: path.join(dir, "etc/gstcool.conf"),
     core: path.join(target, "libgstcoreelements.so"), loader: path.join(bin, "loader"),
     command: function (name) { return path.join(bin, name); },
-    overrides: function () { return {state: state, oldState: path.join(dir, "old/c2"), homeLink: path.join(dir, "home-link"), gst: gst, owner: path.join(state, "owner"), baseline: path.join(state, "baseline"), recovery: path.join(state, "recovery"), init: path.join(state, "init.sh"), env: path.join(state, "env"), hookSource: path.join(state, "hook.sh"), configSource: path.join(state, "gstcool.conf"), registrySource: path.join(state, "registry.bin"), hook: path.join(dir, "hook"), legacyHook: path.join(dir, "legacy"), payload: payload, payloadts: payloadts, payloadthd: payloadthd, payload51: payload51, clips: clips, dec: path.join(state, "decoders"), thdon: path.join(state, "truehd.on"), mcon: path.join(state, "multich.on"), dtson: path.join(state, "dts-send.on"), run: path.join(dir, "run"), mountinfo: mountinfo, gstTarget: target, gstcool: path.join(dir, "etc/gstcool.conf"), core: path.join(target, "libgstcoreelements.so"), loader: path.join(bin, "loader"), inspect: path.join(bin, "gst-inspect-1.0"), mount: path.join(bin, "mount"), umount: path.join(bin, "umount"), cp: path.join(bin, "cp"), rm: path.join(bin, "rm"), rmdir: path.join(bin, "rmdir"), mkdir: path.join(bin, "mkdir"), mv: path.join(bin, "mv"), chmod: path.join(bin, "chmod"), ln: path.join(bin, "ln"), readlink: "/usr/bin/readlink", sed: path.join(bin, "sed")}; }
+    overrides: function () { return {state: state, oldState: path.join(dir, "old/c2"), homeLink: path.join(dir, "home-link"), gst: gst, owner: path.join(state, "owner"), baseline: path.join(state, "baseline"), recovery: path.join(state, "recovery"), init: path.join(state, "init.sh"), env: path.join(state, "env"), hookSource: path.join(state, "hook.sh"), configSource: path.join(state, "gstcool.conf"), registrySource: path.join(state, "registry.bin"), hook: path.join(dir, "hook"), legacyHook: path.join(dir, "legacy"), payload: payload, payloadts: payloadts, payloadthd: payloadthd, payload51: payload51, payloadlm: payloadlm, lmrun: path.join(dir, "run-lm"), clips: clips, dec: path.join(state, "decoders"), thdon: path.join(state, "truehd.on"), mcon: path.join(state, "multich.on"), dtson: path.join(state, "dts-send.on"), run: path.join(dir, "run"), mountinfo: mountinfo, gstTarget: target, gstcool: path.join(dir, "etc/gstcool.conf"), core: path.join(target, "libgstcoreelements.so"), loader: path.join(bin, "loader"), inspect: path.join(bin, "gst-inspect-1.0"), mount: path.join(bin, "mount"), umount: path.join(bin, "umount"), cp: path.join(bin, "cp"), rm: path.join(bin, "rm"), rmdir: path.join(bin, "rmdir"), mkdir: path.join(bin, "mkdir"), mv: path.join(bin, "mv"), chmod: path.join(bin, "chmod"), ln: path.join(bin, "ln"), readlink: "/usr/bin/readlink", sed: path.join(bin, "sed")}; }
   };
 }
 // The self-test's own file goes next to the stubs: test files run at the same time and would share it.

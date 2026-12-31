@@ -9,6 +9,7 @@ var {service, C, write, exe, fixture, run} = require("./helpers");
  * on them. */
 var THD = "libgsttruehddec.so";
 var NATIVE = C.sets.filter(function (t) { return t.native; })[0];
+var OWN = C.sets.filter(function (t) { return t.own; })[0];
 
 /* gst-inspect as the TV has it: a full scan writes the files it read into the registry, and one
  * of our decoders is found where the scan path has a file this TV can load. CANNOT_LOAD,
@@ -16,9 +17,10 @@ var NATIVE = C.sets.filter(function (t) { return t.native; })[0];
 function tv(opts) {
   opts = opts || {};
   var f = fixture();
-  var set = opts.native ? NATIVE : C.sets[1];
-  var id = opts.native ? ["OLED55CS9LA", "13.30.56", "8.3.0"] : ["OLED55CS6LA", "23.25.55", "9.2.2"];
-  exe(f.command("nyx-cmd"), 'case "$*" in *hardware_id) echo HE_DTV_W22O_AFABATPU;; *product_id) echo ' + id[0] + ';; *board_type) echo O22_DVB;; *webos_manufacturing_version) echo ' + id[1] + ';; *webos_release) echo ' + id[2] + ';; esac');
+  var set = Object.assign({}, opts.native ? NATIVE : opts.own ? OWN : C.sets[1], opts.hashes);
+  var id = opts.native ? ["OLED55CS9LA", "13.30.56", "8.3.0"] : opts.own ? [opts.pid || "65UR73006LA", "13.40.90", "8.4.0"] : ["OLED55CS6LA", "23.25.55", "9.2.2"];
+  var hw = opts.hw || (opts.own ? C.ownHw : "HE_DTV_W22O_AFABATPU");
+  exe(f.command("nyx-cmd"), 'case "$*" in *hardware_id) echo ' + hw + ';; *product_id) echo ' + id[0] + ';; *board_type) echo O22_DVB;; *webos_manufacturing_version) echo ' + id[1] + ';; *webos_release) echo ' + id[2] + ';; esac');
   exe(f.command("sha256sum"), 'case "$1" in *libgstlibav.so) h="' + set.libav + '";; *libgstisomp4.so) h="' + set.iso + '";; *libgstmatroska.so) h="' + set.mkv + '";; *gstcool.conf) h="' + "a".repeat(64) + '";; *) exec /usr/bin/shasum -a 256 "$1";; esac; echo "$h  $1"');
   exe(f.command("gst-inspect-1.0"), [
     '[ "$1" = --version ] && { echo "GStreamer 1.18.5"; exit 0; }',
@@ -28,7 +30,7 @@ function tv(opts) {
     '  for f in $files; do e=${f##*/libgst}; e=${e%.so}; has "${BREAKS_SCAN:-}" "$e" && exit 139; done',
     '  echo "registry path=${GST_PLUGIN_PATH_1_0:-} $files" > "$GST_REGISTRY_1_0"; exit 0',
     'fi',
-    'case "$1" in truehddec|dtsdec51|truehddec51)',
+    'case "$1" in truehddec|dtsdec51|truehddec51|dtsdec)',
     '  ! has "${CANNOT_LOAD:-}" "$1" || exit 1',
     '  if [ "$GST_REGISTRY_UPDATE" = yes ]; then case "$files" in *"/libgst$1.so"*) exit 0;; *) exit 1;; esac; fi',
     '  ! has "${NOT_REGISTERED:-}" "$1" || exit 1',
@@ -41,7 +43,9 @@ function tv(opts) {
   write(path.join(f.payloadthd, THD), "truehddec-114");
   write(path.join(f.payload51, "libgstdtsdec51.so"), "dtsdec51");
   write(path.join(f.payload51, "libgsttruehddec51.so"), "truehddec51");
-  write(path.join(f.target, "libgstlgaudiosink.so"), opts.oldSink ? "sink" : "sink pcm-multi-ch");
+  write(path.join(f.payloadlm, "libgstdtsdec.so"), "dtsdec-lm21u");
+  // An LM21A TV doesn't have this sink at all.
+  if (!opts.own) write(path.join(f.target, "libgstlgaudiosink.so"), opts.oldSink ? "sink" : "sink pcm-multi-ch");
   f.o = f.overrides();
   f.decoder = path.join(f.dec, THD);
   f.staged = function () { return fs.existsSync(f.dec) ? fs.readdirSync(f.dec).sort() : []; };
