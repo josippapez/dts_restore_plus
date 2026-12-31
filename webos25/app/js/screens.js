@@ -126,6 +126,8 @@ function renderTest() {
     $("tResultTitle").textContent = r.title;
     $("tResultTitle").className = "question " + (r.ok ? "val--ok" : "val--warn");
     $("tResultText").textContent = r.text;
+    $("tResultHint").textContent = r.hint || "";
+    $("tResultHint").hidden = !r.hint;
     // Nothing to report when it works: just Done.
     $("btnTReport").hidden = r.ok;
     $("btnTAgain").className = "btn focusable" + (r.ok ? "" : " btn--primary");

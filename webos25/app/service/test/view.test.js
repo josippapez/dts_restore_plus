@@ -54,7 +54,7 @@ test("webOS 25 only says it waits for a receiver when the sound output is not kn
 });
 
 test("a C1 on 03.53.45 offers DTS-HD and shows it on", function () {
-  var s = fx("c1-03.53.45-hd44");
+  var s = with_(fx("c1-03.53.45-hd44"), { arcLink: "earc" });
   assert.strictEqual(V.testedRows(s)[2].state, "ok");
   var r = V.receiver(s);
   assert.strictEqual(r.choice, "dtshd");
@@ -255,7 +255,7 @@ test("webOS 25 choices map to setPassthrough calls, DTS-HD from Off in two", fun
 });
 
 test("a CX on its known kernel can try DTS-HD, with a second press, and turn it off", function () {
-  var cx = with_(fx("cx"), { hd44Available: true, hd44Match: false });
+  var cx = with_(fx("cx"), { hd44Available: true, hd44Match: false, arcLink: "earc" });
   var r = V.receiver(cx);
   assert.deepStrictEqual(r.tiles.map(function (t) { return t.disabled; }), [false, true, false]);
   assert.match(r.tiles[2].note, /not on the tested list. Press twice/);
@@ -319,7 +319,7 @@ test("the test result: works only when the receiver shows what was picked and sk
   assert.strictEqual(V.testVerdict(dts, "pcm", "yes").title, "The TV decoded it instead");
   assert.strictEqual(V.testVerdict(dts, "dts", "silent").title, "It plays, but skipping breaks the sound");
   assert.strictEqual(V.testVerdict(dts, "noise", "yes").ok, false);
-  assert.strictEqual(V.testVerdict(fx("c1-03.53.45-hd44"), "dts", "yes").title, "The receiver got plain DTS");
+  assert.strictEqual(V.testVerdict(fx("c1-03.53.45-hd44"), "dts", "yes").title, "It may be DTS-HD");
   // Off: PCM or the TV speakers both count.
   var off = fx("w25-c5");
   assert.strictEqual(V.testVerdict(off, "tv", "yes").ok, true);
@@ -354,8 +354,9 @@ test("the TrueHD test: the receiver gets TrueHD only with DTS-HD and TrueHD pick
   assert.strictEqual(V.testExpected(hd, "truehd"), "truehd");
   assert.strictEqual(V.testExpected(fx("w25-kmod-untested"), "truehd"), "pcm");
   assert.strictEqual(V.testExpected(fx("w25-c5"), "truehd"), "pcm");
-  assert.deepStrictEqual(V.testVerdict(hd, "truehd", "yes", "truehd"),
-    { ok: true, title: "It works", text: "Your receiver gets Dolby TrueHD, and the sound comes back after skipping. Nothing else to do." });
+  var works = V.testVerdict(hd, "truehd", "yes", "truehd");
+  assert.deepStrictEqual([works.ok, works.title, works.text],
+    [true, "It works", "Your receiver gets Dolby TrueHD, and the sound comes back after skipping. Nothing else to do."]);
   assert.strictEqual(V.testVerdict(hd, "pcm", "yes", "truehd").text,
     "TrueHD didn't reach the receiver. Check the two settings on the Sound screen, then test again.");
   assert.match(V.testVerdict(fx("w25-c5"), "tv", "yes", "truehd").text, /^The TV plays TrueHD/);
@@ -684,4 +685,201 @@ test("a C2 offers Send DTS to the receiver only where the service does, and neve
   assert.deepStrictEqual([m.disabled, m.note], [true, "Turn off Send DTS to the receiver first."]);
   assert.strictEqual(V.receiver(on).now.text, "DTS goes to an eARC receiver that takes it.");
   assert.strictEqual(V.testExpected(on, "dts", "rx"), "dts");
+});
+
+/* ---------------------------------------------------------------------- */
+/* Setup warnings                                                          */
+/* ---------------------------------------------------------------------- */
+
+var ARC_TEXT = "Your receiver is on ARC, and this needs eARC. If the receiver has eARC, turn it on in its menu and in the TV's sound settings.";
+
+/** A verified webOS 25 TV that sends to a receiver on HDMI. 26: the same on webOS 26. */
+function sending(extra) {
+  return with_(fx("w25-c5"), Object.assign({ active: true, passthroughRequested: true,
+    passthroughOutput: "external_arc passThrough", soundOutputNow: "external_arc passThrough",
+    passthroughToReceiver: true, arcLink: "earc" }, extra));
+}
+var ON_26 = { webosVersion: "11.2.0" };
+var PLAIN_26 = Object.assign({ plainDtsForced: true }, ON_26);
+var HD = { passthroughHdRequested: true, passthroughHdReady: true };
+var ON_ARC = { arcLink: "arc", arcPlain: true };
+function hdOnArc(extra) {
+  return sending(Object.assign({ passthroughHdRequested: true, passthroughHdReady: false,
+    passthroughHdReason: "eARC is unavailable or its audio controls could not be verified." }, ON_ARC, extra));
+}
+
+test("webOS 26 with plain DTS picked is a warning, pointing at DTS-HD only on eARC where it can work", function () {
+  var noise = "DTS is noise or silence at the receiver on webOS 26. Pick ";
+  function now(extra) { return V.receiver(sending(Object.assign({}, PLAIN_26, extra))).now; }
+  assert.deepStrictEqual(now({}), { text: noise + "DTS-HD and TrueHD.", cls: "warn" });
+  [{ arcLink: "arc" }, ON_ARC, { arcLink: "" }, { kmodRefusal: "No.", kmodCanTry: false },
+    { arcLink: "", passthroughOutput: "external_optical passThrough" }].forEach(function (e) {
+    assert.deepStrictEqual(now(e), { text: noise + "Let the TV decode it.", cls: "warn" }, JSON.stringify(e));
+  });
+  var s = sending(Object.assign({}, PLAIN_26, ON_ARC, { passthroughOutput: "external_arc auto", passthroughToReceiver: false }));
+  assert.match(V.soundSummary(s), /^DTS is noise or silence/);
+  var pcm = V.receiver(with_(s, { passthroughOutput: "external_arc pcm" }));
+  assert.match(pcm.now.text, /^DTS is noise/);
+  assert.strictEqual(pcm.howTo, "", "Pass Through would not help");
+  assert.match(tile(V.receiver(s), "dts").note, /Loud noise on webOS 26/);
+});
+
+test("DTS-HD picked on plain ARC: no green tick, the ARC text, and no Pass Through box", function () {
+  var r = V.receiver(hdOnArc({ passthroughOutput: "external_arc auto" }));
+  assert.deepStrictEqual(r.now, { text: ARC_TEXT, cls: "warn" });
+  assert.deepStrictEqual(r.checks[0], { label: "Sound output", value: "HDMI ARC. This needs eARC", ok: false });
+  assert.strictEqual(r.checks.length, 2);
+  assert.strictEqual(r.howTo, "");
+  assert.strictEqual(tile(r, "dtshd").note, "Needs eARC. The receiver is on ARC.");
+  assert.strictEqual(tile(r, "dtshd").disabled, false);
+  assert.strictEqual(V.soundSummary(hdOnArc()), ARC_TEXT);
+});
+
+test("plain ARC is on the DTS-HD tile before it is picked, over the untested and Auto notes", function () {
+  var s = sending(Object.assign({ passthroughSinkOk: false, passthroughOutput: "external_arc auto" }, ON_ARC));
+  var hd = tile(V.receiver(s), "dtshd");
+  assert.deepStrictEqual([hd.note, hd.noteKind, hd.disabled], [ARC_TEXT, "warn", false]);
+  var c1 = with_(fx("c1-03.21.05"), Object.assign({ hd44Available: true, soundOutputNow: "external_arc passThrough" }, ON_ARC));
+  assert.strictEqual(tile(V.receiver(c1), "dtshd").note, ARC_TEXT);
+  var cx = with_(fx("cx"), Object.assign({ hd44Available: true, soundOutputNow: "external_arc passThrough" }, ON_ARC));
+  assert.strictEqual(tile(V.receiver(cx), "dtshd").note, ARC_TEXT);
+});
+
+test("a C1 and a CX sending DTS-HD on plain ARC are warned too", function () {
+  var c1 = with_(fx("c1-03.53.45-hd44"), ON_ARC);
+  var cx = with_(fx("cx"), Object.assign({ hd44Available: true, hd44Requested: true, hd44Output: "external_arc passThrough" }, ON_ARC));
+  [c1, cx].forEach(function (s) {
+    var r = V.receiver(s);
+    assert.deepStrictEqual(r.now, { text: ARC_TEXT, cls: "warn" });
+    assert.strictEqual(r.checks[0].ok, false);
+  });
+});
+
+test("an unknown or unconfirmed link warns nothing and doesn't say eARC is there", function () {
+  ["", "arc"].forEach(function (link) {
+    var r = V.receiver(with_(fx("c1-03.53.45-hd44"), { arcLink: link }));
+    assert.strictEqual(r.now.text, "DTS-HD goes to the receiver.");
+    assert.deepStrictEqual(r.checks[0], { label: "Sound output", value: "Receiver on HDMI ARC or eARC", ok: null });
+  });
+  assert.deepStrictEqual(V.receiver(sending(Object.assign({}, HD, { arcLink: "", passthroughHdReady: false }))).checks[0].ok, null);
+  // DTS-HD that is ready to go out has had its eARC controls checked.
+  assert.strictEqual(V.receiver(sending(Object.assign({}, HD, { arcLink: "" }))).checks[0].value, "Receiver on HDMI eARC");
+});
+
+test("ARC counts only after two reads about five seconds apart", function () {
+  var a = V.arcSeen(null, "arc", 1000);
+  assert.strictEqual(a.plain, false);
+  assert.strictEqual(V.arcSeen(a, "arc", 2000).plain, false);
+  assert.strictEqual(V.arcSeen(a, "arc", 6500).plain, true);
+  assert.strictEqual(V.arcSeen(a, "earc", 6500).since, 0);
+  assert.strictEqual(V.arcSeen(a, "", 6500).plain, false);
+  assert.strictEqual(V.arcSeen(a, "arc", 3600000).plain, false, "an hour-old reading is not the other one");
+});
+
+test("a receiver that lists no DTS, with DTS picked, isn't called green", function () {
+  var says = "Your receiver says it doesn't play DTS, so the TV decodes it.";
+  assert.deepStrictEqual(V.receiver(sending({ rxNoDts: true })).now, { text: says, cls: "warn" });
+  assert.strictEqual(V.receiver(sending({ rxNoDts: false })).now.text, "DTS goes to the receiver.");
+});
+
+test("Let the TV decode it with a receiver: it gets stereo, and the line names what would give more", function () {
+  function now(s) { var n = V.receiver(s).now; assert.strictEqual(n.cls, null); return n.text; }
+  var off = { active: true, soundOutputNow: "external_arc passThrough", arcLink: "earc" };
+  var w25 = with_(fx("w25-c5"), off);
+  var both = "The TV decodes DTS and TrueHD, so your receiver gets stereo.";
+  assert.strictEqual(now(w25), both + " For the original sound, pick DTS-HD and TrueHD.");
+  assert.strictEqual(now(with_(w25, { arcLink: "arc" })), both + " For 5.1, pick DTS.");
+  assert.strictEqual(now(with_(w25, { soundOutputNow: "external_optical passThrough", arcLink: "" })), both + " For 5.1, pick DTS.");
+  assert.strictEqual(now(with_(w25, { kmodRefusal: "No.", kmodCanTry: false })), both + " For 5.1, pick DTS.");
+  assert.strictEqual(now(with_(w25, Object.assign({ arcLink: "arc" }, ON_26))), both);
+  assert.strictEqual(now(with_(w25, { multichRequested: true, multichToReceiver: true })), "The TV decodes DTS and TrueHD.");
+  var one = "The TV decodes DTS, so your receiver gets stereo.";
+  var c1 = with_(fx("c1-03.21.05"), Object.assign({ passthroughRequested: false, passthroughOutput: "" }, off));
+  assert.strictEqual(now(c1), one + " For 5.1, pick DTS.");
+  assert.strictEqual(now(with_(c1, { hd44Available: true })), one + " For the original sound, pick DTS-HD.");
+  assert.strictEqual(now(with_(c1, { otaId: "HE_DTV_W21U_AFADATAA" })), one + " For 5.1, pick Dolby Digital 5.1.");
+  var cx = with_(fx("cx"), { active: true, soundOutputNow: "external_arc passThrough", arcLink: "earc", hd44Available: true });
+  assert.strictEqual(now(cx), one + " For the original sound, pick DTS-HD.");
+  assert.strictEqual(now(with_(cx, { hd44Available: false })), one);
+});
+
+test("Sound follows the TV's real sound output while nothing is sent", function () {
+  var w25 = with_(fx("w25-c5"), { soundOutputNow: "external_arc passThrough" });
+  assert.strictEqual(V.listening(w25), "rx");
+  assert.strictEqual(V.listening(with_(fx("c1-03.21.05"), { passthroughRequested: false, passthroughOutput: "",
+    soundOutputNow: "external_optical passThrough" })), "rx");
+  assert.strictEqual(V.listening(with_(w25, { soundOutputNow: "tv_speaker_external_arc passThrough" })), "rx");
+  assert.strictEqual(V.listening(with_(w25, { soundOutputNow: "tv_speaker pcm" })), "tv");
+});
+
+test("speakers and soundbar together wins over the other warnings", function () {
+  var r = V.receiver(sending(Object.assign({}, PLAIN_26, ON_ARC, { passthroughOutput: "tv_speaker_external_arc passThrough" })));
+  assert.match(r.now.text, /^Sound goes to the TV speakers and the soundbar together/);
+  assert.strictEqual(r.howTo, "");
+  var off = with_(fx("w25-c5"), { soundOutputNow: "tv_speaker_external_arc passThrough" });
+  assert.match(V.receiver(off).now.text, /together/);
+});
+
+test("DTS off and stuck sound come before every warning", function () {
+  assert.strictEqual(V.receiver(hdOnArc({ active: false })).now.text, "DTS and TrueHD sound is off.");
+  var stuck = V.receiver(hdOnArc({ soundStuck: true }));
+  assert.match(stuck.now.text, /sound has stopped responding/);
+  assert.strictEqual(stuck.howTo, "");
+});
+
+test("an untested model that can be tried says how, and keeps the old text where it can't", function () {
+  var s = with_(fx("w25-c5"), { verdict: "unverified", canForce: true, active: false });
+  assert.strictEqual(V.hero(s).text,
+    "Nobody has tried it on this model yet. Press Try anyway twice, play a DTS film with the volume low, then send a report either way.");
+  assert.strictEqual(V.hero(with_(s, { canForce: false })).text, "To keep the TV safe, DTS stays off. Send a report and your model can be added.");
+});
+
+test("a TV that can never send DTS-HD says so on the tile; an unknown LG kernel asks for a report", function () {
+  var cant = "This TV can't send DTS-HD or TrueHD to a receiver. ";
+  var s = sending(Object.assign({ kmodRefusal: "Technical reason.", kmodCode: "signed", kmodCanTry: false, passthroughSinkOk: false }, ON_ARC));
+  function note(extra) { return tile(V.receiver(with_(s, extra)), "dtshd").note; }
+  assert.strictEqual(note({}), cant + "For DTS 5.1, pick DTS.");
+  assert.strictEqual(note(ON_26), cant + "Pick Let the TV decode it.");
+  assert.strictEqual(note({ kmodCode: "kernel", realtekSink: true }), cant + "For DTS 5.1, pick DTS.");
+  assert.strictEqual(note({ kmodCode: "kernel", realtekSink: false }), "Technical reason. Send a report and it can be added.");
+  assert.strictEqual(note({ kmodCode: "crashed" }), "Technical reason.");
+  assert.strictEqual(V.receiver(s).details.filter(function (r) { return r[0] === "Kernel module"; })[0][1], "Technical reason.");
+  var picked = V.receiver(with_(s, { passthroughHdRequested: true }));
+  assert.strictEqual(tile(picked, "dtshd").note, cant + "For DTS 5.1, pick DTS.");
+  assert.notStrictEqual(picked.now.text, ARC_TEXT);
+});
+
+test("DTS shown while DTS-HD was sent may be DTS-HD, unless the receiver is on plain ARC", function () {
+  var r = V.testVerdict(sending(HD), "dts", "yes", "dts");
+  assert.deepStrictEqual([r.ok, r.title, r.text], [false, "It may be DTS-HD",
+    "Your receiver shows DTS. Many soundbars show that for DTS-HD too. Play a DTS:X film: if it shows DTS:X, DTS-HD arrives."]);
+  var arc = V.testVerdict(hdOnArc(), "dts", "yes", "dts");
+  assert.deepStrictEqual([arc.title, arc.text], ["The receiver got plain DTS", ARC_TEXT]);
+});
+
+test("Sound says it is about the TV's own films, and names Receiver extras only where an HDMI switch is", function () {
+  var first = "This is for films the TV plays itself.";
+  var second = " For players and consoles on HDMI, see Receiver extras in More settings.";
+  assert.strictEqual(V.receiver(fx("w25-c5")).notes[1], first);
+  assert.strictEqual(V.receiver(with_(fx("w25-c5"), { hdmiDtsAvailable: true })).notes[1], first + second);
+  assert.strictEqual(V.receiver(with_(fx("w25-c5"), { dtsxAvailable: true })).notes[1], first + second);
+  assert.strictEqual(V.receiver(fx("c1-03.21.05")).notes[1], first);
+});
+
+test("It works carries the hint about apps that convert; a failed test doesn't", function () {
+  assert.strictEqual(V.testVerdict(fx("c1-03.21.05"), "dts", "yes").hint,
+    "Still no DTS in an app? Plex, Jellyfin and Emby have to play the film directly, without converting it. Kodi converts DTS-HD and TrueHD itself.");
+  assert.strictEqual(V.testVerdict(fx("c1-03.21.05"), "pcm", "yes").hint, undefined);
+});
+
+test("TVs on eARC, with an unknown link, without a receiver, a C2 and a native TV show no new warning", function () {
+  var quiet = [sending(HD), sending(Object.assign({ arcLink: "" }, HD)), sending({}), fx("w25-c5"),
+    with_(fx("w25-c5"), { soundOutputNow: "tv_speaker pcm" }), fx("w25-g5-webos26"), fx("c1-03.21.05"),
+    with_(fx("c1-03.53.45-hd44"), { arcLink: "earc" }), fx("cx"), fx("c2"), fx("native")];
+  quiet.forEach(function (s) {
+    var r = V.receiver(s);
+    if (!r.show) return;
+    var shown = [r.now.text].concat(r.tiles.map(function (t) { return t.note; }), r.checks.map(function (c) { return c.value; })).join(" ");
+    assert.doesNotMatch(shown, /noise or silence|receiver is on ARC|needs eARC|gets stereo|doesn't play DTS|can't send DTS-HD/i, s._source);
+  });
 });

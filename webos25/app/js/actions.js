@@ -31,12 +31,18 @@ function holdUntilLive(e) {
 }
 
 // quiet keeps the toast of the change that asked for this refresh on screen.
+var arcMemory = null;   // the ARC readings so far (V.arcSeen)
+
 function refreshStatus(quiet) {
   if (!quiet) toast("Detecting target…", "busy");
   return callService("status", {}).then(function (res) {
     statusLive = true;
     try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(res)); } catch (e) {}
+    // After caching: a kept status never counts as one of the two ARC reads.
+    arcMemory = V.arcSeen(arcMemory, res.arcLink, Date.now());
+    res.arcPlain = arcMemory.plain;
     renderStatus(res);
+    if (res.arcLink === "arc" && !res.arcPlain) recheckIn(5000, true);
     renderNewsButton();
     if (!quiet && res.cleaningUp) toast("The TV is cleaning up");
     else if (!quiet) toast("Detected: " + (res.profile || "unknown"), res.supported ? "ok" : "err");

@@ -139,3 +139,28 @@ test("the C1 status says when DTS-HD is tried on untested LG libraries", async f
   write(path.join(dir, "try-untested-libs"), "");
   assert.strictEqual(sh(probe).stdout, "HD44_TRY=1\n");
 });
+
+test("the status says ARC or eARC from LG's answer, else from the mixer control, else nothing", async function () {
+  async function link(profile, act, onOff) {
+    return (await statusOf(profile, "ARC_ACT=" + act + "\nEARC_ON=" + onOff + "\nSOUND_OUT=external_arc passThrough\n")).arcLink;
+  }
+  for (var profile of ["webos25-armel-gst124", "webos6-armel-gst116"]) {
+    assert.deepStrictEqual([await link(profile, "ARC", "0"), await link(profile, "eARC", "1"), await link(profile, "", "0"),
+      await link(profile, "", "1"), await link(profile, "None", "0"), await link(profile, "not_ready", "0"),
+      await link(profile, "ARC", "1"), await link(profile, "", "")], ["arc", "earc", "arc", "earc", "", "", "", ""], profile);
+  }
+  assert.strictEqual((await statusOf("webos6-armel-gst116", "SOUND_OUT=external_arc auto\n")).soundOutputNow, "external_arc auto");
+});
+
+test("ARC or eARC is asked only while the sound goes to HDMI ARC, and never from /proc/aaudio", function () {
+  var probe = service.w25StatusProbe();
+  assert.ok(service.cxStatusProbe().includes("getARCState"));
+  assert.ok(!(probe + service.cxStatusProbe()).includes("/proc/aaudio"));
+  var script = lines(probe, "AA=; EO=", "echo \"EARC_ON");
+  var bin = stubs({"luna-send": 'echo \'{"arcActivation":"ARC","returnValue":true}\'', amixer: 'echo "  : values=0"', timeout: 'shift; exec "$@"'});
+  function run(out) { return sh("S='" + out + "'\n" + script + "\n", {PATH: bin + ":" + process.env.PATH}).stdout.trim(); }
+  assert.strictEqual(run("external_arc passThrough"), "ARC_ACT=ARC\nEARC_ON=0");
+  ["external_optical passThrough", "tv_speaker pcm", ""].forEach(function (out) {
+    assert.strictEqual(run(out), "ARC_ACT=\nEARC_ON=", out);
+  });
+});

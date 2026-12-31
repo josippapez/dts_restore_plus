@@ -394,7 +394,11 @@ function w25KmodReason(code, kernel) {
   return "";
 }
 
+/* Realtek's sink, which only its TVs have. */
+var W25_RTK_SINK_ECHO = 'echo "RTK_SINK=$([ -e /usr/lib/gstreamer-1.0/libgstrtkalsa.so ] && echo 1 || echo 0)"';
+
 module.exports = {
+  W25_RTK_SINK_ECHO: W25_RTK_SINK_ECHO,
   W25_APPDTS_FLAG: W25_APPDTS_FLAG,
   w25AppDtsSteps: w25AppDtsSteps,
   W25_PT_FLAG: W25_PT_FLAG,

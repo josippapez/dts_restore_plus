@@ -54,6 +54,7 @@ var W25_PT_FLAG = require("./w25-optin").W25_PT_FLAG;
 var W25_PT_RUN = require("./w25-optin").W25_PT_RUN;
 var W25_RX_PLAYS_DTSHD_FLAG = require("./w25-optin").W25_RX_PLAYS_DTSHD_FLAG;
 var W25_RX_NO_DTS_FLAG = require("./w25-optin").W25_RX_NO_DTS_FLAG;
+var W25_RTK_SINK_ECHO = require("./w25-optin").W25_RTK_SINK_ECHO;
 var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
 var W25_PLAIN_TRY_FLAG = require("./w25-optin").W25_PLAIN_TRY_FLAG;
 var w25HdReadinessSteps = require("./w25-optin").w25HdReadinessSteps;
@@ -68,6 +69,26 @@ var w25HdmiDtsState = require("./w25-optin").w25HdmiDtsState;
 function w25SinkVerifiedSh() {
   var from = W25_COMPAT_SH.indexOf("w25_pt_sink_verified() {");
   return W25_COMPAT_SH.slice(from, W25_COMPAT_SH.indexOf("}", from) + 1).join("\n");
+}
+/* ARC or eARC, asked only while $S says the sound goes to HDMI ARC. */
+function arcLinkSh() {
+  return [
+    'AA=; EO=',
+    'case $S in external_arc\\ *|tv_speaker_external_arc\\ *)',
+    '  AA=$(timeout 3 luna-send -n 1 -w 3000 luna://com.webos.service.arccontroller/getARCState \'{}\' </dev/null 2>/dev/null | sed -n \'s/.*"arcActivation" *: *"\\([^"]*\\)".*/\\1/p\')',
+    '  EO=$(timeout 3 amixer -c0 cget name=\'Sndout EARC OnOff\' 2>/dev/null </dev/null | sed -n \'s/.*: values=//p\') ;;',
+    'esac',
+    'echo "ARC_ACT=$AA"',
+    'echo "EARC_ON=$EO"'
+  ].join("\n");
+}
+/** "earc", "arc", or "" when it isn't known. LG's answer first; webOS 5 only has the mixer control. */
+function arcLink(activation, onOff) {
+  var on = onOff === "1" || onOff === "on";
+  var off = onOff === "0" || onOff === "off";
+  if ((activation === "eARC" && !off) || (!activation && on)) return "earc";
+  if ((activation === "ARC" && !on) || (!activation && off)) return "arc";
+  return "";
 }
 function w25StatusProbe() {
   return [
@@ -122,6 +143,8 @@ function w25StatusProbe() {
     // PT_OUT is empty while the watcher is off: read the output once, as the watcher does but without subscribing.
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); S=; [ -n "$P" ] && [ -d /proc/$P ] && S=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)',
     'if [ -z "$S" ]; then ' + READ_SOUND_OUTPUT + '; fi; echo "SOUND_OUT=$S"',
+    arcLinkSh(),
+    W25_RTK_SINK_ECHO,
     // The same hash the watcher checks at start, which only runs while passthrough is on.
     'SINK_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null)',
     'echo "PT_SINK_OK=$(w25_pt_sink_verified "${SINK_SHA%% *}" && echo 1 || echo 0)"',
@@ -175,6 +198,10 @@ function cxStatusProbe(cx) {
     'echo "HD44_ENABLED=$([ -f "' + HD44_DIR + '/enabled" ] && echo 1 || echo 0)"',
     'echo "HD44_KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',
     'P=$(cat /run/dts25/watcher.pid 2>/dev/null); echo "HD44_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- /run/dts25/sound-output 2>/dev/null)"',
+    // The sound output also while nothing is sent: a watcher's value, else one read.
+    'S=; for d in "' + C1_PT_RUN + '" /run/dts25; do P=$(cat "$d/watcher.pid" 2>/dev/null); [ -z "$S" ] && [ -n "$P" ] && [ -d /proc/$P ] && S=$(cut -d" " -f2- "$d/sound-output" 2>/dev/null); done',
+    'if [ -z "$S" ]; then ' + READ_SOUND_OUTPUT + '; fi; echo "SOUND_OUT=$S"',
+    arcLinkSh(),
     'echo "HD44_LAST=$(tail -n1 "$HD44_LOG" 2>/dev/null | cut -c1-200)"',
     'echo "HD44_HBR=$([ -f "' + HD44_DIR + '/hbr" ] && echo 1 || echo 0)"',
     'echo "HD44_HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"',
@@ -187,5 +214,6 @@ function cxStatusProbe(cx) {
 
 module.exports = {
   w25StatusProbe: w25StatusProbe,
-  cxStatusProbe: cxStatusProbe
+  cxStatusProbe: cxStatusProbe,
+  arcLink: arcLink
 };
