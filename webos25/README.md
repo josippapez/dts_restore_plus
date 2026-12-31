@@ -80,7 +80,7 @@ kernel module in [`kmod/`](kmod/README.md) can support the TV. Run it right afte
 before a restart: the route log and the kernel log start over at every boot.
 
 To see what the TV does while the film plays, start the **Live view** on the same screen and open it
-on your phone ([details](app/README.md#live-view)). No TV has run it yet.
+on your phone ([details](app/README.md#live-view)). Tried on a C5 with its own speakers, with no receiver yet.
 
 ## How it works
 

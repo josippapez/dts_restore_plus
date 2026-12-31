@@ -113,6 +113,8 @@ function Sampler(o) {
 Sampler.prototype.setVideo = function (v) {
   if (!v) return;
   if (this.key && v.key !== this.key) this.since = this.seenAt;
+  // The track LG named is the last film's, so it is asked again at the next sample.
+  if (this.key !== null && v.key !== this.key) { this.input = null; this.shots[3].at = undefined; }
   this.key = v.key;
   this.video = v;
 };

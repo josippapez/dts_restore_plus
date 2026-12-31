@@ -899,7 +899,7 @@ The boot-script side is `restore/init_dts25.sh`.
     The screen shows the link as a QR code (`js/vendor/qrcode.js`, MIT).
     On a CX with DTS-HD on `init_4.4.sh` also keeps `earc_route`'s counters in
     `/run/dts25/earc-route.log` each time they move during a play, and the report prints them (#86).
-  - <a id="live-view"></a>**Live view** (experimental, no TV has run it) calls `shareLive`. It starts
+  - <a id="live-view"></a>**Live view** (experimental, tried on a C5 with its own speakers, with no receiver yet) calls `shareLive`. It starts
     `service/live-server.js` as root, detached and at a low priority, on port 8798. It answers only
     `/<32 hex token>` (the page) and `/<token>/now.json`, only to a GET and only to a home network
     address, with no-store. It goes on when the app closes, ends 30 minutes after the last question

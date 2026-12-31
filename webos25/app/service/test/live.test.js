@@ -218,6 +218,18 @@ test("the last film's lines don't count for the next one", async function () {
 
 /* Reading a module's status, lstatus or prop below /proc/aaudio sends LG's sound chip a print
  * command, which has crashed it during a play, and printing the graph can lock the driver. */
+test("a film that ends takes its track along at once", async function () {
+  var list = '{"returnValue":true,"audioInputProperty":[{"codec":"true-hd","pipelineId":"_id1","immersive":"none"}]}\n';
+  var tv = fakeTv({ getSystemSettings: settings("tv_speaker", "auto"), getStatus: playing([3840, 2160], "DolbyVision"), getARCState: "", "/dev/kmsg": "",
+    getAudioInputProperty: function (child) { child.say(list); child.close(); } });
+  assert.strictEqual((await tv.get()).title, "Dolby TrueHD");
+  tv.children.filter(function (c) { return /getStatus/.test(c.line); })[0].say(STOPPED);
+  list = '{"returnValue":true,"audioInputProperty":[]}\n';
+  tv.time += 2000;
+  assert.strictEqual((await tv.get()).title, "No film is playing");
+  tv.sampler.stop();
+});
+
 test("only known commands and files, and nothing below /proc/aaudio", async function () {
   var tv = fakeTv({ getSystemSettings: settings("external_arc", "passThrough"), "EARC Outputtype": values("2,2,0,0,0"), "EARC OnOff": values("1"),
     getStatus: playing([1920, 1080], "none"), getAudioInputProperty: "{}\n", getARCState: ARC_STATE, "/dev/kmsg": "", sndout: "[ARC]\nOutputCodec=Pass-Through\n" });
