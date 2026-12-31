@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.0", items: [
+      { type: "new", text: "A UR73 with webOS 23, and other TVs with the same board, can now play DTS in stereo. Works on a 65UR73. Two experimental extras aren't tested on a TV yet: Dolby Digital 5.1 for a receiver on optical or ARC, on the Sound screen, and Decode TrueHD.", tvs: ["c2"] },
+      { type: "new", text: "Experimental switch in More settings: DTS from HDMI devices. A player on one HDMI input can send DTS, DTS-HD and DTS:X to an eARC receiver. It needs firmware 03.53.45 and DTS-HD picked. Works on a C1 with a soundbar.", tvs: ["c1"] }
+    ] },
     { version: "2.127.0", items: [
       { type: "new", text: "TVs with webOS 5 and a Realtek chip, like the BX, can now send DTS to a receiver or soundbar as Dolby Digital Plus 5.1 instead of stereo. It's an experimental switch in More settings. Tried on a BX with a Sonos soundbar.", tvs: ["cx"] },
       { type: "better", text: "On a TV nobody has tested yet, the app now asks you to try DTS first and to send a report after that. Before, it said risky and asked for the report first." },
