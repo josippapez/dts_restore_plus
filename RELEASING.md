@@ -460,7 +460,10 @@ dropped. A profile 7 file with 50 or 60 pictures a second must play and log `mor
 a second`. The line in `fel.log` ends in `(old decoder)` or `(new decoder)`. The new one, on webOS
 26 and on a G4 or G5, gets another form of the stream (`felshvc_set_webos26 ()`), which a C5 on
 webOS 25 never plays: it needs its own test on a TV with that decoder. There `fel.log` must also
-say `2 more picture buffers`, and `dmesg` `ed_delay_count=2`.
+say `2 more picture buffers`, and `dmesg` `ed_delay_count=2`. For a film that comes near the picture
+buffer limit, skip back before the warning: a new peak in picture buffer demand must be logged
+again with its film time. Stop playback and check that `FEL picture buffers:` summarizes the pictures from
+before and after the skip.
 
 The TrueHD `.ts`/`.m2ts` case is easy to skip and easy to be fooled by: BD TrueHD
 carries an AC-3 compatibility substream on the **same PID**, so if the TrueHD pad is
