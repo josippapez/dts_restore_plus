@@ -500,7 +500,7 @@ if [ -d "$HD" ] || [ -f "$L" ]; then
   # DTS-HD, 2 DTS), whether LG's HDMI service has our library, and what that could list for the input.
   if [ "$GST_MM" = 1.16 ]; then
     echo "c1_hdmi_dts_input=$(cat "$HD/hdmi-dts" 2>/dev/null || echo off)"
-    echo "c1_hdmi_dts_module: $(for p in hdmi hdmi_route hdmi_commands hdmi_restarts; do printf '%s=%s ' "$p" "$(cat "/sys/module/earc_route/parameters/$p" 2>/dev/null || echo absent)"; done)"
+    echo "c1_hdmi_dts_module: $(for p in hdmi hdmi_route hdmi_commands hdmi_restarts hdmi_hold_ms hdmi_holds hdmi_pcm_holds hdmi_hold_passed; do printf '%s=%s ' "$p" "$(cat "/sys/module/earc_route/parameters/$p" 2>/dev/null || echo absent)"; done)"
     eim_has_hdmi_lib() { grep -q libedidhdmi "/proc/$(pidof eim | cut -d' ' -f1)/maps" 2>/dev/null && echo yes || echo no; }
     echo "c1_hdmi_dts_eim_library=$(bounded eim_has_hdmi_lib)"
     echo "c1_hdmi_dts_eim_dropin=$(grep LD_PRELOAD /run/systemd/system/eim.service.d/dtsenabler.conf 2>/dev/null || echo none)"

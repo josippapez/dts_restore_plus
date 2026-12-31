@@ -570,6 +570,16 @@
                 <button id="hdmiDtsIn4" class="btn btn--sm focusable" data-nav role="radio" aria-checked="false">HDMI 4</button>
               </div>
             </div>
+            <div id="rxHdmiHoldRow" hidden>
+              <button id="hdmiHold" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
+                <span class="sw__text">
+                  <span class="sw__title">Prevent short dropouts <span class="tag">Experimental</span></span>
+                  <span class="sw__desc">For DTS from HDMI devices. The TV can mistake a loud moment for a new sound format and go silent for almost a second. This ignores such mistakes. A change straight from one format to another can come 0.15 seconds later. If a device plays noise or nothing, turn this off.</span>
+                  <span id="sHdmiHold" class="sw__state"></span>
+                </span>
+                <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+              </button>
+            </div>
             <div id="cardDtsx" hidden>
               <button id="dtsx" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false" disabled>
                 <span class="sw__text">

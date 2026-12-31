@@ -837,6 +837,22 @@ test("full-rate DTS-HD is a switch in the receiver card while a C1 sends DTS-HD"
   assert.strictEqual((await render(fx("w25-c5"))).els.rxHbrRow.hidden, true);
 });
 
+test("Prevent short dropouts sits under DTS from HDMI devices, on a C1 only", async function () {
+  var c1 = Object.assign(fx("c1-03.53.45-hd44"), { hdmiDtsRequested: true, hdmiDtsInput: 2, hdmiDtsReady: true, hdmiDtsList: "hdmi2: DTS and DTS-HD", hdmiHoldRefusal: "" });
+  var page = await render(c1);
+  assert.deepStrictEqual([page.els.rxHdmiHoldRow.hidden, page.els.hdmiHold.attrs["aria-checked"], page.els.hdmiHold.disabled, page.els.sHdmiHold.textContent], [false, "false", false, "Off"]);
+  await click(page, "hdmiHold");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiHold {"enabled":true}']);
+  page = await render(Object.assign({}, c1, { hdmiHoldRequested: true, hdmiHoldReady: true }));
+  assert.deepStrictEqual([page.els.hdmiHold.attrs["aria-checked"], page.els.sHdmiHold.textContent], ["true", "On for HDMI 2"]);
+  await click(page, "hdmiHold");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiHold {"enabled":false}']);
+  page = await render(Object.assign({}, c1, { hdmiDtsRequested: false, hdmiDtsInput: 0, hdmiDtsReady: false, hdmiHoldRefusal: "Turn on DTS from HDMI devices first." }));
+  assert.deepStrictEqual([page.els.hdmiHold.disabled, page.els.sHdmiHold.textContent], [true, "Turn on DTS from HDMI devices first."]);
+  for (var other of [fx("w25-c5"), fx("cx"), Object.assign({}, c1, { otaId: "HE_DTV_W21U_AFADATAA" })])
+    assert.strictEqual((await render(other)).els.rxHdmiHoldRow.hidden, true);
+});
+
 test("DTS from HDMI devices on a C1 takes one of the four inputs", async function () {
   var c1 = Object.assign(fx("c1-03.53.45-hd44"), { hdmiDtsInput: 0, hdmiDtsRefusal: "" });
   function inputs(page) { return [1, 2, 3, 4].filter(function (n) { return page.els["hdmiDtsIn" + n].attrs["aria-checked"] === "true"; }); }

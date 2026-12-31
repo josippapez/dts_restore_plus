@@ -511,6 +511,21 @@
     }, s.hdmiDtsRefusal || "");
   }
 
+  /** Prevent short dropouts, on the input of the switch above. */
+  function hdmiHoldView(s) {
+    if (kind(s) !== "c1" || isLm21u(s)) return { show: false };
+    var on = s.hdmiHoldRequested === true;
+    return lock({
+      show: true,
+      checked: on,
+      text: !on ? "Off"
+        : s.hdmiHoldReady ? "On for HDMI " + s.hdmiDtsInput
+        : s.hdmiDtsRequested ? "On, waiting for DTS from HDMI devices"
+        : "On, used once DTS from HDMI devices is on",
+      cls: on ? (s.hdmiHoldReady ? "ok" : "warn") : null
+    }, s.hdmiHoldRefusal || "");
+  }
+
   /** More settings: full-frame Dolby Vision. Shown where the Dolby Vision parser is in use,
    * and while it is on so it can be turned off again. Right after an app update, until Apply,
    * the staged parser is still the old one, which ignores the flag. */
@@ -920,6 +935,7 @@
       dtsSend: dtsSendView(s),
       rxPlaysDtshd: rxPlaysDtshdView(s),
       hdmiDts: k === "c1" ? hdmiDtsC1View(s) : hdmiDtsView(s),
+      hdmiHold: hdmiHoldView(s),
       hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },
       c1TrueHd: c1TrueHdView(s),
       dtsEac3: dtsEac3View(s),

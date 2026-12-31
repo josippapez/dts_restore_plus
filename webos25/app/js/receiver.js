@@ -115,6 +115,11 @@ function renderReceiver(s) {
     renderHdmiDtsInputs(r.hdmiDts);
     setSwitchState("sHdmiDts", r.hdmiDts.text, r.hdmiDts.cls, r.hdmiDts.note);
   }
+  $("rxHdmiHoldRow").hidden = !r.hdmiHold.show;
+  if (r.hdmiHold.show) {
+    setSwitch("hdmiHold", r.hdmiHold.checked, r.hdmiHold.disabled || receiverBusy);
+    setSwitchState("sHdmiHold", r.hdmiHold.text, r.hdmiHold.cls, r.hdmiHold.note);
+  }
   $("rxPlaysDtshdRow").hidden = !r.rxPlaysDtshd.show;
   if (r.rxPlaysDtshd.show) {
     setSwitch("rxPlaysDtshd", r.rxPlaysDtshd.checked, r.rxPlaysDtshd.disabled || receiverBusy);

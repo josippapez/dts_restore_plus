@@ -257,6 +257,9 @@ function status(message) {
           base.hdmiDtsReady = base.hdmiDtsRequested && kv.HDMI_SET === kv.HDMI_INPUT;
           base.hdmiDtsList = kv.HDMI_LIST || "";
           base.hdmiDtsRefusal = !hook ? "Turn on DTS first." : kv.HDMI_NO || "";
+          base.hdmiHoldRequested = kv.HOLD === "1";
+          base.hdmiHoldReady = base.hdmiHoldRequested && base.hdmiDtsReady && parseInt(kv.HOLD_MS, 10) > 0;
+          base.hdmiHoldRefusal = !hook ? "Turn on DTS first." : kv.HOLD_NO || "";
         }
         base.httpsFastRequested = kv.HTTPS_FAST === "1";
         base.httpsFastReady = kv.HTTPS_LIVE === "1";

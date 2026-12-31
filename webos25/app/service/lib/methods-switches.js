@@ -28,6 +28,7 @@ var earcMatSteps = require("./dtsx").earcMatSteps;
 var earcMatSummary = require("./dtsx").earcMatSummary;
 var hd44HbrSteps = require("./hd44").hd44HbrSteps;
 var hd44HdmiSteps = require("./hd44").hd44HdmiSteps;
+var hd44HoldSteps = require("./hd44").hd44HoldSteps;
 var hd44Steps = require("./hd44").hd44Steps;
 var logActionResult = require("./logging").logActionResult;
 var MKV_ERRORS = require("./mkv-fix").MKV_ERRORS;
@@ -609,6 +610,32 @@ function c1HdmiDts(message, d, want) {
         : "DTS from HDMI " + input + " on (experimental). It starts once an eARC receiver is on, with Digital Sound Output on Pass Through." });
   });
 }
+
+/* setHdmiHold: {enabled:boolean}. C1/G1: Prevent short dropouts, with DTS from HDMI devices. */
+service.register("setHdmiHold", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_C1) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "Prevent short dropouts is only available on the C1/G1 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(hd44HoldSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      var set = parseInt(kv.HOLD_MS, 10) > 0;
+      if (kv.ERROR || (kv.HOLD === "1") !== want || set !== want) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("hdmi-hold", d.profile, want ? "on" : "off", "ms=" + (kv.HOLD_MS || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: want ? "Prevent short dropouts on (experimental). If a device plays noise or nothing, turn it off again."
+          : "Prevent short dropouts off." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
 
 /* setRxPlaysDtshd: {enabled:boolean}. webOS 25 only: the watcher that follows the receiver is there. */
 service.register("setRxPlaysDtshd", function (message) {

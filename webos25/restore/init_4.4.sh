@@ -11,6 +11,7 @@
 #                          without the lease, so LG's audio is stock. Also turns DTS from HDMI
 #                          devices off
 #   HD44=hdmi HD44_INPUT=0..4 sh init_4.4.sh   DTS from HDMI devices from that input, 0 = off
+#   HD44=hdmi-hold HD44_HOLD=0|1 sh init_4.4.sh   Prevent short dropouts on that input
 # Always exits 0 at boot: a non-zero webosbrew init script disables root customisations.
 set -u
 # This file is in $BASE/dts25/4.4, and the other files of the app are in $BASE too: its own
@@ -261,6 +262,7 @@ hd44_watch_renderer() {
 # in /run, so eim starts as LG made it at each boot and gets the library once the module is ready.
 HDMI_FLAG=$HD44_DIR/hdmi-dts
 HDMI_TRYING=$HD44_DIR/hdmi-dts.trying
+HDMI_HOLD=$HD44_DIR/hdmi-hold
 HDMI_LIB=$HD44_DIR/libedidhdmi.so
 HDMI_ON=$RUN/hdmi-dts
 EIM_DROP=/run/systemd/system/eim.service.d/dtsenabler.conf
@@ -289,7 +291,13 @@ hd44_hdmi_off() {
   if [ -f "$EIM_DROP" ] || hd44_eim_hooked; then rm -f "$EIM_DROP"; hd44_eim_restart; fi
   hd44_log "HDMI DTS off"
 }
+# Prevent short dropouts: the module ignores false format changes shorter than this, in ms.
+hd44_hdmi_hold() {
+  [ -w "$PARAMS/hdmi_hold_ms" ] || return 0
+  if [ -f "$HDMI_HOLD" ]; then echo 150; else echo 0; fi > "$PARAMS/hdmi_hold_ms"
+}
 hd44_hdmi_on() { # $1=the input; WHY says what went wrong
+  hd44_hdmi_hold
   WHY="the kernel module does not take it on this TV"
   echo "$1" > "$PARAMS/hdmi" || return 1
   [ "$(cat "$HDMI_ON" 2>/dev/null)" != "$1" ] || ! hd44_eim_hooked || return 0
@@ -342,12 +350,19 @@ hd44_stop() {
     && cat "$RUN/gstcool.conf" > /tmp/gstcool.conf; rm -f "$RUN/gstcool.conf"
   hd44_hbr_reset
   if [ -f "$HDMI_FLAG" ] || [ -f "$EIM_DROP" ]; then rm -f "$HDMI_FLAG"; hd44_hdmi_apply; fi
+  rm -f "$HDMI_HOLD"; hd44_hdmi_hold
   # dtsdec stays registered until the next boot but decodes again: its markers are gone.
   hd44_log "stopped; dtsdec decodes again, earc_route stays loaded until reboot, idle without the lease"
 }
 
 if [ "${HD44:-}" = stop ]; then hd44_stop; exit 0; fi
 [ -f "$HD44_DIR/enabled" ] || exit 0
+if [ "${HD44:-}" = hdmi-hold ]; then
+  if [ "${HD44_HOLD:-}" = 1 ]; then : > "$HDMI_HOLD"; else rm -f "$HDMI_HOLD"; fi
+  hd44_hdmi_hold
+  hd44_log "HDMI short dropouts: hdmi_hold_ms=$(cat "$PARAMS/hdmi_hold_ms" 2>/dev/null)"
+  exit 0
+fi
 if [ "${HD44:-}" = hdmi ]; then
   if hd44_film_plays; then echo "ERROR=A video is playing. Stop it, then try again."; exit 0; fi
   mkdir -p "$RUN"
