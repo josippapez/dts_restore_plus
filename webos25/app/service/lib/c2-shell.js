@@ -214,9 +214,10 @@ function c2EngineLines(c) {
     // cannot drift.
     // A native set goes with LG's own decoder, on the listed TVs and on any other with webOS 23.
     // A set with our decoder only on the listed TVs.
-    // Scanned into a registry of its own, so a missing or old cached one can't answer at a start.
+    // Asked only when DTS is turned on, and in a registry of its own, so that an old one can't answer.
+    // Later the saved firmware number vouches for it, and c2_registry proves it with our readers in place.
     'c2_dts_decoder() { td=$(mktemp -d 2>/dev/null) && [ -d "$td" ] || return 1; GST_REGISTRY_1_0="$td/registry.bin" GST_REGISTRY_UPDATE=yes GST_REGISTRY_FORK=no "$C2_INSPECT" dts_audiodec >/dev/null 2>&1; drc=$?; rm -f "${td:?}"/*; rmdir "$td"; return "$drc"; }',
-    'c2_expected() { if c2_expected_native; then c2_dts_decoder && { c2_listed "$HW" "$PID" || case "$WOS:$GST" in 8.*:1.18.5) :;; *) false;; esac; }; else c2_listed "$HW" "$PID" && { ' + C2_EXPECTED_SETS.filter(function (t) { return !t.native; }).map(c2SetTest).join(' || ') + '; }; fi; }',
+    'c2_expected() { if c2_expected_native; then c2_listed "$HW" "$PID" || { case "$WOS:$GST" in 8.*:1.18.5) :;; *) false;; esac && c2_dts_decoder; }; else c2_listed "$HW" "$PID" && { ' + C2_EXPECTED_SETS.filter(function (t) { return !t.native; }).map(c2SetTest).join(' || ') + '; }; fi; }',
     'c2_expected_native() { ' + C2_NATIVE_SETS.map(c2SetTest).join(' || ') + '; }',
     'c2_baseline_matches() { c2_baseline_complete && [ "$(c2_fp hardware_id)" = "$HW" ] && [ "$(c2_fp product_id)" = "$PID" ] && [ "$(c2_fp board_type)" = "$BT" ] && [ "$(c2_fp firmware)" = "$FW" ] && [ "$(c2_fp webos)" = "$WOS" ] && [ "$(c2_fp gstreamer)" = "$GST" ] && [ "$(c2_fp libgstlibav)" = "$H_LIBAV" ] && [ "$(c2_fp libgstisomp4)" = "$H_ISO" ] && [ "$(c2_fp libgstmatroska)" = "$H_MKV" ] && [ "$(c2_fp gstcool)" = "$H_GC" ]; }',
     // Report WHICH file failed and WHICH library is missing. "one of four payload
@@ -288,8 +289,6 @@ function c2InitScriptBody(testOverrides) {
     'c2_detach || c2_recovery_fail "pre-apply detach incomplete"',
     'c2_identity && c2_stock_hashes && c2_baseline_matches || c2_recovery_fail "persisted identity or hashes drifted"',
     'C2_NATIVE=0; c2_baseline_native && C2_NATIVE=1',
-    // Our detach above has LG's files back in place, so this asks the stock registry.
-    '[ "$C2_NATIVE" != 1 ] || c2_dts_decoder || c2_recovery_fail "LG\'s DTS decoder is not registered"',
     'c2_payload || c2_recovery_fail "payload or dynamic-loader trace failed: ${C2_PAYLOAD_FAIL:-no detail}"',
     'c2_link_home', 'c2_apply'
   ], c2LinksGuard(c), ['exit 0']).join("\n") + "\n";

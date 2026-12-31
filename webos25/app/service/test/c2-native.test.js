@@ -96,8 +96,7 @@ test("native enable binds the demuxers and registry with a dts_audiodec proof, n
   assert.match(r.stdout, /^OK$/m, r.stdout);
   assert.match(r.stdout, /TS_BOUND=1/);
   assert.deepEqual(mounted(f), demuxerTargets(f, false));
-  // The first one is the check that LG's decoder is there, before our readers go on.
-  assert.equal(proof(f), "dts_audiodec dts_audiodec qtdemux matroskademux tsdemux");
+  assert.equal(proof(f), "dts_audiodec qtdemux matroskademux tsdemux");
   assert.equal(fs.existsSync(path.join(f.gst, "libgstlibav.so")), false, "libgstlibav must not be staged");
   assert.equal(fs.existsSync(o.configSource), false, "gstcool.conf must not be rewritten");
   assert.equal(fs.readFileSync(f.gstcool, "utf8"), "avdec_dca=0\n");
@@ -115,8 +114,7 @@ test("native boot re-applies the demuxers only, decided by the persisted baselin
   ok(r, "native boot");
   assert.match(r.stdout, /^OK$/m, r.stdout);
   assert.deepEqual(mounted(f), demuxerTargets(f, false));
-  // The first one is the check that LG's decoder is there, before our readers go on.
-  assert.equal(proof(f), "dts_audiodec dts_audiodec qtdemux matroskademux tsdemux");
+  assert.equal(proof(f), "dts_audiodec qtdemux matroskademux tsdemux");
   assert.equal(fs.existsSync(path.join(f.gst, "libgstlibav.so")), false);
   assert.equal(fs.existsSync(o.configSource), false);
   assert.equal(fs.existsSync(o.recovery), false);
@@ -195,8 +193,7 @@ test("disable, re-enable, and uninstall of a native install clean up", function 
   r = run(f, service.c2Enable(false, o));
   ok(r, "native re-enable"); assert.match(r.stdout, /^OK$/m, r.stdout);
   assert.deepEqual(mounted(f), demuxerTargets(f, false));
-  // The first one is the check that LG's decoder is there, before our readers go on.
-  assert.equal(proof(f), "dts_audiodec dts_audiodec qtdemux matroskademux tsdemux");
+  assert.equal(proof(f), "dts_audiodec qtdemux matroskademux tsdemux");
   r = run(f, service.c2Disable(true, o));
   ok(r, "native uninstall"); assert.match(r.stdout, /^OK$/m, r.stdout);
   assert.deepEqual(mounted(f), []);
