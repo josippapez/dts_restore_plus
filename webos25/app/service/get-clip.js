@@ -35,21 +35,34 @@ function getClip(dir, clip, opts) {
   if (isClip(file, clip)) return Promise.resolve();
 
   return new Promise(function (resolve, reject) {
-    var req = null, out = null, over = false;
+    var req = null, out = -1, begun = false, over = false, stall = null;
     var limit = setTimeout(function () { end("The download took too long."); }, o.limitMs);
+    function alive() {
+      clearTimeout(stall);
+      stall = setTimeout(function () { end("The connection stopped."); }, o.stallMs);
+    }
+
+    function close() {
+      var fd = out;
+      out = -1;
+      if (fd !== -1) fs.closeSync(fd);
+    }
 
     function end(why) {
       if (over) return;
       over = true;
       clearTimeout(limit);
+      clearTimeout(stall);
       if (!why) { resolve(); return; }
       if (req) req.destroy();
-      if (out) { out.destroy(); fs.unlinkSync(part); }
+      close();
+      if (begun) try { fs.unlinkSync(part); } catch (e) { /* the reason matters more */ }
       reject(new Error(why));
     }
 
     function save() {
       try {
+        close();
         if (!isClip(part, clip)) { end("The download arrived damaged."); return; }
         fs.chmodSync(part, "644");
         fs.renameSync(part, file);
@@ -66,30 +79,35 @@ function getClip(dir, clip, opts) {
         headers: { "User-Agent": "dts-enabler-test-clips" } }, function (res) {
         var size = 0;
         if (over) return;
+        alive();
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
           ask(res.headers.location, u.href, hops + 1);
           return;
         }
         if (res.statusCode !== 200) { end("GitHub answered with error " + res.statusCode + "."); return; }
-        try { out = fs.createWriteStream(part, { fd: fs.openSync(part, "w") }); } catch (e) {
+        try { out = fs.openSync(part, "w"); begun = true; } catch (e) {
           end("The TV can't save it (" + e.code + ").");
           return;
         }
+        // Written at once: with a pipe into a write stream here, the download stopped on a C1 (#172).
         res.on("data", function (b) {
+          if (over) return;
+          alive();
           size += b.length;
-          if (size > clip.size) end("The download arrived damaged.");
+          if (size > clip.size) { end("The download arrived damaged."); return; }
+          try { for (var at = 0; at < b.length;) at += fs.writeSync(out, b, at, b.length - at); } catch (e) {
+            end("The TV can't save it (" + e.code + ").");
+          }
         });
+        res.on("end", function () { if (!over) save(); });
         res.on("aborted", function () { end("The connection broke off."); });
         res.on("error", function () { end("The connection broke off."); });
-        out.on("error", function (e) { end("The TV can't save it (" + e.code + ")."); });
-        out.on("finish", save);
-        res.pipe(out);
       });
-      req.setTimeout(o.stallMs, function () { end("The connection stopped."); });
       req.on("error", function (e) { end("The TV can't reach GitHub (" + (e.code || e.message) + ")."); });
     }
 
+    alive();
     ask(o.base + clip.file, undefined, 0);
   });
 }
