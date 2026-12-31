@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.126.908", items: [
+      { type: "new", text: "DTS films now play with sound on a UR73, UR75, UR80 or UR81 with firmware 13.40.90, in stereo. Only tried with LG's files on a computer, no TV has run it yet.", tvs: ["c2"] }
+    ] },
     { version: "2.126.0", items: [
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },
