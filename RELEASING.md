@@ -179,7 +179,8 @@ other gain turns the bitstream into loud noise. The two talk through `/run/dtsc1
 `realtek.test.js` the watcher's. After a change, have a Realtek TV play a film from its start, after a seek,
 a pause and a second film, and check that its own speakers sound right afterwards.
 
-**The LM21U dtsdec has run on two TVs.** On webOS 6 TVs with the LM21U chip (an OLED55B16LA, #130,
+**The LM21U dtsdec has run on two TVs.** A UR73 with webOS 23 gets it too, only to decode, and no TV has run
+that ([app README](webos25/app/README.md#ur73-stereo-only)). On webOS 6 TVs with the LM21U chip (an OLED55B16LA, #130,
 and an 86QNED919PA) the C1's DTS passthrough is loud noise at the receiver.
 `lm21u-out/libgstdtsdec.so` is `gstdtsdeclm21u.c`, which includes the C1's `gstdtsdec116.c` unchanged
 and never lets its IEC 61937 bursts out. With the same opt-in and the same live check it hands LG's
