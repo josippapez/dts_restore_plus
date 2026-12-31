@@ -354,7 +354,7 @@ pre code { background: none; padding: 0; }
 /* ---- Report ---- */
 .report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-bottom: 28px; }
 .log--report { max-height: none; margin: 16px 0 0; }
-.report-grid > .card, .report-row2 > .card { margin-top: 0; }
+.report-grid > .card, .report-row2 > .card, .report-row2 > div > .card:first-child { margin-top: 0; }
 .report-row2 { display: grid; grid-template-columns: minmax(0, 1fr) 660px; gap: 28px; align-items: start; }
 /* QR beside the text: stacked, the link and button fell below a 1080 px screen. */
 .rep-share { display: flex; align-items: flex-start; margin-top: 16px; }

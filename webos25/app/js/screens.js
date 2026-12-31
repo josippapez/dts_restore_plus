@@ -325,9 +325,10 @@ function renderReport(kernel, appVersion, log) {
 function openReport(opener) {
   openScreen("report", opener);
   renderReport("", "", "Reading…");
-  $("repQr").hidden = true;
-  $("repUrl").hidden = true;
+  hideLink("rep");
+  hideLink("live");
   $("btnRepShare").textContent = "Make the full report";
+  $("btnLive").textContent = "Start the live view";
   setFocus($("btnRepShare"));
   callService("report", { profile: lastStatus.profile }).then(function (r) {
     renderReport(r.kernel, r.appVersion, r.log);
@@ -336,23 +337,52 @@ function openReport(opener) {
   });
 }
 
+var LINK_TEXT = {
+  rep: "Everything we need to help, gathered on this TV. Your phone has to be on the same Wi-Fi.",
+  live: "See on your phone what the TV does with the sound and the picture while a film plays."
+};
+function hideLink(id) {
+  $(id + "Qr").hidden = true;
+  $(id + "Url").hidden = true;
+  $(id + "Text").textContent = LINK_TEXT[id];
+}
+// The link as a QR code and as text. Only one code is on the screen at a time, so a phone can't take the wrong one.
+function showLink(id, url, text) {
+  var qr = qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  $(id + "Qr").src = qr.createDataURL(8, 16);
+  $(id + "Qr").hidden = false;
+  $(id + "Url").textContent = url;
+  $(id + "Url").hidden = false;
+  $(id + "Text").textContent = text;
+  hideLink(id === "rep" ? "live" : "rep");
+  // The code pushed the button down: scroll to it again, unless the focus moved on.
+  var button = $(id === "rep" ? "btnRepShare" : "btnLive");
+  if (currentFocus === button) setFocus(button);
+}
+
 // The TV runs the report script and serves the result on the local network; the phone fetches it.
 function doShare() {
   toast("Making the full report. This takes a few seconds…", "busy");
   callService("shareReport", { header: V.reportText(lastReport) }).then(function (r) {
-    var qr = qrcode(0, "M");
-    qr.addData(r.url);
-    qr.make();
-    $("repQr").src = qr.createDataURL(8, 16);
-    $("repQr").hidden = false;
-    $("repUrl").textContent = r.url;
-    $("repUrl").hidden = false;
-    $("repShareText").textContent = "Scan it with your phone on the same Wi-Fi as the TV. The link works for " +
-      r.minutes + " minutes.";
+    showLink("rep", r.url, "Scan it with your phone on the same Wi-Fi as the TV. The link works for " + r.minutes + " minutes.");
     $("btnRepShare").textContent = "Make it again";
     toast("The full report is ready", "ok");
   }, function (e) {
     toast("Couldn't make the full report: " + errText(e), "err");
+  });
+}
+
+// The TV serves a page that shows what plays. It goes on without this app, which has to close for the film.
+function doLive() {
+  toast("Starting the live view…", "busy");
+  callService("shareLive", {}).then(function (r) {
+    showLink("live", r.url, "Open it on your phone on the same Wi-Fi as the TV, then play your film.");
+    $("btnLive").textContent = "Start it again";
+    toast("The live view is ready", "ok");
+  }, function (e) {
+    toast("Couldn't start the live view: " + errText(e), "err");
   });
 }
 

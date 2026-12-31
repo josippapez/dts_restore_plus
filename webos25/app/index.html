@@ -203,6 +203,7 @@
           <div class="panel__actions">
             <button id="btnRxTest" class="btn btn--primary focusable" data-nav>Test with my receiver</button>
             <button id="btnRxReport" class="btn focusable" data-nav>Report a problem</button>
+            <button id="btnRxLive" class="btn focusable" data-nav>Live view on your phone</button>
           </div>
         </aside>
       </div>
@@ -703,12 +704,13 @@
             <h2 class="h-card">Last lines of the log</h2>
             <pre id="repLog" class="log log--report">&nbsp;</pre>
           </section>
+          <div>
           <section class="card">
             <h2 class="h-card">Full report on your phone</h2>
             <div class="rep-share">
               <img id="repQr" class="rep-qr" alt="QR code of the full report's link" hidden>
               <div class="rep-share__text">
-                <p id="repShareText" class="muted">Everything we need to help, gathered on this TV. Your phone has to be on the same Wi-Fi.</p>
+                <p id="repText" class="muted">Everything we need to help, gathered on this TV. Your phone has to be on the same Wi-Fi.</p>
                 <p id="repUrl" class="rep-url" hidden></p>
                 <div class="row">
                   <button id="btnRepShare" class="btn btn--primary focusable" data-nav>Make the full report</button>
@@ -716,6 +718,20 @@
               </div>
             </div>
           </section>
+          <section class="card">
+            <h2 class="h-card">Live view on your phone</h2>
+            <div class="rep-share">
+              <img id="liveQr" class="rep-qr" alt="QR code of the live view's link" hidden>
+              <div class="rep-share__text">
+                <p id="liveText" class="muted">See on your phone what the TV does with the sound and the picture while a film plays.</p>
+                <p id="liveUrl" class="rep-url" hidden></p>
+                <div class="row">
+                  <button id="btnLive" class="btn focusable" data-nav>Start the live view</button>
+                </div>
+              </div>
+            </div>
+          </section>
+          </div>
         </div>
       </div>
     </section>

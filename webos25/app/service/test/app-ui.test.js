@@ -220,7 +220,38 @@ test("the report screen shows the full report's link as a QR code, with the scre
   assert.strictEqual(page.els.repQr.hidden, false);
   assert.match(page.els.repQr.src, /^data:image\/gif;base64,/);
   assert.strictEqual(page.els.repUrl.textContent, url);
-  assert.match(page.els.repShareText.textContent, /works for 10 minutes/);
+  assert.match(page.els.repText.textContent, /works for 10 minutes/);
+});
+
+test("the live view's link is a QR code too, one code on the screen at a time", async function () {
+  var url = "http://192.168.1.44:8798/0123456789abcdef0123456789abcdef";
+  var answers = { answers: { shareLive: { returnValue: true, url: url }, shareReport: { returnValue: true, url: url.replace("8798", "8799"), minutes: 10 } } };
+  var page = await render(fx("w25-c5"), [], answers);
+  await click(page, "btnRxReport");
+  assert.deepStrictEqual([page.els.liveQr.hidden, page.els.liveUrl.hidden], [true, true]);
+  assert.strictEqual(serviceCalls(page).filter(function (c) { return /^shareLive /.test(c); }).length, 0, "nothing starts before the press");
+  await click(page, "btnLive");
+  assert.strictEqual(serviceCalls(page).filter(function (c) { return c === "shareLive {}"; }).length, 1);
+  assert.strictEqual(page.els.liveQr.hidden, false);
+  assert.match(page.els.liveQr.src, /^data:image\/gif;base64,/);
+  assert.strictEqual(page.els.liveUrl.textContent, url);
+  assert.strictEqual(page.els.liveText.textContent, "Open it on your phone on the same Wi-Fi as the TV, then play your film.");
+  await click(page, "btnRepShare");
+  assert.deepStrictEqual([page.els.repQr.hidden, page.els.liveQr.hidden, page.els.liveUrl.hidden], [false, true, true]);
+  assert.match(page.els.liveText.textContent, /^See on your phone/);
+  await click(page, "btnLive");
+  assert.deepStrictEqual([page.els.repQr.hidden, page.els.liveQr.hidden], [true, false]);
+  assert.doesNotMatch(page.els.repText.textContent, /minutes/);
+});
+
+test("Live view on the Sound screen opens the same place and starts at once", async function () {
+  var page = await render(fx("w25-c5"), [], { answers: { shareLive: { returnValue: false, errorText: "This TV has no network address" } } });
+  await click(page, "btnRxLive");
+  assert.strictEqual(page.els.screenReport.hidden, false);
+  assert.strictEqual(page.els.btnLive.classList.contains("is-focused"), true);
+  assert.strictEqual(serviceCalls(page).filter(function (c) { return c === "shareLive {}"; }).length, 1);
+  assert.strictEqual(page.els.toast.textContent, "Couldn't start the live view: This TV has no network address");
+  assert.strictEqual(page.els.liveQr.hidden, true);
 });
 
 test("What's new stays on the home screen, in colour until it is opened", async function () {

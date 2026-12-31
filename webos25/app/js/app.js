@@ -133,9 +133,11 @@ function init() {
   });
   $("btnRxTest").addEventListener("click", function () { openTest(this); });
   $("btnRxReport").addEventListener("click", function () { openReport(this); });
+  $("btnRxLive").addEventListener("click", function () { openReport(this); setFocus($("btnLive")); doLive(); });
   $("btnListenReport").addEventListener("click", function () { openReport(this); });
   $("btnCheckReport").addEventListener("click", function () { openReport(this); });
   $("btnRepShare").addEventListener("click", doShare);
+  $("btnLive").addEventListener("click", doLive);
   $("btnTPlay").addEventListener("click", function () { testPlay("dts"); });
   $("btnTPlayThd").addEventListener("click", function () { testPlay("truehd"); });
   $("btnTAgain").addEventListener("click", function () { openTest(this); });
