@@ -301,7 +301,7 @@ if [ "$GST_MM" = 1.16 ]; then
   bounded cat /proc/lxvo/last_created/status | head -n 60
 fi
 echo "FEL log:"
-tail -n 40 /run/dts25/fel.log 2>/dev/null
+tail -n 200 /run/dts25/fel.log 2>/dev/null
 # A broken picture leaves nothing in the FEL log (a C2, #111). LG's decoder says in the kernel
 # log what it was given, the size it shows after each start and skip (1920x1080 there is the
 # wrong layer), its errors, and the pictures it dropped.
