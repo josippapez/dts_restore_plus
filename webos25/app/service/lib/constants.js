@@ -50,6 +50,7 @@ var PAYLOAD_LM21U   = APP_INSTALL + "/payload/c1-lm21u";         // the dtsdec f
 var PAYLOAD_C2_51   = APP_INSTALL + "/payload/c2-51";             // GStreamer 1.18 dtsdec51 and truehddec51 (C2/G2/CS)
 var PAYLOAD_CX_THD  = APP_INSTALL + "/payload/cx-truehd";        // GStreamer 1.14.4 truehddec (CX, and C2/G2/CS)
 var PAYLOAD_CX_DTS  = APP_INSTALL + "/payload/cx-dts";           // GStreamer 1.14.4 dtsdec (Realtek webOS 5 TVs)
+var PAYLOAD_CX_EAC3 = APP_INSTALL + "/payload/cx-eac3";         // GStreamer 1.14.4 dtseac3parse (webOS 5)
 // C2-only, deliberately NOT in payload/cx: that directory is shared with the
 // cx-armv7-gst114 profile, and adding a TS demuxer there would change CX behaviour.
 var PAYLOAD_C2_TS   = APP_INSTALL + "/payload/c2-ts";            // LG 1.14.4 TS demuxer (C2 only)
@@ -191,6 +192,7 @@ module.exports = {
   READ_SOUND_OUTPUT: READ_SOUND_OUTPUT,
   PAYLOAD_CX_THD: PAYLOAD_CX_THD,
   PAYLOAD_CX_DTS: PAYLOAD_CX_DTS,
+  PAYLOAD_CX_EAC3: PAYLOAD_CX_EAC3,
   PAYLOAD_C2_TS: PAYLOAD_C2_TS,
   PAYLOAD_TESTS: PAYLOAD_TESTS,
   PAYLOAD_44: PAYLOAD_44,

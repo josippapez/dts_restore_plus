@@ -30,6 +30,7 @@ var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_THD_FLAG = require("./cx-constants").C1_THD_FLAG;
+var CX_EAC3_FLAG = require("./cx-constants").CX_EAC3_FLAG;
 var CX_DIRS_NOW = require("./cx-constants").CX_DIRS_NOW;
 var CX_GST = require("./cx-constants").CX_GST;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
@@ -39,6 +40,8 @@ var c1FelPrereq = require("./cx-shell").c1FelPrereq;
 var c1HttpsProbe = require("./cx-shell").c1HttpsProbe;
 var c1HttpsPrereq = require("./cx-shell").c1HttpsPrereq;
 var c1TrueHdProbe = require("./cx-shell").c1TrueHdProbe;
+var cxEac3Prereq = require("./cx-shell").cxEac3Prereq;
+var cxEac3Probe = require("./cx-shell").cxEac3Probe;
 var cxTrueHdPrereq = require("./cx-shell").cxTrueHdPrereq;
 var marsPrereq = require("./cx-shell").marsPrereq;
 var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
@@ -164,6 +167,13 @@ function cxStatusProbe(cx) {
     'echo "THD_CX_OK=$CXTHD_OK"',
     // Passthrough on a Realtek webOS 5 TV: can it work here, or is it on already.
     cx ? marsPrereq() + '\necho "MARS_OK=$MARS_OK"; echo "MARS_ON=$([ -f "' + C1_GAINS + '" ] && echo 1 || echo 0)"' : ':',
+    // DTS as Dolby Digital Plus, on a Realtek webOS 5 TV only: it needs the MARS_OK above.
+    cx ? [
+      'echo "EAC3_FLAG=$([ -f "' + CX_EAC3_FLAG + '" ] && echo 1 || echo 0)"',
+      cxEac3Probe(),
+      cxEac3Prereq(),
+      'echo "EAC3_OK=$EAC3_OK"'
+    ].join("\n") : ":",
     // Full Dolby Vision on a C1: the choice, whether it is live, and why it can't be turned on.
     c1DvFelProbe(),
     c1FelPrereq(),

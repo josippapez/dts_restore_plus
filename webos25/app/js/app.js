@@ -127,6 +127,10 @@ function init() {
     runPlan([{ method: "setHd44Hbr", params: { enabled: on } }],
       on ? "Turning on full-rate DTS-HD…" : "Turning off full-rate DTS-HD…");
   });
+  wireSwitch("dtsEac3", function (on) {
+    runPlan([{ method: "setDtsEac3", params: { enabled: on } }],
+      on ? "Turning on Dolby Digital Plus for DTS…" : "Turning off Dolby Digital Plus for DTS…");
+  });
   wireSwitch("c1TrueHd", function (on) {
     runPlan([{ method: "setC1TrueHd", params: { enabled: on } }],
       on ? "Turning on TrueHD decoding…" : "Turning off TrueHD decoding…");

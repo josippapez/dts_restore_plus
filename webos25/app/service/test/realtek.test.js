@@ -102,6 +102,22 @@ test("the switch needs DTS on, survives Turn on again, and off takes all of it o
   assert.doesNotMatch(tv.read("lg/registry.bin"), /gst116/);
 });
 
+test("while DTS goes to the receiver, the Dolby Digital Plus converter stays out of LG's registry", function (t) {
+  var tv = realtek(t);
+  tv.write(tv.app + "/cx-eac3/libgstdtseac3.so", "dtseac3");
+  function listed() { var r = tv.read("lg/registry.bin"); return [/gst116\/libgstdtsdec\.so/.test(r), /eac3\/libgstdtseac3\.so/.test(r)]; }
+  tv.steps(service.cxEnable(false));
+  assert.match(tv.steps(service.cxEac3Steps(true)), /^EAC3_REG=1\nOK$/m);
+  assert.deepEqual(listed(), [false, true]);
+  // A parser goes before every decoder, so with both listed no DTS would reach dtsdec.
+  assert.match(tv.press(true), /^OK$/m);
+  assert.deepEqual(listed(), [true, false]);
+  tv.steps(service.cxEnable(false));
+  assert.deepEqual(listed(), [true, false], "after an app update");
+  assert.match(tv.press(false), /^OK$/m);
+  assert.deepEqual(listed(), [false, true], "the choice comes back");
+});
+
 test("LG's gains go to 0 dB for a film, the bitstream may go out only then, and they come back after it", function (t) {
   var tv = realtek(t);
   tv.on();

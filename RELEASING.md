@@ -57,6 +57,8 @@ webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14
                               and C2/G2/CS: experimental opt-in, off by default)
                              libgstdtsdec.so                     (GStreamer 1.14.4 dtsdec, Realtek webOS 5 TVs:
                               experimental opt-in, off by default)
+                             libgstdtseac3.so                    (GStreamer 1.14.4 DTS to Dolby Digital Plus
+                              converter, webOS 5: experimental opt-in, off by default)
 webos25/restore/gst118-out/  libgstdtsdec51.so, libgsttruehddec51.so (GStreamer 1.18 decoders with 5.1 PCM output,
                               C2/G2/CS: experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
@@ -90,6 +92,7 @@ Never edit a generated `payload/**` binary.
   `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
   `gst114-out/`, see below); `gst116/gstdtsdeclm21u.c` (the LM21U dtsdec in `lm21u-out/`, see below);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
+  `gst114-out/`, see below); `gst114/gstdtseac3.c` (the webOS 5 Dolby Digital Plus converter in
   `gst114-out/`, see below); `gst118/gstpcm51dec.c` (both files in `gst118-out/`, see below)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
@@ -193,6 +196,18 @@ builds six broken copies of the source and requires that the test for each fails
 alone the QNED91 is silent and the B1's soundbar shows PCM. Nobody has reported a seek, a pause or a
 second film yet. After a change, have a tester play a DTS and a DTS-HD film from the start, after each
 of those, and switch to the TV speakers mid-play.
+
+**The webOS 5 Dolby Digital Plus converter is an opt-in that one BX has run, with test clips and one film.**
+`gst114-out/libgstdtseac3.so` is `gst114/gstdtseac3.c`, built by `build-gst114.sh` with a static
+FFmpeg of its own (the dca decoder and the eac3 encoder, with NEON). It goes into
+`payload/cx-eac3/`, and the app stages it only while **DTS as Dolby Digital Plus 5.1** is on. The
+status probe offers the switch only on a Realtek TV (`marsPrereq`, as for the DTS passthrough), until a CX owner
+has tried it, and where the TV's own GStreamer loads the file. The script's QEMU
+tests check the shipped file (format, rate, every channel in its place, decodebin picks it), and
+`webos25/restore/src/test/run-dtseac3.sh` tests the source: seeks, gaps, damaged frames, data that
+isn't DTS, DVD packs, DTS-HD MA, and mono and stereo tracks. It also takes other DTS files, for 6.1,
+7.1 and 96 kHz. After changing the source, rebuild, commit the binary and the report with it, and have it played on a
+webOS 5 TV with a receiver.
 
 **The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by two testers.**
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
@@ -546,6 +561,8 @@ mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
 mkdir -p payload/cx-dts
 cp -f  ../restore/gst114-out/libgstdtsdec.so                           payload/cx-dts/
+mkdir -p payload/cx-eac3
+cp -f  ../restore/gst114-out/libgstdtseac3.so                          payload/cx-eac3/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
        ../restore/kmod-out/earc_route-4.4-cx.ko \

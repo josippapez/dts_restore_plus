@@ -65,7 +65,7 @@ jobs:
                    demux-out/libgstmatroska.so demux-out/libgstmpegpsdemux.so \
                    demux-out/libgstvideoparsersbad.so fel-out/libgstdovifel.so \
                    gst116-out/libgstdtsdec.so gst116-out/libgsttruehddec.so \
-                   gst114-out/libgsttruehddec.so gst114-out/libgstdtsdec.so lm21u-out/libgstdtsdec.so \
+                   gst114-out/libgsttruehddec.so gst114-out/libgstdtsdec.so gst114-out/libgstdtseac3.so lm21u-out/libgstdtsdec.so \
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
                    fel-114-out/libgstdovifel.so \
@@ -182,6 +182,11 @@ jobs:
           mkdir -p payload/cx-dts
           cp -f ../restore/gst114-out/libgstdtsdec.so payload/cx-dts/
           [ -s "payload/cx-dts/libgstdtsdec.so" ] || { echo "MISSING Realtek DTS payload"; exit 1; }
+          # GStreamer 1.14.4 DTS to Dolby Digital Plus converter for webOS 5, EXPERIMENTAL and off by
+          # default. In a folder of its own: the switch checks it by scanning that folder alone.
+          mkdir -p payload/cx-eac3
+          cp -f ../restore/gst114-out/libgstdtseac3.so payload/cx-eac3/
+          [ -s "payload/cx-eac3/libgstdtseac3.so" ] || { echo "MISSING webOS 5 Dolby Digital Plus payload"; exit 1; }
           # C2-only TS demuxer (LG 1.14.4). Kept OUT of payload/cx because that
           # directory is shared with the cx-armv7-gst114 profile. Optional at
           # runtime: if it cannot stage or its deps do not resolve, the C2 engine

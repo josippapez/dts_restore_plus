@@ -261,7 +261,7 @@
   /** A CX: DTS-HD over LG's E-AC-3 passthrough as on a C1. Only Full-rate loads the kernel module.
    * A Realtek webOS 5 TV: plain DTS over ARC or eARC instead. */
   function cxTiles(s) {
-    var tiles = unavailableTiles();
+    var tiles = unavailableTiles(s);
     var ch = choiceOf(s);
     if (s.passthroughAvailable) {
       var dts = tile("dts", "DTS", "DTS 5.1 to the receiver over ARC or eARC.");
@@ -291,7 +291,8 @@
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC.");
     dts.disabled = hd.disabled = true;
     dts.note = hd.note = s && s.dtsSendAvailable ? "Use Send DTS to the receiver under More settings." : "Not available on this TV yet.";
-    return [tile("off", "Let the TV decode it", "The TV decodes DTS. A receiver gets stereo."), dts, hd];
+    return [tile("off", "Let the TV decode it", "The TV decodes DTS. A receiver gets " +
+      (eac3InUse(s) ? "Dolby Digital Plus 5.1." : "stereo.")), dts, hd];
   }
 
   /** The two TV settings a choice needs. ok is true, false, or null when not known yet. */
@@ -380,6 +381,7 @@
       return s.passthroughToReceiver ? { text: "DTS goes to the receiver.", cls: "ok" }
         : { text: "Waiting for an ARC or eARC receiver on Pass Through.", cls: "warn" };
     }
+    if (eac3InUse(s)) return { text: "The TV turns DTS into Dolby Digital Plus 5.1.", cls: "ok" };
     return { text: "The TV decodes DTS.", cls: null };
   }
 
@@ -606,6 +608,26 @@
     };
   }
 
+  /** webOS 5: LG's player finds the DTS to Dolby Digital Plus converter. */
+  function eac3InUse(s) {
+    return !!s && kind(s) === "cx" && s.dtsEac3Requested === true && s.dtsEac3Ready === true && choiceOf(s) === "off";
+  }
+
+  /** DTS as Dolby Digital Plus 5.1 on a Realtek webOS 5 TV, with DTS enabled. DTS or DTS-HD to the receiver takes its place. */
+  function dtsEac3View(s) {
+    if (kind(s) !== "cx" || !s.dtsEac3Available || !s.hookInstalled) return { show: false };
+    var on = s.dtsEac3Requested === true;
+    var ch = choiceOf(s);
+    return lock({
+      show: true,
+      checked: on,
+      text: !on ? "Off"
+        : ch !== "off" ? "On, not used while " + (ch === "dts" ? "DTS" : "DTS-HD") + " goes to the receiver"
+        : !s.dtsEac3Ready ? "On, not registered yet. Use Restart TV in More settings." : "On",
+      cls: on ? (eac3InUse(s) ? "ok" : "warn") : null
+    }, ch !== "off" ? "Pick Let the TV decode it first." : "");
+  }
+
   /** Details rows for Show details: [label, value, cls]. */
   function detailRows(s) {
     var k = kind(s);
@@ -636,7 +658,7 @@
     var where = splitOutput(outputOf(s)).where;
     if (where === "arc" || where === "optical") return "rx";
     if (where === "other") return "tv";
-    return choiceOf(s) === "off" ? "tv" : "rx";
+    return choiceOf(s) === "off" && !eac3InUse(s) ? "tv" : "rx";
   }
 
   /** The one-line summary on the Sound tile of the home screen. */
@@ -826,6 +848,7 @@
       hdmiDts: hdmiDtsView(s),
       hbr: k === "c1" || cxHd ? hbrView(s, ch, k) : { show: false },
       c1TrueHd: c1TrueHdView(s),
+      dtsEac3: dtsEac3View(s),
       routeLog: k === "w25",
       details: detailRows(s),
       // The test plays DTS and TrueHD clips, which nothing of ours decodes or sends while it is off.
@@ -937,7 +960,8 @@
   function choiceLabel(s, ch) {
     var k = kind(s);
     var base = ch === "dtshd" ? (k === "w25" ? "DTS-HD and TrueHD to the receiver" : "DTS-HD to the receiver")
-      : ch === "dts" ? "DTS to the receiver" : ch === "dd" ? "DTS to the receiver as Dolby Digital 5.1" : "Nothing. The TV decodes it";
+      : ch === "dts" ? "DTS to the receiver" : ch === "dd" ? "DTS to the receiver as Dolby Digital 5.1"
+      : eac3InUse(s) ? "DTS to the receiver as Dolby Digital Plus 5.1" : "Nothing. The TV decodes it";
     return s.multichRequested ? base + ", decoded sound as 5.1 PCM" : base;
   }
 
@@ -946,7 +970,7 @@
     if (where === "tv") return "Testing: " + (kind(s) === "w25" ? "DTS and TrueHD" : "DTS") + " on the TV speakers";
     var ch = choiceOf(s);
     if (kind(s) === "c2" && s.dtsSendRequested) return "Testing: DTS to the receiver";
-    if (ch === "off") return "Testing: the TV decodes it, so the receiver should show PCM";
+    if (ch === "off" && !eac3InUse(s)) return "Testing: the TV decodes it, so the receiver should show PCM";
     return "Testing: " + choiceLabel(s, ch);
   }
 
@@ -957,6 +981,7 @@
     var ch = choiceOf(s);
     if (codec === "dts" && kind(s) === "c2" && s.dtsSendRequested) return "dts";
     if (codec === "truehd") return kind(s) === "w25" && ch === "dtshd" ? "truehd" : "pcm";
+    if (eac3InUse(s)) return "dd";
     if (ch === "dtshd") return kind(s) !== "w25" || !s.decodeDtsRequested ? "dtshd" : plainDtsInstead(s) ? "dts" : "pcm";
     return ch === "dts" || ch === "dd" ? ch : "pcm";
   }

@@ -244,6 +244,9 @@ function status(message) {
         base.c1TrueHdAvailable = profile === PROFILE_C1 || (profile === PROFILE_CX && (kv.THD_CX_OK === "1" || kv.THD_FLAG === "1"));
         base.c1TrueHdRequested = kv.THD_FLAG === "1";
         base.c1TrueHdReady = kv.THD_REG === "1";
+        base.dtsEac3Available = profile === PROFILE_CX && (kv.EAC3_OK === "1" || kv.EAC3_FLAG === "1");
+        base.dtsEac3Requested = kv.EAC3_FLAG === "1";
+        base.dtsEac3Ready = kv.EAC3_REG === "1";
         if (profile === PROFILE_C1) {
           base.dvFelRequested = kv.DV_FEL === "1";
           base.dvFelReady = kv.DV_FEL_LIVE === "1";

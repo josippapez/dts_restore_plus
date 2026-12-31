@@ -9,7 +9,9 @@ var HD44_FILES = require("./constants").HD44_FILES;
 var HD44_INIT_SCRIPT = require("./constants").HD44_INIT_SCRIPT;
 var HD44_TRY_FLAG = require("./constants").HD44_TRY_FLAG;
 var PAYLOAD_44 = require("./constants").PAYLOAD_44;
+var CX_EAC3_FLAG = require("./cx-constants").CX_EAC3_FLAG;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
+var CX_INIT_SCRIPT = require("./cx-constants").CX_INIT_SCRIPT;
 var cxMoveFirst = require("./cx-shell").cxMoveFirst;
 
 /* Full-rate DTS-HD, experimental: init_4.4.sh sets earc_route up for it while the marker is
@@ -43,9 +45,12 @@ function hd44Steps(on, tryUntested, cx) {
       '[ -f "' + HD44_INIT_SCRIPT + '" ] && HD44=stop sh "' + HD44_INIT_SCRIPT + '" </dev/null',
       // The Full-rate switch is hidden while DTS-HD is off, so a marker left here would
       // silently apply Full-rate again at the next turn-on (init_4.4.sh).
-      'rm -f "' + HD44_DIR + '/hbr"',
-      'echo OK'
-    ].join("\n");
+      'rm -f "' + HD44_DIR + '/hbr"'
+    ].concat(cx ? [
+      // init_4.4.sh's registry stays bound, and it has no converter to Dolby Digital Plus: with
+      // that switch on, the boot script puts it back.
+      '[ -f "' + CX_EAC3_FLAG + '" ] && [ -f "' + CX_INIT_SCRIPT + '" ] && sh "' + CX_INIT_SCRIPT + '" </dev/null'
+    ] : [], 'echo OK').join("\n");
   }
   return [
     "set -u",
