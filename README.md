@@ -311,7 +311,8 @@ In the app, pick **DTS** on the **Sound** screen.
   about 5 minutes of a profile 7 MKV with TrueHD Atmos in a web app with direct play, with 13 pauses
   and skips, no dropped frames and nothing wrong in the picture. That was a test build that gives the
   TV the same video as the one in the app. A second C1 played 30 minutes of a film with 2.120.1,
-  smoothly. A whole film and LG's Media Player are not tested yet.
+  smoothly. With 2.126.0, LG's Media Player on a C1 played 2.5 minutes of A Bronx Tale (90 Mbit/s)
+  smoothly. A whole film is not tested yet.
   If the picture stops or breaks, turn the switch off (or run
   `./install.sh` again without `--fel`) and send a [report](webos25/README.md#reporting-a-tv).
 - **Smoother films over HTTPS (experimental).** Reading a large film from an https address can keep
