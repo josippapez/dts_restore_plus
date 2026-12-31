@@ -11,6 +11,12 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.127.0", items: [
+      { type: "new", text: "TVs with webOS 5 and a Realtek chip, like the BX, can now send DTS to a receiver or soundbar as Dolby Digital Plus 5.1 instead of stereo. It's an experimental switch in More settings. Tried on a BX with a Sonos soundbar.", tvs: ["cx"] },
+      { type: "better", text: "On a TV nobody has tested yet, the app now asks you to try DTS first and to send a report after that. Before, it said risky and asked for the report first." },
+      { type: "better", text: "A C5 on firmware 33.30.80 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
+      { type: "fix", text: "On some TVs the test clips didn't download. Now they do." }
+    ] },
     { version: "2.126.0", items: [
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },
