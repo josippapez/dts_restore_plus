@@ -677,7 +677,12 @@
     return "DTS " + db(d) + ", TrueHD " + db(t) + ".";
   }
 
-  /** The big card on the home screen. state: on, off, refresh, unsupported, cleaning or native.
+  /** Not on the tested list, but the service says our files can run here. */
+  function canTry(s) {
+    return !!s && (s.verdict || (s.supported ? "verified" : "unverified")) === "unverified" && !!s.canForce && !s.cleaningUp;
+  }
+
+  /** The big card on the home screen. state: on, off, try, refresh, unsupported, cleaning or native.
    * canForce and the stale notes are shown by the card itself. */
   function hero(s, finishing) {
     s = s || {};
@@ -699,6 +704,13 @@
     }
     // Turn on is refused unless the TV is on the tested list or the user already opted in.
     var refused = verdict !== "verified" && verdict !== "forced" && !s.active;
+    // Nobody has to send a report first: a TV only gets on the list after DTS has played on it.
+    if (canTry(s) && refused) {
+      return { state: "try", title: "You can try DTS on this TV",
+        text: (kind(s) === "c2" ? "It's still experimental on a C2, G2 and CS." : "Nobody has tried it on this model and firmware yet.") +
+          " Turn it on, play a film with DTS sound at a low volume, then send a report, also when it works. We don't need one before that." +
+          (kind(s) === "c2" ? " TrueHD has its own switch in More settings." : "") };
+    }
     if (!supported || refused) {
       var title = verdict === "unverified" ? "This TV hasn't been tested yet"
         : verdict === "drift" ? "DTS is paused" : verdict === "gated" ? "DTS isn't available on this TV"
@@ -716,6 +728,11 @@
         text: "The app was updated. Press Apply so the TV uses the new version too." };
     }
     if (s.active) {
+      if (verdict === "forced") {
+        return { state: "on", title: "DTS and TrueHD sound is on",
+          text: (kind(s) === "c2" ? "It's still experimental on this TV." : "This model and firmware aren't on our tested list yet.") +
+            " Play a film with DTS sound, then press Send a report, also when it works. It stays on after a restart." };
+      }
       return { state: "on", title: "DTS and TrueHD sound is on",
         text: "Videos with DTS or Dolby TrueHD sound now play with sound. It stays on after a restart." };
     }
@@ -1130,6 +1147,7 @@
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
     wifiCheckView: wifiCheckView,
+    canTry: canTry,
     truehdNativeView: truehdNativeView,
     truehdAtmosView: truehdAtmosView,
     isWebos26: isWebos26,

@@ -471,7 +471,7 @@ function runMechanism(message, action) {
     } else if (isCxPayloadProfile(profile)) {
       var tryAnyway = forceRequested && compat.canForce;
       if (action === "enable" && compat.verdict === "unverified" && !tryAnyway) {
-        message.respond({ returnValue: false, profile: profile, supported: true, verdict: compat.verdict, verdictReason: compat.verdictReason, canForce: compat.canForce, errorText: compat.verdictReason + " Use Try anyway to turn it on." });
+        message.respond({ returnValue: false, profile: profile, supported: true, verdict: compat.verdict, verdictReason: compat.verdictReason, canForce: compat.canForce, errorText: compat.verdictReason + " Choose Turn on and try it on the home screen." });
         return logActionResult(action, profile, "refused:unverified", compat.verdictReason);
       }
       builder = { enable: function () { return cxEnable(profile === PROFILE_C1, tryAnyway); },

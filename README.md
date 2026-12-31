@@ -39,8 +39,8 @@ LG's own firmware files are never edited in place, and everything can be undone 
 | **C4, G4, M4, T4** and **C3, G3, M3** before webOS 25 (webOS 23 and 24) | LG's own DTS decoder, so there is no DTS to restore. The app says so. On a C3, local MKV playback can still be gated by LG. One optional switch, **Smoother MKV films with many tracks** under **More settings**, fixes LG's MKV reader on the [firmware it knows](webos25/app/README.md#smoother-mkv-films-tvs-that-keep-lgs-own-reader): tested in an emulator only, on no TV. After an update to webOS 25 or 26 they use the first row | None needed for DTS. DTS Enabler app for the switch |
 | **B2 and B3** before webOS 25, and other families | DTS is refused, with a reason. No safe method is known. The **Smoother MKV films** switch works only on [firmware whose MKV reader the app knows](webos25/app/README.md#smoother-mkv-films-tvs-that-keep-lgs-own-reader) (tested in an emulator only, on no TV; on any other one it is greyed out and asks for a report) | None for DTS |
 
-Every TV not on a tested list is refused by default. The app shows why and offers a
-[two-step "Try anyway"](#how-safety-works) for the webOS 25 family and for webOS 5 and 6. Details per generation are in
+Every TV not on a tested list is refused by default. The app offers
+[**Turn on and try it**](#how-safety-works) (two presses) for the webOS 25 family and for webOS 5 and 6. Details per generation are in
 [Supported models](#supported-models) and in the
 [firmware evidence](webos25/docs/FIRMWARE-COMPATIBILITY.md).
 
@@ -99,7 +99,7 @@ check) are in [`webos25/README.md`](webos25/README.md).
 
 | Screen | What it does |
 |---|---|
-| **Home** | The header shows your model, webOS and the app version, with **Update to X** when a newer version is out. After an update, **What's new** is highlighted until you open it. It lists what changed for your TV. One card shows the state: on (**Check it works**, **Turn off**), off (**Turn on**), one more step when an update couldn't finish by itself (**Apply**), or a TV that isn't on the tested list (**Send a report** shows the report text, **Try anyway (risky)** where it can run). Tiles below open **Sound**, **Volume** and **More settings**, each with a live summary. A tile is hidden where its feature doesn't exist on your TV. A switch or choice that can't work yet (DTS is off, or the TV lacks something it needs) is greyed out with a one-line reason |
+| **Home** | The header shows your model, webOS and the app version, with **Update to X** when a newer version is out. After an update, **What's new** is highlighted until you open it. It lists what changed for your TV. One card shows the state: on (**Check it works**, **Turn off**), off (**Turn on**), one more step when an update couldn't finish by itself (**Apply**), or a TV that isn't on the tested list (**Turn on and try it**, and **Send a report** once DTS is on. Where it can't run, only **Send a report**). Tiles below open **Sound**, **Volume** and **More settings**, each with a live summary. A tile is hidden where its feature doesn't exist on your TV. A switch or choice that can't work yet (DTS is off, or the TV lacks something it needs) is greyed out with a one-line reason |
 | **Sound** | Where you listen (TV speakers or receiver: it follows the TV's sound output and only guides) and what the TV sends: **DTS-HD and TrueHD** (on webOS 25; **DTS-HD** on a C1), **DTS**, or **Let the TV decode it**. A choice that can't work on this TV is greyed out with the reason, for example any send while DTS is off. DTS-HD on an LG audio build nobody has tested is not greyed: it takes a second press, at your own risk, and then says it is being tried. **Your setup** shows the TV settings that decide it, the receiver's DTS-HD support where the TV has seen it, what goes to the receiver right now, and **My receiver plays DTS-HD anyway** for receivers that play DTS-HD without listing it. On a C1 with firmware 03.53.45, or 03.41.05 or 03.40.87 (webOS 6.4.0), DTS-HD goes inside LG's Dolby Digital Plus passthrough: one C1 with a Denon showed DTS-HD HI RES, and most 96/24 tracks go out as plain DTS. With **Full-rate DTS-HD** on, a Denon and a Pioneer SC-LX59 (behind an eARC extractor) on two C1s showed DTS-HD Master Audio. An OLED CX gets the same **DTS-HD** choice: one CX on 04.64.00 with a Denon showed DTS-HD |
 | **Check it works** | Runs the self-test by itself and says so on the "Checked automatically" line. With a receiver path it also plays a DTS clip (on webOS 25 a TrueHD clip too), asks what the receiver's display shows (or what you hear, when **Sound** says you listen on the TV speakers), then jumps back three times to check the sound comes back, and ends with a result. **More test clips** has the sample clips for DTS in MP4, TS, M2TS and TrueHD in MKV. The TV downloads the clips from GitHub the first time they are needed: 3 MB for the check, 24 MB for all four. A C1 or CX with **Decode TrueHD** on gets the TrueHD clip only, and on a CX that clip is the whole check. **Report a problem** opens one screen with your TV, what was sent, your test answers and the last log lines. **Make the full report** adds everything `report-tv.sh` collects and shows a QR code: scan it with a phone on the same Wi-Fi. The TV serves it on your network for 10 minutes and sends nothing to the internet |
 | **Volume** | Per codec a **Louder by** boost, and under **Dialogue and compression** a compression preset (Off, Light, Medium, Night), a dialogue boost and an A/B compare. Changes save on their own and apply from the next video. [Details](webos25/docs/WEBOS25-DTS.md#loudness--make-up-gain) |
@@ -146,9 +146,11 @@ unsupported TV or a playback problem (there are templates for both), or
 
 Common cases:
 
-- **The app says the TV is not on the tested list.** Report it with the output above. If you want
-  to try it anyway, use **Try anyway (risky)** and press **Turn off** if playback breaks. A restart
-  does not undo it.
+- **The app says you can try DTS on this TV.** Nobody has tried that model and firmware yet, so
+  no report is needed first. Press **Turn on and try it** twice, play a film with DTS sound, then
+  choose **Send a report**. If something stops playing, press **Turn off** and restart the
+  TV. A restart alone does not undo it.
+- **The app says the TV isn't supported.** Report it with the output above.
 - **DTS or TrueHD plays but there is no sound on a receiver.** Check that *Settings > Sound >
   Advanced Settings > Digital Sound Output* is **Pass Through**. LG saves it for each input, so set
   it while a film plays, not on HDMI or live TV. It is only listed while the
@@ -653,7 +655,7 @@ flowchart TD
   drift -->|yes| known{{"TV on the<br/>tested list?"}}
   known -->|yes| apply["Bind our files"]
   known -->|no| refuse["Refused, with the reason"]
-  refuse -->|Try anyway| apply
+  refuse -->|Turn on and try it| apply
   apply --> reg{{"All six plugins<br/>found?"}}
   reg -->|no| undo["Drop binds,<br/>stock registry stays"]
   reg -->|yes| done["Commit: DTS and TrueHD work"]
@@ -662,7 +664,7 @@ flowchart TD
 - **Tested list.** The script compares three stock LG plugin files (by md5) and the model against
   a table of TVs where DTS and TrueHD were actually played. A byte-identical file set on an untested
   model is not counted as verified.
-- **Try anyway.** For a TV that is not on the list, you can opt in with two presses. It applies
+- **Turn on and try it.** For a TV that is not on the list, you can opt in with two presses. It applies
   only if our libraries load on that TV. The same on the CLI is `FORCE=1 sh install.sh`. Please
   report the result so the TV can be added.
 - **Firmware update stand-down.** If an update changes any file we depend on, the script binds

@@ -347,7 +347,7 @@ test("other TVs test DTS only", async function () {
   assert.strictEqual(page.els.btnTPlayThd.hidden, true);
 });
 
-test("a TV that can Try anyway reads as untested, not unsupported", async function () {
+test("a TV that can be tried reads as untested, not unsupported", async function () {
   var base = Object.assign({}, fx("w25-c5"), { supported: false, verified: false, active: false, verdict: "unverified" });
   var untested = await render(Object.assign({}, base, { canForce: true }));
   assert.strictEqual(untested.els.stActive.textContent, "Off, untested TV");
@@ -1088,7 +1088,7 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function heroOf(page) {
   var e = page.els;
   return { state: e.hero.attrs["data-state"], title: e.heroTitle.textContent,
-    buttons: ["btnCheck", "btnEnable", "btnDisable", "btnVerdict", "btnForce"].filter(function (id) { return e[id].hidden === false; }) };
+    buttons: ["btnCheck", "btnEnable", "btnDisable", "btnVerdict", "btnForce", "btnTellUs"].filter(function (id) { return e[id].hidden === false; }) };
 }
 
 test("a call lost as the service shut down is sent once more; only a denied call shows the permission fix", async function () {
@@ -1135,19 +1135,26 @@ test("the home card maps the status: on, off, refresh, unsupported", async funct
   assert.strictEqual(payload.els.payloadStaleReason.textContent, "The decoders are older.");
 
   var untested = await render(Object.assign({}, base, { supported: false, verified: false, active: false, verdict: "unverified", canForce: true }));
-  assert.deepStrictEqual(heroOf(untested), { state: "unsupported", title: "This TV hasn't been tested yet", buttons: ["btnVerdict", "btnForce"] });
+  assert.deepStrictEqual(heroOf(untested), { state: "try", title: "You can try DTS on this TV", buttons: ["btnForce"] });
   assert.strictEqual(untested.els.forceWarning.hidden, false);
-  // Send a report shows the report text, and Try anyway still needs a second press.
-  assert.strictEqual(untested.els.verdictBlock.hidden, true);
-  await click(untested, "btnVerdict");
-  assert.strictEqual(untested.els.verdictBlock.hidden, false);
-  assert.match(untested.els.verdictReport.textContent, /^PRODUCT_ID=OLED77C51LA\n/);
+  assert.deepStrictEqual([untested.els.stActive.hidden, untested.els.verdictReason.hidden], [true, true]);
+  // It takes a second press, and a report is asked for only after that.
   await click(untested, "btnForce");
   assert.deepStrictEqual(serviceCalls(untested), []);
+  assert.strictEqual(untested.els.btnForce.textContent, "Press again to turn it on");
   await click(untested, "btnForce");
   assert.deepStrictEqual(serviceCalls(untested), ['enable {"force":true}']);
   var refused = await render(Object.assign({}, base, { supported: false, active: false, verdict: "refused", canForce: false }));
   assert.deepStrictEqual(heroOf(refused).buttons, ["btnVerdict"]);
+  assert.strictEqual(refused.els.verdictBlock.hidden, true);
+  await click(refused, "btnVerdict");
+  assert.strictEqual(refused.els.verdictBlock.hidden, false);
+  assert.match(refused.els.verdictReport.textContent, /^PRODUCT_ID=OLED77C51LA\n/);
+  var tried = await render(Object.assign({}, base, { verified: false, verdict: "forced" }));
+  assert.deepStrictEqual(heroOf(tried).buttons, ["btnCheck", "btnDisable", "btnTellUs"]);
+  assert.match(tried.els.heroText.textContent, /Send a report, also when it works/);
+  await click(tried, "btnTellUs");
+  assert.strictEqual(tried.els.screenReport.hidden, false);
 
   // Installed again while the TV still cleans up: no button, and no report to send.
   var later = [];
@@ -1546,11 +1553,12 @@ test("a CX with DTS-HD on offers full-rate before its kernel module loads", asyn
   assert.strictEqual((await render(Object.assign(fx("cx"), { hd44Available: true }))).els.rxHbrRow.hidden, true);
 });
 
-test("the home card offers Send a report, not Turn on, on a TV that isn't on the tested list", async function () {
+test("the home card asks for a report only on a TV that can't be tried", async function () {
   var s = Object.assign(fx("w25-c5"), { active: false, verified: false, verdict: "unverified", verdictReason: "No table match.", canForce: true });
   var p = (await render(s)).els;
-  assert.deepStrictEqual([p.btnEnable.hidden, p.btnVerdict.hidden, p.verdictReason.hidden], [true, false, false]);
-  assert.strictEqual(p.btnForce.hidden, false);
+  assert.deepStrictEqual([p.btnEnable.hidden, p.btnVerdict.hidden, p.verdictReason.hidden, p.btnForce.hidden], [true, true, true, false]);
+  p = (await render(Object.assign(s, { canForce: false }))).els;
+  assert.deepStrictEqual([p.btnEnable.hidden, p.btnVerdict.hidden, p.verdictReason.hidden, p.btnForce.hidden], [true, false, false, true]);
   var ok = (await render(Object.assign(fx("w25-c5"), { active: false }))).els;
   assert.deepStrictEqual([ok.btnEnable.hidden, ok.btnVerdict.hidden], [false, true]);
 });

@@ -133,7 +133,7 @@ function doEnable() {
   }).catch(function (e) { toast("DTS was not turned on: " + errText(e), "err"); });
 }
 
-// Two-step "Try anyway (experimental)" force-enable: a remote misclick must
+// Two-step "Turn on and try it" (force-enable): a remote misclick must
 // not apply it. First press only arms the button (label changes); the
 // second press actually calls enable with {force:true}. Arming is reset by
 // renderVerdict() on any re-detect, and by a blur listener below on focus
@@ -141,16 +141,16 @@ function doEnable() {
 function doForceEnable() {
   if (!forcePending) {
     forcePending = true;
-    $("btnForce").textContent = "Press again to apply on an unverified TV";
+    $("btnForce").textContent = "Press again to turn it on";
     return;
   }
   forcePending = false;
-  $("btnForce").textContent = "Try anyway (risky)";
-  toast("Force-enabling on an unverified TV…", "busy");
+  $("btnForce").textContent = "Turn on and try it";
+  toast("Turning on DTS…", "busy");
   callService("enable", { force: true }).then(function (r) {
-    toast("DTS force-enabled on an unverified TV: " + (r.profile || "?"), "ok");
+    toast("DTS is on. Play a film to try it", "ok");
     return refreshStatus();
-  }).catch(function (e) { toast("Force-enable failed: " + errText(e), "err"); });
+  }).catch(function (e) { toast("DTS was not turned on: " + errText(e), "err"); });
 }
 
 /* Disable/Uninstall can now succeed PARTIALLY, and saying so is the point.

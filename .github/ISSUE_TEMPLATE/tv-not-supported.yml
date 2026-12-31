@@ -1,34 +1,41 @@
-name: My TV is refused / not supported
-description: The app says your TV is unsupported, or "Try anyway (risky)" never appears.
+name: My TV isn't on the tested list
+description: You turned DTS on on a TV the app didn't know and want to tell us how it went, or the app won't turn it on.
 title: "[TV] <model> / <firmware>"
 labels: ["compatibility"]
 body:
   - type: markdown
     attributes:
       value: |
-        The compatibility gate is deliberately exact, so a refusal is almost always
-        one specific measured value not matching. The report below says which one.
+        **Does the app say "You can try DTS on this TV" or show Try anyway? Then try it first.** Press
+        that button twice and play a film with DTS sound. A TV gets on the tested list once somebody
+        has played DTS on it, so a report from before that can't add it.
 
-        **Paste the report in the first box, or attach it.** Run this on the TV as root. It
-        changes nothing on the TV:
-
-        ```sh
-        curl -sL https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/webos25/restore/report-tv.sh | sh
-        ```
-
-        No `curl`? It also ships in the CLI tarball as `restore/report-tv.sh`:
-
-        ```sh
-        sh report-tv.sh
-        ```
-
-        No root shell? Press **Send a report** on the app's home screen and copy the text it
-        shows, or attach a photo of it.
+        If something stops playing, press **Turn off** in the app and restart the TV.
+  - type: dropdown
+    id: tried
+    attributes:
+      label: Did you turn it on?
+      options:
+        - Yes, and DTS plays
+        - Yes, but something is wrong
+        - No, the app won't let me
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you play, and what happened?
+      description: The app you played it in, the sound track (DTS, DTS-HD, TrueHD), and your receiver or soundbar if you have one. If the app won't turn it on, the message it shows.
+    validations:
+      required: true
   - type: textarea
     id: report
     attributes:
-      label: Output of report-tv.sh, or the text from Send a report
-      description: Paste it whole, including the PROFILE and C2_GATE_FAIL lines if it has them.
+      label: Full report
+      description: |
+        In the app press **Send a report** once DTS is on, press **Make the full report** and scan the QR code with your phone on the same Wi-Fi. Paste the text here or attach the file.
+        If the app won't turn it on, **Send a report** shows a short text instead. Copy that, or attach a photo of it.
+        Without the app, run this on the TV as root. It changes nothing: `curl -sL https://raw.githubusercontent.com/josippapez/dts_restore_plus/main/webos25/restore/report-tv.sh | sh`
       render: text
     validations:
       required: true
@@ -39,38 +46,11 @@ body:
       placeholder: OLED55CS6LA
     validations:
       required: true
-  - type: dropdown
-    id: surface
-    attributes:
-      label: Which did you use?
-      options:
-        - The DTS Enabler app (Homebrew Channel)
-        - The CLI (install.sh over SSH)
-        - Both
-    validations:
-      required: true
   - type: input
     id: version
     attributes:
-      label: App or release version
-      description: The DTS Enabler app version (shown in the app), not the webOS version.
-      placeholder: "2.109.10"
+      label: DTS Enabler version
+      description: Shown at the top of the app, not the webOS version.
+      placeholder: "2.126.0"
     validations:
       required: true
-  - type: textarea
-    id: what
-    attributes:
-      label: What did you see?
-      description: The on-screen message, or what you expected that did not happen.
-    validations:
-      required: true
-  - type: textarea
-    id: log
-    attributes:
-      label: App log (optional)
-      description: |
-        If you used the app, `/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler/installed/log/dtsenabler.log`, or `/var/lib/webosbrew/dtsenabler/dtsenabler.log` up to 2.113.
-        The report already includes the recent button presses, so skip this if you ran it.
-      render: text
-    validations:
-      required: false

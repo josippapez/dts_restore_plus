@@ -11,7 +11,7 @@ var lastSupported = false;
 var lastStatus = {};
 var recheckTimer = null;
 
-// Two-step "Try anyway (experimental)" force-enable arming state. Reset on
+// Two-step "Turn on and try it" (force-enable) arming state. Reset on
 // every status render (re-detect) and on focus leaving the button, so a
 // remote misclick can never apply it.
 var forcePending = false;
@@ -19,7 +19,7 @@ var forcePending = false;
 function forceButtonReset() {
   forcePending = false;
   var btn = $("btnForce");
-  if (btn) { btn.textContent = "Try anyway (risky)"; }
+  if (btn) { btn.textContent = "Turn on and try it"; }
 }
 
 function mechLabel(profile, mech, c2Native) {
@@ -112,8 +112,8 @@ function renderStatus(s) {
     // Good news, so it must not land in the "unsupported TV" bucket below: this TV
     // never lost DTS (2023/2024 sets). Shown as ok, because DTS genuinely works.
     setVal("stActive", "Not needed, DTS works natively", "ok");
-  } else if (verdict === "unverified" && s.canForce) {
-    // Try anyway is offered below, so this is not a refusal.
+  } else if (V.canTry(s)) {
+    // Turn on and try it is offered below, so this is not a refusal.
     setVal("stActive", (active ? "On" : "Off") + ", untested TV", "warn");
   } else if (verdict === "unverified" || verdict === "refused" || !supported) {
     setVal("stActive", (active ? "On" : "Off") + ", this TV isn't supported", "warn");
@@ -300,8 +300,8 @@ function renderHero(s, verdict, canTest) {
   $("hero").setAttribute("data-state", h.state);
   $("heroTitle").textContent = h.title;
   $("heroText").textContent = h.text;
-  // "On" and "Off" only repeat the title; the other readings (paused, untested, turning on at boot) add to it.
-  $("stActive").hidden = /^(On|Off)$/.test($("stActive").textContent);
+  // "On", "Off" and the untested readings only repeat the title and text; the others (paused, turning on at boot) add to them.
+  $("stActive").hidden = h.state === "try" || /^(On|Off)$|^On, on an untested TV$/.test($("stActive").textContent);
   // The check is the guided receiver test (webOS 25, C1), the self-test (webOS 25, C2) or the
   // TrueHD sample (CX).
   show("btnCheck", h.state === "on" && (canTest || k === "w25" || k === "c1" || V.thdSampleOnly(s)));
@@ -309,6 +309,7 @@ function renderHero(s, verdict, canTest) {
   $("btnEnable").textContent = h.state === "refresh" ? "Apply" : "Turn on";
   show("btnDisable", h.state === "on" || (h.state === "refresh" && !!s.active));
   show("btnVerdict", unsupported);
+  show("btnTellUs", h.state === "on" && verdict === "forced");
   show("verdictReason", unsupported);
   $("verdictBlock").hidden = !(unsupported && verdictOpen);
   $("btnVerdict").setAttribute("aria-expanded", unsupported && verdictOpen ? "true" : "false");
@@ -373,7 +374,7 @@ function renderPayloadStale(s) {
   }
 }
 
-/* Verdict report block + "Try anyway (experimental)" opt-in.
+/* Verdict report block + the "Turn on and try it" opt-in.
  *
  * Filled whenever the verdict isn't verified/forced (the home card shows it under "Send a report"): the human reason, the
  * six values a maintainer needs to add the set to the verified table
@@ -407,7 +408,7 @@ function renderVerdict(s, verdict) {
 
   // The opt-in only ever applies to "unverified" (never drift/refused), and
   // only when the service confirms our dynamic deps resolve on this TV.
-  var canForceNow = verdict === "unverified" && !!s.canForce && !s.cleaningUp;
+  var canForceNow = V.canTry(s);
   var btn = $("btnForce");
   btn.hidden = !canForceNow;
   btn.disabled = !canForceNow;

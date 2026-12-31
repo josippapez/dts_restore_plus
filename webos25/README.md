@@ -775,7 +775,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
   | C4 OLED77C47LA | 43.21.96 | LG SN8Y | TrueHD Atmos with **TrueHD on LG's own route** on, with the TV's own notice (issue #161) |
-  | G4 OLED77G45LW | 33.23.05 | not given | TrueHD, after **try anyway** (issue #153) |
+  | G4 OLED77G45LW | 33.23.05 | not given | TrueHD, after **Turn on and try it** (issue #153) |
   | G4 OLED55G42LW | 43.21.73 | Samsung HW-Q930D | DTS-HD, TrueHD (issue #160) |
   | G4 OLED77G45LW | 43.21.96 | Denon AVR-X6700H | TrueHD (issue #157) |
   | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
@@ -907,7 +907,7 @@ GStreamer major.minor version:
 
 A TV whose stock hashes are **not** in the table is refused by default — Enable/the boot
 hook show the probed values so they can be reported for a future entry — with an explicit
-two-step **Try anyway (risky)** opt-in that applies the override only if the
+two-step **Turn on and try it** opt-in that applies the override only if the
 payload's own dynamic dependencies actually resolve on that TV. This is deliberately **not**
 a soname-equality check against stock: the verified C5's **stock** `libgstlibav.so` links
 **ffmpeg 5.x** (`libavcodec.so.59`, `libavformat.so.59`, `libavutil.so.57`,
@@ -985,7 +985,7 @@ repair one thing: if a registry of ours is still live while our plugins are gone
 back. The two container demuxers stay **optional** — a build without
 `demux-out/` is a normal MKV-only install, not a fault.
 
-**Forcing from the CLI.** The app's two-step **Try anyway (risky)** only ever offers itself for
+**Forcing from the CLI.** The app's two-step **Turn on and try it** only ever offers itself for
 an `unverified` verdict. The CLI equivalent is explicit:
 
 ```sh

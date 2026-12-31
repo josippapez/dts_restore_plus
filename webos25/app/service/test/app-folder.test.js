@@ -164,7 +164,7 @@ test("a webOS 5 LCD set is refused until Try anyway, and Turn off and Remove nev
   assert.equal(r.res.returnValue, false);
   assert.deepEqual(r.ran, [], "nothing runs");
   assert.deepEqual([r.res.verdict, r.res.canForce, r.res.supported], ["unverified", true, true]);
-  assert.match(r.res.errorText, /^Nobody has tried DTS on this model and firmware yet\. Use Try anyway/);
+  assert.match(r.res.errorText, /^Nobody has tried DTS on this model and firmware yet\. Choose Turn on and try it/);
   assert.equal((await press(CX, LCD, {force: "true"})).res.returnValue, false, "only a literal true");
   r = await press(CX, LCD, {force: true});
   assert.equal(r.res.returnValue, true);

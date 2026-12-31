@@ -54,6 +54,7 @@ function init() {
     renderHero(lastStatus, lastStatus.verdict || (lastSupported ? "verified" : "unverified"), false);
     if (verdictOpen) $("verdictBlock").scrollIntoView({ block: "nearest" });
   });
+  $("btnTellUs").addEventListener("click", function () { openReport(this); });
   $("btnCheck").addEventListener("click", function () { openTest(this); });
   $("tileSound").addEventListener("click", function () { openScreen("sound", this); setFocus(homeSoundStart()); });
   $("tileVolume").addEventListener("click", function () { openScreen("volume", this); setFocus($("gDtsUp")); });
