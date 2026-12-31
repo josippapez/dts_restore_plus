@@ -1,5 +1,5 @@
 "use strict";
-/* DTS as Dolby Digital Plus 5.1 on a CX or BX (webOS 5): the switch, the boot script and the screens. */
+/* DTS as Dolby Digital Plus 5.1 on a Realtek webOS 5 TV (a BX): the switch, the boot script and the screens. */
 var test = require("node:test");
 var assert = require("node:assert/strict");
 var fs = require("node:fs");
@@ -14,6 +14,10 @@ var FLAG = INSTALLED + "/dtsc1/eac3", SO = INSTALLED + "/cx/eac3/libgstdtseac3.s
 function cxTv(t, opts) {
   var tv = c1App(t, CX);
   if (!(opts || {}).noPayload) tv.write(tv.app + "/cx-eac3/libgstdtseac3.so", "dtseac3");
+  // The Realtek chip's sound card with LG's two gains (realtek.test.js has all of it).
+  tv.write(tv.app + "/cx-dts/libgstdtsdec.so", "dtsdec-114");
+  tv.write("proc/asound/cards", " 0 [" + ((opts || {}).card || "Mars") + "           ]: x - x\n");
+  exe(path.join(tv.r, "bin/amixer"), 'case "$*" in *"Gain Input"*) n=24 ;; *"Gain Output"*) n=9 ;; *) exit 1 ;; esac; echo "  : values=$(seq -s, $n)"');
   // The TV's GStreamer refuses the file: wrong ABI, a missing symbol.
   if ((opts || {}).cannotLoad) exe(path.join(tv.r, "bin/gst-inspect-1.0"), "exit 1");
   tv.set = function (on) { return tv.steps(service.cxEac3Steps(on)); };
@@ -106,6 +110,15 @@ test("where the TV cannot load it, the switch refuses and changes nothing", func
   });
 });
 
+test("a CX has another chip and LG decoder: it isn't offered there and the switch refuses, though the TV loads the converter", async function (t) {
+  var tv = cxTv(t, {card: "LXAUDIO"});
+  tv.steps(service.cxEnable(false));
+  assert.match(tv.set(true), /^ERROR=This TV can't turn DTS into Dolby Digital Plus\.$/m);
+  assert.deepEqual(tv.state(), OFF);
+  assert.equal((await tv.status()).dtsEac3Available, false);
+  assert.equal((await cxTv(t).status()).dtsEac3Available, true, "a BX");
+});
+
 test("the check scans from a private folder, never a fixed path in /tmp", function () {
   assert.match(service.cxStatusProbe(true), /THD_PROBE=\$\(mktemp -d[^\n]*\n[^\n]*\n[^\n]*cx-eac3/);
   // The name the plugin registers: the pretend gst-inspect takes any.
@@ -148,9 +161,10 @@ test("setDtsEac3 answers with what happened, and only on webOS 5", async functio
   assert.equal((await call(C1, "OK\n", "setDtsEac3", {enabled: true})).returnValue, false);
 });
 
-function screen(over) {
-  return V.receiver(Object.assign({}, require("./fixtures/cx.json"), {hookInstalled: true, payloadStaged: true, active: true, dtsEac3Available: true}, over || {}));
+function status(over) {
+  return Object.assign({}, require("./fixtures/cx.json"), {hookInstalled: true, payloadStaged: true, active: true, dtsEac3Available: true}, over || {});
 }
+function screen(over) { return V.receiver(status(over)); }
 
 test("the screen: hidden where it can't work, and it says what the receiver gets", function () {
   assert.equal(screen({dtsEac3Available: false}).dtsEac3.show, false);
@@ -177,6 +191,23 @@ test("DTS or DTS-HD to the receiver takes its place: it can't be turned on, only
     assert.deepEqual([on.disabled, on.cls, on.text], [false, "warn", "On, not used while " + c[0] + " goes to the receiver"]);
     assert.doesNotMatch(r.now.text, /Dolby/);
   });
+});
+
+test("the receiver test expects Dolby Digital while the converter is in use", function () {
+  var on = {dtsEac3Requested: true, dtsEac3Ready: true};
+  function expected(over, codec, where) { return V.testExpected(status(over), codec || "dts", where || "rx"); }
+  assert.equal(expected(on), "dd");
+  assert.equal(V.testingLabel(status(on), "rx"), "Testing: DTS to the receiver as Dolby Digital Plus 5.1");
+  assert.equal(V.testVerdict(status(on), "dd", "yes", "dts", "rx").ok, true);
+  assert.equal(V.testVerdict(status(on), "pcm", "yes", "dts", "rx").ok, false);
+  // The converter takes DTS only, and on the TV speakers nothing is sent.
+  assert.deepEqual([expected(on, "truehd"), expected(on, "dts", "tv")], ["pcm", "tv"]);
+  // Off, or not registered yet: the TV decodes DTS.
+  [{}, {dtsEac3Requested: true}].forEach(function (over) {
+    assert.equal(expected(over), "pcm");
+    assert.equal(V.testingLabel(status(over), "rx"), "Testing: the TV decodes it, so the receiver should show PCM");
+  });
+  assert.equal(expected(Object.assign({passthroughAvailable: true, passthroughRequested: true}, on)), "dts");
 });
 
 test("a tester's report says that the converter is on", function (t) {

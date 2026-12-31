@@ -153,7 +153,7 @@ function trueHdAnswer(message, d, want, r) {
       : "TrueHD decoding is on, but " + (kv.THD_SKIP || "the decoder did not register") + ". Restart the TV and check again." });
 }
 
-/* setDtsEac3: {enabled:boolean}. DTS as Dolby Digital Plus 5.1 on webOS 5, experimental. */
+/* setDtsEac3: {enabled:boolean}. DTS as Dolby Digital Plus 5.1 on a Realtek webOS 5 TV, experimental. */
 service.register("setDtsEac3", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {

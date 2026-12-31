@@ -371,7 +371,7 @@ A TV where 2.113 or older turned DTS on counts as opted in.
   Once it is registered, Check it works offers the TrueHD sample and nothing else.
   The [C2/G2/CS profile](#webos22-o22-gst118-c2-g2-and-cs-opt-in) uses the same file.
 - **DTS as Dolby Digital Plus 5.1** (experimental) stages `payload/cx-eac3/libgstdtseac3.so`, only
-  after the TV's own GStreamer loads it. Its `dtseac3parse` decodes DTS and encodes E-AC-3 5.1 at
+  on a Realtek webOS 5 TV (the check of the DTS passthrough there) and after the TV's own GStreamer loads it. Its `dtseac3parse` decodes DTS and encodes E-AC-3 5.1 at
   960 kbit/s, or 2.0 at 448 kbit/s for a mono or stereo track. It is registered as a parser, which GStreamer tries before any decoder, so LG's own
   Dolby decoder takes over from there and no rank in `gstcool.conf` is needed. DTS or
   DTS-HD to the receiver takes its place: the boot script leaves the plugin out of the registry
@@ -789,7 +789,7 @@ The boot-script side is `restore/init_dts25.sh`.
   `/run/dts25/fel`, 4 with the driver's `vdec_lite_model` at N and otherwise 2, and the plugin
   reads it there. `init_4.4.sh` keeps the plugin in its own registry while that file exists. The switch is
   shown while DTS is on, and greyed out with the reason where it can't work.
-- **DTS as Dolby Digital Plus 5.1** (experimental): a switch on webOS 5, shown while DTS is on and
+- **DTS as Dolby Digital Plus 5.1** (experimental): a switch on a Realtek webOS 5 TV, shown while DTS is on and
   where the TV loads the converter. It calls `setDtsEac3`, which writes `installed/dtsc1/eac3` and
   stages the converter in `installed/cx/eac3/`. The boot script adds that folder to the registry
   scan. Greyed out while DTS or DTS-HD goes to the receiver.

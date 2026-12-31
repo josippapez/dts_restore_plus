@@ -807,6 +807,7 @@ function cxEac3Steps(on) {
     'log() { echo "[dts_restore-cx-eac3 $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
     '[ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first."; exit 1; }'
   ].concat(on ? [
+    marsPrereq(),
     cxEac3Prereq(),
     '[ "$EAC3_OK" = 1 ] || { echo "ERROR=This TV can\'t turn DTS into Dolby Digital Plus."; exit 1; }',
     cxEac3Stage() + ' || { echo "ERROR=The converter could not be copied."; exit 1; }',
@@ -822,12 +823,13 @@ function cxEac3Steps(on) {
   ]).join("\n");
 }
 
-/** Sets EAC3_OK=1 when this TV's own GStreamer loads the converter, from a scan of that one
- *  file into a registry nobody else reads (cxTrueHdPrereq says why). */
+/** Sets EAC3_OK=1 on a Realtek TV (marsPrereq, which has to run first) whose own GStreamer loads the
+ *  converter, from a scan of that one file into a registry nobody else reads (cxTrueHdPrereq says why).
+ *  A CX has another chip and LG decoder, and nobody has tried the converter there. */
 function cxEac3Prereq() {
   return [
     'EAC3_OK=0',
-    'if [ -f "' + PAYLOAD_CX_EAC3 + '/libgstdtseac3.so" ] && THD_PROBE=$(mktemp -d 2>/dev/null) && [ -d "$THD_PROBE" ]; then',
+    'if [ "$MARS_OK" = 1 ] && [ -f "' + PAYLOAD_CX_EAC3 + '/libgstdtseac3.so" ] && THD_PROBE=$(mktemp -d 2>/dev/null) && [ -d "$THD_PROBE" ]; then',
     privateScan(PAYLOAD_CX_EAC3, "dtseac3parse") + '; then EAC3_OK=1; fi',
     '  rm -rf "$THD_PROBE"',
     'fi'

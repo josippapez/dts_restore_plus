@@ -167,7 +167,7 @@ function cxStatusProbe(cx) {
     'echo "THD_CX_OK=$CXTHD_OK"',
     // Passthrough on a Realtek webOS 5 TV: can it work here, or is it on already.
     cx ? marsPrereq() + '\necho "MARS_OK=$MARS_OK"; echo "MARS_ON=$([ -f "' + C1_GAINS + '" ] && echo 1 || echo 0)"' : ':',
-    // DTS as Dolby Digital Plus, on webOS 5 only.
+    // DTS as Dolby Digital Plus, on a Realtek webOS 5 TV only: it needs the MARS_OK above.
     cx ? [
       'echo "EAC3_FLAG=$([ -f "' + CX_EAC3_FLAG + '" ] && echo 1 || echo 0)"',
       cxEac3Probe(),

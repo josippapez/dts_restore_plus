@@ -613,7 +613,7 @@
     return !!s && kind(s) === "cx" && s.dtsEac3Requested === true && s.dtsEac3Ready === true && choiceOf(s) === "off";
   }
 
-  /** DTS as Dolby Digital Plus 5.1 on webOS 5, with DTS enabled. DTS or DTS-HD to the receiver takes its place. */
+  /** DTS as Dolby Digital Plus 5.1 on a Realtek webOS 5 TV, with DTS enabled. DTS or DTS-HD to the receiver takes its place. */
   function dtsEac3View(s) {
     if (kind(s) !== "cx" || !s.dtsEac3Available || !s.hookInstalled) return { show: false };
     var on = s.dtsEac3Requested === true;
@@ -970,7 +970,7 @@
     if (where === "tv") return "Testing: " + (kind(s) === "w25" ? "DTS and TrueHD" : "DTS") + " on the TV speakers";
     var ch = choiceOf(s);
     if (kind(s) === "c2" && s.dtsSendRequested) return "Testing: DTS to the receiver";
-    if (ch === "off") return "Testing: the TV decodes it, so the receiver should show PCM";
+    if (ch === "off" && !eac3InUse(s)) return "Testing: the TV decodes it, so the receiver should show PCM";
     return "Testing: " + choiceLabel(s, ch);
   }
 
@@ -981,6 +981,7 @@
     var ch = choiceOf(s);
     if (codec === "dts" && kind(s) === "c2" && s.dtsSendRequested) return "dts";
     if (codec === "truehd") return kind(s) === "w25" && ch === "dtshd" ? "truehd" : "pcm";
+    if (eac3InUse(s)) return "dd";
     if (ch === "dtshd") return kind(s) !== "w25" || !s.decodeDtsRequested ? "dtshd" : plainDtsInstead(s) ? "dts" : "pcm";
     return ch === "dts" || ch === "dd" ? ch : "pcm";
   }

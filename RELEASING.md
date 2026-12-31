@@ -201,7 +201,8 @@ of those, and switch to the TV speakers mid-play.
 `gst114-out/libgstdtseac3.so` is `gst114/gstdtseac3.c`, built by `build-gst114.sh` with a static
 FFmpeg of its own (the dca decoder and the eac3 encoder, with NEON). It goes into
 `payload/cx-eac3/`, and the app stages it only while **DTS as Dolby Digital Plus 5.1** is on. The
-status probe offers the switch only where the TV's own GStreamer loads the file. The script's QEMU
+status probe offers the switch only on a Realtek TV (`marsPrereq`, as for the DTS passthrough), until a CX owner
+has tried it, and where the TV's own GStreamer loads the file. The script's QEMU
 tests check the shipped file (format, rate, every channel in its place, decodebin picks it), and
 `webos25/restore/src/test/run-dtseac3.sh` tests the source: seeks, gaps, damaged frames, data that
 isn't DTS, DVD packs, DTS-HD MA, and mono and stereo tracks. It also takes other DTS files, for 6.1,
