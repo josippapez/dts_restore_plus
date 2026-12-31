@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.126.911", items: [
+      { type: "new", text: "A C3, G3 or another TV with webOS 23 can now turn DTS on, if its LG sound files are the same as on a CS or C2 where it works. LG's own decoder plays it. Works on a CS and a C2, no C3 has tried it yet.", tvs: ["c2"] }
+    ] },
     { version: "2.126.0", items: [
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },
