@@ -474,6 +474,10 @@ gate; it is not an unconditional test preceding every AVProxy send.
 The corresponding sound-mode comparison is absent from the examined
 webOS 5, 6 and 22 audio-info handlers.
 
+The shared AVConnector path has additional dispatch conditions,
+verified across all nine distinct connector builds; see
+[AVConnector dispatch](#avconnector-dispatch) below.
+
 The callback registration trace includes
 `AbstractPlayer::registerCallbackFunction()` forwarding to
 `Pipeline::registerCallbackFunction()`. These static findings
@@ -637,39 +641,69 @@ are not interchangeable in the native element sink.
 
 ### Audio-service reporting
 
-The following separate diagram summarizes the C2 webOS 22, 24
-and 26 findings. This is a native element reporting path, not
-the GStreamer MAT carrier path used by the project.
+The following separate diagram summarizes the native element reporting
+path in the examined webOS 5–26 firmware, distinct from the GStreamer
+caps-event path. Decoder flag selection and JSON serialization,
+sink boolean handling and forwarding, and proxy/connector dispatch
+were compared across the distinct webOS 5–26 builds.
 
 ```mermaid
 flowchart TD
-    DEC["Native element decoder<br/>_updateAtmosInfo / _makeDecInfoJson"] --> JSON["audioInfo.bAtmos"]
-    JSON --> SINK["Native element sink<br/>ASinkCore::setAudioInfo"]
-    SINK --> INFO["AudioInfoAD::makeJson<br/>immersive: atmos / none"]
-    INFO --> AV["AVProxy / AVConnector<br/>Conditional metadata dispatch"]
-    AV -.-> GAP["Transport connection not fully traced"]
-    API["Luna audio service<br/>tv/setQualityAttribute"]
-    API --> AUD["audiod<br/>QualityManager / ModuleManager"]
-    AUD --> DOLBY["DolbyManager<br/>Immersive state"]
-    DOLBY --> TOAST["Dolby notification<br/>Subject to popup policy"]
+    DEC["Native decoder bAtmos"] --> SINK["ASinkCore.setAudioInfo"]
+    SINK --> JSON["AudioInfoAD.makeJson(false)"]
+    JSON --> PROXY["AVProxy and AVConnector"]
+    PROXY -->|Initialized| QUEUE["Queued decode information"]
+    QUEUE -->|Audio connector selected| CACHE["Cache audio metadata"]
+    CACHE -->|Eligible connection| SEND["LSCaller and UMSConnector"]
+    CACHE -->|Disconnected| WAIT["Retain for connection update"]
+    WAIT -.->|Eligible on reconnect| SEND
+    SEND -.-> API["Audio service tv/setQualityAttribute"]
+    API --> IMM["Immersive state in audiod"]
 ```
 
-Arrows describe metadata flow, not necessarily direct calls.
-The dashed line terminates at the unresolved transport boundary. The endpoint and its consumers are shown separately.
+The dashed arrows indicate conditional resubmission and unverified
+service delivery. Both reporting paths share the connector logic.
 
-`ASinkCore::updateMediaInfo()` calls `AudioInfoAD::makeJson()` and `AVProxy::setDecodeInfo()`.
-The proxy forwards the strings to `AVConnector::setDecodeInfo()`,
-which delegates through `AVConnectorImplementor::setDecodeInfo()`
-to `AudioConnector::setDecodeInformation()`. The connector uses
-`LSCaller::invokeAsyncCall()` and the same audio-service endpoint
-as the earlier TrueHD label correction:
+`ASinkCore::setAudioInfo()` calls `ASinkCore::updateMediaInfo(true)`
+in all eight distinct native sink builds. `updateMediaInfo()` checks
+that the AVProxy pointer is non-null before processing the update;
+its boolean argument selects the audio (`true`) or video (`false`)
+branch. On the audio branch it calls `AudioInfoAD::makeJson(false)`,
+serializes the JSON with `pbnjson::JValue::stringify()`, and passes the
+`audio` type string and serialized JSON to `AVProxy::setDecodeInfo()`.
+The CX build uses an intermediate unnamed helper for the audio JSON
+construction and serialization; the other builds call those functions
+directly. The normal `makeJson(false)` branch serializes the stored
+immersive string, whereas `makeJson(true)` explicitly emits `none`.
+
+All nine distinct `libav-proxy` builds check that the AVConnector
+pointer is non-null before calling `AVConnector::setDecodeInfo()`
+with the same two string arguments. If the pointer is null, they log
+`avConnector doesn't exist` and do not dispatch. The connector delegates to the string-argument
+overload of `AVConnectorImplementor::setDecodeInfo()`. The queued
+callback invokes the separate no-argument overload, which selects the
+appropriate connector. The audio dispatch path reaches
+`AudioConnector::setDecodeInformation()`, followed conditionally by
+`LSCaller::invokeAsyncCall()` and `UMSConnector::sendMessage()`. The
+quality-attribute URI is resolved via `Audiod::SET_QUALITY_ATTRIBUTE`
+in all nine connector builds:
 `luna://com.webos.service.audio/tv/setQualityAttribute`.
+The underlying UMS transport implementation and successful delivery
+are not inferred from this send entry point.
 
-In the examined C2 audiod builds,
-`QualityManager::setQualityAttribute()` calls
-`ModuleManager::notifySetImmersiveMode()`; the Dolby manager
-consumes the immersive state. The diagram does not assert that
-all adjacent stages are direct calls or that dispatch always succeeds.
+In all 12 examined webOS 22–26 `audiod` binaries, the Luna-facing
+`QualityManager::setQualityAttribute()` overload calls the JSON overload,
+which calls `ModuleManager::notifySetImmersiveMode()`. The module
+manager notifies registered modules that implement the immersive-mode
+handler. For `DolbyManager`, this dispatch resolves to
+`DolbyManager::eventSetImmersiveMode()`, which directly calls
+`DolbyManager::setImmersiveValue()`. Notification delivery remains
+subject to module registration and popup policy.
+
+In both webOS 5 (CX) and webOS 6 (C1), the corresponding direct call
+chain is `TV::setQualityAttribute()` → `TV::setImmersiveValue()`
+→ `TV::startDolbyAtmosVisionPopupTimer()`. WebOS 4.5 uses the separate
+C9 audio-data observer path described below.
 
 The proxy and connector were examined for all 14 firmware releases
 from webOS 5 through 26 (nine distinct builds of each library).
@@ -678,6 +712,11 @@ group each have byte-identical proxy and connector binaries within
 their respective group. G2 on webOS 25 and C6 on webOS 26 use distinct
 builds. All examined connectors use the same quality-attribute URI.
 This does not establish identical runtime behavior for every configuration.
+The native sink archive contains all 14 firmware copies. The proxy and
+connector archives do not contain separate webOS 26 C4/C5 proxy or
+connector copies; those identities refer to the earlier firmware
+evidence. All eight sink, nine proxy and nine connector identities
+are represented in the examined binaries.
 
 The additional webOS 24 C4, webOS 25 C4/C5 and webOS 26 C6 builds
 also expose a C wrapper, `AVProxySetDecodeInfo()`, in
@@ -685,13 +724,73 @@ also expose a C wrapper, `AVProxySetDecodeInfo()`, in
 and calls `AVProxy::setDecodeInfo()`. The wrapper is an additional
 entry point, not a required stage of the native element path.
 
-The webOS 25 C4/C5 and webOS 26 C6 functions also parse JSON in
-`AudioConnector::setDecodeInformation()`. The wrapper and connector
-instruction references are listed in [Firmware evidence](#firmware-evidence).
+### AVConnector dispatch
 
-The examined older C2/C3 firmware contains the native element immersive metadata handling described above, independently of the later GStreamer sink caps assignment. Using that path from the
-project's GStreamer pipeline has not been demonstrated and is outside
-the scope of this change.
+The following conditions are established by comparing the nine distinct
+`libav-connector.so.1.0.0` builds. The check is on the normal decode-info
+update path, not a general statement about every audio-service caller.
+
+- The string-argument `AVConnectorImplementor::setDecodeInfo()` checks
+  `getStatus(1)`. If it is false, the function logs that the implementor
+  is not initialized and returns 1008 before queuing the update.
+- Otherwise it copies both input strings into a mutex-protected queue
+  and schedules the no-argument `setDecodeInfo()` through a GLib main
+  context. CX constructs the GLib timeout source directly; the other
+  builds use `dispatchEvent()` with a zero timeout. The later call is
+  therefore not an unconditional synchronous continuation.
+- The no-argument overload consumes the queued strings and calls
+  `checkJsonSchema()`. All nine implementations check for the top-level
+  `context` key after JSON parsing; the result distinguishes connector
+  selection branches. The dedicated audio branch looks up `audio` and
+  the video branch looks up `video`. A missing connector or invalid
+  input can prevent the dedicated audio dispatch. Some video branches
+  also forward audio information; these are not mutually exclusive
+  end-to-end routes. A separate `surface` content-type branch is also
+  identified in the examined webOS 23–26 implementations. In the
+  examined webOS 22–26 connector builds,
+  the video-related path also checks occupancy of `SUB_SCALER` through
+  `isOccupiedResource()` and can log `Delay connection` instead of
+  advancing the connection. This is a separate resource/connection
+  condition, not a direct Atmos codec check.
+- `AudioConnector::setDecodeInformation()` stores the decode-info string
+  by content type before checking the connection state. A zero state
+  logs `not send` and returns without an immediate service request.
+  All nine builds also contain `_connect()` paths which look up cached
+  audio information and call `updateDecodeInformation()`. Thus withholding
+  an immediate send does not imply that the metadata is discarded.
+
+Additional conditions in the audio connector differ by generation:
+
+| webOS | Immediate send prerequisites beyond initialization and connector selection |
+|---|---|
+| 5–6, 22–23 | Nonzero audio connection state |
+| 24 | Nonzero connection state; skip when audio-only is true, multiview mode is neither empty nor `none`, and an additional constructor-supplied boolean is true |
+| 25 | webOS 24 conditions; valid JSON parsing; skip sink type 64 (`sub_sound` / `mixing_sound`) |
+| 26 | webOS 25 conditions; skip sink type 128 (`sub_sound` / `mixing_sound`) instead |
+
+The additional boolean has not been assigned a recovered source-level
+name. The other two operands of the multiview condition are confirmed
+by the member writes in `AudioConnector::setIsAudioOnly()` and
+`AudioConnector::setMultiviewMode()` in every webOS 24–26 connector
+build. The sink-type enum meanings are confirmed by the
+`convertSinkType()` mappings in the webOS 25 and 26 builds; the numeric
+change is not a change in the named sink types excluded. Both the
+multiview and sink-type suppression branches log the diagnostic
+`setQualityAttribue skipped` (original spelling). The webOS 25–26
+implementations parse the input JSON and access `pipelineInfo`; a failed
+parse returns before the normal metadata update and send path.
+
+Where dispatch is permitted, `LSCaller::invokeAsyncCall()` calls
+`UMSConnector::sendMessage()`, with or without a response callback.
+This call is present in all nine implementations. The investigation
+establishes the dispatch decisions in these functions, not the runtime
+configuration of every player, the eventual service delivery or the
+exact scheduling of all reconnection and notification callbacks.
+
+The examined webOS 22–23 firmware contains the native element immersive
+metadata handling described above, independently of the later GStreamer
+sink caps assignment. This does not establish whether supplying GStreamer
+MAT caps activates the native element reporting path.
 
 ## Dolby notification machinery
 
