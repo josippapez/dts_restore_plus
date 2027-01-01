@@ -191,7 +191,7 @@ echo "folders=$(cd /var/lib/webosbrew && ls -d "$APPBASE"/installed/* dts25 true
 echo "running_folder=$(readlink /run/dts25/home 2>/dev/null || echo none)"
 # The "Smoother MKV films" switch: LG's reader above reads as patched while it is on.
 [ -L /var/lib/webosbrew/init.d/restore_dts_mkv ] && echo "optin_mkv-fix=on" || echo "optin_mkv-fix=off"
-# "Fix slow Wi-Fi": result, time, KB/s before, KB/s after. Then the Wi-Fi chip's counters before the last reconnect.
+# "Fix slow Wi-Fi": result, time, KB/s before (or "late", from the chip's count), KB/s after. Then the Wi-Fi chip's counters before the last reconnect.
 [ -f "$APPBASE/installed/wifi/log" ] && tail -n 8 "$APPBASE/installed/wifi/log" | sed 's/^/wifi-check: /'
 [ -f "$APPBASE/installed/wifi/stat" ] && sed 's/^/wifi-stat: /' "$APPBASE/installed/wifi/stat"
 [ -f "$APPBASE/installed/mkv/stock" ] && echo "mkv-fix.lg_sha256=$(cat "$APPBASE/installed/mkv/stock")"

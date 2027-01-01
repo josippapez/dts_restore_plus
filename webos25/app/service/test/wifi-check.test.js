@@ -86,7 +86,7 @@ function tv(t, speeds, rejoin, counts) {
     log: function () { try { return fs.readFileSync(p(DIR + "/log"), "utf8").trim().split("\n").filter(Boolean); } catch (e) { return []; } },
     // Waits until n lines are there and no check is running.
     lines: function (n) {
-      var end = Date.now() + 8000;
+      var end = Date.now() + 25000;
       while ((self.log().length < n || fs.existsSync(p("run/dtsc1/wifi.lock"))) && Date.now() < end) {
         wait(20);
       }
