@@ -21,8 +21,9 @@ var CNM = "SSID = home\nDBDC Mode : Enable\n";
 function wait(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
 /* speeds: what curl measures, in order, the last one for good ("none": no data).
- * rejoin: how many reconnects the TV needs. */
-function tv(t, speeds, rejoin) {
+ * rejoin: how many reconnects the TV needs.
+ * counts: the late and the good packets the Wi-Fi chip counted, one pair for each look. */
+function tv(t, speeds, rejoin, counts) {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-wifi-"))), bin = path.join(r, "bin");
   t.after(function () { fs.rmSync(r, {recursive: true, force: true}); });
   var p = function (f) { return path.join(r, f); };
@@ -38,10 +39,10 @@ function tv(t, speeds, rejoin) {
   h.exe(path.join(bin, "curl"), 'S=$(head -n 1 ' + p("speeds") + ')\n' +
     '[ "$(wc -l < ' + p("speeds") + ')" -lt 2 ] || { tail -n +2 ' + p("speeds") + ' > ' + p("s2") + '; mv ' + p("s2") + " " + p("speeds") + '; }\n' +
     'case $S in none) echo "000 0 0"; exit 28 ;; 404) echo "404 14 900" ;; *) echo "206 100000 $S" ;; esac');
-  // The 10 minutes between two checks pass at once while "rounds" has any left, then the clock stands still.
+  // The minute between two looks passes at once while "rounds" has any left, then the clock stands still.
   // Only for the loop of the last start: one that restart() has just stopped may still have its wait open.
   h.write(p("rounds"), "0\n");
-  h.exe(path.join(bin, "sleep"), 'if [ "$1" = 600 ]; then N=$(cat ' + p("rounds") + ')\n' +
+  h.exe(path.join(bin, "sleep"), 'if [ "$1" = 60 ] && [ "$PPID" != "$(cat ' + p("run/dtsc1/wifi-links.pid") + ')" ]; then N=$(cat ' + p("rounds") + ')\n' +
     '  if [ "$N" -gt 0 ] && [ "$PPID" = "$(cat ' + p("run/dtsc1/wifi.pid") + ')" ]; then echo $((N - 1)) > ' + p("rounds") + '; exit 0; fi\n' +
     '  while [ -e ' + p("rounds") + ' ]; do /bin/sleep 0.05; done; exit 1; fi\n' +
     'if [ "$1" = 60 ]; then [ -e "' + p("fast") + '" ] || exit 1; exec /bin/sleep 0.02; fi; exec /bin/sleep 0.05');
@@ -49,7 +50,15 @@ function tv(t, speeds, rejoin) {
   // The driver answers a command through the same file, and only to cat.
   h.write(p("STAT"), COUNTERS);
   h.write(p("GET_CNM"), CNM);
-  h.exe(path.join(bin, "cat"), 'if [ "$1" = ' + p("proc/net/wlan/driver") + ' ]; then exec /bin/cat "' + r + '/$(/bin/cat "$1")"; fi; exec /bin/cat "$@"');
+  if (counts) {
+    h.write(p("proc/net/wlan/driver"), "");
+    h.write(p("counts"), counts.join("\n") + "\n");
+  }
+  h.exe(path.join(bin, "cat"), 'if [ "$1" = ' + p("proc/net/wlan/driver") + ' ] && [ -e ' + p("counts") + ' ] && [ "$(/bin/cat "$1")" = STAT ]; then\n' +
+    '  read -r B G < ' + p("counts") + '\n' +
+    '  [ "$(wc -l < ' + p("counts") + ')" -lt 2 ] || { tail -n +2 ' + p("counts") + ' > ' + p("c2") + '; mv ' + p("c2") + " " + p("counts") + '; }\n' +
+    '  printf "RX Success = 9\\nRx reorder miss = 0\\nRx reorder within = $G\\nRx reorder ahead = 0\\nRx reorder behind = $B\\n"; exit 0; fi\n' +
+    'if [ "$1" = ' + p("proc/net/wlan/driver") + ' ]; then exec /bin/cat "' + r + '/$(/bin/cat "$1")"; fi; exec /bin/cat "$@"');
   fs.mkdirSync(p(APP), {recursive: true});
   function map(s) { return s.replace(PATHS, function (x) { return r + x; }); }
   var env = {PATH: bin + ":" + process.env.PATH};
@@ -65,12 +74,12 @@ function tv(t, speeds, rejoin) {
     },
     loop: function () { return +fs.readFileSync(p("run/dtsc1/wifi.pid"), "utf8"); },
     runs: function () { try { process.kill(self.loop(), 0); return true; } catch (e) { return false; } },
-    // rounds: how many times 10 minutes pass after it.
-    restart: function (rounds) {
+    // rounds: how many times 10 minutes pass after it. minutes: how many more minutes.
+    restart: function (rounds, minutes) {
       self.lines(1);
       if (self.runs()) process.kill(self.loop());
       fs.rmSync(p("run"), {recursive: true, force: true});
-      h.write(p("rounds"), (rounds || 0) + "\n");
+      h.write(p("rounds"), ((rounds || 0) * 10 + (minutes || 0)) + "\n");
       var res = h.sh('"' + p(HOOK) + '"', env);
       assert.equal(res.status, 0, "a hook that fails turns off every other one: " + res.stderr);
     },
@@ -210,4 +219,54 @@ test("Remove deletes the hook and the files, also when the switch was never on",
   f.run("set -u\n" + wifi.wifiCleanup());
   assert.equal(f.linked(), false);
   assert.equal(fs.existsSync(f.p(DIR)), false);
+});
+
+test("most packets coming too late: reconnected within a minute, without a slow download", function (t) {
+  // Measured on two C5s: 7 to 10 late packets for each good one while stuck.
+  var f = tv(t, [GOOD], 1, ["100 9000", "4100 9500", "4800 9580", "4900 9600", "0 0"]);
+  f.run(wifi.wifiSteps(true));
+  f.restart(0, 3);
+  assert.deepEqual(f.lines(3), ["fine 4700", "fine 4700", "fixed late 4700"]);
+  wait(300);
+  assert.equal(f.drops(), 1);
+  assert.equal(f.runs(), true);
+  var fixed = f.status().wifiCheckFixed;
+  assert.deepEqual([fixed.state, fixed.before, fixed.after], ["fixed", "late", 4700]);
+  assert.match(fs.readFileSync(f.p(DIR + "/stat"), "utf8"), /Rx reorder behind = 4900\n[\s\S]*Late packets in 10 s: 700, good ones: 80\n$/);
+});
+
+test("good Wi-Fi with some late packets, a short burst, few packets or a count that starts again: left alone", function (t) {
+  [
+    ["100 9000", "1800 300000", "3500 600000", "3500 600100"],
+    ["100 9000", "4100 9500", "4110 20000", "4120 30000"],
+    ["100 9000", "190 9001", "280 9002", "370 9003"],
+    ["917103 128454", "300 5000", "600 9000", "900 20000"]
+  ].forEach(function (counts) {
+    var f = tv(t, [GOOD], 1, counts);
+    f.run(wifi.wifiSteps(true));
+    f.restart(0, 4);
+    assert.deepEqual(f.lines(2), ["fine 4700", "fine 4700"]);
+    wait(400);
+    assert.equal(f.drops(), 0, counts.join(", "));
+  });
+});
+
+test("late packets that stay after two reconnects: it stops until the next start", function (t) {
+  var stuck = [];
+  for (var i = 0; i < 40; i++) stuck.push((i * 4000) + " " + (i * 400));
+  var f = tv(t, [GOOD, GOOD, "15000"], 1, stuck);
+  f.run(wifi.wifiSteps(true));
+  f.restart(0, 9);
+  assert.deepEqual(f.lines(4), ["fine 4700", "fine 4700", "slow late 15", "slow late 15"]);
+  wait(300);
+  assert.equal(f.drops(), 2);
+  assert.equal(f.runs(), false);
+});
+
+test("late packets while GitHub doesn't answer: reconnected, and not called slow", function (t) {
+  var f = tv(t, [GOOD, GOOD, "none"], 1, ["100 9000", "4100 9500", "4800 9580", "4900 9600", "0 0"]);
+  f.run(wifi.wifiSteps(true));
+  f.restart(0, 4);
+  assert.deepEqual(f.lines(3), ["fine 4700", "fine 4700", "fixed late"]);
+  assert.deepEqual(f.status().wifiCheckFixed.after, null);
 });

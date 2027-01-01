@@ -883,7 +883,8 @@
       : last.state === "lost" ? "On. The last reconnect didn't work"
       : last.state === "none" ? "On. The last check got no answer from GitHub"
       : "On";
-    if (on && fixed) text += ". Reconnected " + whenText(fixed.at) + ", when it was at " + fixed.before + " KB/s";
+    if (on && fixed) text += ". Reconnected " + whenText(fixed.at) +
+      (fixed.before === "late" ? ", when most packets came too late" : ", when it was at " + fixed.before + " KB/s");
     return { show: on || s.wifiCheckAvailable === true, checked: on, text: text, cls: !on ? null : bad ? "warn" : "ok" };
   }
 
