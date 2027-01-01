@@ -137,7 +137,7 @@ Never edit a generated `payload/**` binary.
 
 `earc-route-load.sh` is not vendored: the release workflow copies it from `webos25/kmod/` into
 the CLI tarball's `kmod-out/` and the app's `payload/webos25-hdmi/` and `payload/4.4/`. The 6.12
-module has run on a C3, C4, G3 and G5 with webOS 26 (kernel 6.12.44-352) and loads there without
+module has run on a C3, C4, G2, G3 and G5 with webOS 26 (kernel 6.12.44-352) and loads there without
 an extra step. On a kernel nobody has tested, the app asks for a second press first.
 
 **The C1 TrueHD decoder is an opt-in that no TV has run.** `gst116-out/libgsttruehddec.so`
