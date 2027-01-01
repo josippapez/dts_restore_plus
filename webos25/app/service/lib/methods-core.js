@@ -251,11 +251,19 @@ function status(message) {
         base.c1TrueHdAvailable = profile === PROFILE_C1 || (profile === PROFILE_CX && (kv.THD_CX_OK === "1" || kv.THD_FLAG === "1"));
         base.c1TrueHdRequested = kv.THD_FLAG === "1";
         base.c1TrueHdReady = kv.THD_REG === "1";
+        base.dtsEac3Available = profile === PROFILE_CX && (kv.EAC3_OK === "1" || kv.EAC3_FLAG === "1");
+        base.dtsEac3Requested = kv.EAC3_FLAG === "1";
+        base.dtsEac3Ready = kv.EAC3_REG === "1";
         if (profile === PROFILE_C1) {
           base.dvFelRequested = kv.DV_FEL === "1";
           base.dvFelReady = kv.DV_FEL_LIVE === "1";
           base.dvFelRefusal = !hook ? "Turn on DTS first." : kv.FEL_NO || "";
           base.dvFelAvailable = !base.dvFelRefusal;
+          base.hdmiDtsInput = parseInt(kv.HDMI_INPUT, 10) || 0;
+          base.hdmiDtsRequested = base.hdmiDtsInput > 0;
+          base.hdmiDtsReady = base.hdmiDtsRequested && kv.HDMI_SET === kv.HDMI_INPUT;
+          base.hdmiDtsList = kv.HDMI_LIST || "";
+          base.hdmiDtsRefusal = !hook ? "Turn on DTS first." : kv.HDMI_NO || "";
         }
         base.httpsFastRequested = kv.HTTPS_FAST === "1";
         base.httpsFastReady = kv.HTTPS_LIVE === "1";
@@ -276,11 +284,14 @@ function status(message) {
         var owned = kv.OWNER === "1";
         var allBinds = kv.INSPECT === "1" && c2StatusBindsComplete(kv);
         // Before an install there is no baseline, so name what Enable would apply.
-        base.c2Native = owned ? kv.NATIVE === "1" :
-          !!(c2MatchSet(p.C2_LIBAV_SHA256, p.C2_ISOMP4_SHA256, p.C2_MATROSKA_SHA256) || {}).native;
+        var set = c2MatchSet(p.C2_LIBAV_SHA256, p.C2_ISOMP4_SHA256, p.C2_MATROSKA_SHA256, p.HARDWARE_ID) || {};
+        base.c2Native = owned ? kv.NATIVE === "1" : !!set.native;
+        base.c2Own = owned ? kv.OWN === "1" : !!set.own;
         base.tsBound = kv.TS === "owned";
         base.mechanism = base.c2Native
           ? "experimental demuxers for LG's own DTS decoder (" + (kv.TS === "owned" ? "MKV/MP4 + TS/M2TS)" : "MKV/MP4)")
+          : base.c2Own
+          ? "experimental DTS decoder and demuxers (" + (kv.TS === "owned" ? "MKV/MP4 + TS/M2TS)" : "MKV/MP4)")
           : kv.TS === "owned"
           ? "experimental legacy payload (C2/G2, MP4 + TS/M2TS)"
           : "experimental legacy payload (C2/G2, MP4 only)";
@@ -302,6 +313,11 @@ function status(message) {
         base.dtsSendRequested = kv.DTS_FLAG === "1";
         base.dtsSendRunning = kv.DTS_RUN === "1";
         base.soundOutputNow = kv.SOUND_OUT || "";
+        if (base.c2Own) {
+          base.passthroughRequested = base.passthroughDdRequested = kv.DD === "1";
+          base.passthroughOutput = kv.PT_OUT || "";
+          base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT, false);
+        }
         base.ownershipRefusal = kv.INSPECT !== "1" ? (kv.REASON || "ambiguous C2 ownership") : "";
         base.verified = false;
         respond(base);
@@ -475,7 +491,7 @@ function runMechanism(message, action) {
     } else if (isCxPayloadProfile(profile)) {
       var tryAnyway = forceRequested && compat.canForce;
       if (action === "enable" && compat.verdict === "unverified" && !tryAnyway) {
-        message.respond({ returnValue: false, profile: profile, supported: true, verdict: compat.verdict, verdictReason: compat.verdictReason, canForce: compat.canForce, errorText: compat.verdictReason + " Use Try anyway to turn it on." });
+        message.respond({ returnValue: false, profile: profile, supported: true, verdict: compat.verdict, verdictReason: compat.verdictReason, canForce: compat.canForce, errorText: compat.verdictReason + " Choose Turn on and try it on the home screen." });
         return logActionResult(action, profile, "refused:unverified", compat.verdictReason);
       }
       builder = { enable: function () { return cxEnable(profile === PROFILE_C1, tryAnyway); },

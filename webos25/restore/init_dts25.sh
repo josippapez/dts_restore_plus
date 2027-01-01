@@ -201,7 +201,9 @@ EXPECT_GST=1.24
 #   115 verified sets for the G4 on 43.21.73 (issue #160) and 43.21.96 (issue #157).
 #   116 hdmi-dts also with the TV speakers and a soundbar together (WOW Orchestra), and
 #      rx-no-dts holds there too (issue #134).
-W25_GATE_VERSION=116
+#   120 verified set for the C5 on firmware 33.30.80 (issue #174).
+#   121 verified set for the C3 on firmware 43.21.96 (issue #177).
+W25_GATE_VERSION=121
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -765,6 +767,9 @@ w25_verdict() {
 # a row with a real product glob after DTS and TrueHD have actually played on that
 # model -- a byte-identical artifact set is NOT hardware verification.
 1.24|0fd6d65ac9e3a78b393a615eaff8ac0b|57fe57060774f248c05af5a411fc9a8f|9b84a95cf29bc025553c7dee829b7cc1|OLED*C5*|LG C5 OLED77C51LA (webOS 10.3.1, GStreamer 1.24.0)
+# C5 on firmware 33.30.80 (webOS 10.3.0), older than the row above, with its own three stock
+# plugins. An OLED65C5PUA played after opting in (owner report, #174).
+1.24|cda26d25d5f5ea2dac269b79f50bf2b6|393fafc4eab7bfc7e84166cff8778115|7e8dd94b0b3659b5eb9f0f7735b14cb3|OLED*C5*|LG C5 OLED65C5PUA (webOS 10.3.0, GStreamer 1.24.0)
 # G5: owner-reported working on firmware 33.30.97 -- DTS played in MKV, MP4 and TS
 # after enabling. Its 33.31.68 plugin hashes are byte-identical to the C5 row above,
 # so the same row now covers both models. TrueHD on the G5 was reported as playing
@@ -864,6 +869,9 @@ w25_verdict() {
 1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*C4*|LG C4 OLED77C47LA (firmware 43.21.96, GStreamer 1.24.10)
 1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*G3*|LG G3 OLED77G36LA (firmware 43.22.04, GStreamer 1.24.10)
 1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*C2*|LG C2 OLED48C24LA (firmware 43.22.27, GStreamer 1.24.10)
+# C3 on 43.21.96: the same three again. An OLED65C38LA sent DTS-HD and TrueHD to a Sony
+# STR-DN1080 after opting in (#177).
+1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*C3*|LG C3 OLED65C38LA (firmware 43.21.96, GStreamer 1.24.10)
 # B3 on webOS 10.3.2 (firmware 33.31.75): the same stock plugins as the UR7500 row. An
 # OLED55B33LA passed the self-tests after opting in, played DTS-HD and TrueHD, and sent DTS
 # to a receiver over optical (#85).

@@ -141,9 +141,13 @@ restarts. The hook sites are under [Kernel 4.4](#kernel-44-webos-6).
 | break-hook list: one node | `register_break_hook` | restart. `unregister_break_hook` only when the load fails with no site patched |
 | three hook sites: one instruction each becomes a `brk` | `aarch64_insn_patch_text` under `get_online_cpus` | restart. `enabled` set to 0 leaves LG's behaviour unchanged |
 | three HBR hook sites, on a CX five, while an `es_*` parameter is not 0 | the same | all three `es_*` set to 0 write LG's instructions back |
+| C1 only: four HDMI hook sites and the thread `earc_hdmi`, while `hdmi` is not 0 | the same, and `kthread_create_on_node` | `hdmi` set to 0 stops the thread and writes LG's instructions back |
 | the resume slots in the module's own text | the same | restart |
 | while an app holds the lease: registers and stack values of the hooked calls, and the mix word of LG's eARC output request | the hooks | none needed: they last for that one call |
 | while an app holds the lease and `es_out` is set: LG's `gArcOutModeFormat` | the `_AUDIO_ConnectOutput_FindOutModule` hook | LG rewrites it at its next output connect |
+| C1 only, while `hdmi` is not 0 and DTS comes in: the audio type LG reads for that input, its eARC output word and transmitter format | the HDMI hooks and the `sndout_earc_output_type` hook | none needed: they last for that one call |
+| C1 only, when DTS from HDMI starts: LG's ALSA control "Sndout EARC Outputtype" | the thread, through `/dev/snd/controlC0` | LG's service writes it again for the next format |
+| C1 only, during DTS-HD from HDMI: commands to LG's DSP modules HDMI_IN_0 and INCTRL_10 or INCTRL_11 | the thread, through `/proc/aaudio` | LG sets both up again for the next format |
 | CX only, while an app holds the lease: LG's PCM output word becomes `2,5,0,0,0` | the `sndout_earc_output_type` hook | closing the lease passes the kept word to LG's handler |
 
 ## Using it
@@ -246,7 +250,8 @@ unload is reported. On a C1 it loads with **DTS-HD**, on a CX only with
 
 **DTS from HDMI devices** needs the module too and keeps it loaded while DTS-HD is off. The
 boot script sets `optical` for it: see
-[`../README.md`](../README.md#dts-from-hdmi-devices-opt-in).
+[`../README.md`](../README.md#dts-from-hdmi-devices-opt-in). The C1's switch of that name is another one:
+it needs DTS-HD on and sets `hdmi` ([Kernel 4.4](#kernel-44-webos-6)).
 
 ## Design
 
@@ -626,6 +631,73 @@ On an OLED65C14LB (03.53.45) a Pioneer SC-LX59, which has no eARC and gets its s
 extractor, showed DTS, DTS-ES Discrete, DTS-HD Master Audio for MA 5.1 and 7.1, Dolby TrueHD at 48 and
 96 kHz, Dolby Atmos over TrueHD, and Dolby Digital Plus, with test clips in LG's own player.
 
+**HDMI input (off by default, C1 only).** LG's HDMI receiver on webOS 6 recognises DTS, but its
+audio service has no route for it. While the parameter `hdmi` names an input (1 to 4), and only
+then, these hooks are armed (`target/legacy-audio/hdmi.h`):
+
+| Hook | Does |
+|---|---|
+| `decoder_hdmi_audiomode_get+0x40` | LG's service polls an input's type here: DTS-HD (202 at 192 kHz) reads as raw HBR (0x3f8), LG's TrueHD passthrough, and DTS (4 at 48 kHz) as PCM. Right after PCM, and when eARC goes on or off, both read as "no audio" for 450 ms, or the service keeps its decoder open |
+| `decoder_config+0x638` | the same type for the decoder LG sets up; one for another format ends the route. LG's PCM decoder, which DTS gets, does not pass here |
+| `sndout_earc_output_type` | with no lease held: LG's eARC word becomes `2,6,..,0` (as for TrueHD) or `2,2,..,0` for DTS |
+| `MIXED_IP_AUDIO_SetEarcOutputFormat` | with no lease held: eARC is labelled compressed for DTS |
+| `aud_log_default` | reads the lines the audio DSP logs by itself, for `earc: underflow` and `earc: feed`. Changes nothing |
+
+The stream's bytes are not read or changed. The hook changes the eARC word only when something
+writes it, and LG's service does not always do so when DTS starts: a film with DTS-HD MA then stayed
+silent, with the word at PCM. So a thread, `earc_hdmi`, writes it for each start, as `amixer` would:
+the "Sndout EARC Outputtype" control, under ALSA's lock. It also gives LG's own word back when PCM follows
+or the TV plays something else: LG's service took DTS for PCM, so it sees no change and writes nothing.
+"No audio" alone does not do that, or each pause would restart eARC. For DTS-HD the thread also starts what LG leaves
+stopped. It writes to the `cmd` files of two DSP modules under `/proc/aaudio`: to HDMI_IN_0 the
+data-drop flag (`0x43040008 1 0x100`), then to INCTRL_1x rate, unmute and start (`0x52040004
+192000`, `0x53030004 0`, `0x10010000`). INCTRL_11 feeds the output from LG's decoder 1, INCTRL_10
+from decoder 0, and `_gMainAudioIndex` says which one plays: 0 when the TV comes back to this input
+from another HDMI input. It sends them 150 ms after a stream starts or LG sets up a decoder for it, and
+once more 250 ms later if the DSP has not logged `earc: feed` by then.
+
+The thread never reads the modules' `status` files: each read makes the DSP print, and LG's driver waits
+for that without a limit. The DSP says by itself when its eARC output stays empty: it logs `earc:
+underflow` every 2 seconds. At the second such line within 3 seconds, with no `earc: feed` in between, the
+thread sends the commands again, and then with each further line. A player that reopens its output after a
+long pause causes that.
+
+DTS is routed only while the sound of that input goes to eARC: `_gSndOutEarcOnOff` is set, and LG's
+main audio decoder is connected to the input. LG keeps the connected input in `decoder_info[]`
+(`decoder_connect` stores it, `decoder_disconnect` clears it). For an app it disconnects only after it
+has written the app's eARC word, but closes the decoder at once, so the decoder must be open too. The
+eARC hooks read all of this at every call, so an app or another input gets LG's own word. With the
+receiver off or the sound on the TV speakers, LG gets its own DTS types: as PCM, DTS would be noise.
+On a C1 no noise was heard when the sound moved to the TV speakers, or the receiver was turned off,
+during DTS and DTS-HD.
+
+An app's lease wins over HDMI. `hdmi` set to 0 stops the thread and restores LG's code at the
+sites of its own. An unknown build refuses `hdmi` (`ENODEV`) and keeps the rest.
+
+Read-only: `hdmi_route` (0 none, 1 DTS-HD, 2 DTS), `hdmi_commands` (DSP commands sent),
+`hdmi_restarts` (times they were sent again for an empty output, also during a long pause). `overrides` counts the changed words and formats.
+
+A source sends DTS only if the input's EDID lists it, and on webOS 6 LG leaves the receiver's DTS
+formats out of that list. `libedidhdmi.so` (`../restore/src/edidhdmi.c`), preloaded into `eim`, adds
+them for the input that `hdmi` names, and only to the list LG copies from an eARC receiver on Pass
+Through. If LG's 256-byte EDID has no room for both DTS and DTS-HD, it lists DTS alone, or nothing.
+After a restart of `eim`, restart `extinput-integration` too: it hands `eim` the receiver's list only
+when it starts, and every input keeps LG's basic list until then. The app's experimental switch **DTS from
+HDMI devices** sets `hdmi`, loads the library and restarts both services
+([how](../app/README.md#dts-from-hdmi-devices-on-a-c1-or-g1-opt-in)). It is offered only on the 03.53.45
+kernel, the one the tests run on. No TV has run that switch yet.
+
+Status: on one C1 (03.53.45, HDMI 1, one eARC receiver) Kodi's DTS, DTS-HD MA and DTS:X play with
+no LG file patched: films, pauses up to 90 seconds and jumps, and a change to and from TrueHD and DD+.
+That build had two more hooks, for the known gap below, and in that session
+a script wrote the eARC word instead of the thread. The thread's write was then checked on the same
+TV with DTS:X clips and no script: 12 and 59 ms after LG opened its decoder. LG's own write came
+1.5 seconds later. The receiver runs firmware its owner changed to decode DTS. HDMI 2 to 4 and other
+receivers were not tried. The tests in QEMU run on the 03.53.45 kernel.
+
+Known gap: LG's HDMI receiver takes some sample values for the start of another format and mutes for
+0.75 seconds. This module does not change that.
+
 **CX.** `earc_route-4.4-cx.ko` is the same module for a CX (04.64.00, 4.4.84-219.jcl4tvmr.6):
 same vermagic and module ABI as the C1's. Its hooks sit at `_AUDIO_SetSRCFormat+0x64` (device at renderer+0x1a8),
 `sndout_connect_output+0xa0`, `FindOutCtrlModule+0x27c` and `FindOutModule+0xb8`. The CX's
@@ -752,7 +824,10 @@ refuses unless, per generation:
     `param_{set,get}_{uint,ulong}`, `register_kprobe`, `unregister_kprobe`,
     `cpus_read_lock`, `cpus_read_unlock`, `__arch_copy_from_user`;
   - 4.4: `printk`, `kallsyms_lookup_name`, `misc_register`, `misc_deregister`,
-    `__copy_from_user`, `get_online_cpus`, `put_online_cpus`, `param_{set,get}_uint`.
+    `__copy_from_user`, `get_online_cpus`, `put_online_cpus`, `param_{set,get}_uint`; the C1's also
+    `filp_open`, `filp_close`, `kernel_read`, `kernel_write`, `kthread_create_on_node`,
+    `wake_up_process`, `kthread_stop`, `kthread_should_stop`, `msleep_interruptible`,
+    `ktime_get_mono_fast_ns` (`hdmi.h`), and `do_vfs_ioctl`, looked up by name.
 
 The export table is PREL32 on 5.4 and 6.12 (`struct kernel_symbol` is
 `{value, name, namespace}` offsets; 6.12 merges `mutex_lock` into the tail of

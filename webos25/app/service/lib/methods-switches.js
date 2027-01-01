@@ -4,17 +4,20 @@
  * and MAT. Split out of service.js; the code is moved as it was. */
 "use strict";
 
+var C2_OWN_HW = require("./cx-constants").C2_OWN_HW;
 var HBC_REBOOT = require("./constants").HBC_REBOOT;
 var PROFILE_C1 = require("./constants").PROFILE_C1;
 var PROFILE_C2 = require("./constants").PROFILE_C2;
 var PROFILE_CX = require("./constants").PROFILE_CX;
 var PROFILE_W25 = require("./constants").PROFILE_W25;
+var c2DdOff = require("./c2-shell").c2DdOff;
 var c2Enable = require("./c2-shell").c2Enable;
 var c1PassthroughSteps = require("./cx-shell").c1PassthroughSteps;
 var c1PtReceiver = require("./cx-shell").c1PtReceiver;
 var c1DvFelSteps = require("./cx-shell").c1DvFelSteps;
 var c1HttpsSteps = require("./cx-shell").c1HttpsSteps;
 var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
+var cxEac3Steps = require("./cx-shell").cxEac3Steps;
 var compatVerdict = require("./detect").compatVerdict;
 var detectProfile = require("./detect").detectProfile;
 var isCxPayloadProfile = require("./detect").isCxPayloadProfile;
@@ -24,6 +27,7 @@ var dtsxSummary = require("./dtsx").dtsxSummary;
 var earcMatSteps = require("./dtsx").earcMatSteps;
 var earcMatSummary = require("./dtsx").earcMatSummary;
 var hd44HbrSteps = require("./hd44").hd44HbrSteps;
+var hd44HdmiSteps = require("./hd44").hd44HdmiSteps;
 var hd44Steps = require("./hd44").hd44Steps;
 var logActionResult = require("./logging").logActionResult;
 var MKV_ERRORS = require("./mkv-fix").MKV_ERRORS;
@@ -152,6 +156,32 @@ function trueHdAnswer(message, d, want, r) {
       : "TrueHD decoding is on, but " + (kv.THD_SKIP || "the decoder did not register") + ". Restart the TV and check again." });
 }
 
+/* setDtsEac3: {enabled:boolean}. DTS as Dolby Digital Plus 5.1 on a Realtek webOS 5 TV, experimental. */
+service.register("setDtsEac3", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_CX) {
+      message.respond({ returnValue: false, profile: d.profile,
+        errorText: "DTS as Dolby Digital Plus is only available on webOS 5 (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(cxEac3Steps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "DTS as Dolby Digital Plus could not be changed." });
+        return;
+      }
+      logActionResult("cx-eac3", d.profile, want ? "on" : "off", "registry=" + (kv.EAC3_REG || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "DTS as Dolby Digital Plus is off. Restart the TV to finish."
+          : kv.EAC3_REG === "1" ? "DTS as Dolby Digital Plus is on (experimental). Restart the TV, then play a DTS video."
+          : "DTS as Dolby Digital Plus is on, but the converter did not register. Restart the TV and check again." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
 /* Decode TrueHD, 5.1 PCM and Send DTS to the receiver on a C2, G2 or CS. Each refreshes the whole
  * install, so it needs the same go-ahead as Enable: a refresh on changed firmware would take DTS off. */
 function c2Switch(message, d, switches, name) {
@@ -168,6 +198,14 @@ function c2Switch(message, d, switches, name) {
     if (truehd && !kv.REASON) return trueHdAnswer(message, d, want, r);
     if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
       message.respond({ returnValue: false, errorText: kv.ERROR || name + " could not be changed" + (kv.REASON ? ": " + kv.REASON : ".") });
+      return;
+    }
+    if (switches.dd) {
+      var toReceiver = c1PtReceiver(kv.PT_OUT, false);
+      logActionResult("passthrough", d.profile, "on, as Dolby Digital", "soundOutput=" + (kv.PT_OUT || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: true, soundOutput: kv.PT_OUT || "", receiver: toReceiver,
+        summary: toReceiver ? "Dolby Digital 5.1 goes to your receiver from the next video."
+          : "Dolby Digital 5.1 is on. It starts once the TV sends sound to an optical or ARC receiver with Digital Sound Output on Pass Through." });
       return;
     }
     if ("dtssend" in switches) {
@@ -215,6 +253,21 @@ service.register("setPassthrough", function (message) {
             : "Passthrough on. It starts once the TV sends sound to an " + (cx ? "ARC or eARC" : "optical or ARC") + " receiver with Digital Sound Output on Pass Through."
         });
       });
+    }
+    // A UR73 has Dolby Digital 5.1 only: DTS itself must never leave its decoder.
+    if (d.profile === PROFILE_C2 && (d.probes || {}).HARDWARE_ID === C2_OWN_HW && !hd) {
+      if (want && message.payload.dolbyDigital) return c2Switch(message, d, { dd: true }, "Dolby Digital 5.1");
+      if (!want) {
+        return rootExec(c2DdOff()).then(function (r) {
+          var kv = parseKv(r.stdout);
+          if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+            message.respond({ returnValue: false, errorText: kv.ERROR || "Passthrough settings could not be changed." });
+            return;
+          }
+          logActionResult("passthrough", d.profile, "off", "");
+          message.respond({ returnValue: true, profile: d.profile, enabled: false, summary: "Passthrough off: DTS is decoded again." });
+        });
+      }
     }
     if (d.profile !== PROFILE_W25) {
       message.respond({
@@ -501,15 +554,17 @@ service.register("setHttpsFast", function (message) {
   });
 });
 
-/* setHdmiDts: {enabled:boolean, tryUnverified?:boolean}. webOS 25 only: basic DTS from HDMI
- * devices for a receiver on optical or normal ARC. */
+/* setHdmiDts: {enabled:boolean, tryUnverified?:boolean, input?:1-4}. webOS 25: basic DTS from HDMI
+ * devices for a receiver on optical or normal ARC. C1/G1: DTS, DTS-HD and DTS:X from one HDMI input
+ * for an eARC receiver. input is needed there. */
 service.register("setHdmiDts", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   var tryUnverified = !!(message.payload && message.payload.tryUnverified);
   detectProfile().then(function (d) {
+    if (d.profile === PROFILE_C1) return c1HdmiDts(message, d, want);
     if (d.profile !== PROFILE_W25) {
       message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "DTS from HDMI devices is only available on the webOS 25 profile (found '" + d.profile + "')." });
+        errorText: "DTS from HDMI devices is only available on the webOS 25 and C1/G1 profiles (found '" + d.profile + "')." });
       return;
     }
     return rootExec(w25HdmiDtsSteps(want, tryUnverified)).then(function (r) {
@@ -531,6 +586,29 @@ service.register("setHdmiDts", function (message) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
   });
 });
+
+function c1HdmiDts(message, d, want) {
+  var input = want ? message.payload.input : 0;
+  if (want && [1, 2, 3, 4].indexOf(input) < 0) {
+    message.respond({ returnValue: false, profile: d.profile, errorText: "Pick an HDMI input from 1 to 4." });
+    return;
+  }
+  return rootExec(hd44HdmiSteps(input)).then(function (r) {
+    var kv = parseKv(r.stdout);
+    var done = want ? kv.HDMI_INPUT === String(input) && kv.HDMI_SET === String(input) : !kv.HDMI_INPUT && !kv.HDMI_SET;
+    if (kv.ERROR || !done) {
+      message.respond({ returnValue: false, errorText: kv.ERROR || (want ? "The setting could not be changed."
+        : "Could not turn it off completely. Use Restart TV in More settings.") });
+      return;
+    }
+    logActionResult("hdmi-dts", d.profile, want ? "on, HDMI " + input : "off", "list=" + (kv.HDMI_LIST || ""));
+    message.respond({ returnValue: true, profile: d.profile, enabled: want, input: input,
+      summary: !want ? "DTS from HDMI devices off. If a device still sends DTS, restart it."
+        : /: DTS/.test(kv.HDMI_LIST) ? "DTS from HDMI " + input + " on (experimental). Restart the device on it, so that it sees the change."
+        : /no room/.test(kv.HDMI_LIST) ? "DTS from HDMI " + input + " is on, but that input's list has no room for DTS. Try another input."
+        : "DTS from HDMI " + input + " on (experimental). It starts once an eARC receiver is on, with Digital Sound Output on Pass Through." });
+  });
+}
 
 /* setRxPlaysDtshd: {enabled:boolean}. webOS 25 only: the watcher that follows the receiver is there. */
 service.register("setRxPlaysDtshd", function (message) {

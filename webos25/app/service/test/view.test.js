@@ -370,6 +370,7 @@ test("the report shows the TV, what was sent and the answers", function () {
   function val(rows, label) { return rows.filter(function (r) { return r[0] === label; })[0]; }
   assert.deepStrictEqual(val(rep.tv, "Kernel"), ["Kernel", "4.4.84-229.kcl4tv.5", null]);
   assert.deepStrictEqual(val(rep.tv, "DTS patch"), ["DTS patch", "On", "ok"]);
+  assert.match(val(V.reportRows(fx("native"), {}).tv, "DTS patch")[1], /plays DTS by itself$/);
   assert.strictEqual(val(rep.what, "Sending")[1], "DTS to the receiver");
   assert.strictEqual(val(rep.what, "Sound output")[1], "HDMI ARC or eARC, Pass Through");
   assert.deepStrictEqual(val(rep.what, "DTS test"), ["DTS test", "DTS, stayed silent after a jump", "warn"]);
@@ -624,6 +625,20 @@ test("full-rate DTS-HD needs the kernel module and a decoder build that gets DTS
   assert.strictEqual(V.receiver(with_(s, { hd44Ddp: false, hd44HbrRequested: true })).hbr.disabled, false);
 });
 
+test("DTS from HDMI devices on a C1 says what it waits for", function () {
+  var on = with_(fx("c1-03.53.45-hd44"), { hdmiDtsRequested: true, hdmiDtsInput: 1, hdmiDtsReady: true, hdmiDtsList: "hdmi1: DTS and DTS-HD" });
+  function state(more) { var v = V.receiver(with_(on, more)).hdmiDts; return [v.text, v.cls]; }
+  assert.deepStrictEqual(state({}), ["On. HDMI 1 can send DTS and DTS-HD", "ok"]);
+  assert.deepStrictEqual(state({ hdmiDtsList: "hdmi1: DTS" }), ["On. HDMI 1 can send DTS, but its list has no room for DTS-HD", "ok"]);
+  assert.deepStrictEqual(state({ hdmiDtsList: "hdmi1: no room for DTS" }), ["On, but the list of HDMI 1 has no room for DTS. Try another input.", "warn"]);
+  assert.deepStrictEqual(state({ hdmiDtsList: "" }), ["On, waiting for the receiver's list of formats", "warn"]);
+  assert.deepStrictEqual(state({ hd44Output: "external_arc auto" }), ["On, waiting for an eARC receiver with Digital Sound Output on Pass Through", "warn"]);
+  assert.match(state({ hdmiDtsReady: false })[0], /^On, not in use yet\. It starts about a minute after the TV\./);
+  // Already on: it can still be turned off.
+  assert.strictEqual(V.receiver(with_(on, { hdmiDtsRefusal: "Why." })).hdmiDts.disabled, false);
+  assert.strictEqual(V.receiver(with_(on, { hdmiDtsRequested: false, hdmiDtsRefusal: "Why." })).hdmiDts.disabled, true);
+});
+
 test("Show DTS tracks in apps is greyed on an edidType it has no DTS form for", function () {
   var s = with_(fx("w25-c5"), { edidType: "TrueHD" });
   assert.strictEqual(V.appDtsView(s).disabled, false);
@@ -820,6 +835,11 @@ test("speakers and soundbar together wins over the other warnings", function () 
   assert.match(V.receiver(off).now.text, /together/);
 });
 
+test("a CX that turns DTS into Dolby Digital Plus isn't told that its receiver gets stereo", function () {
+  var cx = with_(fx("cx"), { active: true, soundOutputNow: "external_arc passThrough", dtsEac3Requested: true, dtsEac3Ready: true });
+  assert.strictEqual(V.receiver(cx).now.text, "The TV turns DTS into Dolby Digital Plus 5.1.");
+});
+
 test("DTS off and stuck sound come before every warning", function () {
   assert.strictEqual(V.receiver(hdOnArc({ active: false })).now.text, "DTS and TrueHD sound is off.");
   var stuck = V.receiver(hdOnArc({ soundStuck: true }));
@@ -830,7 +850,7 @@ test("DTS off and stuck sound come before every warning", function () {
 test("an untested model that can be tried says how, and keeps the old text where it can't", function () {
   var s = with_(fx("w25-c5"), { verdict: "unverified", canForce: true, active: false });
   assert.strictEqual(V.hero(s).text,
-    "Nobody has tried it on this model yet. Press Try anyway twice, play a DTS film with the volume low, then send a report either way.");
+    "Nobody has tried it on this model and firmware yet. Turn it on, play a film with DTS sound at a low volume, then send a report, also when it works. We don't need one before that.");
   assert.strictEqual(V.hero(with_(s, { canForce: false })).text, "To keep the TV safe, DTS stays off. Send a report and your model can be added.");
 });
 

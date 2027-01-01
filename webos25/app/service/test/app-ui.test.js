@@ -380,7 +380,7 @@ test("other TVs test DTS only", async function () {
   assert.strictEqual(page.els.btnTPlayThd.hidden, true);
 });
 
-test("a TV that can Try anyway reads as untested, not unsupported", async function () {
+test("a TV that can be tried reads as untested, not unsupported", async function () {
   var base = Object.assign({}, fx("w25-c5"), { supported: false, verified: false, active: false, verdict: "unverified" });
   var untested = await render(Object.assign({}, base, { canForce: true }));
   assert.strictEqual(untested.els.stActive.textContent, "Off, untested TV");
@@ -702,7 +702,6 @@ test("DTS from HDMI devices: needs passthrough and a module that can load, says 
   // Hidden where the TV lists DTS from the factory, but not while it is on.
   assert.strictEqual((await els({ hdmiDtsAvailable: false })).rxHdmiDtsRow.hidden, true);
   assert.strictEqual((await els(Object.assign({ hdmiDtsAvailable: false }, on))).rxHdmiDtsRow.hidden, false);
-  assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxHdmiDtsRow.hidden, true);
 });
 
 test("DTS from HDMI devices: an untested kernel or a crashed load takes a second press", async function () {
@@ -816,6 +815,20 @@ test("TrueHD decoding is an experimental switch on a C1, and hidden elsewhere", 
   assert.strictEqual((await render(fx("w25-c5"))).els.rxTrueHdRow.hidden, true);
 });
 
+test("DTS as Dolby Digital Plus is an experimental switch on webOS 5, and hidden elsewhere", async function () {
+  var s = Object.assign(fx("cx"), { hookInstalled: true, dtsEac3Available: true });
+  var page = await render(s);
+  assert.strictEqual(page.els.rxEac3Row.hidden, false);
+  assert.strictEqual(page.els.cardExtras.hidden, false);
+  assert.strictEqual(page.els.dtsEac3.attrs["aria-checked"], "false");
+  assert.strictEqual(page.els.sDtsEac3.textContent, "Off");
+  await click(page, "dtsEac3");
+  assert.deepStrictEqual(serviceCalls(page), ['setDtsEac3 {"enabled":true}']);
+  assert.strictEqual((await render(fx("cx"))).els.rxEac3Row.hidden, true);
+  assert.strictEqual((await render(Object.assign(fx("c1-03.53.45-hd44"), { hookInstalled: true, dtsEac3Available: true }))).els.rxEac3Row.hidden, true);
+  assert.strictEqual((await render(fx("w25-c5"))).els.rxEac3Row.hidden, true);
+});
+
 test("a CX or C1 with Decode TrueHD registered plays the TrueHD sample, and no other clip", async function () {
   var s = Object.assign(fx("cx"), { hookInstalled: true, c1TrueHdAvailable: true, c1TrueHdRequested: true, c1TrueHdReady: true });
   var page = await render(s);
@@ -855,6 +868,36 @@ test("full-rate DTS-HD is a switch in the receiver card while a C1 sends DTS-HD"
   assert.deepStrictEqual(serviceCalls(page), ['setHd44Hbr {"enabled":true}']);
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.rxHbrRow.hidden, true);
   assert.strictEqual((await render(fx("w25-c5"))).els.rxHbrRow.hidden, true);
+});
+
+test("DTS from HDMI devices on a C1 takes one of the four inputs", async function () {
+  var c1 = Object.assign(fx("c1-03.53.45-hd44"), { hdmiDtsInput: 0, hdmiDtsRefusal: "" });
+  function inputs(page) { return [1, 2, 3, 4].filter(function (n) { return page.els["hdmiDtsIn" + n].attrs["aria-checked"] === "true"; }); }
+  var page = await render(c1);
+  assert.deepStrictEqual([page.els.rxHdmiDtsRow.hidden, page.els.hdmiDts.attrs["aria-checked"], page.els.hdmiDtsInputs.hidden, inputs(page)], [false, "false", false, [1]]);
+  assert.match(page.els.sHdmiDtsDesc.textContent, /Works on one C1/);
+  // Off: the pick only waits for the switch.
+  await click(page, "hdmiDtsIn3");
+  assert.deepStrictEqual([inputs(page), serviceCalls(page)], [[3], []]);
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true,"input":3}'], "and no Show DTS tracks in apps");
+  // On: another input is a change at once, the same one is not.
+  page = await render(Object.assign({}, c1, { hdmiDtsRequested: true, hdmiDtsInput: 2, hdmiDtsReady: true, hdmiDtsList: "hdmi2: DTS and DTS-HD" }));
+  assert.deepStrictEqual([page.els.hdmiDts.attrs["aria-checked"], inputs(page), page.els.sHdmiDts.textContent], ["true", [2], "On. HDMI 2 can send DTS and DTS-HD"]);
+  await click(page, "hdmiDtsIn2");
+  assert.deepStrictEqual(serviceCalls(page), []);
+  await click(page, "hdmiDtsIn4");
+  await click(page, "hdmiDts");
+  assert.deepStrictEqual(serviceCalls(page), ['setHdmiDts {"enabled":true,"input":4}', 'setHdmiDts {"enabled":false}']);
+  // Greyed out with the reason, and no input to pick.
+  page = await render(Object.assign({}, c1, { hdmiDtsRefusal: "Pick DTS-HD on the Sound screen first." }));
+  assert.deepStrictEqual([page.els.hdmiDts.disabled, page.els.hdmiDtsInputs.hidden, page.els.sHdmiDts.textContent], [true, true, "Pick DTS-HD on the Sound screen first."]);
+  // webOS 25 has no input to pick, a CX and a TV with the LM21U chip have no switch.
+  page = await render(Object.assign(fx("w25-c5"), { hdmiDtsAvailable: true }));
+  assert.deepStrictEqual([page.els.rxHdmiDtsRow.hidden, page.els.hdmiDtsInputs.hidden], [false, true]);
+  assert.match(page.els.sHdmiDtsDesc.textContent, /basic DTS to a receiver on optical or ARC/);
+  assert.strictEqual((await render(fx("cx"))).els.rxHdmiDtsRow.hidden, true);
+  assert.strictEqual((await render(Object.assign({}, c1, { otaId: "HE_DTV_W21U_AFADATAA" }))).els.rxHdmiDtsRow.hidden, true);
 });
 
 test("a C1 on an untested firmware shows DTS picked and DTS-HD greyed with the reason", async function () {
@@ -1107,7 +1150,7 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function heroOf(page) {
   var e = page.els;
   return { state: e.hero.attrs["data-state"], title: e.heroTitle.textContent,
-    buttons: ["btnCheck", "btnEnable", "btnDisable", "btnVerdict", "btnForce"].filter(function (id) { return e[id].hidden === false; }) };
+    buttons: ["btnCheck", "btnEnable", "btnDisable", "btnVerdict", "btnForce", "btnTellUs"].filter(function (id) { return e[id].hidden === false; }) };
 }
 
 test("a call lost as the service shut down is sent once more; only a denied call shows the permission fix", async function () {
@@ -1154,19 +1197,26 @@ test("the home card maps the status: on, off, refresh, unsupported", async funct
   assert.strictEqual(payload.els.payloadStaleReason.textContent, "The decoders are older.");
 
   var untested = await render(Object.assign({}, base, { supported: false, verified: false, active: false, verdict: "unverified", canForce: true }));
-  assert.deepStrictEqual(heroOf(untested), { state: "unsupported", title: "This TV hasn't been tested yet", buttons: ["btnVerdict", "btnForce"] });
+  assert.deepStrictEqual(heroOf(untested), { state: "try", title: "You can try DTS on this TV", buttons: ["btnForce"] });
   assert.strictEqual(untested.els.forceWarning.hidden, false);
-  // Send a report shows the report text, and Try anyway still needs a second press.
-  assert.strictEqual(untested.els.verdictBlock.hidden, true);
-  await click(untested, "btnVerdict");
-  assert.strictEqual(untested.els.verdictBlock.hidden, false);
-  assert.match(untested.els.verdictReport.textContent, /^PRODUCT_ID=OLED77C51LA\n/);
+  assert.deepStrictEqual([untested.els.stActive.hidden, untested.els.verdictReason.hidden], [true, true]);
+  // It takes a second press, and a report is asked for only after that.
   await click(untested, "btnForce");
   assert.deepStrictEqual(serviceCalls(untested), []);
+  assert.strictEqual(untested.els.btnForce.textContent, "Press again to turn it on");
   await click(untested, "btnForce");
   assert.deepStrictEqual(serviceCalls(untested), ['enable {"force":true}']);
   var refused = await render(Object.assign({}, base, { supported: false, active: false, verdict: "refused", canForce: false }));
   assert.deepStrictEqual(heroOf(refused).buttons, ["btnVerdict"]);
+  assert.strictEqual(refused.els.verdictBlock.hidden, true);
+  await click(refused, "btnVerdict");
+  assert.strictEqual(refused.els.verdictBlock.hidden, false);
+  assert.match(refused.els.verdictReport.textContent, /^PRODUCT_ID=OLED77C51LA\n/);
+  var tried = await render(Object.assign({}, base, { verified: false, verdict: "forced" }));
+  assert.deepStrictEqual(heroOf(tried).buttons, ["btnCheck", "btnDisable", "btnTellUs"]);
+  assert.match(tried.els.heroText.textContent, /Send a report, also when it works/);
+  await click(tried, "btnTellUs");
+  assert.strictEqual(tried.els.screenReport.hidden, false);
 
   // Installed again while the TV still cleans up: no button, and no report to send.
   var later = [];
@@ -1565,11 +1615,12 @@ test("a CX with DTS-HD on offers full-rate before its kernel module loads", asyn
   assert.strictEqual((await render(Object.assign(fx("cx"), { hd44Available: true }))).els.rxHbrRow.hidden, true);
 });
 
-test("the home card offers Send a report, not Turn on, on a TV that isn't on the tested list", async function () {
+test("the home card asks for a report only on a TV that can't be tried", async function () {
   var s = Object.assign(fx("w25-c5"), { active: false, verified: false, verdict: "unverified", verdictReason: "No table match.", canForce: true });
   var p = (await render(s)).els;
-  assert.deepStrictEqual([p.btnEnable.hidden, p.btnVerdict.hidden, p.verdictReason.hidden], [true, false, false]);
-  assert.strictEqual(p.btnForce.hidden, false);
+  assert.deepStrictEqual([p.btnEnable.hidden, p.btnVerdict.hidden, p.verdictReason.hidden, p.btnForce.hidden], [true, true, true, false]);
+  p = (await render(Object.assign(s, { canForce: false }))).els;
+  assert.deepStrictEqual([p.btnEnable.hidden, p.btnVerdict.hidden, p.verdictReason.hidden, p.btnForce.hidden], [true, false, false, true]);
   var ok = (await render(Object.assign(fx("w25-c5"), { active: false }))).els;
   assert.deepStrictEqual([ok.btnEnable.hidden, ok.btnVerdict.hidden], [false, true]);
 });

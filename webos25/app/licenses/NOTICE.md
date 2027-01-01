@@ -52,6 +52,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | Shipped artifact | License | Upstream / how it is built |
 |---|---|---|
 | `payload/4.4/libgstdtsdec.so` (CLI: `4.4-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` plugin and this project's `restore/src/gstdtsddp.c`, with FFmpeg's `dca` decoder and `spdif` muxer linked in statically; built by `restore/build-4.4.sh` |
+| `payload/4.4/libedidhdmi.so` (CLI: `edid-out/`) | LGPL-2.1-or-later | this project, `restore/src/edidhdmi.c`; built by `restore/build-edid.sh` |
 | `payload/4.4/earc_route-4.4.ko`, `earc_route-4.4-cx.ko`, `earc-route-load.sh` (CLI: `kmod-out/`) | GPL-2.0-only | same module source and loader as above; module built by `kmod/build.sh` |
 
 ### OLED CX (webOS 5), C2, G2 and CS
@@ -62,10 +63,11 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | `payload/cx/libgstlibav.so` (repository: root `gst/`) | LGPL-2.1-or-later | prebuilt file inherited from `lgstreamer/dts_restore`, LG GStreamer 1.14.4 gst-libav, stripped of its debug info; dca decode with the inherited forced stereo-integer downmix |
 | `payload/cx-truehd/libgsttruehddec.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | the same `gsttruehddec116.c` built against LG's GStreamer 1.14.4 headers, with FFmpeg's `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst114.sh` |
 | `payload/cx-dts/libgstdtsdec.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` plugin and this project's `gstdtsdec114.c`, built against LG's GStreamer 1.14.4 headers, with FFmpeg's `dca` decoder linked in statically; built by `restore/build-gst114.sh` |
+| `payload/cx-eac3/libgstdtseac3.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst114/gstdtseac3.c`, with FFmpeg's `dca` decoder, `eac3` encoder and libswresample linked in statically; built by `restore/build-gst114.sh` |
 | `payload/c2-51/libgstdtsdec51.so`, `libgsttruehddec51.so` (CLI: `gst118-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst118/gstpcm51dec.c`, built twice, with FFmpeg's `dca`, `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst118.sh` |
 | `payload/c2-ts/libgstmpegtsdemux.so` (CLI: `ts114-out/`) | LGPL-2.1-or-later | LG GStreamer 1.14.4 gst-plugins-bad, unpatched; built by `restore/build-ts114.sh` |
 
-Every `libgstdtsdec.so`, `libgsttruehddec.so`, `libgstdtsdec51.so` and `libgsttruehddec51.so` here contains a statically linked copy of FFmpeg
+Every `libgstdtsdec.so`, `libgsttruehddec.so`, `libgstdtseac3.so`, `libgstdtsdec51.so` and `libgsttruehddec51.so` here contains a statically linked copy of FFmpeg
 (LGPL-2.1-or-later). As LGPL-2.1 section 6 requires, the complete source of the plugin and of
 FFmpeg, and the script that builds and links them, are available under the offer below, so you can
 modify FFmpeg and relink the plugin.

@@ -54,6 +54,7 @@ function init() {
     renderHero(lastStatus, lastStatus.verdict || (lastSupported ? "verified" : "unverified"), false);
     if (verdictOpen) $("verdictBlock").scrollIntoView({ block: "nearest" });
   });
+  $("btnTellUs").addEventListener("click", function () { openReport(this); });
   $("btnCheck").addEventListener("click", function () { openTest(this); });
   $("tileSound").addEventListener("click", function () { openScreen("sound", this); setFocus(homeSoundStart()); });
   $("tileVolume").addEventListener("click", function () { openScreen("volume", this); setFocus($("gDtsUp")); });
@@ -119,6 +120,9 @@ function init() {
   });
   wireSwitch("hdmiDts", doHdmiDts);
   $("hdmiDts").addEventListener("blur", function () { if (armedChoice === "hdmiDts") renderReceiver(lastStatus); });
+  [1, 2, 3, 4].forEach(function (n) {
+    $("hdmiDtsIn" + n).addEventListener("click", function () { pickHdmiDtsInput(n); });
+  });
   wireSwitch("rxPlaysDtshd", function (on) {
     runPlan([{ method: "setRxPlaysDtshd", params: { enabled: on } }],
       on ? "Sending DTS-HD to the receiver…" : "Letting the TV decode DTS again…");
@@ -126,6 +130,10 @@ function init() {
   wireSwitch("hbr", function (on) {
     runPlan([{ method: "setHd44Hbr", params: { enabled: on } }],
       on ? "Turning on full-rate DTS-HD…" : "Turning off full-rate DTS-HD…");
+  });
+  wireSwitch("dtsEac3", function (on) {
+    runPlan([{ method: "setDtsEac3", params: { enabled: on } }],
+      on ? "Turning on Dolby Digital Plus for DTS…" : "Turning off Dolby Digital Plus for DTS…");
   });
   wireSwitch("c1TrueHd", function (on) {
     runPlan([{ method: "setC1TrueHd", params: { enabled: on } }],

@@ -26,7 +26,9 @@ assert.ok(target >= at('GFX_InitCfg') && target < at('GFX_InitCfg') + 64n, 'harn
 const code = fs.readFileSync(work + '/harness.bin');
 const covered = symbols.filter(s => s.address >= target && s.address < harness.get('harness_bss_end'));
 // isExistFile sits inside the GPIO driver; its one caller is print_gpio_status_proc_fops.
-const unused = s => /gfx|gpio/i.test(s.name) || s.name === 'isExistFile';
+// On webOS 6 the HDMI driver's file layer follows; the tests replace the HAL call under it.
+const unused = s => /gfx|gpio/i.test(s.name) || s.name === 'isExistFile'
+    || (harness.get('harness_audio_info') && /^_*HDMI20_|^HDMI21_Module_Set_/.test(s.name));
 assert.ok(covered.every(unused), 'harness overwrites other code: ' + covered.filter(s => !unused(s)).map(s => s.name));
 assert.equal(original.readUInt32LE(offset(entry)), 0xa9b87bfd, 'BASE_Init does not start with stp x29, x30, [sp, #-128]!');
 copy.writeUInt32LE((0x14000000 | (Number((target - entry) / 4n) & 0x3ffffff)) >>> 0, offset(entry));
@@ -43,6 +45,7 @@ if (harness.get('harness_decoder_info')) {
     stubs.push(['KDRV_AUDIO_GetDecoderInfoIndex', 'harness_decoder_info'],
         ['_AUDIO_DisconnectOutput_CheckParams', 'harness_disconnect'], ['AUDIO_RM_GetDevInfo', 'harness_device_info']);
 }
+if (harness.get('harness_audio_info')) stubs.push(['KDRV_HDMI21_HAL_Rx_GetAudioInfo', 'harness_audio_info']);
 for (const [name, replacement] of stubs) {
     assert.ok(harness.get(replacement), replacement);
     copy.writeUInt32LE(0x58000050, offset(at(name)));

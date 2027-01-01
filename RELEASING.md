@@ -35,6 +35,8 @@ webos25/restore/edid-out/    libedidaudio.so                     (eim hook: DTS 
                               libearcdtsx.so                      (arccontroller hook: DTS:X for a
                               receiver that lists DTS-HD without it, the app's DTS:X switch;
                               with dts25/earc-mat, MAT on its TrueHD SAD)
+                              libedidhdmi.so                      (eim hook on a C1/G1: DTS on the one HDMI
+                              input that earc_route plays; experimental opt-in, off by default, no TV has run it)
 webos25/restore/demux-out/   libgstisomp4.so, libgstmpegtsdemux.so (MP4/TS/M2TS DTS and TrueHD,
                               MP4/M2TS Dolby Vision profile 7), libgstmatroska.so (MKV DV profile 7)
                               libgstmpegpsdemux.so (DTS in .vob; not verified on a TV yet)
@@ -57,6 +59,8 @@ webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14
                               and C2/G2/CS: experimental opt-in, off by default)
                              libgstdtsdec.so                     (GStreamer 1.14.4 dtsdec, Realtek webOS 5 TVs:
                               experimental opt-in, off by default)
+                             libgstdtseac3.so                    (GStreamer 1.14.4 DTS to Dolby Digital Plus
+                              converter, webOS 5: experimental opt-in, off by default)
 webos25/restore/gst118-out/  libgstdtsdec51.so, libgsttruehddec51.so (GStreamer 1.18 decoders with 5.1 PCM output,
                               C2/G2/CS: experimental opt-in, off by default)
 webos25/restore/kmod-out/    earc_route-5.4.ko, earc_route-6.12.ko, earc_route-4.4.ko, earc_route-4.4-cx.ko (webos25/kmod, GPL-2.0-only)
@@ -90,6 +94,7 @@ Never edit a generated `payload/**` binary.
   `gst116/gstdtsdec114.c` (the Realtek webOS 5 dtsdec in
   `gst114-out/`, see below); `gst116/gstdtsdeclm21u.c` (the LM21U dtsdec in `lm21u-out/`, see below);
   `gst116/gsttruehddec116.c` (the C1/G1 TrueHD decoder in `gst116-out/`, and the CX build of it in
+  `gst114-out/`, see below); `gst114/gstdtseac3.c` (the webOS 5 Dolby Digital Plus converter in
   `gst114-out/`, see below); `gst118/gstpcm51dec.c` (both files in `gst118-out/`, see below)
 - the `dts_support` demuxer patch, the DTS-HD substream (0x72) tsdemux patch, the Dolby
   Vision profile 7 matroska/qtdemux patches, or their version, in `webos25/restore/build-demux.sh`
@@ -110,6 +115,7 @@ Never edit a generated `payload/**` binary.
   `webos25/restore/src/qtdemux-p7.h`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
   `webos25/restore/src/qtdemux-truehd-index.h`
+- the MP4 subtitle patch in `webos25/restore/patch-mp4-text.py`
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
   `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`, and
   `webos25/restore/src/gstdovip7.c`
@@ -179,7 +185,8 @@ other gain turns the bitstream into loud noise. The two talk through `/run/dtsc1
 `realtek.test.js` the watcher's. After a change, have a Realtek TV play a film from its start, after a seek,
 a pause and a second film, and check that its own speakers sound right afterwards.
 
-**The LM21U dtsdec has run on two TVs.** On webOS 6 TVs with the LM21U chip (an OLED55B16LA, #130,
+**The LM21U dtsdec has run on three TVs.** A UR73 with webOS 23 gets it too: it decodes DTS there (#166), Dolby Digital 5.1 isn't confirmed
+([app README](webos25/app/README.md#ur73-stereo-or-dolby-digital-51)). On webOS 6 TVs with the LM21U chip (an OLED55B16LA, #130,
 and an 86QNED919PA) the C1's DTS passthrough is loud noise at the receiver.
 `lm21u-out/libgstdtsdec.so` is `gstdtsdeclm21u.c`, which includes the C1's `gstdtsdec116.c` unchanged
 and never lets its IEC 61937 bursts out. With the same opt-in and the same live check it hands LG's
@@ -193,6 +200,18 @@ builds six broken copies of the source and requires that the test for each fails
 alone the QNED91 is silent and the B1's soundbar shows PCM. Nobody has reported a seek, a pause or a
 second film yet. After a change, have a tester play a DTS and a DTS-HD film from the start, after each
 of those, and switch to the TV speakers mid-play.
+
+**The webOS 5 Dolby Digital Plus converter is an opt-in that one BX has run, with test clips and one film.**
+`gst114-out/libgstdtseac3.so` is `gst114/gstdtseac3.c`, built by `build-gst114.sh` with a static
+FFmpeg of its own (the dca decoder and the eac3 encoder, with NEON). It goes into
+`payload/cx-eac3/`, and the app stages it only while **DTS as Dolby Digital Plus 5.1** is on. The
+status probe offers the switch only on a Realtek TV (`marsPrereq`, as for the DTS passthrough), until a CX owner
+has tried it, and where the TV's own GStreamer loads the file. The script's QEMU
+tests check the shipped file (format, rate, every channel in its place, decodebin picks it), and
+`webos25/restore/src/test/run-dtseac3.sh` tests the source: seeks, gaps, damaged frames, data that
+isn't DTS, DVD packs, DTS-HD MA, and mono and stereo tracks. It also takes other DTS files, for 6.1,
+7.1 and 96 kHz. After changing the source, rebuild, commit the binary and the report with it, and have it played on a
+webOS 5 TV with a receiver.
 
 **The C1/G1 Full Dolby Vision (FEL) plugin is an opt-in, confirmed by two testers.**
 `fel-114-out/libgstdovifel.so` is the plugin of `fel-out/` for GStreamer 1.16. An OLED65C14LB
@@ -241,6 +260,8 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   **Full-rate DTS-HD** on, a Denon showed DTS-HD MSTR on an OLED77C1PUB. The file of app
   2.115.0 played DTS-HD MA to a receiver on an OLED65C14LB. The committed one differs from it only in
   the names of local symbols.
+- **C1, DTS from HDMI devices.** `edid-out/libedidhdmi.so` goes into `payload/4.4/` too. Both files ran
+  on one C1 (03.53.45, HDMI 1) in test build 2.126.907 (#143).
 - **CX.** The same `dtsdec` runs on kernel `4.4.84-219.jcl4tvmr.6` without the module: on an
   OLED55CX6LA (04.64.00) a tester's Denon showed DTS-HD. `earc_route-4.4-cx.ko` is the CX's own
   build of the module, loaded only with **Full-rate DTS-HD** on. The module and `libgstdtsdec.so`
@@ -433,8 +454,9 @@ Vision MKVs as HDR10** on, a P7 and a P8.1 MKV must show HDR10 and a P5 MKV must
 Dolby Vision. Its ABI report must
 list `NEEDED libbz2.so.1` (the C5 has no `libbz2.so.1.0`). Only then commit the new `.so`.
 If `libgstisomp4.so` changed, run the
-[MP4 TrueHD QEMU regression tests](webos25/restore/src/test/mp4-truehd/README.md) and
-the [dual-track MP4 profile 7 tests](webos25/restore/src/test/mp4-p7/README.md).
+[MP4 TrueHD QEMU regression tests](webos25/restore/src/test/mp4-truehd/README.md), the
+[dual-track MP4 profile 7 tests](webos25/restore/src/test/mp4-p7/README.md) and the
+[MP4 subtitles test](webos25/restore/src/test/mp4-text/README.md).
 On the TV, stop playback and enable the override. Without rebooting, play a
 long TrueHD/Atmos MP4 and seek to multiple positions. In an MP4 with video,
 AC-3 and TrueHD, switch between the audio tracks and confirm playback continues.
@@ -546,9 +568,11 @@ mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
 mkdir -p payload/cx-dts
 cp -f  ../restore/gst114-out/libgstdtsdec.so                           payload/cx-dts/
+mkdir -p payload/cx-eac3
+cp -f  ../restore/gst114-out/libgstdtseac3.so                          payload/cx-eac3/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
-       ../restore/kmod-out/earc_route-4.4-cx.ko \
+       ../restore/kmod-out/earc_route-4.4-cx.ko ../restore/edid-out/libedidhdmi.so \
        ../kmod/earc-route-load.sh ../restore/init_4.4.sh                payload/4.4/
 mkdir -p payload/report
 cp -f  ../restore/report-tv.sh                                         payload/report/

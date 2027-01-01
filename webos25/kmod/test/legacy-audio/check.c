@@ -83,6 +83,9 @@ static int run(const char *dir)
     error = earc_check(fns, 0, EF_COUNT);
     if (!error) error = earc_target_derive(fns);
     if (!error) error = earc_target_derive_hbr(fns);
+#ifdef EARC_TARGET_HDMI
+    if (!error) error = earc_target_derive_hdmi(fns);
+#endif
     if (error) { printf("FAIL %s: refused (%s)\n", dir, error); return 1; }
     for (i = 0; i < sizeof earc_hooks / sizeof earc_hooks[0]; i++) {
         const struct earc_code *fn = &fns[earc_hooks[i].function];
