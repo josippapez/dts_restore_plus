@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.913", items: [
+      { type: "better", text: "Test version: Fix slow Wi-Fi now also asks the TV's Wi-Fi chip every minute, so it notices slow Wi-Fi sooner. Turn the switch off and on, then restart the TV." }
+    ] },
     { version: "2.128.1", items: [
       { type: "fix", text: "Subtitles inside MP4 files lost the first one or two letters of every line. Now they show whole. Tried on a C5.", tvs: ["w25"] },
       { type: "better", text: "A C3 on firmware 43.21.96 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
