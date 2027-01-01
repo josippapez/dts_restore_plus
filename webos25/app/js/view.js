@@ -1161,7 +1161,8 @@
         ["webOS", s.webosVersion || "unknown", null],
         ["Kernel", extra.kernel || "unknown", null],
         ["App", extra.appVersion || "unknown", null],
-        ["DTS patch", s.active ? "On" : "Off", s.active ? "ok" : "off"]
+        s.verdict === "native" ? ["DTS patch", "Not needed, this TV plays DTS by itself", "ok"]
+          : ["DTS patch", s.active ? "On" : "Off", s.active ? "ok" : "off"]
       ],
       what: rows,
       log: extra.log || "No log lines yet."
