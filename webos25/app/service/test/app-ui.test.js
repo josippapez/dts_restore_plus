@@ -1660,6 +1660,10 @@ test("the Wi-Fi check is offered on Wi-Fi only, and says what it did", async fun
   assert.strictEqual(page.els.cardWifiCheck.hidden, false);
   assert.strictEqual(page.els.sWifiCheck.textContent,
     "On. Fine at the last check, 29 Dec, 18:20. Reconnected 29 Dec, 18:06, when it was at 13 KB/s");
+  var late = await render(Object.assign(fx("w25-c5"), { wifiCheckRequested: true,
+    wifiCheckLast: { state: "fixed", at: "2027-01-01 08:19", before: "late", after: 1852 },
+    wifiCheckFixed: { state: "fixed", at: "2027-01-01 08:19", before: "late", after: 1852 } }));
+  assert.strictEqual(late.els.sWifiCheck.textContent, "On. Reconnected 1 Jan, 08:19, when most packets came too late");
   await click(page, "wifiCheck");
   assert.deepStrictEqual(serviceCalls(page), ['setWifiCheck {"enabled":false}']);
 });

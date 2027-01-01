@@ -1,7 +1,10 @@
 /* Fix slow Wi-Fi. A C5's Wi-Fi sometimes falls to 13 to 18 KB/s on a good signal and stays there
  * until it reconnects. The cause isn't known, and five starts in a row were fine, so it begins some
  * time after the start. The hook measures a small download every 10 minutes and reconnects only
- * when it's that slow. Works on any TV that is on Wi-Fi, whatever its profile. */
+ * when it's that slow. Works on any TV that is on Wi-Fi, whatever its profile.
+ * A MediaTek Wi-Fi chip also counts the packets that come too late to use. While a C5 is stuck
+ * there are 7 to 10 of them for each good one, otherwise under 1 in 200 (two C5s, issue #183).
+ * So there the hook looks at that count every minute, which needs no download. */
 "use strict";
 
 var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
@@ -62,6 +65,46 @@ function wifiBootScript() {
     '    done',
     '  } 2>/dev/null | head -n 40 > "$WIFI_DIR/stat"',
     '}',
+    // "late good" packets so far, or nothing on another chip. Also through cat.
+    'wifi_count() {',
+    '  [ -w "$WIFI_DRV" ] || return 0',
+    '  printf STAT > "$WIFI_DRV" 2>/dev/null && cat "$WIFI_DRV" 2>/dev/null |',
+    '    awk -F= \'/^[ \\t]*Rx reorder behind/ { b = $2 + 0; n++ } /^[ \\t]*Rx reorder (within|ahead)/ { g += $2; n++ } END { if (n == 3) printf "%.0f %.0f", b, g }\'',
+    '}',
+    // Since the last look: at least $1 late packets, and more late than good ones. Sets LATE and GOOD.
+    'wifi_late() {',
+    '  N=$(wifi_count); O=$WIFI_SEEN; WIFI_SEEN=$N',
+    '  [ -n "$N" ] && [ -n "$O" ] || return 1',
+    // In awk: the counts can pass 2^31, and the differences are small.
+    '  N=$(echo "$N $O" | awk \'{ printf "%.0f %.0f", $1 - $3, $2 - $4 }\'); LATE=${N% *}; GOOD=${N#* }',
+    // The driver starts at 0 again after some reconnects.
+    '  [ "$GOOD" -ge 0 ] && [ "$LATE" -ge "$1" ] && [ "$LATE" -gt "$GOOD" ]',
+    '}',
+    // Two looks in a row, 10 seconds apart. Returns 1 when a reconnect didn't help.
+    'wifi_look() {',
+    '  wifi_ready || { WIFI_SEEN=; return 0; }',
+    '  wifi_late 200 || return 0',
+    '  sleep 10',
+    '  wifi_late 30 || return 0',
+    '  mkdir "$WIFI_LOCK" 2>/dev/null || return 0',
+    '  R=0',
+    '  if [ -L "$WIFI_HOOK" ]; then',
+    '    wifi_stat; echo "Late packets in 10 s: $LATE, good ones: $GOOD" >> "$WIFI_DIR/stat"',
+    '    wifi_fix late || R=1',
+    '  fi',
+    '  rmdir "$WIFI_LOCK" 2>/dev/null',
+    '  return "$R"',
+    '}',
+    // $1: KB/s before, or "late". Returns 1 when it's still slow or the network didn't come back.
+    'wifi_fix() {',
+    '  WIFI_SEEN=',
+    '  wifi_reconnect || { wifi_say lost "$1"; return 1; }',
+    '  sleep 5; A=$(wifi_speed)',
+    '  if [ -n "$A" ] && [ "$A" -ge 100 ]; then wifi_say fixed "$1" "$A"; return 0; fi',
+    // No answer from GitHub says nothing about the Wi-Fi: the next look at the count does.
+    '  [ "$1" != late ] || [ -n "$A" ] || { wifi_say fixed late; return 0; }',
+    '  wifi_say slow "$1" "$A"; return 1',
+    '}',
     // Returns 1 when a reconnect didn't help.
     'wifi_check() {',
     '  wifi_ready || return 0',
@@ -77,20 +120,20 @@ function wifiBootScript() {
     '  if [ -z "$V" ]; then wifi_say none; C=0',
     '  elif [ "$C" -lt 3 ]; then wifi_say fine "$V"; C=0',
     '  elif [ ! -L "$WIFI_HOOK" ]; then C=0   # turned off meanwhile',
-    '  elif wifi_stat; wifi_reconnect; then',
-    '    sleep 5; A=$(wifi_speed)',
-    '    if [ -n "$A" ] && [ "$A" -ge 100 ]; then wifi_say fixed "$V" "$A"; C=0; else wifi_say slow "$V" "$A"; fi',
-    '  else wifi_say lost "$V"; fi',
+    '  elif wifi_stat; wifi_fix "$V"; then C=0; fi',
     '  rmdir "$WIFI_LOCK" 2>/dev/null',
     '  [ "$C" -lt 3 ]',
     '}',
     // Two reconnects in a row that don't help are the last: then it's the internet that is slow.
     'wifi_watch() {',
-    '  K=0',
+    '  K=0; M=0; WIFI_SEEN=',
     '  while [ -L "$WIFI_HOOK" ]; do',
-    '    if wifi_check; then K=0; else K=$((K + 1)); fi',
+    '    if [ "$M" = 0 ]; then',
+    '      if wifi_check; then K=0; else K=$((K + 1)); fi',
+    '    else wifi_look || K=$((K + 1)); fi',
     '    [ "$K" -lt 2 ] || return 0',
-    '    sleep 600',
+    '    M=$(((M + 1) % 10))',
+    '    sleep 60',
     '  done',
     '}',
     'WIFI_LOCK=/run/dtsc1/wifi.lock; WIFI_PID=/run/dtsc1/wifi.pid; WIFI_DRV=/proc/net/wlan/driver',
@@ -145,11 +188,12 @@ function wifiProbeLines() {
   ]);
 }
 
-/* "fixed 2026-12-29 18:06 13 4700" -> {state, at, before, after}, speeds in KB/s. */
+/* "fixed 2026-12-29 18:06 13 4700" -> {state, at, before, after}, speeds in KB/s. before is "late" when
+ * the chip's count of late packets set it off. */
 function wifiResult(line) {
-  var m = /^(fine|fixed|slow|lost|none) (\d{4}-\d\d-\d\d \d\d:\d\d) ?(\d*) ?(\d*)$/.exec(String(line || "").trim());
+  var m = /^(fine|fixed|slow|lost|none) (\d{4}-\d\d-\d\d \d\d:\d\d) ?(\d*|late) ?(\d*)$/.exec(String(line || "").trim());
   if (!m) return null;
-  return { state: m[1], at: m[2], before: m[3] ? +m[3] : null, after: m[4] ? +m[4] : null };
+  return { state: m[1], at: m[2], before: m[3] === "late" ? "late" : m[3] ? +m[3] : null, after: m[4] ? +m[4] : null };
 }
 
 function addWifiFields(res, kv) {
