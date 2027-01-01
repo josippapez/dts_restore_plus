@@ -352,9 +352,11 @@ DTS pad from the demuxer, so the fix is library-override-centric.
 | OLED BX | 04.64.00 (webOS 5.6.2) | DTS reaches a Sonos Arc over eARC as DTS 5.1, also from DTS-HD MA (OLED55BX6LB, #145). Test files only, no TV speakers yet |
 | NanoCell NANO91 | 04.63.25 (webOS 5.6.1) | DTS reaches an Onkyo over eARC and plays on the TV speakers (55NANO916NA, #129) |
 | NanoCell NANO79 | 04.64.00 (webOS 5.6.2) | DTS plays with **Let the TV decode it**, and with **DTS** it reaches a Samsung Blu-ray home cinema on ARC (65NANO79VND, #156) |
+| LED UN73 | 04.50.56 (webOS 5.5.0) | DTS plays, also after a restart (55UN7300AUD, #159) |
 | OLED C1 | 03.53.45 (webOS 6.5.3) | DTS plays (OLED65C17LB #43, #48, OLED65C1PTB #49, OLED77C1PUB, OLED65C14LB) |
 | OLED C1 | 03.41.05 (webOS 6.4.0) | DTS plays (OLED55C1RLA, #72) |
 | OLED C1 | 03.40.87 (webOS 6.4.0) | DTS, DTS-HD MA, DTS:X and TrueHD reach a Denon (OLED65C11LB, #142) |
+| OLED C1 | 03.36.50 (webOS 6.3.3) | DTS plays, decoded by the TV, also through a Samsung soundbar (OLED65C1AUB, #178) |
 | OLED G1 | 03.53.45 (webOS 6.5.3) | DTS plays with **Let the TV decode it**, and with **DTS** picked over eARC to a Samsung HW-Q900A (OLED55G13LA, #158). The tester went by the sound, the soundbar's display wasn't checked |
 | OLED A1 | webOS 6.5.3, firmware number not reported | DTS plays on the TV speakers (OLED48A16LA, discussion #50) |
 
