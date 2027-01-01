@@ -12,6 +12,7 @@ var HD44_TRY_FLAG = require("./constants").HD44_TRY_FLAG;
 var LOG = require("./constants").LOG;
 var PAYLOAD_44 = require("./constants").PAYLOAD_44;
 var READ_SOUND_OUTPUT = require("./constants").READ_SOUND_OUTPUT;
+var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var CX_EAC3_FLAG = require("./cx-constants").CX_EAC3_FLAG;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
 var CX_INIT_SCRIPT = require("./cx-constants").CX_INIT_SCRIPT;
@@ -90,17 +91,20 @@ function hd44Steps(on, tryUntested, cx) {
 
 /** Sets HDMI_NO to why DTS from HDMI devices can't work on this C1, or to nothing. Asked before the
  *  switch is offered and again when it is pressed, each time with hd44OutputNow's $S. The module needs
- *  none of Full-rate's settings, only to be loaded, which DTS-HD does. */
+ *  none of Full-rate's settings, only to be loaded, which DTS-HD does. On optical DTS is enough:
+ *  init_4.4.sh loads the module for the switch itself. */
 function hd44HdmiPrereq() {
   return [
-    'HDMI_NO=""',
+    'HDMI_NO=""; HDMI_P=/sys/module/earc_route/parameters/hdmi; case "$S" in "external_optical "*) HDMI_P=${HDMI_P}_optical ;; esac',
     'if [ ! -s "' + PAYLOAD_44 + '/libedidhdmi.so" ]; then HDMI_NO="The app is incomplete. Install it again."',
     'elif ' + LM21U_SH + '; then HDMI_NO="Not available on this TV."',
     'elif [ "$(uname -v)" != "' + HD44_HDMI_BUILD + '" ]; then HDMI_NO="Only works with TV firmware 03.53.45 so far."',
-    'elif [ ! -f "' + HD44_DIR + '/enabled" ]; then HDMI_NO="Pick DTS-HD on the Sound screen first."',
-    'elif case "$S" in "external_arc "*|"") false ;; esac; then HDMI_NO="Needs an eARC receiver as the sound output."',
-    'elif [ ! -d /sys/module/earc_route ]; then HDMI_NO="Needs the kernel module, which isn\'t loaded. Use Restart TV in More settings."',
-    'elif [ ! -w /sys/module/earc_route/parameters/hdmi ]; then HDMI_NO="The TV still runs the last version\'s kernel module. Use Restart TV in More settings."; fi'
+    'elif [ ! -f "' + HD44_DIR + '/enabled" ] && [ "$HDMI_P" = "${HDMI_P%_optical}" ]; then HDMI_NO="Pick DTS-HD on the Sound screen first."',
+    'elif [ ! -f "' + HD44_DIR + '/enabled" ] && [ ! -f "' + C1_PT_FLAG + '" ]; then HDMI_NO="Pick DTS on the Sound screen first."',
+    'elif case "$S" in "external_arc "*|"external_optical "*|"") false ;; esac; then HDMI_NO="Needs a receiver on eARC or optical as the sound output."',
+    'elif [ ! -d /sys/module/earc_route ]; then',
+    '  [ ! -f "' + HD44_DIR + '/enabled" ] || HDMI_NO="Needs the kernel module, which isn\'t loaded. Use Restart TV in More settings."',
+    'elif [ ! -w "$HDMI_P" ]; then HDMI_NO="The TV still runs the last version\'s kernel module. Use Restart TV in More settings."; fi'
   ].join("\n");
 }
 
@@ -115,7 +119,7 @@ function hd44HdmiSteps(input) {
     hd44OutputNow(),
     hd44HdmiPrereq(),
     '[ -z "$HDMI_NO" ] || { echo "ERROR=$HDMI_NO"; exit 1; }',
-    hd44RefreshSteps() + ' || { echo "ERROR=The files could not be copied."; exit 1; }'
+    hd44RefreshSteps(true) + ' || { echo "ERROR=The files could not be copied."; exit 1; }'
   ] : []).concat([
     '[ ! -f "' + HD44_INIT_SCRIPT + '" ] || HD44=hdmi HD44_INPUT=' + input + ' sh "' + HD44_INIT_SCRIPT + '" </dev/null',
     hd44HdmiProbe(),

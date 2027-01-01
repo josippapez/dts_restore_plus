@@ -31,10 +31,10 @@ service.register("routeLog", function (message) {
 
 /* The Report screen: what status does not carry. Read-only. The newest lines come from
  * the first log that has any: the receiver route log, the webOS 6 DTS-HD log while that
- * is on, then this app's own log. */
+ * or DTS from HDMI devices is on, then this app's own log. */
 function reportSteps(profile) {
   var logs = profile === PROFILE_W25 ? '"' + W25_PT_RUN + '/lgroute.log" "' + APP_LOG + '"'
-    : profile === PROFILE_C1 ? '$([ -f "' + HD44_DIR + '/enabled" ] && echo "$HD44_LOG") "' + APP_LOG + '"'
+    : profile === PROFILE_C1 ? '$({ [ -f "' + HD44_DIR + '/enabled" ] || [ -f "' + HD44_DIR + '/hdmi-dts" ]; } && echo "$HD44_LOG") "' + APP_LOG + '"'
     : '"' + APP_LOG + '"';
   return [
     CX_DIRS_NOW,

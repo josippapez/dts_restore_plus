@@ -546,17 +546,18 @@ var CX_MOVE_FNS = [
   '}'
 ].join("\n");
 
-/* Enable with the 4.4 opt-in on refreshes the files its boot chain runs. Only Turn on
- * staged them, so after an app update Enable kept running the old init_4.4.sh. */
-function hd44RefreshSteps() {
+/* Enable with the 4.4 opt-in on (DTS-HD, or DTS from HDMI devices on optical) refreshes the files its
+ * boot chain runs. Only Turn on staged them, so after an app update Enable kept running the old
+ * init_4.4.sh. first: copy them for a choice that is being made. */
+function hd44RefreshSteps(first) {
   return [
-    'if [ -f "' + HD44_DIR + '/enabled" ]; then (',
+    (first ? 'mkdir -p "' + HD44_DIR + '" && (' : 'if [ -f "' + HD44_DIR + '/enabled" ] || [ -f "' + HD44_DIR + '/hdmi-dts" ]; then ('),
     '  for f in ' + HD44_FILES + '; do',
     '    [ -f "' + PAYLOAD_44 + '/$f" ] || continue',
     '    cp -f "' + PAYLOAD_44 + '/$f" "' + HD44_DIR + '/$f.new" && mv -f "' + HD44_DIR + '/$f.new" "' + HD44_DIR + '/$f" || exit 1',
     '  done',
     '  chmod 0755 "' + HD44_INIT_SCRIPT + '"; log "refreshed the 4.4 DTS-HD files"',
-    ') fi'
+    first ? ')' : ') fi'
   ].join("\n");
 }
 
@@ -1030,6 +1031,8 @@ function c1PassthroughSteps(on, cx, dd) {
   } else {
     lines.push('rm -f "' + C1_PT_FLAG + '" "' + C1_PT_DD_FLAG + '"');
     lines.push(c1WatcherStop());
+    // DTS from HDMI devices on optical goes with the DTS choice. With DTS-HD on it is that one's.
+    if (!cx) lines.push('[ ! -f "' + HD44_DIR + '/hdmi-dts" ] || [ -f "' + HD44_DIR + '/enabled" ] || HD44=stop sh "' + HD44_INIT_SCRIPT + '" </dev/null');
     if (cx) {
       lines.push('rm -rf "' + C1_GST + '"');
       lines.push('if [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ]; then');

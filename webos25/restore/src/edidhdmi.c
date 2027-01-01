@@ -15,6 +15,10 @@
  * or PCM, or no eARC), the other inputs, and every input while "hdmi" is 0 or
  * the module is not loaded, get LG's bytes unchanged. No LG file changes.
  *
+ * While the module's "hdmi_optical" is 1, which the boot script sets for Pass
+ * Through to a receiver on optical, LG uses a list of its own, and any of them
+ * with AC-3 gets DTS alone: optical has no room for DTS-HD.
+ *
  * An EDID is 256 bytes, and LG's 4K ones have as few as 1 to 3 left. LG's
  * builder returns an error when its blocks do not fit; the input then gets DTS
  * alone, or LG's own list.
@@ -76,9 +80,9 @@ static get_block_fn real_block;
 /* LG's buffer for the receiver's list. */
 static const unsigned char *earc_list;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
-/* What this thread's EDID is to list besides LG's formats (edidhdmi_add), and
- * whether its list took them. */
-static __thread int formats, added;
+/* What this thread's EDID is to list besides LG's formats (edidhdmi_add), whether
+ * the receiver is on optical, and whether the list took them. */
+static __thread int formats, optical, added;
 
 static void
 init (void)
@@ -88,12 +92,12 @@ init (void)
   earc_list = (const unsigned char *) dlsym (RTLD_NEXT, "edid_audio_earc_dynamic");
 }
 
-/* The input earc_route plays DTS from, 1 to 4, or 0. */
+/* A parameter of earc_route, 1 to 4, or 0. */
 static int
-routed_input (void)
+parameter (const char *path)
 {
   char c = '0';
-  int fd = open (EDIDHDMI_INPUT, O_RDONLY | O_CLOEXEC);
+  int fd = open (path, O_RDONLY | O_CLOEXEC);
 
   if (fd < 0)
     return 0;
@@ -128,16 +132,17 @@ _Z23_EDID_CTRL_GetEDIDTablehP16EDID_CTRL_PARAMSPhPi (unsigned char input, void *
     unsigned char *out, int *size)
 {
   pthread_once (&once, init);
-  if (!input || routed_input () != input)
+  if (!input || parameter (EDIDHDMI_INPUT) != input)
     return real_table (input, params, out, size);
   int result;
-  for (formats = 2;; formats--) {
+  optical = parameter (EDIDHDMI_OPTICAL) == 1;
+  for (formats = optical ? 1 : 2;; formats--) {
     added = 0;
     result = real_table (input, params, out, size);
     if (result == 0 || !added)
       break;
   }
-  /* formats is 0 here only after both longer lists did not fit. */
+  /* formats is 0 here only after no longer list did fit. */
   if (added || formats == 0)
     report (input, formats);
   formats = 0;
@@ -152,7 +157,7 @@ _Z30_EDID_CTRL_GetAudioBlockbyType17EDID_AUDIO_TYPE_T (int type)
 
   pthread_once (&once, init);
   const unsigned char *block = real_block (type);
-  if (!block || block != earc_list || !formats || !edidhdmi_add (block, formats, longer))
+  if (!block || (block != earc_list && !optical) || !formats || !edidhdmi_add (block, formats, longer))
     return block;
   added = 1;
   return longer;

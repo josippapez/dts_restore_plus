@@ -4,6 +4,8 @@
 
 /* earc_route's parameter: the HDMI input it plays DTS from, 0 for none. */
 #define EDIDHDMI_INPUT "/sys/module/earc_route/parameters/hdmi"
+/* Another one: 1 while its DTS goes to a receiver on optical. */
+#define EDIDHDMI_OPTICAL "/sys/module/earc_route/parameters/hdmi_optical"
 /* eim runs as root, so the verdict goes under root-only /run, not /tmp. */
 #define EDIDHDMI_DIR "/run/dts25"
 #define EDIDHDMI_STATE EDIDHDMI_DIR "/edidhdmi"

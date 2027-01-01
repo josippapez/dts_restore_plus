@@ -557,7 +557,7 @@ service.register("setHttpsFast", function (message) {
 
 /* setHdmiDts: {enabled:boolean, tryUnverified?:boolean, input?:1-4}. webOS 25: basic DTS from HDMI
  * devices for a receiver on optical or normal ARC. C1/G1: DTS, DTS-HD and DTS:X from one HDMI input
- * for an eARC receiver. input is needed there. */
+ * for an eARC receiver, or plain DTS for one on optical. input is needed there. */
 service.register("setHdmiDts", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   var tryUnverified = !!(message.payload && message.payload.tryUnverified);
@@ -607,7 +607,7 @@ function c1HdmiDts(message, d, want) {
       summary: !want ? "DTS from HDMI devices off. If a device still sends DTS, restart it."
         : /: DTS/.test(kv.HDMI_LIST) ? "DTS from HDMI " + input + " on (experimental). Restart the device on it, so that it sees the change."
         : /no room/.test(kv.HDMI_LIST) ? "DTS from HDMI " + input + " is on, but that input's list has no room for DTS. Try another input."
-        : "DTS from HDMI " + input + " on (experimental). It starts once an eARC receiver is on, with Digital Sound Output on Pass Through." });
+        : "DTS from HDMI " + input + " on (experimental). It starts once a receiver on eARC or optical is on, with Digital Sound Output on Pass Through." });
   });
 }
 

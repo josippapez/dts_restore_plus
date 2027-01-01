@@ -11,9 +11,12 @@ var path = require("node:path");
 var {service, sh, write, exe, rmTree, loadService, ROOT, APP_DIR, INSTALLED} = require("./helpers");
 var {until} = require("./renderer-tv");
 var {hd44HdmiSteps, hd44HdmiPrereq, hd44HdmiProbe, hd44HoldSteps, hd44HoldPrereq, hd44OutputNow} = require("../lib/hd44");
+var {c1PassthroughSteps, hd44RefreshSteps} = require("../lib/cx-shell");
 var CX_DIRS_NOW = require("../lib/cx-constants").CX_DIRS_NOW;
 
 var BUILD = "#1 SMP PREEMPT Sat Sep 13 08:10:48 UTC 2025";
+var PARAMS = ["hdmi", "hdmi_route", "hdmi_commands", "hdmi_restarts", "hdmi_hold_ms", "hdmi_holds", "hdmi_pcm_holds", "hdmi_hold_passed",
+  "hdmi_optical", "hdmi_optical_again", "hdmi_optical_out", "hdmi_optical_to"];
 var RESTARTS = ["daemon-reload", "reset-failed eim", "restart eim", "restart extinput-integration"];
 
 function tv(t) {
@@ -31,17 +34,24 @@ function tv(t) {
   write(path.join(dir, "enabled"), "");
   write(path.join(dir, "ddp-test"), "2\n");
   ["libgstdtsdec.so", "earc_route-4.4.ko", "libedidhdmi.so"].forEach(function (f) { write(path.join(payload, f), f); });
-  write(path.join(payload, "earc-route-load.sh"), "echo loaded");
-  write(path.join(payload, "init_4.4.sh"), map(fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")));
+  write(path.join(payload, "earc-route-load.sh"), 'mkdir -p "' + params + '"; cd "' + params + '"; for p in ' + PARAMS.join(" ") + "; do echo 0 > $p; done; echo loaded");
+  // The watcher's own pid, with a folder in this TV's /proc, also where there is no /proc/self/stat (macOS).
+  write(path.join(payload, "init_4.4.sh"), map(fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8"))
+    .replace("read -r WPID _ < /proc/self/stat", "WPID=$(exec sh -c 'echo $PPID'); mkdir -p \"" + r + '/proc/$WPID"'));
   fs.copyFileSync(path.join(payload, "init_4.4.sh"), path.join(dir, "init_4.4.sh"));
   write(file("etc/systemd/system/eim.service"), "[Service]\nEnvironmentFile=-/var/systemd/system/env/eim.env\n" +
     "Environment=LD_PRELOAD=$LD_PRELOAD:/usr/lib/libsystrim.so.3\nExecStart=/usr/sbin/eim\nRestart=on-failure\n");
   exe(path.join(bin, "uname"), 'case "$1" in -v) cat "' + r + '/build" ;; *) echo 4.4.84-229.kcl4tv.6 ;; esac');
   exe(path.join(bin, "nyx-cmd"), 'cat "' + r + '/hardware"');
   exe(path.join(bin, "timeout"), '[ "$1" = -t ] || exit 1; shift 2; exec "$@"');
-  exe(path.join(bin, "luna-send"), 'case "$*" in *getActivePipelines*) cat "' + r + '/pipelines" ;; *getSystemSettings*) cat "' + r + '/sound" 2>/dev/null ;; esac');
+  // A subscription has a line for each change, until LG's service goes, the TV restarts or somebody ends it.
+  exe(path.join(bin, "luna-send"), 'case "$*" in *getActivePipelines*) cat "' + r + '/pipelines" ;;\n' +
+    '*subscribe*) cd "' + r + '" || exit; rm -f ended; was=; while [ -d run ] && [ ! -f ended ]; do now=$(cat sound 2>/dev/null)\n' +
+    '  [ "$now" = "$was" ] || { was=$now; [ -n "$now" ] || exit 0; echo "$now"; }; /bin/sleep 0.03; done ;;\n' +
+    '*getSystemSettings*) cat "' + r + '/sound" 2>/dev/null ;; esac');
   exe(path.join(bin, "sleep"), "exec /bin/sleep 0.02");
-  ["sync", "chown", "umount", "pkill"].forEach(function (f) { exe(path.join(bin, f), "exit 0"); });
+  ["sync", "chown", "umount"].forEach(function (f) { exe(path.join(bin, f), "exit 0"); });
+  exe(path.join(bin, "pkill"), ': > "' + r + '/ended"');
   // With "crash" there, an eim that has our library comes back with another pid each time it is asked for.
   exe(path.join(bin, "pidof"), '[ "$1" = eim ] || exit 1; cd "' + r + '"; p=$(cat eim.pid)\n' +
     'if [ -f crash ] && grep -q libedidhdmi "proc/$p/maps"; then mv "proc/$p" "proc/$((p + 1))"; p=$((p + 1)); echo "$p" > eim.pid; fi\necho "$p"');
@@ -51,10 +61,10 @@ function tv(t) {
     'case "$*" in\n' +
     '  daemon-reload) if [ -f $D ]; then cp $D loaded; else rm -f loaded; fi ;;\n' +
     '  "restart eim") p=$(($(cat eim.pid) + 10)); mkdir -p proc/$p; { echo /usr/sbin/eim; [ ! -f loaded ] || cat loaded; } > proc/$p/maps; echo $p > eim.pid; rm -f listing ;;\n' +
-    '  "restart extinput-integration") if [ -f receiver ] && grep -q libedidhdmi "proc/$(cat eim.pid)/maps" && [ "$(cat $I)" != 0 ]; then mkdir -p run/dts25; echo "hdmi$(cat $I): DTS and DTS-HD" > run/dts25/edidhdmi; fi ;;\n' +
+    '  "restart extinput-integration") if [ -f receiver ] && grep -q libedidhdmi "proc/$(cat eim.pid)/maps" && [ "$(cat $I)" != 0 ]; then mkdir -p run/dts25; W=" and DTS-HD"; [ "$(cat "${I}_optical")" != 1 ] || W=; echo "hdmi$(cat $I): DTS$W" > run/dts25/edidhdmi; fi ;;\n' +
     'esac');
   var self = {
-    r: r, dir: dir, payload: payload, params: params, read: read, map: map,
+    r: r, home: home, dir: dir, payload: payload, params: params, read: read, map: map,
     set: function (name, text) { write(file(name), text); },
     sound: function (output, mode) { self.set("sound", '{"returnValue":true,"settings":{"soundOutput":"' + output + '","soundOutputDigital":"' + mode + '"}}\n'); },
     // The TV as it starts: LG's own eim, nothing in /run or in the module.
@@ -64,8 +74,16 @@ function tv(t) {
       write(file("proc/sys/kernel/random/boot_id"), id + "\n");
       write(file("proc/100/maps"), "/usr/sbin/eim\n");
       write(file("eim.pid"), "100\n");
-      ["hdmi", "hdmi_route", "hdmi_commands", "hdmi_restarts", "hdmi_hold_ms", "hdmi_holds", "hdmi_pcm_holds", "hdmi_hold_passed"].forEach(function (p) { write(path.join(params, p), "0\n"); });
+      PARAMS.forEach(function (p) { write(path.join(params, p), "0\n"); });
     },
+    // A receiver on optical with DTS picked on the Sound screen: no DTS-HD, so nothing has loaded the module.
+    optical: function () {
+      fs.rmSync(path.join(dir, "enabled"));
+      fs.rmSync(path.join(r, "sys"), {recursive: true});
+      write(path.join(home, "dtsc1/passthrough"), "");
+      self.sound("external_optical", "passThrough");
+    },
+    toOptical: function () { return read(path.join(params, "hdmi_optical")); },
     run: function (script) {
       var res = sh(map(script), {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
       var kv = {};
@@ -98,7 +116,7 @@ function tv(t) {
   self.set("receiver", "");
   self.sound("external_arc", "passThrough");
   self.restart("boot-1");
-  t.after(function () { fs.rmSync(path.join(dir, "enabled"), {force: true}); rmTree(r); });
+  t.after(function () { ["enabled", "hdmi-dts"].forEach(function (f) { fs.rmSync(path.join(dir, f), {force: true}); }); rmTree(r); });
   return self;
 }
 
@@ -146,7 +164,8 @@ test("the switch says why it can't work and touches nothing", function (t) {
     "Not available on this TV.": function (v) { v.set("hardware", "HE_DTV_W21U_AFADATAA\n"); },
     "Only works with TV firmware 03.53.45 so far.": function (v) { v.set("build", "#1 SMP PREEMPT Wed Nov 20 2024\n"); },
     "Pick DTS-HD on the Sound screen first.": function (v) { fs.unlinkSync(path.join(v.dir, "enabled")); },
-    "Needs an eARC receiver as the sound output.": function (v) { v.sound("external_optical", "passThrough"); },
+    "Pick DTS on the Sound screen first.": function (v) { v.optical(); fs.rmSync(path.join(v.home, "dtsc1"), {recursive: true}); },
+    "Needs a receiver on eARC or optical as the sound output.": function (v) { v.sound("tv_speaker", "passThrough"); },
     "Needs the kernel module, which isn't loaded. Use Restart TV in More settings.": function (v) { fs.rmSync(path.join(v.r, "sys"), {recursive: true}); },
     "The TV still runs the last version's kernel module. Use Restart TV in More settings.": function (v) { fs.unlinkSync(path.join(v.params, "hdmi")); },
     "The app is incomplete. Install it again.": function (v) { fs.unlinkSync(path.join(v.payload, "libedidhdmi.so")); }
@@ -163,8 +182,20 @@ test("the switch says why it can't work and touches nothing", function (t) {
   assert.strictEqual(refusal(good), "");
 });
 
-// A C1 with a receiver on optical could turn it on, and it can't do anything there (#186).
-test("only an output that isn't eARC refuses it, and off always works", function (t) {
+test("on optical a module of the last version needs a restart, with DTS and with DTS-HD picked", function (t) {
+  var old = "The TV still runs the last version's kernel module. Use Restart TV in More settings.", v = tv(t);
+  fs.unlinkSync(path.join(v.params, "hdmi_optical"));
+  assert.strictEqual(refusal(v), "", "eARC needs nothing new of it");
+  v.sound("external_optical", "passThrough");
+  assert.strictEqual(refusal(v), old);
+  v.optical();
+  assert.strictEqual(refusal(v), "", "not loaded: the switch loads it");
+  write(path.join(v.params, "hdmi"), "0\n");
+  assert.strictEqual(refusal(v), old);
+});
+
+// A C1 with a receiver on optical could turn it on when it couldn't do anything there (#186).
+test("only the TV's speakers refuse it, and off always works", function (t) {
   var v = tv(t);
   // LG saves Digital Sound Output for each input, so Auto here says nothing about the HDMI input.
   v.sound("external_arc", "auto");
@@ -172,7 +203,7 @@ test("only an output that isn't eARC refuses it, and off always works", function
   v.set("sound", "");
   assert.strictEqual(refusal(v), "", "LG doesn't answer");
   v.sound("tv_speaker", "passThrough");
-  assert.strictEqual(refusal(v), "Needs an eARC receiver as the sound output.");
+  assert.strictEqual(refusal(v), "Needs a receiver on eARC or optical as the sound output.");
   v.sound("external_arc", "passThrough");
   assert.strictEqual(v.press(2).ok, true);
   v.sound("external_optical", "passThrough");
@@ -330,6 +361,103 @@ test("a boot takes a newer library from the updated app", function (t) {
   assert.notStrictEqual(fs.statSync(path.join(v.dir, "libedidhdmi.so")).ino, before, "a running eim keeps the file it has");
 });
 
+var toOptical = function (v, want) { until("hdmi_optical is " + want, function () { return v.toOptical() === want; }); };
+
+test("optical with DTS picked: the switch brings its files, loads the module and leaves LG's player alone", function (t) {
+  var v = tv(t);
+  v.optical();
+  fs.rmSync(v.dir, {recursive: true});
+  assert.strictEqual(refusal(v), "");
+  var kv = v.press(1);
+  assert.deepStrictEqual([kv.ERROR, kv.ok, kv.HDMI_INPUT, kv.HDMI_SET, kv.HDMI_LIST], [undefined, true, "1", "1", "hdmi1: DTS"],
+    "the library saw hdmi_optical: no DTS-HD on the list");
+  assert.deepStrictEqual([v.hdmi(), v.toOptical(), v.verbs()], ["1", "1", RESTARTS]);
+  assert.match(v.log(), /earc_route: loaded\n/);
+  var kept = ["enabled", "ddp-test"].map(function (f) { return v.read(path.join(v.dir, f)); })
+    .concat(["dts25/passthrough", "dts25/passthrough-hd"].map(function (f) { return v.read(path.join(v.home, f)); }), v.read("run/dts25/renderer.pid"));
+  assert.deepStrictEqual(kept, [null, null, null, null, null], "nothing of DTS-HD");
+  assert.doesNotMatch(v.log(), /regist|rank/);
+});
+
+test("DTS goes to optical only while LG says Pass Through to optical alone", function (t) {
+  var v = tv(t);
+  v.optical();
+  v.press(1);
+  [["external_optical", "auto"], ["external_optical", "pcm"], ["tv_external_speaker", "passThrough"], ["tv_speaker", "passThrough"],
+    ["external_arc", "passThrough"]].forEach(function (out) {
+    v.sound(out[0], out[1]);
+    toOptical(v, "0");
+    v.sound("external_optical", "passThrough");
+    toOptical(v, "1");
+  });
+  v.set("sound", "");
+  toOptical(v, "0");
+  assert.deepStrictEqual([v.hdmi(), v.marker(), v.verbs()], ["1", "1", RESTARTS], "the input stays, and LG's services are left alone");
+});
+
+test("on eARC and with the switch off hdmi_optical stays 0", function (t) {
+  var v = tv(t);
+  v.boot();
+  v.press(1);
+  sh("sleep 0.3");
+  assert.strictEqual(v.toOptical(), "0", "eARC");
+  v.sound("external_optical", "passThrough");
+  toOptical(v, "1");
+  v.press(0);
+  sh("sleep 0.3");
+  assert.strictEqual(v.toOptical(), "0", "off, and DTS-HD's watcher still runs");
+});
+
+test("optical: each boot loads the module and sets it up again, without DTS-HD", function (t) {
+  var v = tv(t);
+  v.optical();
+  v.press(1);
+  v.restart("boot-2");
+  fs.rmSync(path.join(v.r, "sys"), {recursive: true});
+  v.boot();
+  until("set up", function () { return v.read("run/dts25/hdmi-dts") === "1"; });
+  assert.deepStrictEqual([v.hdmi(), v.toOptical(), v.read("run/dts25/edidhdmi")], ["1", "1", "hdmi1: DTS"]);
+  assert.deepStrictEqual([v.read(path.join(v.home, "dts25/passthrough")), v.read("run/dts25/renderer.pid")], [null, null]);
+  assert.doesNotMatch(v.log(), /regist|rank/);
+});
+
+test("optical: off, and Let the TV decode it, take all of it back", function (t) {
+  [function (v) { return v.press(0); }, function (v) { return v.run(c1PassthroughSteps(false, false)); }].forEach(function (off) {
+    var v = tv(t);
+    v.optical();
+    v.press(1);
+    assert.strictEqual(off(v).ok, true);
+    v.stock();
+    assert.strictEqual(v.toOptical(), "0");
+    until("its watcher is gone", function () { return !v.read("run/dts25/watcher.pid"); });
+    v.restart("boot-2");
+    fs.rmSync(path.join(v.r, "sys"), {recursive: true});
+    v.boot();
+    assert.deepStrictEqual([v.verbs(), v.hdmi()], [[], null], "the next boot loads nothing");
+  });
+});
+
+test("Let the TV decode it leaves DTS from HDMI devices of DTS-HD on", function (t) {
+  var v = tv(t);
+  v.press(1);
+  write(path.join(v.home, "dtsc1/passthrough"), "");
+  v.run(c1PassthroughSteps(false, false));
+  assert.deepStrictEqual([v.marker(), v.hdmi()], ["1", "1"]);
+});
+
+test("Apply after an app update takes the new files for a choice on optical too", function (t) {
+  var v = tv(t);
+  v.optical();
+  v.press(1);
+  write(path.join(v.payload, "libedidhdmi.so"), "newer");
+  v.run(CX_DIRS_NOW + "\nlog() { :; }\n" + hd44RefreshSteps());
+  assert.strictEqual(v.read(path.join(v.dir, "libedidhdmi.so")), "newer");
+  v.press(0);
+  write(path.join(v.payload, "libedidhdmi.so"), "newest");
+  v.run(CX_DIRS_NOW + "\nlog() { :; }\n" + hd44RefreshSteps());
+  assert.strictEqual(v.read(path.join(v.dir, "libedidhdmi.so")), "newer", "without a choice they stay");
+});
+
 function call(method, payload, stdout, profile) {
   var ran = [];
   var m = loadService({
@@ -352,7 +480,7 @@ test("setHdmiDts on a C1 takes only an input from 1 to 4 and says what comes nex
   assert.deepStrictEqual([on.returnValue, on.input], [true, 2]);
   assert.match(on.summary, /^DTS from HDMI 2 on \(experimental\)\. Restart the device/);
   assert.match(on.ran[0], /HD44=hdmi HD44_INPUT=2 sh/);
-  assert.match((await set({enabled: true, input: 2}, "HDMI_INPUT=2\nHDMI_SET=2\nHDMI_LIST=\nOK\n")).summary, /It starts once an eARC receiver is on/);
+  assert.match((await set({enabled: true, input: 2}, "HDMI_INPUT=2\nHDMI_SET=2\nHDMI_LIST=\nOK\n")).summary, /It starts once a receiver on eARC or optical is on/);
   assert.match((await set({enabled: true, input: 2}, "HDMI_INPUT=2\nHDMI_SET=2\nHDMI_LIST=hdmi2: no room for DTS\nOK\n")).summary, /no room for DTS\. Try another input/);
   assert.strictEqual((await set({enabled: true, input: 2}, "HDMI_INPUT=2\nHDMI_SET=\nOK\n")).returnValue, false, "eim without the library is not success");
   assert.strictEqual((await set({enabled: true, input: 2}, "ERROR=Why.\nHDMI_SET=2\n")).errorText, "Why.");
@@ -397,12 +525,14 @@ test("the full report shows the input, the module's counters and whether eim has
   assert.notStrictEqual(from, -1);
   var part = 'bounded() { "$@"; }; HD="' + v.dir + '"; GST_MM=1.16\n' + src.slice(from, src.indexOf("\n  fi\n", from) + 6);
   var run = function (script) { return sh(v.map(script), {PATH: path.join(v.r, "bin") + ":" + process.env.PATH}).stdout; };
-  assert.strictEqual(run(part), "c1_hdmi_dts_input=off\nc1_hdmi_dts_module: hdmi=0 hdmi_route=0 hdmi_commands=0 hdmi_restarts=0 hdmi_hold_ms=0 hdmi_holds=0 hdmi_pcm_holds=0 hdmi_hold_passed=0 \n" +
+  assert.strictEqual(run(part), "c1_hdmi_dts_input=off\nc1_hdmi_dts_module: hdmi=0 hdmi_route=0 hdmi_commands=0 hdmi_restarts=0 hdmi_hold_ms=0 hdmi_holds=0 hdmi_pcm_holds=0 hdmi_hold_passed=0 " +
+    "hdmi_optical=0 hdmi_optical_again=0 hdmi_optical_out=0 hdmi_optical_to=0 \n" +
     "c1_hdmi_dts_eim_library=no\nc1_hdmi_dts_eim_dropin=none\nc1_hdmi_dts_list=none\n");
   v.press(1);
   v.pressHold(true);
   write(path.join(v.params, "hdmi_commands"), "8\n");
-  assert.strictEqual(run(part), "c1_hdmi_dts_input=1\nc1_hdmi_dts_module: hdmi=1 hdmi_route=0 hdmi_commands=8 hdmi_restarts=0 hdmi_hold_ms=150 hdmi_holds=0 hdmi_pcm_holds=0 hdmi_hold_passed=0 \n" +
+  assert.strictEqual(run(part), "c1_hdmi_dts_input=1\nc1_hdmi_dts_module: hdmi=1 hdmi_route=0 hdmi_commands=8 hdmi_restarts=0 hdmi_hold_ms=150 hdmi_holds=0 hdmi_pcm_holds=0 hdmi_hold_passed=0 " +
+    "hdmi_optical=0 hdmi_optical_again=0 hdmi_optical_out=0 hdmi_optical_to=0 \n" +
     "c1_hdmi_dts_eim_library=yes\nc1_hdmi_dts_eim_dropin=Environment=LD_PRELOAD=" + v.dir + "/libedidhdmi.so:/usr/lib/libsystrim.so.3\nc1_hdmi_dts_list=hdmi1: DTS and DTS-HD\n");
   assert.strictEqual(run(part.replace("GST_MM=1.16", "GST_MM=1.14")), "");
   // /proc/aaudio's status files make the audio DSP print, which has crashed one.

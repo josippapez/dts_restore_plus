@@ -141,8 +141,8 @@ test("Enable with DTS-HD on refreshes the staged 4.4 files from the updated app"
 test("init_4.4.sh: off by default, exact kernel, never writes /usr, exits 0", function () {
   var script = fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8");
   assert.strictEqual(spawnSync("sh", ["-n", "-c", script], { encoding: "utf8" }).status, 0);
-  var gate = script.indexOf('\n[ -f "$HD44_DIR/enabled" ] || exit 0\n');
-  assert.ok(gate >= 0 && gate < script.indexOf('earc-route-load.sh" --dts-hd'), "the marker gates the module load");
+  var gate = script.indexOf('\n[ "${HD44:-}" = hdmi ] || hd44_wanted || exit 0\n'), load = script.indexOf("\nhd44_load() {");
+  assert.ok(load >= 0 && load < gate && gate < script.search(/hd44_load(?!\() *(;|$)/m), "the marker gates the module load");
   assert.ok(script.includes('  4.4.84-229.kcl4tv.6) HD44_KMOD=1 ;;\n  4.4.84-219.jcl4tvmr.6) HD44_KMOD=; [ -f "$HD44_DIR/hbr" ] && HD44_KMOD=1 ;;\n'));
   assert.ok(!/remount,rw|> *\/usr\//.test(script), "LG's /usr stays untouched");
   assert.ok(!/rmmod/.test(script));

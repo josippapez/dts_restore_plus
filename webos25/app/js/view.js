@@ -497,24 +497,29 @@
       : s.kmodRefusal && !s.kmodCanTry && !s.kmodCrashed ? s.kmodRefusal : "");
   }
 
-  /** The same switch on a C1 or G1: DTS, DTS-HD and DTS:X from one HDMI input to an eARC receiver.
-   * input is the one in use, or 0. hdmiDtsList is what the hook in LG's HDMI service could list there. */
+  /** The same switch on a C1 or G1: DTS, DTS-HD and DTS:X from one HDMI input to an eARC receiver, or plain
+   * DTS to one on optical. input is the one in use, or 0. hdmiDtsList is what the hook in LG's HDMI service
+   * could list there. */
   function hdmiDtsC1View(s) {
     var on = s.hdmiDtsRequested === true;
     var name = "HDMI " + s.hdmiDtsInput;
     var list = s.hdmiDtsList || "";
-    var set = s.hd44Output === EARC_PT;
+    var out = splitOutput(s.hd44Output || s.soundOutputNow);
+    var optical = out.where === "optical";
+    var set = (out.where === "arc" || optical) && out.mode === "passThrough" && !!s.hd44Output;
     return lock({
       show: !isLm21u(s),
       checked: on,
-      desc: "Lets a player on one HDMI input send DTS, DTS-HD and DTS:X to an eARC receiver that plays them. Works on one C1 with a soundbar. Start with a low volume.",
+      desc: optical ? "Lets a player on one HDMI input send DTS to a receiver on optical. Plain DTS only, optical has no room for DTS-HD. Not tested on a TV yet. Turn the receiver down first, it can play loud noise."
+        : "Lets a player on one HDMI input send DTS, DTS-HD and DTS:X to an eARC receiver that plays them. Works on one C1 with a soundbar. Start with a low volume.",
       input: s.hdmiDtsInput || 0,
       text: !on ? "Off"
         : !s.hdmiDtsReady ? "On, not in use yet. It starts about a minute after the TV. If it stays like this, use Restart TV in More settings."
-        : !set ? "On, waiting for an eARC receiver with Digital Sound Output on Pass Through"
+        : !set ? "On, waiting for " + (optical ? "" : "a receiver on eARC or optical with ") + "Digital Sound Output on Pass Through"
         : !list ? "On, waiting for the receiver's list of formats"
         : /no room/.test(list) ? "On, but the list of " + name + " has no room for DTS. Try another input."
         : /DTS-HD/.test(list) ? "On. " + name + " can send DTS and DTS-HD"
+        : optical ? "On. " + name + " can send DTS"
         : "On. " + name + " can send DTS, but its list has no room for DTS-HD",
       cls: on ? (s.hdmiDtsReady && set && /: DTS/.test(list) ? "ok" : "warn") : null,
       arm: ""

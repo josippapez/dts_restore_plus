@@ -618,18 +618,30 @@ restart. All four inputs still open. DTS from HDMI 2 to 4, other receivers and a
 
 It needs DTS on, **DTS-HD** picked on **Sound** (that loads the module), an eARC receiver as the sound
 output and the kernel of firmware 03.53.45. It needs nothing of Full-rate DTS-HD. Otherwise it is greyed out
-with the reason. The app sees optical and the TV speakers, but not whether HDMI ARC is eARC. On optical,
-**DTS** on **Sound** still sends what the TV itself plays. A CX and the TVs with the LM21U chip (B1, QNED91)
+with the reason. The app sees optical and the TV speakers, but not whether HDMI ARC is eARC. A CX and the TVs with the LM21U chip (B1, QNED91)
 don't have the switch.
 
 LG leaves the receiver's DTS formats out of what it tells the app on webOS 6, so the app can't see whether
 the receiver plays DTS. With one that doesn't, leave this off: the players would send it DTS anyway.
 
+**With a receiver on optical** the same switch sends plain DTS only, and needs **DTS** picked on **Sound**
+instead of DTS-HD. No TV has run that yet. DTS-HD is greyed out there, so nothing else has staged the files or
+loaded the module. The switch copies `payload/4.4` to `installed/dts25/4.4` first, and `init_4.4.sh` loads the
+module, now and at each boot. Without DTS-HD's own marker (`4.4/enabled`) it does only that, the watcher of the
+sound output and the steps below. LG's registry, the plugin ranks and `dtsdec` stay as the DTS choice made them.
+
+- DTS as PCM on the TV speakers is loud noise. So the watcher sets the module's `hdmi_optical` to 1 only while LG
+  says exactly `external_optical passThrough`, and to 0 for anything else, when it stops and when the switch goes off.
+- LG keeps Digital Sound Output for each HDMI input, so Pass Through has to be set while that input is on the screen.
+- The input's list gets DTS without DTS-HD. LG's service builds the list, so after another sound output it can be
+  the old one: turn the switch off and on again.
+- **Let the TV decode it** turns the switch off too.
+
 `setHdmiDts` with an `input` from 1 to 4 runs `init_4.4.sh` with `HD44=hdmi`, which:
 
 1. refuses while a video plays in LG's player
 2. writes the input to `4.4/hdmi-dts`
-3. writes it to the module's parameter `hdmi`
+3. writes it to the module's parameter `hdmi`, and sets `hdmi_optical`
 4. writes the drop-in `/run/systemd/system/eim.service.d/dtsenabler.conf`, which preloads
    `4.4/libedidhdmi.so` into LG's `eim`, the service that tells the HDMI devices what the TV takes
 5. restarts `eim` (systemd restarts `arccontroller` with it) and then `extinput-integration`, which

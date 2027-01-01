@@ -660,11 +660,25 @@ test("DTS from HDMI devices on a C1 says what it waits for", function () {
   assert.deepStrictEqual(state({ hdmiDtsList: "hdmi1: DTS" }), ["On. HDMI 1 can send DTS, but its list has no room for DTS-HD", "ok"]);
   assert.deepStrictEqual(state({ hdmiDtsList: "hdmi1: no room for DTS" }), ["On, but the list of HDMI 1 has no room for DTS. Try another input.", "warn"]);
   assert.deepStrictEqual(state({ hdmiDtsList: "" }), ["On, waiting for the receiver's list of formats", "warn"]);
-  assert.deepStrictEqual(state({ hd44Output: "external_arc auto" }), ["On, waiting for an eARC receiver with Digital Sound Output on Pass Through", "warn"]);
+  assert.deepStrictEqual(state({ hd44Output: "external_arc auto" }), ["On, waiting for a receiver on eARC or optical with Digital Sound Output on Pass Through", "warn"]);
   assert.match(state({ hdmiDtsReady: false })[0], /^On, not in use yet\. It starts about a minute after the TV\./);
   // Already on: it can still be turned off.
   assert.strictEqual(V.receiver(with_(on, { hdmiDtsRefusal: "Why." })).hdmiDts.disabled, false);
   assert.strictEqual(V.receiver(with_(on, { hdmiDtsRequested: false, hdmiDtsRefusal: "Why." })).hdmiDts.disabled, true);
+});
+
+test("DTS from HDMI devices on a C1 with a receiver on optical is plain DTS, with DTS picked", function () {
+  var off = with_(fx("c1-03.53.45-hd44"), { hd44Requested: false, passthroughRequested: true, hd44Output: "", soundOutputNow: "external_optical passThrough",
+    hdmiDtsRequested: false, hdmiDtsInput: 0, hdmiDtsReady: false, hdmiDtsList: "", hdmiDtsRefusal: "" });
+  var v = V.receiver(off).hdmiDts;
+  assert.deepStrictEqual([v.show, v.disabled, v.text], [true, false, "Off"]);
+  assert.match(v.desc, /to a receiver on optical\. Plain DTS only, optical has no room for DTS-HD\. Not tested on a TV yet\. Turn the receiver down first/);
+  var on = with_(off, { hd44Output: "external_optical passThrough", hdmiDtsRequested: true, hdmiDtsInput: 1, hdmiDtsReady: true, hdmiDtsList: "hdmi1: DTS" });
+  function state(more) { var x = V.receiver(with_(on, more)).hdmiDts; return [x.text, x.cls]; }
+  assert.deepStrictEqual(state({}), ["On. HDMI 1 can send DTS", "ok"]);
+  assert.deepStrictEqual(state({ hd44Output: "external_optical auto" }), ["On, waiting for Digital Sound Output on Pass Through", "warn"]);
+  assert.deepStrictEqual(state({ hd44Output: "" }), ["On, waiting for Digital Sound Output on Pass Through", "warn"], "its watcher doesn't run");
+  assert.deepStrictEqual(state({ hd44Output: "tv_speaker passThrough" }), ["On, waiting for a receiver on eARC or optical with Digital Sound Output on Pass Through", "warn"]);
 });
 
 test("Show DTS tracks in apps is greyed on an edidType it has no DTS form for", function () {

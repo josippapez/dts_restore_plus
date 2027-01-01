@@ -1,7 +1,9 @@
 #!/bin/sh
 # init_4.4.sh -- kernel 4.4 (C1 on webOS 6, CX on webOS 5) DTS-HD passthrough, EXPERIMENTAL.
 #
-# Runs only while the opt-in marker exists ($HD44_DIR/enabled); the app writes it.
+# Runs only while the opt-in marker exists ($HD44_DIR/enabled); the app writes it. DTS from HDMI
+# devices to a receiver on optical works without it: then this loads the module and does the HDMI
+# part only, and LG's player, its registry and dtsdec stay as the other boot script left them.
 #   sh init_4.4.sh          boot or apply: take the app's newer 4.4 files, bind dtsdec, start
 #                          the sound-output watcher, load earc_route-4.4.ko (a CX loads
 #                          earc_route-4.4-cx.ko, and only with Full-rate). It stays until
@@ -10,7 +12,8 @@
 #                          settings back to 0; the module stays loaded but holds nothing
 #                          without the lease, so LG's audio is stock. Also turns DTS from HDMI
 #                          devices off
-#   HD44=hdmi HD44_INPUT=0..4 sh init_4.4.sh   DTS from HDMI devices from that input, 0 = off
+#   HD44=hdmi HD44_INPUT=0..4 sh init_4.4.sh   DTS from HDMI devices from that input, 0 = off. Loads
+#                          the module too while DTS-HD is off
 #   HD44=hdmi-hold HD44_HOLD=0|1 sh init_4.4.sh   Prevent short dropouts on that input
 # Always exits 0 at boot: a non-zero webosbrew init script disables root customisations.
 set -u
@@ -78,25 +81,39 @@ hd44_log() { mkdir -p "$(dirname "$LOG")" && echo "$(date '+%F %T') $*" >> "$LOG
 # shellcheck disable=SC2046 # split ls -ld into its fields
 hd44_unlinked() { set -- $(ls -ld "$1" 2>/dev/null); [ "${2:-}" = 0 ]; }
 
+# The input of DTS from HDMI devices.
+HDMI_FLAG=$HD44_DIR/hdmi-dts
+hd44_wanted() { [ -f "$HD44_DIR/enabled" ] || [ -f "$HDMI_FLAG" ]; }
+# That input's DTS may go to a receiver on optical only while LG sends everything there on Pass Through.
+# The TV's speakers would play it as noise. $1: "<soundOutput> <digital>", empty while it isn't known.
+hd44_optical() {
+  [ -w "$PARAMS/hdmi_optical" ] || return 0
+  OPTICAL=0
+  [ "$1" != "external_optical passThrough" ] || [ ! -f "$HDMI_FLAG" ] || OPTICAL=1
+  [ "$(cat "$PARAMS/hdmi_optical" 2>/dev/null)" = "$OPTICAL" ] || echo "$OPTICAL" > "$PARAMS/hdmi_optical"
+}
+
 # Same file and format as webOS 25 (lgroute-control.c reads it): "<pid> <soundOutput> <digital>".
 hd44_watch() {
   read -r WPID _ < /proc/self/stat
   echo "$WPID" > "$RUN/watcher.pid"
-  trap 'rm -f "$RUN/sound-output" "$RUN/watcher.pid"' EXIT
+  trap 'hd44_optical ""; rm -f "$RUN/sound-output" "$RUN/watcher.pid"' EXIT
   trap 'exit 0' INT TERM HUP
-  while [ -f "$HD44_DIR/enabled" ] && [ ! -e "$RUN/stopping" ]; do
+  while hd44_wanted && [ ! -e "$RUN/stopping" ]; do
     luna-send -i luna://com.webos.settingsservice/getSystemSettings \
       '{"category":"sound","keys":["soundOutput","soundOutputDigital"],"subscribe":true}' \
       </dev/null 2>/dev/null | {
       out='' digital=''
       while read -r line; do
-        [ -f "$HD44_DIR/enabled" ] && [ ! -e "$RUN/stopping" ] || break
+        hd44_wanted && [ ! -e "$RUN/stopping" ] || break
         v=$(echo "$line" | sed -n 's/.*"soundOutput" *: *"\([^"]*\)".*/\1/p'); [ -n "$v" ] && out=$v
         v=$(echo "$line" | sed -n 's/.*"soundOutputDigital" *: *"\([^"]*\)".*/\1/p'); [ -n "$v" ] && digital=$v
         [ -n "$out" ] && [ -n "$digital" ] || continue
+        hd44_optical "$out $digital"
         echo "$WPID $out $digital" > "$RUN/sound-output.tmp" && mv -f "$RUN/sound-output.tmp" "$RUN/sound-output"
       done
     }
+    hd44_optical ""
     rm -f "$RUN/sound-output"
     sleep 5
   done
@@ -256,11 +273,21 @@ hd44_watch_renderer() {
   done
 }
 
+hd44_start_watcher() {
+  P=$(cat "$RUN/watcher.pid" 2>/dev/null)
+  if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch ) </dev/null >/dev/null 2>&1 & fi
+}
+hd44_load() {
+  [ ! -d /sys/module/earc_route ] || return 0
+  OUT=$(sh "$HD44_DIR/earc-route-load.sh" --dts-hd 2>&1 </dev/null)
+  hd44_log "earc_route: $OUT"
+}
+
 # DTS from HDMI devices (C1/G1 on 03.53.45, experimental): the marker holds the input, 1 to 4.
-# earc_route sends that input's DTS on to an eARC receiver (its parameter hdmi). A device only sends
-# DTS that its input lists, so LG's eim, which writes those lists, gets libedidhdmi.so. The drop-in is
-# in /run, so eim starts as LG made it at each boot and gets the library once the module is ready.
-HDMI_FLAG=$HD44_DIR/hdmi-dts
+# earc_route sends that input's DTS on to an eARC receiver (its parameter hdmi), or its DTS core to one
+# on optical (hdmi_optical, which the watcher sets). A device only sends DTS that its input lists, so
+# LG's eim, which writes those lists, gets libedidhdmi.so. The drop-in is in /run, so eim starts as LG
+# made it at each boot and gets the library once the module is ready.
 HDMI_TRYING=$HD44_DIR/hdmi-dts.trying
 HDMI_HOLD=$HD44_DIR/hdmi-hold
 HDMI_LIB=$HD44_DIR/libedidhdmi.so
@@ -287,6 +314,7 @@ hd44_eim_restart() {
 hd44_hdmi_off() {
   [ -f "$HDMI_FLAG" ] || [ -f "$HDMI_ON" ] || [ -f "$EIM_DROP" ] || return 0
   rm -f "$HDMI_FLAG" "$HDMI_ON" "$HDMI_TRYING"
+  hd44_optical ""
   [ ! -w "$PARAMS/hdmi" ] || echo 0 > "$PARAMS/hdmi"
   if [ -f "$EIM_DROP" ] || hd44_eim_hooked; then rm -f "$EIM_DROP"; hd44_eim_restart; fi
   hd44_log "HDMI DTS off"
@@ -300,6 +328,9 @@ hd44_hdmi_on() { # $1=the input; WHY says what went wrong
   hd44_hdmi_hold
   WHY="the kernel module does not take it on this TV"
   echo "$1" > "$PARAMS/hdmi" || return 1
+  # Before eim: its library reads it too. The watcher may have seen the output before the module was there.
+  i=0; while [ ! -s "$RUN/sound-output" ] && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done
+  hd44_optical "$(cut -d' ' -f2- "$RUN/sound-output" 2>/dev/null)"
   [ "$(cat "$HDMI_ON" 2>/dev/null)" != "$1" ] || ! hd44_eim_hooked || return 0
   WHY="the settings could not be written"
   # Still there at the next boot: the TV went down here.
@@ -338,6 +369,16 @@ hd44_hdmi_boot() {
   [ ! -f "$HDMI_FLAG" ] || hd44_hdmi_apply
 }
 
+# DTS from HDMI devices. Until the module of this version is loaded the choice waits for a restart.
+hd44_hdmi_start() {
+  [ -f "$HDMI_FLAG" ] || return 0
+  if [ -f "$HDMI_TRYING" ] && [ "$(cat "$HDMI_TRYING")" != "$(cat /proc/sys/kernel/random/boot_id)" ]; then
+    hd44_log "HDMI DTS off: the TV went down while it was being turned on"
+    hd44_hdmi_off
+  elif [ ! -w "$PARAMS/hdmi" ]; then hd44_log "HDMI DTS waits: earc_route is not loaded, or from an older version"
+  else ( hd44_hdmi_boot ) </dev/null >/dev/null 2>&1 & fi
+}
+
 hd44_stop() {
   : > "$RUN/stopping" 2>/dev/null
   for f in watcher.pid recorder.pid renderer.pid; do
@@ -356,7 +397,7 @@ hd44_stop() {
 }
 
 if [ "${HD44:-}" = stop ]; then hd44_stop; exit 0; fi
-[ -f "$HD44_DIR/enabled" ] || exit 0
+[ "${HD44:-}" = hdmi ] || hd44_wanted || exit 0
 if [ "${HD44:-}" = hdmi-hold ]; then
   if [ "${HD44_HOLD:-}" = 1 ]; then : > "$HDMI_HOLD"; else rm -f "$HDMI_HOLD"; fi
   hd44_hdmi_hold
@@ -366,8 +407,14 @@ fi
 if [ "${HD44:-}" = hdmi ]; then
   if hd44_film_plays; then echo "ERROR=A video is playing. Stop it, then try again."; exit 0; fi
   mkdir -p "$RUN"
-  case "${HD44_INPUT:-}" in [1-4]) echo "$HD44_INPUT" > "$HDMI_FLAG" ;; *) rm -f "$HDMI_FLAG" ;; esac
+  case "${HD44_INPUT:-}" in
+    [1-4]) echo "$HD44_INPUT" > "$HDMI_FLAG"
+      if [ ! -f "$HD44_DIR/enabled" ]; then rm -f "$RUN/stopping"; hd44_load; hd44_start_watcher; fi ;;
+    *) rm -f "$HDMI_FLAG" ;;
+  esac
   hd44_hdmi_apply
+  # Without DTS-HD nothing else needs the watcher. Its luna-send goes too, or it would wait for a line.
+  if ! hd44_wanted && P=$(cat "$RUN/watcher.pid" 2>/dev/null); then kill "$P" 2>/dev/null; pkill -P "$P" 2>/dev/null; fi
   # The library's word on the list comes once LG hands over the receiver's.
   i=0; while [ -f "$HDMI_FLAG" ] && [ ! -s "$RUN/edidhdmi" ] && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
   exit 0
@@ -412,9 +459,10 @@ case "$(uname -r)" in
   4.4.84-219.jcl4tvmr.6) HD44_KMOD=; [ -f "$HD44_DIR/hbr" ] && HD44_KMOD=1 ;;
   *) hd44_log "refused: kernel $(uname -r) is not 4.4.84-229.kcl4tv.6 (C1) or 4.4.84-219.jcl4tvmr.6 (CX)"; exit 0 ;;
 esac
+mkdir -p "$RUN" && rm -f "$RUN/stopping"
+if [ ! -f "$HD44_DIR/enabled" ]; then hd44_load; hd44_start_watcher; hd44_hdmi_start; exit 0; fi
 [ -f "$MYDTS" ] || { hd44_log "refused: $MYDTS missing"; exit 0; }
 rm -f "$HD44_DIR/$OTHER_KO"
-mkdir -p "$RUN" && rm -f "$RUN/stopping"
 
 # dtsdec passes the DTS core with the first marker; dtsddp also needs the second one, and
 # LG's libraries to be the analysed builds. Both read them through this link.
@@ -534,8 +582,7 @@ fi
 # After the ranks: the next player reads them as it starts.
 [ -z "$REBOUND" ] || hd44_retire_idle_players
 
-P=$(cat "$RUN/watcher.pid" 2>/dev/null)
-if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then ( hd44_watch ) </dev/null >/dev/null 2>&1 & fi
+hd44_start_watcher
 P=$(cat "$RUN/recorder.pid" 2>/dev/null)
 if [ -n "$CX" ] && { [ -z "$P" ] || [ ! -d "/proc/$P" ]; }; then ( hd44_record_route ) </dev/null >/dev/null 2>&1 & fi
 P=$(cat "$RUN/renderer.pid" 2>/dev/null)
@@ -547,10 +594,7 @@ if [ -z "$P" ] || [ ! -d "/proc/$P" ]; then
   ( hd44_watch_renderer ) </dev/null >/dev/null 2>&1 &
 fi
 
-if [ -n "$HD44_KMOD" ] && [ ! -d /sys/module/earc_route ]; then
-  OUT=$(sh "$HD44_DIR/earc-route-load.sh" --dts-hd 2>&1 </dev/null)
-  hd44_log "earc_route: $OUT"
-fi
+[ -z "$HD44_KMOD" ] || hd44_load
 # High bitrate, opt-in: eARC as 8 channels at 192 kHz for dtsddp's lease, from LG's next
 # eARC connect. Left as is without the marker: Native Jelly sets the same parameters.
 if [ -n "$HD44_KMOD" ] && [ -f "$HD44_DIR/hbr" ] && [ -d /sys/module/earc_route ]; then
@@ -560,12 +604,5 @@ if [ -n "$HD44_KMOD" ] && [ -f "$HD44_DIR/hbr" ] && [ -d /sys/module/earc_route 
     hd44_log "earc_route: high bitrate refused: $(cat $PARAMS/es_ch $PARAMS/es_rate $PARAMS/es_out 2>&1 | tr '\n' ' ')"
   fi
 fi
-# DTS from HDMI devices. Until the module of this version is loaded the choice waits for a restart.
-if [ -f "$HDMI_FLAG" ]; then
-  if [ -f "$HDMI_TRYING" ] && [ "$(cat "$HDMI_TRYING")" != "$(cat /proc/sys/kernel/random/boot_id)" ]; then
-    hd44_log "HDMI DTS off: the TV went down while it was being turned on"
-    hd44_hdmi_off
-  elif [ ! -w "$PARAMS/hdmi" ]; then hd44_log "HDMI DTS waits: earc_route is not loaded, or from an older version"
-  else ( hd44_hdmi_boot ) </dev/null >/dev/null 2>&1 & fi
-fi
+hd44_hdmi_start
 exit 0
