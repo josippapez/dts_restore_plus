@@ -29,6 +29,7 @@ var hd44HdmiPrereq = require("./hd44").hd44HdmiPrereq;
 var hd44HdmiProbe = require("./hd44").hd44HdmiProbe;
 var hd44HoldPrereq = require("./hd44").hd44HoldPrereq;
 var hd44HoldProbe = require("./hd44").hd44HoldProbe;
+var hd44OutputNow = require("./hd44").hd44OutputNow;
 var C1_GAINS = require("./cx-constants").C1_GAINS;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
@@ -188,7 +189,9 @@ function cxStatusProbe(cx) {
     'echo "HD44_KERNEL=$(uname -r)"',
     'echo "HD44_ENABLED=$([ -f "' + HD44_DIR + '/enabled" ] && echo 1 || echo 0)"',
     'echo "HD44_KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',
-    'P=$(cat /run/dts25/watcher.pid 2>/dev/null); echo "HD44_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- /run/dts25/sound-output 2>/dev/null)"',
+    'P=$(cat /run/dts25/watcher.pid 2>/dev/null); S=; [ -n "$P" ] && [ -d /proc/$P ] && S=$(cut -d" " -f2- /run/dts25/sound-output 2>/dev/null); echo "HD44_OUT=$S"',
+    // While DTS-HD is off no watcher of its own runs: a one-off reading says whether it can go anywhere.
+    '[ -n "$S" ] || { ' + hd44OutputNow() + '; }; echo "SOUND_OUT=$S"',
     'echo "HD44_LAST=$(tail -n1 "$HD44_LOG" 2>/dev/null | cut -c1-200)"',
     'echo "HD44_HBR=$([ -f "' + HD44_DIR + '/hbr" ] && echo 1 || echo 0)"',
     'echo "HD44_HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"',

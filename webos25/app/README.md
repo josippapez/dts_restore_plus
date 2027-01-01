@@ -616,9 +616,11 @@ and TrueHD Atmos arrive in the right format, also after pauses, a switch to HDMI
 restart. All four inputs still open. DTS from HDMI 2 to 4, other receivers and a G1 were not tried
 ([status](../kmod/README.md#kernel-44-webos-6)).
 
-It needs DTS on, **DTS-HD** picked on **Sound** (that loads the module) and the kernel of firmware
-03.53.45. It needs nothing of Full-rate DTS-HD. Otherwise it is greyed out with the reason. A CX and
-the TVs with the LM21U chip (B1, QNED91) don't have it.
+It needs DTS on, **DTS-HD** picked on **Sound** (that loads the module), an eARC receiver as the sound
+output and the kernel of firmware 03.53.45. It needs nothing of Full-rate DTS-HD. Otherwise it is greyed out
+with the reason. The app sees optical and the TV speakers, but not whether HDMI ARC is eARC. On optical,
+**DTS** on **Sound** still sends what the TV itself plays. A CX and the TVs with the LM21U chip (B1, QNED91)
+don't have the switch.
 
 LG leaves the receiver's DTS formats out of what it tells the app on webOS 6, so the app can't see whether
 the receiver plays DTS. With one that doesn't, leave this off: the players would send it DTS anyway.
@@ -917,7 +919,9 @@ The boot-script side is `restore/init_dts25.sh`.
   Atmos in TrueHD**, **My receiver plays DTS-HD anyway**, Volume and **Show DTS tracks in apps** need DTS on. The C1
   choices need Enable, and **Full-rate DTS-HD** needs `ddp-ok` (`HD44_DDP`: LG's decoder and
   liblxa on the analysed list, or tried anyway) and the kernel module. **DTS from HDMI devices** on a C1
-  needs DTS-HD picked, the kernel of 03.53.45 and the module of this app version (`HDMI_NO`). A TV not on the tested list gets Turn on and try it
+  needs DTS-HD picked, `external_arc` as the sound output, the kernel of 03.53.45 and the module of this app
+  version (`HDMI_NO`). **DTS-HD** on a C1 or CX needs `external_arc` too. While its watcher is off, the status
+  asks LG once (`SOUND_OUT`), and an output LG doesn't name greys nothing. A TV not on the tested list gets Turn on and try it
   instead of Turn on, or only Send a report where it can't run.
   Two prerequisites are untested rather than impossible, so they take a second press instead
   of greying the choice: webOS 25 DTS-HD on an LG sink build that is not on the tested list

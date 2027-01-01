@@ -597,6 +597,26 @@ test("a C1 offers DTS and DTS-HD only once Enable has run, and DTS-HD only on an
   assert.strictEqual(tile(V.receiver(with_(fresh, { hookInstalled: true, payloadStaged: true, hd44Match: false })), "dts").disabled, false);
 });
 
+test("a C1 or CX offers DTS-HD only on eARC, and DTS still on optical (#186)", function () {
+  var c1 = with_(fx("c1-03.53.45-hd44"), { hd44Requested: false, hd44Output: "", passthroughRequested: false, passthroughOutput: "" });
+  var cx = with_(fx("cx"), { hd44Available: true, hd44Match: true });
+  [c1, cx].forEach(function (s) {
+    function hd(more) { return tile(V.receiver(with_(s, more)), "dtshd"); }
+    [["external_optical passThrough", "Needs eARC. Optical carries only the DTS core."],
+     ["tv_speaker passThrough", "Needs an eARC receiver as the sound output."]].forEach(function (c) {
+      ["soundOutputNow", "passthroughOutput"].forEach(function (from) {
+        var more = {}; more[from] = c[0];
+        assert.deepStrictEqual([hd(more).disabled, hd(more).note, hd(more).noteKind], [true, c[1], "warn"], from + " " + c[0]);
+      });
+    });
+    ["external_arc passThrough", "external_arc auto", ""].forEach(function (out) {
+      assert.strictEqual(hd({ soundOutputNow: out }).disabled, false, out);
+    });
+    assert.strictEqual(hd({ hd44Requested: true, hd44Output: "external_optical passThrough" }).disabled, false, "already on");
+  });
+  assert.strictEqual(tile(V.receiver(with_(c1, { soundOutputNow: "external_optical passThrough" })), "dts").disabled, false);
+});
+
 test("a C1 on untested LG libraries can try DTS-HD, and says so while it does", function () {
   var dts = with_(fx("c1-03.53.45-hd44"), { hd44Requested: false, hd44Match: false, hd44Ddp: false });
   var plan = V.planChoice(dts, "dtshd");

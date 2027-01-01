@@ -10,7 +10,7 @@ var os = require("node:os");
 var path = require("node:path");
 var {service, sh, write, exe, rmTree, loadService, ROOT, APP_DIR, INSTALLED} = require("./helpers");
 var {until} = require("./renderer-tv");
-var {hd44HdmiSteps, hd44HdmiPrereq, hd44HdmiProbe, hd44HoldSteps, hd44HoldPrereq} = require("../lib/hd44");
+var {hd44HdmiSteps, hd44HdmiPrereq, hd44HdmiProbe, hd44HoldSteps, hd44HoldPrereq, hd44OutputNow} = require("../lib/hd44");
 var CX_DIRS_NOW = require("../lib/cx-constants").CX_DIRS_NOW;
 
 var BUILD = "#1 SMP PREEMPT Sat Sep 13 08:10:48 UTC 2025";
@@ -38,8 +38,8 @@ function tv(t) {
     "Environment=LD_PRELOAD=$LD_PRELOAD:/usr/lib/libsystrim.so.3\nExecStart=/usr/sbin/eim\nRestart=on-failure\n");
   exe(path.join(bin, "uname"), 'case "$1" in -v) cat "' + r + '/build" ;; *) echo 4.4.84-229.kcl4tv.6 ;; esac');
   exe(path.join(bin, "nyx-cmd"), 'cat "' + r + '/hardware"');
-  exe(path.join(bin, "timeout"), 'shift 2; exec "$@"');
-  exe(path.join(bin, "luna-send"), 'case "$*" in *getActivePipelines*) cat "' + r + '/pipelines" ;; esac');
+  exe(path.join(bin, "timeout"), '[ "$1" = -t ] || exit 1; shift 2; exec "$@"');
+  exe(path.join(bin, "luna-send"), 'case "$*" in *getActivePipelines*) cat "' + r + '/pipelines" ;; *getSystemSettings*) cat "' + r + '/sound" 2>/dev/null ;; esac');
   exe(path.join(bin, "sleep"), "exec /bin/sleep 0.02");
   ["sync", "chown", "umount", "pkill"].forEach(function (f) { exe(path.join(bin, f), "exit 0"); });
   // With "crash" there, an eim that has our library comes back with another pid each time it is asked for.
@@ -56,6 +56,7 @@ function tv(t) {
   var self = {
     r: r, dir: dir, payload: payload, params: params, read: read, map: map,
     set: function (name, text) { write(file(name), text); },
+    sound: function (output, mode) { self.set("sound", '{"returnValue":true,"settings":{"soundOutput":"' + output + '","soundOutputDigital":"' + mode + '"}}\n'); },
     // The TV as it starts: LG's own eim, nothing in /run or in the module.
     restart: function (id) {
       ["run", "proc", "loaded", "calls"].forEach(function (d) { fs.rmSync(file(d), {recursive: true, force: true}); });
@@ -95,6 +96,7 @@ function tv(t) {
   self.set("pipelines", '[ { "type": "avconnector" } ]\n');
   self.set("booted", "");
   self.set("receiver", "");
+  self.sound("external_arc", "passThrough");
   self.restart("boot-1");
   t.after(function () { fs.rmSync(path.join(dir, "enabled"), {force: true}); rmTree(r); });
   return self;
@@ -135,11 +137,16 @@ test("off puts the module's input to 0 and starts eim as LG made it", function (
   assert.deepStrictEqual(v.calls().slice(4), RESTARTS.map(function (c) { return c + " hdmi=0"; }));
 });
 
+function refusal(v) {
+  return v.run(CX_DIRS_NOW + "\n" + hd44OutputNow() + "\n" + hd44HdmiPrereq() + '\necho "HDMI_NO=$HDMI_NO"').HDMI_NO;
+}
+
 test("the switch says why it can't work and touches nothing", function (t) {
   var why = {
     "Not available on this TV.": function (v) { v.set("hardware", "HE_DTV_W21U_AFADATAA\n"); },
     "Only works with TV firmware 03.53.45 so far.": function (v) { v.set("build", "#1 SMP PREEMPT Wed Nov 20 2024\n"); },
     "Pick DTS-HD on the Sound screen first.": function (v) { fs.unlinkSync(path.join(v.dir, "enabled")); },
+    "Needs an eARC receiver as the sound output.": function (v) { v.sound("external_optical", "passThrough"); },
     "Needs the kernel module, which isn't loaded. Use Restart TV in More settings.": function (v) { fs.rmSync(path.join(v.r, "sys"), {recursive: true}); },
     "The TV still runs the last version's kernel module. Use Restart TV in More settings.": function (v) { fs.unlinkSync(path.join(v.params, "hdmi")); },
     "The app is incomplete. Install it again.": function (v) { fs.unlinkSync(path.join(v.payload, "libedidhdmi.so")); }
@@ -147,13 +154,30 @@ test("the switch says why it can't work and touches nothing", function (t) {
   Object.keys(why).forEach(function (text) {
     var v = tv(t);
     why[text](v);
-    assert.strictEqual(v.run(CX_DIRS_NOW + "\n" + hd44HdmiPrereq() + '\necho "HDMI_NO=$HDMI_NO"').HDMI_NO, text, "asked before it is offered");
+    assert.strictEqual(refusal(v), text, "asked before it is offered");
     var kv = v.press(1);
     assert.deepStrictEqual([kv.ERROR, kv.ok, v.marker(), v.dropin()], [text, false, null, null]);
     assert.deepStrictEqual(v.verbs(), []);
   });
   var good = tv(t);
-  assert.strictEqual(good.run(CX_DIRS_NOW + "\n" + hd44HdmiPrereq() + '\necho "HDMI_NO=$HDMI_NO"').HDMI_NO, "");
+  assert.strictEqual(refusal(good), "");
+});
+
+// A C1 with a receiver on optical could turn it on, and it can't do anything there (#186).
+test("only an output that isn't eARC refuses it, and off always works", function (t) {
+  var v = tv(t);
+  // LG saves Digital Sound Output for each input, so Auto here says nothing about the HDMI input.
+  v.sound("external_arc", "auto");
+  assert.strictEqual(refusal(v), "");
+  v.set("sound", "");
+  assert.strictEqual(refusal(v), "", "LG doesn't answer");
+  v.sound("tv_speaker", "passThrough");
+  assert.strictEqual(refusal(v), "Needs an eARC receiver as the sound output.");
+  v.sound("external_arc", "passThrough");
+  assert.strictEqual(v.press(2).ok, true);
+  v.sound("external_optical", "passThrough");
+  assert.strictEqual(v.press(0).ok, true);
+  v.stock();
 });
 
 test("nothing changes while a film plays", function (t) {
@@ -279,7 +303,7 @@ test("Prevent short dropouts comes back at each boot, before the module gets its
 });
 
 test("Prevent short dropouts says why it can't be turned on", function (t) {
-  var no = function (v) { return v.run(CX_DIRS_NOW + "\n" + hd44HdmiPrereq() + "\n" + hd44HoldPrereq() + '\necho "HOLD_NO=$HOLD_NO"').HOLD_NO; };
+  var no = function (v) { return v.run(CX_DIRS_NOW + "\n" + hd44OutputNow() + "\n" + hd44HdmiPrereq() + "\n" + hd44HoldPrereq() + '\necho "HOLD_NO=$HOLD_NO"').HOLD_NO; };
   var v = tv(t);
   var refused = function (text) {
     assert.strictEqual(no(v), text);

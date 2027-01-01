@@ -186,6 +186,12 @@
     return { id: id, title: title, desc: desc, disabled: false, note: "", noteKind: "muted", badge: "" };
   }
 
+  /** Why DTS-HD can't go to this sound output. Nothing while the output isn't known. */
+  function notEarc(o) {
+    return o.where === "optical" ? "Needs eARC. Optical carries only the DTS core."
+      : o.where === "other" ? "Needs an eARC receiver as the sound output." : "";
+  }
+
   function w25Tiles(s, out) {
     // While the watcher isn't running the service reads the output once, so the reasons still apply.
     var o = splitOutput(out || s.soundOutputNow);
@@ -216,10 +222,8 @@
       hd.disabled = true; hd.note = s.kmodRefusal; hd.noteKind = "warn";
     } else if (!s.active) {
       hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
-    } else if (o.where === "optical") {
-      hd.disabled = true; hd.note = "Needs eARC. Optical carries only the DTS core."; hd.noteKind = "warn";
-    } else if (o.where === "other") {
-      hd.disabled = true; hd.note = "Needs an eARC receiver as the sound output."; hd.noteKind = "warn";
+    } else if (notEarc(o)) {
+      hd.disabled = true; hd.note = notEarc(o); hd.noteKind = "warn";
     } else {
       // The settings above come first: these are blockers the user may accept.
       var untested = s.passthroughSinkOk === false ? (s.kmodCanTry ? "This TV's kernel and LG audio sink build are not on the tested list."
@@ -239,6 +243,7 @@
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC. The receiver shows DTS-HD HI RES.");
     var enabled = !!s.hookInstalled && !!s.payloadStaged;
     var ch = choiceOf(s);
+    var blocked = notEarc(splitOutput(outputOf(s) || s.soundOutputNow));
     if (isLm21u(s)) {
       var dd = tile("dd", "Dolby Digital 5.1", "The TV turns DTS into Dolby Digital 5.1 for the receiver.");
       dts.note = "A QNED91 is silent with it, and a B1 sends PCM. " + (ch === "dts" ? "Pick Dolby Digital 5.1." : "To try it, turn the receiver down and press twice.");
@@ -256,6 +261,8 @@
       hd.noteKind = "warn";
     } else if (!enabled && ch !== "dtshd") {
       hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
+    } else if (blocked && ch !== "dtshd") {
+      hd.disabled = true; hd.note = blocked; hd.noteKind = "warn";
     } else if (s.hd44Match === false && ch !== "dtshd") {
       hd.note = "This TV's LG audio libraries are not on the tested list." + TRY_RISK;
       hd.noteKind = "warn";
@@ -295,8 +302,11 @@
     }
     if (!s.hd44Available) return tiles;
     var hd = tile("dtshd", "DTS-HD", "DTS-HD MA over eARC.");
+    var blocked = notEarc(splitOutput(outputOf(s) || s.soundOutputNow));
     if (!dtsOn(s) && ch !== "dtshd") {
       hd.disabled = true; hd.note = TURN_ON_FIRST; hd.noteKind = "warn";
+    } else if (blocked && ch !== "dtshd") {
+      hd.disabled = true; hd.note = blocked; hd.noteKind = "warn";
     } else if (ch === "dtshd" && s.hd44Forced) {
       hd.note = TRYING; hd.noteKind = "warn";
     } else if (ch !== "dtshd" && s.hd44Match === false) {

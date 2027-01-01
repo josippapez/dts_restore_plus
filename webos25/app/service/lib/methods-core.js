@@ -237,6 +237,7 @@ function status(message) {
           || (profile === PROFILE_CX && kv.HD44_KERNEL === HD44_CX_KERNEL);
         base.hd44Requested = kv.HD44_ENABLED === "1";
         base.hd44Output = kv.HD44_OUT || "";
+        base.soundOutputNow = kv.SOUND_OUT || "";
         base.kmodLoaded = kv.HD44_KMOD === "1";
         base.hd44Last = kv.HD44_LAST || "";
         base.hd44HbrRequested = kv.HD44_HBR === "1";

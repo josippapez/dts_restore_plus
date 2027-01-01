@@ -11,6 +11,7 @@ var HD44_INIT_SCRIPT = require("./constants").HD44_INIT_SCRIPT;
 var HD44_TRY_FLAG = require("./constants").HD44_TRY_FLAG;
 var LOG = require("./constants").LOG;
 var PAYLOAD_44 = require("./constants").PAYLOAD_44;
+var READ_SOUND_OUTPUT = require("./constants").READ_SOUND_OUTPUT;
 var CX_EAC3_FLAG = require("./cx-constants").CX_EAC3_FLAG;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
 var CX_INIT_SCRIPT = require("./cx-constants").CX_INIT_SCRIPT;
@@ -39,6 +40,13 @@ function hd44HbrSteps(on, cx) {
   ].join("\n");
 }
 
+/** Reads LG's sound output into $S, for example "external_arc passThrough"; empty when LG doesn't answer.
+ *  An older busybox wants timeout's seconds after -t. */
+function hd44OutputNow() {
+  return 'S=; if timeout -t 1 true 2>/dev/null; then T="timeout -t 3"; else T="timeout 3"; fi; ' +
+    READ_SOUND_OUTPUT.replace("timeout 3 ", "$T ");
+}
+
 /* 4.4 DTS-HD opt-in: stage the 4.4 payload, chain init_4.4.sh after the CX boot hook, apply.
  * Off stops the watcher; earc_route-4.4.ko has no exit and stays loaded until reboot. */
 function hd44Steps(on, tryUntested, cx) {
@@ -61,7 +69,9 @@ function hd44Steps(on, tryUntested, cx) {
     cxMoveFirst(!cx),
     'case "$(uname -r)" in ' + HD44_C1_KERNEL + '|' + HD44_CX_KERNEL + ') ;; *) echo "ERROR=DTS-HD needs kernel ' + HD44_C1_KERNEL + ' (C1) or ' + HD44_CX_KERNEL + ' (CX); this TV runs $(uname -r)."; exit 1 ;; esac',
     '[ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first: DTS-HD builds on the DTS restore it installs."; exit 1; }',
-    'case "$(cut -d" " -f2- /run/dts25/sound-output 2>/dev/null)" in "external_arc passThrough"|"") ;; *) echo "ERROR=DTS-HD needs an eARC receiver with Digital Sound Output on Pass Through."; exit 1 ;; esac',
+    // DTS-HD's own watcher doesn't run yet, so LG is asked. Digital Sound Output isn't: LG saves it for each input.
+    hd44OutputNow(),
+    'case "$S" in "external_arc "*|"") ;; "external_optical "*) echo "ERROR=DTS-HD needs eARC. Optical carries only the DTS core."; exit 1 ;; *) echo "ERROR=DTS-HD needs an eARC receiver as the sound output."; exit 1 ;; esac',
     'mkdir -p "' + HD44_DIR + '" || exit 1',
     'for f in ' + HD44_FILES + '; do',
     '  [ -f "' + PAYLOAD_44 + '/$f" ] || { echo "ERROR=The 4.4 payload is incomplete ($f)."; exit 1; }',
@@ -79,8 +89,8 @@ function hd44Steps(on, tryUntested, cx) {
 }
 
 /** Sets HDMI_NO to why DTS from HDMI devices can't work on this C1, or to nothing. Asked before the
- *  switch is offered and again when it is pressed. The module needs none of Full-rate's settings, only
- *  to be loaded, which DTS-HD does. */
+ *  switch is offered and again when it is pressed, each time with hd44OutputNow's $S. The module needs
+ *  none of Full-rate's settings, only to be loaded, which DTS-HD does. */
 function hd44HdmiPrereq() {
   return [
     'HDMI_NO=""',
@@ -88,6 +98,7 @@ function hd44HdmiPrereq() {
     'elif ' + LM21U_SH + '; then HDMI_NO="Not available on this TV."',
     'elif [ "$(uname -v)" != "' + HD44_HDMI_BUILD + '" ]; then HDMI_NO="Only works with TV firmware 03.53.45 so far."',
     'elif [ ! -f "' + HD44_DIR + '/enabled" ]; then HDMI_NO="Pick DTS-HD on the Sound screen first."',
+    'elif case "$S" in "external_arc "*|"") false ;; esac; then HDMI_NO="Needs an eARC receiver as the sound output."',
     'elif [ ! -d /sys/module/earc_route ]; then HDMI_NO="Needs the kernel module, which isn\'t loaded. Use Restart TV in More settings."',
     'elif [ ! -w /sys/module/earc_route/parameters/hdmi ]; then HDMI_NO="The TV still runs the last version\'s kernel module. Use Restart TV in More settings."; fi'
   ].join("\n");
@@ -101,6 +112,7 @@ function hd44HdmiSteps(input) {
     'LOG=' + LOG,
     'log() { echo "[dts_restore-hdmi-dts $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }'
   ].concat(input ? [
+    hd44OutputNow(),
     hd44HdmiPrereq(),
     '[ -z "$HDMI_NO" ] || { echo "ERROR=$HDMI_NO"; exit 1; }',
     hd44RefreshSteps() + ' || { echo "ERROR=The files could not be copied."; exit 1; }'
@@ -139,6 +151,7 @@ function hd44HoldSteps(on) {
     'LOG=' + LOG,
     'log() { echo "[dts_restore-hdmi-hold $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }'
   ].concat(on ? [
+    hd44OutputNow(),
     hd44HdmiPrereq(),
     hd44HoldPrereq(),
     '[ -z "$HOLD_NO" ] || { echo "ERROR=$HOLD_NO"; exit 1; }',
@@ -167,5 +180,6 @@ module.exports = {
   hd44HoldProbe: hd44HoldProbe,
   hd44HoldSteps: hd44HoldSteps,
   hd44HbrSteps: hd44HbrSteps,
+  hd44OutputNow: hd44OutputNow,
   hd44Steps: hd44Steps
 };
