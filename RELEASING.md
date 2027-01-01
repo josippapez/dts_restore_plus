@@ -261,7 +261,8 @@ or CX, so a rebuild is tested in QEMU against extracted firmware, then run by a 
   2.115.0 played DTS-HD MA to a receiver on an OLED65C14LB. The committed one differs from it only in
   the names of local symbols.
 - **C1, DTS from HDMI devices.** `edid-out/libedidhdmi.so` goes into `payload/4.4/` too. Both files ran
-  on one C1 (03.53.45, HDMI 1) in test build 2.126.907 (#143).
+  on one C1 (03.53.45, HDMI 1) in test build 2.126.907 (#143). The module with **Prevent short
+  dropouts** ran on the same C1 as its owner's build of the same source (#175).
 - **CX.** The same `dtsdec` runs on kernel `4.4.84-219.jcl4tvmr.6` without the module: on an
   OLED55CX6LA (04.64.00) a tester's Denon showed DTS-HD. `earc_route-4.4-cx.ko` is the CX's own
   build of the module, loaded only with **Full-rate DTS-HD** on. The module and `libgstdtsdec.so`
