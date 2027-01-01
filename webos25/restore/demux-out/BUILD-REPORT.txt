@@ -603,5 +603,10 @@ rebuilt byte-identical.
   size     : 635632 bytes
 
 In QEMU, src/test/mp4-text/run.py fails on the file before and passes on this one, and
-src/test/mp4-truehd/run-qemu.py passes. It hasn't run on a TV. The reporter's G2 shows whole
-subtitles with the same first step skipped in the file before.
+src/test/mp4-truehd/run-qemu.py and src/test/mp4-p7/run-qemu.py pass.
+
+On a C5 (33.31.68), bound over the live reader:
+  - filesrc ! qtdemux gives every subtitle whole, and cut with the file before. The video
+    and sound of a TrueHD, a DTS and a profile 8.1 MP4 are the same bytes with both.
+  - LG's player plays an MP4 with subtitles, TrueHD, DTS, profile 8.1 and dual-track profile 7
+    with FEL, the longer ones also after a skip. The screen was off.
