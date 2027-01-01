@@ -477,7 +477,8 @@ A reconnect by hand there took 4 seconds, and a 4K film from the internet played
   good one (`within`) while the Wi-Fi was stuck, and under 1 in 200 otherwise. On such a chip the
   script also looks at that count every minute, without a download. 200 late packets in a minute and
   more late than good ones, twice in a row 10 seconds apart, and it reconnects. The log then says
-  `late` in place of the speed before. No TV has run this part yet.
+  `late` in place of the speed before. It runs on a C5, where a
+  reconnect with made-up counts worked. No TV has had a real slow spell with it yet.
 - **After an update** the script on the TV stays the old one. Turn the switch off and on, then
   restart the TV.
 - **Files.** `installed/wifi/` in the app's folder: the boot script, `log` with the last 40
