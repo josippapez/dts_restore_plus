@@ -152,9 +152,14 @@ test("LG's sndout file is read once per state that has settled, not on a timer",
   async function run(n) { for (var i = 0; i < n; i++) { tv.time += 2000; await tv.get(); } }
   await run(2);
   assert.strictEqual(tv.count("sndout"), 0, "not while things may still move");
+  assert.strictEqual(tv.sampler.last.pending, true, "the page holds the copy back until then");
   await run(200);
   assert.strictEqual(tv.count("sndout"), 1);
+  assert.strictEqual(tv.sampler.last.pending, false);
+  assert.match(tv.sampler.last.copy, /driver Pass-Through/);
   word = "2,5,0,0,0";
+  await run(1);
+  assert.strictEqual(tv.sampler.last.pending, true);
   await run(200);
   assert.strictEqual(tv.count("sndout"), 2);
   tv.sampler.stop();

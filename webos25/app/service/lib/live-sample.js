@@ -221,11 +221,13 @@ Sampler.prototype.build = function () {
   var newest = lines.filter(function (l) { return !/^ddp: \d+ groups/.test(l.text); }).pop();
   var mark = [this.earcOn, this.word && words.wordText(this.word), this.key, this.settings && this.settings.output, newest && newest.text].join("|");
   if (mark !== this.mark) { this.mark = mark; this.markAt = now; this.driver = ""; this.asked = false; }
-  return words.view({
+  var v = words.view({
     word: this.word, earcOn: this.earcOn, driver: this.driver, settings: this.settings, input: this.input, receiver: this.receiver,
     video: this.video, film: film, fel: words.readFel(fel.lines.filter(ofFilm)), lines: lines, logBusy: this.log.busy, tv: this.tv,
     logs: this.files.some(function (f) { return f.lines.length > 0; })
   }, now);
+  v.pending = !this.asked && this.driverShot.wants();      // LG's driver is still to be asked about this state
+  return v;
 };
 
 /* get(callback): the newest sample, or a new one when that is 2 s old. */

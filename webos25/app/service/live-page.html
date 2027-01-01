@@ -27,6 +27,7 @@ dt { margin-top: 12px; font-size: 16px; color: var(--muted); }
 dd { margin: 0; font-size: 20px; font-weight: 600; word-wrap: break-word; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }
 .note { margin: 14px 0 0; font-size: 16px; color: var(--muted); }
 button { margin-top: 24px; min-height: 48px; padding: 10px 22px; font: inherit; font-weight: 600; color: var(--btntext); background: var(--btn); border: 0; border-radius: 10px; }
+button:disabled { opacity: .6; }
 button:focus { outline: 3px solid var(--ok); outline-offset: 3px; }
 pre { margin: 16px 0 0; padding: 12px; font-size: 15px; white-space: pre-wrap; word-wrap: break-word; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
 .stale section, .stale .line { opacity: .6; }
@@ -51,7 +52,7 @@ pre { margin: 16px 0 0; padding: 12px; font-size: 15px; white-space: pre-wrap; w
   "use strict";
   var EVERY = 2000, LIMIT = 8000;
   var url = location.pathname.replace(/\/$/, "") + "/now.json";
-  var timer = null, asking = null, answered = 0, copy = "";
+  var timer = null, asking = null, answered = 0, copy = "", told = false;
   function $(id) { return document.getElementById(id); }
   // Only what changed is written, so nothing flickers and a selection stays.
   function text(el, s) { if (el.textContent !== s) el.textContent = s; }
@@ -77,7 +78,10 @@ pre { margin: 16px 0 0; padding: 12px; font-size: 15px; white-space: pre-wrap; w
     rows("picture", v.picture);
     text($("note"), v.note);
     show($("note"), !!v.note);
+    // A copy made before the last reading is in would lack what LG's driver says.
     show($("copy"), true);
+    $("copy").disabled = v.pending;
+    if (!told) text($("copy"), v.pending ? "One moment, still reading" : "Copy for an issue");
     copy = v.copy;
   }
   function state(s, bad) {
@@ -122,8 +126,8 @@ pre { margin: 16px 0 0; padding: 12px; font-size: 15px; white-space: pre-wrap; w
     s.addRange(r);
     try { ok = document.execCommand("copy"); } catch (e) {}
     text(this, ok ? "Copied. Paste it into your issue" : "Selected below. Copy it now");
-    var b = this;
-    setTimeout(function () { text(b, "Copy for an issue"); }, 4000);
+    told = true;
+    setTimeout(function () { told = false; }, 4000);
   };
   ask();
 })();
