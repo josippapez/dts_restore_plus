@@ -82,8 +82,7 @@ function wifiBootScript() {
     '}',
     // Two looks in a row, 10 seconds apart. Returns 1 when a reconnect didn't help.
     'wifi_look() {',
-    '  wifi_ready || { WIFI_SEEN=; return 0; }',
-    '  wifi_late 200 || return 0',
+    '  wifi_late 200 && wifi_ready || return 0',
     '  sleep 10',
     '  wifi_late 30 || return 0',
     '  mkdir "$WIFI_LOCK" 2>/dev/null || return 0',
