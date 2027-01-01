@@ -499,6 +499,7 @@ and DTS in MKV are unaffected.
     A C4 (OLED77C47LA, 43.21.96) played Kodi's FEL test clips in Plex, with five skips forward and back (issue #161). A G4
     (OLED65G48LW, 43.21.96) plays FEL films. Two of them stuttered up to app 2.125.0. With 2.126.0 both are
     smooth, and A Bronx Tale dropped none of 3,556 pictures (issue #163).
+    A G2 (OLED65G23LA, 43.22.27) played a FEL test clip without a decoder error (issue #182).
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
     fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
     test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
@@ -768,6 +769,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C2 | webOS 26 | Denon AVR-X3300W behind an eARC adapter | DTS in films. The app's test clip crackled |
   | CS | 33.31.68 | Samsung HW-Q930F | DTS, DTS-HD and DTS:X demos (discussion #17) |
   | G2 OLED55G26LA | 33.22.95 | Denon AVR-S770H | DTS-HD, TrueHD 7.1, before the kernel module. DTS-HD now loads it after a second press, not tested there |
+  | G2 OLED65G23LA | 43.22.27 | Samsung HW-Q800C | DTS:X, TrueHD Atmos (issue #182) |
   | C3 OLED55C32LA | 43.21.71 | Denon DHT-S517 | TrueHD Atmos |
   | C3 OLED65C31LA | 43.21.71 | Denon | DTS:X, TrueHD Atmos |
   | C3 OLED55C35LA | 33.31.68 | Denon AVR-X1700H | DTS-HD, TrueHD (issue #68) |
@@ -902,7 +904,7 @@ GStreamer major.minor version:
 | LG B4 OLED55B46LA (firmware 43.22.79) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `4ecaf3c54aeeb62549eab2b1e24876b9` | `f1eb4c9aa6989487493ac58eb9543afa` |
 | LG B6 OLED55B62LA (firmware 43.22.31) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C6 OLED77C6HUP (firmware 43.21.98) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
-| LG C4 OLED77C47LA, G4 OLED77G45LW, C3 OLED65C38LA (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
+| LG C4 OLED77C47LA, G4 OLED77G45LW, C3 OLED65C38LA (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA, G2 OLED65G23LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
 | LG B3 OLED55B33LA, A2 OLED55A29LA (webOS 10.3.2, firmware 33.31.75) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG C3 OLED55C35LA (webOS 10.3.1, firmware 33.31.68) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG C3 OLED65C31LA, G3 OLED65G33LA (webOS 11.2.0, firmware 43.21.71), G4 OLED55G42LW (43.21.73) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
