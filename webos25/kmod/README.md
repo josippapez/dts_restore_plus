@@ -706,7 +706,10 @@ and checks the input again for 0.75 seconds: a dropout in DTS, Dolby or PCM. Wit
 
 Real starts and stops change the channel status, which samples cannot, and pass at once. The cost: a real
 change between two formats with no PCM in between comes 150 ms later, and until then LG goes by the old one.
-No source that leaves the channel status on PCM was tried. The app's switch **Prevent short dropouts** sets 150.
+The app's switch **Prevent short dropouts** sets 150.
+
+Streams marked as PCM were tried on one C1 (03.53.45) with test clips from Kodi, and the switch made no
+difference: AC-3 went to the receiver as AC-3, and DTS as PCM, which is noise. LG does that by itself.
 
 | Parameter | |
 |---|---|

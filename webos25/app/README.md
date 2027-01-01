@@ -647,9 +647,9 @@ sound samples for the start of another format, and the TV then goes silent for 0
 writes the choice to `4.4/hdmi-hold` and 150 to the module's parameter `hdmi_hold_ms`, and the module ignores
 such changes on the picked input ([how](../kmod/README.md#kernel-44-webos-6)). It restarts nothing. It is off by
 default because a change straight from one format to another, with no PCM in between, comes 0.15 seconds later.
-Devices that send DTS or Dolby marked as PCM are left to LG. None was tried, so if one plays noise or nothing, turn
-the switch off. `init_4.4.sh` sets it again at each boot. The choice goes away with
-**Let the TV decode it**, **DTS**, Turn off and Remove.
+DTS or Dolby marked as PCM is left to LG. On a C1 (03.53.45), test clips played by Kodi did the same with the switch
+off and on: AC-3 reached the receiver as AC-3, and DTS as PCM, which is noise. `init_4.4.sh` sets it
+again at each boot. The choice goes away with **Let the TV decode it**, **DTS**, Turn off and Remove.
 
 ### DTS-HD passthrough's kernel module
 
