@@ -510,8 +510,9 @@ and DTS in MKV are unaffected.
     decoder's form there, which breaks the picture, so update the app before you turn this on. The
     plugin now looks for the decoder's own name (`vx_codec` in `/lib/firmware/vdec.bin`) instead of
     the webOS version. "webOS 26" below means the new decoder, and "webOS 25" the old one.
-  - The picture differs from the exact Dolby formula by less than one 10-bit code in luma on
-    average.
+  - The picture differs from the exact Dolby formula by less than one 10-bit code on average, in
+    luma and in colour. The worst pictures of one test clip are about 3 codes off in colour, mostly
+    in strongly coloured areas. A user measured 0.1 to 0.2 on 364 frames of a film (issue #185).
   - The player's own info can say 1920x1080 while it is on: it reads the size of the first layer,
     and the enhancement layer goes first. The TV still gets the 4K picture.
   - webOS 25: LG's decoder can lose track of its first picture buffer when a skip cuts off a hidden
