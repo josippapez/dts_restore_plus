@@ -31,6 +31,11 @@ CX_DIR=$BASE/cx LOG=$BASE/log/hd-4.4.log
 if [ -d "$BASE/dtsenabler/cx" ]; then CX_DIR=$BASE/dtsenabler/cx LOG=$BASE/dtsenabler/hd-4.4.log; fi
 RUN=/run/dts25
 PARAMS=/sys/module/earc_route/parameters
+# The C1 and the CX each have their own earc_route build. Both share one vermagic.
+case "$(uname -r)" in
+  4.4.84-219.jcl4tvmr.6) KO=earc_route-4.4-cx.ko OTHER_KO=earc_route-4.4.ko CX=1 ;;
+  *) KO=earc_route-4.4.ko OTHER_KO=earc_route-4.4-cx.ko CX= ;;
+esac
 MYDTS=$HD44_DIR/libgstdtsdec.so
 # The analysed LG builds, one per firmware: 03.53.45, then webOS 6.4.0 (a C1 tester's,
 # kernel built 20 Nov 2024), which behaves the same, then a CX's 04.64.00, where a
@@ -326,6 +331,8 @@ hd44_hdmi_hold() {
 }
 hd44_hdmi_on() { # $1=the input; WHY says what went wrong
   hd44_hdmi_hold
+  WHY="the kernel module did not load"
+  [ -d "${PARAMS%/*}" ] || return 1
   WHY="the kernel module does not take it on this TV"
   echo "$1" > "$PARAMS/hdmi" || return 1
   # Before eim: its library reads it too. The watcher may have seen the output before the module was there.
@@ -398,6 +405,8 @@ hd44_stop() {
 
 if [ "${HD44:-}" = stop ]; then hd44_stop; exit 0; fi
 [ "${HD44:-}" = hdmi ] || hd44_wanted || exit 0
+# The loader refuses when both builds are beside it, and the app's switches copy both.
+rm -f "$HD44_DIR/$OTHER_KO"
 if [ "${HD44:-}" = hdmi-hold ]; then
   if [ "${HD44_HOLD:-}" = 1 ]; then : > "$HDMI_HOLD"; else rm -f "$HDMI_HOLD"; fi
   hd44_hdmi_hold
@@ -423,12 +432,6 @@ fi
 # An app update changes the app's payload, not these staged copies, and a tester restarted
 # without pressing Enable (which copies them) and kept the old init_4.4.sh. Each goes in as a
 # new inode, so a process that maps the old .so keeps it, and so does this shell's script.
-# The C1 and the CX each have their own earc_route build. Both share one vermagic and the loader
-# takes the one module beside it, so only this kernel's build is staged.
-case "$(uname -r)" in
-  4.4.84-219.jcl4tvmr.6) KO=earc_route-4.4-cx.ko OTHER_KO=earc_route-4.4.ko CX=1 ;;
-  *) KO=earc_route-4.4.ko OTHER_KO=earc_route-4.4-cx.ko CX= ;;
-esac
 if [ -z "${HD44_REFRESHED:-}" ]; then
   APPBASE=/media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler
   [ -d "$APPBASE" ] || APPBASE=/usr/palm/applications/io.github.josippapez.dtsenabler
@@ -462,7 +465,6 @@ esac
 mkdir -p "$RUN" && rm -f "$RUN/stopping"
 if [ ! -f "$HD44_DIR/enabled" ]; then hd44_load; hd44_start_watcher; hd44_hdmi_start; exit 0; fi
 [ -f "$MYDTS" ] || { hd44_log "refused: $MYDTS missing"; exit 0; }
-rm -f "$HD44_DIR/$OTHER_KO"
 
 # dtsdec passes the DTS core with the first marker; dtsddp also needs the second one, and
 # LG's libraries to be the analysed builds. Both read them through this link.

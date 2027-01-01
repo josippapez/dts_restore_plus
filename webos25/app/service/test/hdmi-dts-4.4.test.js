@@ -33,8 +33,9 @@ function tv(t) {
   fs.mkdirSync(file("tmp"));
   write(path.join(dir, "enabled"), "");
   write(path.join(dir, "ddp-test"), "2\n");
-  ["libgstdtsdec.so", "earc_route-4.4.ko", "libedidhdmi.so"].forEach(function (f) { write(path.join(payload, f), f); });
-  write(path.join(payload, "earc-route-load.sh"), 'mkdir -p "' + params + '"; cd "' + params + '"; for p in ' + PARAMS.join(" ") + "; do echo 0 > $p; done; echo loaded");
+  ["libgstdtsdec.so", "earc_route-4.4.ko", "earc_route-4.4-cx.ko", "libedidhdmi.so"].forEach(function (f) { write(path.join(payload, f), f); });
+  // Like the real one: the C1's and the CX's build have one vermagic, so it refuses when both are beside it.
+  write(path.join(payload, "earc-route-load.sh"), 'set -- "${0%/*}"/earc_route-*.ko; [ $# = 1 ] || { echo "REFUSED: $# match this kernel"; exit 1; }; mkdir -p "' + params + '"; cd "' + params + '"; for p in ' + PARAMS.join(" ") + "; do echo 0 > $p; done; echo loaded");
   // The watcher's own pid, with a folder in this TV's /proc, also where there is no /proc/self/stat (macOS).
   write(path.join(payload, "init_4.4.sh"), map(fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8"))
     .replace("read -r WPID _ < /proc/self/stat", "WPID=$(exec sh -c 'echo $PPID'); mkdir -p \"" + r + '/proc/$WPID"'));
