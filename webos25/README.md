@@ -828,7 +828,8 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
 - **Videos only.** LG applies −3 dB / +3 dB to audio-only files (music), which breaks
   the bitstream, so an audio-only DTS file can come out as loud noise.
 - **Plain DTS is loud noise on webOS 26.** Testers on a C2 (optical), a G3, a C5 and a G5 got
-  noise with **DTS** picked, and nobody has reported it working there. The cause is in how
+  noise with **DTS** picked. It works on one C6 (43.11.71) with a JBL Bar 9.1 on eARC, after
+  pressing **DTS** twice (issue #187). The cause is in how
   webOS 26 plays the stereo stream that carries the core, and isn't known in detail. So
   `dtsdec` decodes DTS there instead of sending the core, also when **DTS-HD and TrueHD** is
   picked but its route isn't ready. The route log says `dts: plain DTS is noise on webOS 26,
@@ -837,8 +838,8 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   - On eARC, pick **DTS-HD and TrueHD**. It sends plain DTS tracks too, inside the DTS-HD
     carrier: a C2 on webOS 26 with an LG S95TR showed DTS for a DTS 5.1 track (issue #97).
     The receiver has to list DTS-HD, otherwise the TV decodes DTS on webOS 26.
-  - On optical, or on a TV that can't load the kernel module (C6, G6, B6), nothing gets DTS to
-    the receiver on webOS 26 yet. The TV decodes it.
+  - On optical, or on a TV that can't load the kernel module (C6, G6, B6), the TV decodes DTS on
+    webOS 26, unless the last step below works on it.
   - To hear for yourself whether your TV has the noise, turn the receiver down and press **DTS**
     twice, or create `/run/dts25/home/dts25/try-plain-dts` next to `passthrough`. Any other
     choice, or **Remove from TV**, deletes that file.
@@ -900,6 +901,7 @@ GStreamer major.minor version:
 | LG G5 OLED65G56LS (webOS 11.2.0, firmware 43.21.96) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `eb2eb413e1c7eb79e5b2410e8874c42b` | `a5faf1715dd48b1545bfdb2df8368925` |
 | LG UA73 55UA73006LA (webOS 10.3.2) | 1.24.0 | `3697edfd5fbb50309c54d28f76b6fc6b` | `d79a311c3783a7498576b7a88c0c8a97` | `772fb3b29e224423035eec9e93615b23` |
 | LG UT81 75UT81006LA (webOS 10.2.2) | 1.24.0 | `5cf50dcb495ff34ced38a6ed3798d87e` | `09d6385016be02c4552e719f3a01ef52` | `b0380d3c66d382c15504b81b09ff94bd` |
+| LG C6 OLED77C6ELB (webOS 11.1.0, firmware 43.11.71) | 1.24.10 | `ef654f3c0a6d55000e261967e1a13ca3` | `b1e1c1de5cc96b24511710c5a9566dd5` | `a99bb8693c4694d491e7a6d0217b4ae3` |
 | LG C6 OLED77C62LA (firmware 43.21.79) | 1.24.10 | `6f65d9b227544502e89031d3f1fc7288` | `24a41b3fb814b8df8d87b4748d57541d` | `4c0ba70033691ff1c665f8c8356fd46f` |
 | LG B5 OLED48B5PUA (firmware 43.22.72) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `61cd58e420b151d168d8a53ac0a71c0e` | `ab6f349937c03ba95d0ebcfcb0d625e1` |
 | LG B4 OLED55B46LA (firmware 43.22.79) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `4ecaf3c54aeeb62549eab2b1e24876b9` | `f1eb4c9aa6989487493ac58eb9543afa` |

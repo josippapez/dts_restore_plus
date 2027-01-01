@@ -703,7 +703,7 @@ Each line is one decision or measured limit with the section that holds the reas
 - Optical carries the DTS core only. DTS-HD and TrueHD need eARC with Digital Sound Output on Pass Through (Auto makes LG re-encode and mix): [what happens to a track](#what-happens-to-a-dts-or-truehd-track).
 - DTS-HD and TrueHD run only on an allowlist of LG audio sink builds, because the route uses private LG behavior: [passthrough](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in). A second press tries another sink build, and on a C1 untested LG libraries. That lifts only those lists, never the kernel module's refusals or the C1 kernel check.
 - Passthrough is for videos only. Audio-only files can come out as loud noise: [passthrough](webos25/README.md#send-dts-to-a-receiver-passthrough-opt-in).
-- The kernel module refuses unsigned loads where module signing is enforced (C6 on 43.21.79 and 43.22.38, G6 on 43.99.98, B6 on 43.22.31), unmatched addresses, and other DTS tools: [kmod load](webos25/kmod/README.md#load-on-the-tv-as-root). On the C6 there's no way around it without LG's signing key.
+- The kernel module refuses unsigned loads where module signing is enforced (C6 on 43.11.71, 43.21.79 and 43.22.38, G6 on 43.99.98, B6 on 43.22.31), unmatched addresses, and other DTS tools: [kmod load](webos25/kmod/README.md#load-on-the-tv-as-root). On the C6 there's no way around it without LG's signing key.
 - On a C1 the DTS-HD route is LG's Dolby Digital Plus passthrough. The first route (8-channel PCM) was silent and crashed audio DSP0, so it was withdrawn: [kernel 4.4](webos25/kmod/README.md#kernel-44-webos-6).
 
 **Safety and reversibility**

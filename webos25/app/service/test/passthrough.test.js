@@ -1138,6 +1138,18 @@ test("the verified set covers the C6 OLED77C62LA on firmware 43.21.79", function
   assert.strictEqual(r.stdout.trim(), "verified|LG C6 OLED77C62LA (firmware 43.21.79, GStreamer 1.24.10)", r.stderr);
 });
 
+test("the verified set covers the C6 OLED77C6ELB on firmware 43.11.71", function () {
+  var script = [
+    initFn("w25_fp_differs"), initFn("w25_verdict"),
+    "w25_fp_get() { :; }", "w25_product_id() { echo OLED77C6ELB.CEUQLJP; }",
+    "GST_MM_NOW=1.24 M_LIBAV=ef654f3c0a6d55000e261967e1a13ca3",
+    "M_ISOMP4=b1e1c1de5cc96b24511710c5a9566dd5 M_MPEGTS=a99bb8693c4694d491e7a6d0217b4ae3",
+    "w25_verdict", 'echo "$VERDICT|$LABEL"'
+  ].join("\n");
+  var r = sh(script);
+  assert.strictEqual(r.stdout.trim(), "verified|LG C6 OLED77C6ELB (firmware 43.11.71, GStreamer 1.24.10)", r.stderr);
+});
+
 test("the verified set covers the B5 OLED48B5PUA on firmware 43.22.72", function () {
   var script = [
     initFn("w25_fp_differs"), initFn("w25_verdict"),
