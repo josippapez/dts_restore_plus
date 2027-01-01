@@ -39,6 +39,7 @@ check "native DTS protected profiles" 'webos22-o22-gst118|webos22-o22-c2-diagnos
 check "native DTS override guard" 'if [ "$HAS_DTS_AUDIODEC" = "yes" ]; then'
 check "native DTS gated split" 'if [ "$DCA_RANK" = "0" ]; then PROFILE=native-dts-gated'
 check "native DTS fallback" 'else PROFILE=native-dts; fi'
+check "2019 TVs play DTS themselves" 'case "$GST_MM:$WEBOS_RELEASE" in 1.14:4.*) PROFILE=native-dts ;; esac'
 check "GST_MM derivation" 'GST_MM=$(printf "%s" "$GST_VERSION" | cut -d. -f1-2)'
 # The loader must be chosen from the plugin's own ELF identity, not from which
 # loader filename sorts first -- a TV carrying BOTH loaders (issue #5) picked the

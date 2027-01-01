@@ -64,6 +64,12 @@ test("native DTS detection preserves the webOS 25 and C2 profiles", function () 
     audiodec: "yes", rank: "0"
   }), "native-dts-gated");
 
+  // A C9 plays DTS itself, although LG's file has avdec_dca=0 too (issue #180).
+  var c9 = { gst: "1.14.1", hw: "HE_DTV_W190_AFABABAA", pid: "OLED55C9PLA", webos: "4.10.2", fw: "05.50.00", audiodec: "yes", rank: "0" };
+  assert.strictEqual(profileFor(c9), "native-dts");
+  assert.strictEqual(service.compatVerdict("native-dts", {}).verdict, "native");
+  assert.strictEqual(profileFor(Object.assign({}, c9, { audiodec: "no" })), "cx-armv7-gst114");
+
   // C3 with the rank already raised -> plain native.
   assert.strictEqual(profileFor({
     gst: "1.18.4", hw: "HE_DTV_W23O_AFAAATAA", pid: "OLED55C34LA",

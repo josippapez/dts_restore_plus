@@ -369,6 +369,7 @@ test("the report shows the TV, what was sent and the answers", function () {
   function val(rows, label) { return rows.filter(function (r) { return r[0] === label; })[0]; }
   assert.deepStrictEqual(val(rep.tv, "Kernel"), ["Kernel", "4.4.84-229.kcl4tv.5", null]);
   assert.deepStrictEqual(val(rep.tv, "DTS patch"), ["DTS patch", "On", "ok"]);
+  assert.match(val(V.reportRows(fx("native"), {}).tv, "DTS patch")[1], /plays DTS by itself$/);
   assert.strictEqual(val(rep.what, "Sending")[1], "DTS to the receiver");
   assert.strictEqual(val(rep.what, "Sound output")[1], "HDMI ARC or eARC, Pass Through");
   assert.deepStrictEqual(val(rep.what, "DTS test"), ["DTS test", "DTS, stayed silent after a jump", "warn"]);

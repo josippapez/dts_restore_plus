@@ -236,6 +236,9 @@ var DETECT_PROBE = [
   '    if [ "$HAS_DTS_AUDIODEC" = "yes" ]; then',
   '      if [ "$DCA_RANK" = "0" ]; then PROFILE=native-dts-gated',
   '      else PROFILE=native-dts; fi',
+  // A 2019 TV: avdec_dca=0 only says that LG does not use that decoder. Its own dts_audiodec is
+  // ranked 290 and plays DTS.
+  '      case "$GST_MM:$WEBOS_RELEASE" in 1.14:4.*) PROFILE=native-dts ;; esac',
   '    fi ;;',
   'esac',
   'echo "PROFILE=$PROFILE"',
