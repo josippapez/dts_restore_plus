@@ -28,7 +28,7 @@ const covered = symbols.filter(s => s.address >= target && s.address < harness.g
 // isExistFile sits inside the GPIO driver; its one caller is print_gpio_status_proc_fops.
 // On webOS 6 the HDMI driver's file layer follows; the tests replace the HAL call under it.
 const unused = s => /gfx|gpio/i.test(s.name) || s.name === 'isExistFile'
-    || (harness.get('harness_audio_info') && /^_*HDMI20_|^HDMI21_Module_Set_/.test(s.name));
+    || (harness.get('harness_audio_info') && /^_*HDMI20_|^HDMI21_(HDCP23_)?Module_|^(open|print)__?(g|lgtv)_hdmi20_/.test(s.name));
 assert.ok(covered.every(unused), 'harness overwrites other code: ' + covered.filter(s => !unused(s)).map(s => s.name));
 assert.equal(original.readUInt32LE(offset(entry)), 0xa9b87bfd, 'BASE_Init does not start with stp x29, x30, [sp, #-128]!');
 copy.writeUInt32LE((0x14000000 | (Number((target - entry) / 4n) & 0x3ffffff)) >>> 0, offset(entry));

@@ -44,6 +44,7 @@ enum earc_action {
     EARC_HDMI_INFO,      /* sp + a holds the receiver's audio info for port x[reg]; value 1: LG's service polls */
     EARC_HDMI_FORMAT,    /* x[reg] is the eARC transmitter's format, 0 PCM or 1 compressed */
     EARC_HDMI_LOG,       /* x2 is a line the audio DSP logged by itself, w0 its core (3: the output's) */
+    EARC_HDMI_HOLD,      /* the receiver's format detectors were just read (hold.h); value 1: in its interrupt */
 };
 
 #define WHEN_EARC_PORT(r, v) .when = EARC_WHEN_EARC_PORT, .when_reg = r, .when_value = v
@@ -62,6 +63,7 @@ enum earc_action {
 #define HDMI_INFO(r, x, poll) .action = EARC_HDMI_INFO, .reg = r, .a = x, .value = poll
 #define HDMI_FORMAT(r) .action = EARC_HDMI_FORMAT, .reg = r
 #define HDMI_LOG() .action = EARC_HDMI_LOG
+#define HDMI_HOLD(interrupt) .action = EARC_HDMI_HOLD, .value = interrupt
 #define CONNECT_LEASED(r, v, x, to) .action = EARC_CONNECT_LEASED, .reg = r, .value = v, .a = x, .jump = to
 
 /* function is an EF_ index of the target's EARC_FUNCTIONS; the site, its address + offset,

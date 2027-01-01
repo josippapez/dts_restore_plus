@@ -10,7 +10,7 @@ var os = require("node:os");
 var path = require("node:path");
 var {service, sh, write, exe, rmTree, loadService, ROOT, APP_DIR, INSTALLED} = require("./helpers");
 var {until} = require("./renderer-tv");
-var {hd44HdmiSteps, hd44HdmiPrereq, hd44HdmiProbe} = require("../lib/hd44");
+var {hd44HdmiSteps, hd44HdmiPrereq, hd44HdmiProbe, hd44HoldSteps, hd44HoldPrereq} = require("../lib/hd44");
 var CX_DIRS_NOW = require("../lib/cx-constants").CX_DIRS_NOW;
 
 var BUILD = "#1 SMP PREEMPT Sat Sep 13 08:10:48 UTC 2025";
@@ -63,7 +63,7 @@ function tv(t) {
       write(file("proc/sys/kernel/random/boot_id"), id + "\n");
       write(file("proc/100/maps"), "/usr/sbin/eim\n");
       write(file("eim.pid"), "100\n");
-      ["hdmi", "hdmi_route", "hdmi_commands", "hdmi_restarts"].forEach(function (p) { write(path.join(params, p), "0\n"); });
+      ["hdmi", "hdmi_route", "hdmi_commands", "hdmi_restarts", "hdmi_hold_ms", "hdmi_holds", "hdmi_pcm_holds", "hdmi_hold_passed"].forEach(function (p) { write(path.join(params, p), "0\n"); });
     },
     run: function (script) {
       var res = sh(map(script), {PATH: bin + ":" + process.env.PATH, GST_REGISTRY_1_0: ""});
@@ -73,6 +73,8 @@ function tv(t) {
       return kv;
     },
     press: function (input) { return self.run(hd44HdmiSteps(input)); },
+    pressHold: function (on) { return self.run(hd44HoldSteps(on)); },
+    holdMs: function () { return read(path.join(params, "hdmi_hold_ms")); },
     // As the boot script's last line and Apply run it.
     boot: function () { return self.run('sh "' + dir + '/init_4.4.sh" </dev/null'); },
     // Settled: the background run of init_4.4.sh is over.
@@ -235,13 +237,63 @@ test("boot without the choice leaves LG's services and the module alone", functi
   test(name + " turns it off too and forgets the input", function (t) {
     var v = tv(t);
     v.press(1);
+    v.pressHold(true);
     v.run(name === "hd44Steps" ? service.hd44Steps(false) : service[name]());
     v.stock();
+    assert.deepStrictEqual([v.holdMs(), v.read(path.join(v.dir, "hdmi-hold"))], ["0", null]);
     assert.deepStrictEqual(v.verbs(), RESTARTS.concat(RESTARTS));
     v.restart("boot-2");
     if (name !== "cxUninstall") v.boot();
     assert.deepStrictEqual(v.verbs(), []);
   });
+});
+
+test("Prevent short dropouts is off until it is pressed, and restarts none of LG's services", function (t) {
+  var v = tv(t), hold = path.join(v.dir, "hdmi-hold");
+  v.press(1);
+  assert.deepStrictEqual([v.holdMs(), v.read(hold)], ["0", null]);
+  // It is allowed while a film plays: only the module's parameter changes.
+  v.set("pipelines", '[ { "type": "media" } ]\n');
+  var kv = v.pressHold(true);
+  assert.deepStrictEqual([kv.ERROR, kv.ok, kv.HOLD, kv.HOLD_MS, v.holdMs(), v.read(hold)], [undefined, true, "1", "150", "150", ""]);
+  kv = v.pressHold(false);
+  assert.deepStrictEqual([kv.ERROR, kv.ok, kv.HOLD, kv.HOLD_MS, v.holdMs(), v.read(hold)], [undefined, true, "0", "0", "0", null]);
+  assert.deepStrictEqual([v.verbs(), v.hdmi(), v.marker()], [RESTARTS, "1", "1"], "DTS from HDMI devices stays on");
+});
+
+test("Prevent short dropouts comes back at each boot, before the module gets its input", function (t) {
+  var v = tv(t);
+  v.press(2);
+  v.pressHold(true);
+  v.restart("boot-2");
+  assert.strictEqual(v.holdMs(), "0");
+  v.boot();
+  until("set up", function () { return v.read("run/dts25/hdmi-dts") === "2"; });
+  assert.deepStrictEqual([v.holdMs(), v.hdmi()], ["150", "2"]);
+  var on = fs.readFileSync(path.join(v.dir, "init_4.4.sh"), "utf8").split("hd44_hdmi_on() {")[1];
+  assert.ok(on.indexOf("hd44_hdmi_hold\n") >= 0 && on.indexOf("hd44_hdmi_hold\n") < on.indexOf('/hdmi" || return 1'));
+  // The choice outlasts another input, and DTS from HDMI devices being off.
+  v.press(0);
+  v.press(3);
+  assert.deepStrictEqual([v.holdMs(), v.hdmi()], ["150", "3"]);
+});
+
+test("Prevent short dropouts says why it can't be turned on", function (t) {
+  var no = function (v) { return v.run(CX_DIRS_NOW + "\n" + hd44HdmiPrereq() + "\n" + hd44HoldPrereq() + '\necho "HOLD_NO=$HOLD_NO"').HOLD_NO; };
+  var v = tv(t);
+  var refused = function (text) {
+    assert.strictEqual(no(v), text);
+    assert.deepStrictEqual([v.pressHold(true).ERROR, v.read(path.join(v.dir, "hdmi-hold"))], [text, null]);
+  };
+  refused("Turn on DTS from HDMI devices first.");
+  v.press(1);
+  assert.strictEqual(no(v), "");
+  fs.unlinkSync(path.join(v.params, "hdmi_hold_ms"));
+  refused("The TV still runs the last version's kernel module. Use Restart TV in More settings.");
+  v.press(2);
+  assert.strictEqual(v.hdmi(), "2", "a module without it still plays DTS");
+  v.set("build", "#1 SMP PREEMPT Wed Nov 20 2024\n");
+  refused("Only works with TV firmware 03.53.45 so far.");
 });
 
 test("a boot takes a newer library from the updated app", function (t) {
@@ -286,6 +338,23 @@ test("setHdmiDts on a C1 takes only an input from 1 to 4 and says what comes nex
   assert.deepStrictEqual([cx.returnValue, cx.ran], [false, []]);
 });
 
+test("setHdmiHold believes only the module", async function () {
+  var on = await call("setHdmiHold", {enabled: true}, "HOLD=1\nHOLD_MS=150\nOK\n");
+  assert.deepStrictEqual([on.returnValue, on.enabled], [true, true]);
+  assert.match(on.summary, /plays noise or nothing, turn it off again/);
+  assert.strictEqual((await call("setHdmiHold", {enabled: false}, "HOLD=0\nHOLD_MS=0\nOK\n")).returnValue, true);
+  assert.strictEqual((await call("setHdmiHold", {enabled: false}, "HOLD=0\nHOLD_MS=\nOK\n")).returnValue, true, "no module, nothing to turn off");
+  assert.strictEqual((await call("setHdmiHold", {enabled: true}, "HOLD=1\nHOLD_MS=0\nOK\n")).returnValue, false);
+  assert.strictEqual((await call("setHdmiHold", {enabled: false}, "HOLD=0\nHOLD_MS=150\nOK\n")).returnValue, false);
+  assert.strictEqual((await call("setHdmiHold", {enabled: true}, "ERROR=Why.\nHOLD=1\nHOLD_MS=150\n")).errorText, "Why.");
+  var cx = await call("setHdmiHold", {enabled: true}, "OK\n", "cx-armv7-gst114");
+  assert.deepStrictEqual([cx.returnValue, cx.ran], [false, []]);
+  var s = await call("status", {}, "HOOK=1\nHDMI_INPUT=2\nHDMI_SET=2\nHOLD=1\nHOLD_MS=150\nHOLD_NO=\n");
+  assert.deepStrictEqual([s.hdmiHoldRequested, s.hdmiHoldReady, s.hdmiHoldRefusal], [true, true, ""]);
+  s = await call("status", {}, "HOOK=1\nHDMI_INPUT=2\nHDMI_SET=0\nHOLD=1\nHOLD_MS=0\nHOLD_NO=Why.\n");
+  assert.deepStrictEqual([s.hdmiHoldRequested, s.hdmiHoldReady, s.hdmiHoldRefusal], [true, false, "Why."]);
+});
+
 test("a C1's status has the input, whether it is set up, and why the switch can't be used", async function () {
   var s = await call("status", {}, "HOOK=1\nHDMI_INPUT=2\nHDMI_SET=2\nHDMI_LIST=hdmi2: DTS\nHDMI_NO=\n");
   assert.deepStrictEqual([s.hdmiDtsRequested, s.hdmiDtsInput, s.hdmiDtsReady, s.hdmiDtsList, s.hdmiDtsRefusal], [true, 2, true, "hdmi2: DTS", ""]);
@@ -304,11 +373,12 @@ test("the full report shows the input, the module's counters and whether eim has
   assert.notStrictEqual(from, -1);
   var part = 'bounded() { "$@"; }; HD="' + v.dir + '"; GST_MM=1.16\n' + src.slice(from, src.indexOf("\n  fi\n", from) + 6);
   var run = function (script) { return sh(v.map(script), {PATH: path.join(v.r, "bin") + ":" + process.env.PATH}).stdout; };
-  assert.strictEqual(run(part), "c1_hdmi_dts_input=off\nc1_hdmi_dts_module: hdmi=0 hdmi_route=0 hdmi_commands=0 hdmi_restarts=0 \n" +
+  assert.strictEqual(run(part), "c1_hdmi_dts_input=off\nc1_hdmi_dts_module: hdmi=0 hdmi_route=0 hdmi_commands=0 hdmi_restarts=0 hdmi_hold_ms=0 hdmi_holds=0 hdmi_pcm_holds=0 hdmi_hold_passed=0 \n" +
     "c1_hdmi_dts_eim_library=no\nc1_hdmi_dts_eim_dropin=none\nc1_hdmi_dts_list=none\n");
   v.press(1);
+  v.pressHold(true);
   write(path.join(v.params, "hdmi_commands"), "8\n");
-  assert.strictEqual(run(part), "c1_hdmi_dts_input=1\nc1_hdmi_dts_module: hdmi=1 hdmi_route=0 hdmi_commands=8 hdmi_restarts=0 \n" +
+  assert.strictEqual(run(part), "c1_hdmi_dts_input=1\nc1_hdmi_dts_module: hdmi=1 hdmi_route=0 hdmi_commands=8 hdmi_restarts=0 hdmi_hold_ms=150 hdmi_holds=0 hdmi_pcm_holds=0 hdmi_hold_passed=0 \n" +
     "c1_hdmi_dts_eim_library=yes\nc1_hdmi_dts_eim_dropin=Environment=LD_PRELOAD=" + v.dir + "/libedidhdmi.so:/usr/lib/libsystrim.so.3\nc1_hdmi_dts_list=hdmi1: DTS and DTS-HD\n");
   assert.strictEqual(run(part.replace("GST_MM=1.16", "GST_MM=1.14")), "");
   // /proc/aaudio's status files make the audio DSP print, which has crashed one.

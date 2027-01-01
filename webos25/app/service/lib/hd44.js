@@ -121,10 +121,51 @@ function hd44HdmiProbe() {
   ].join("\n");
 }
 
+/** Sets HOLD_NO to why Prevent short dropouts can't be turned on, or to nothing. After hd44HdmiPrereq. */
+function hd44HoldPrereq() {
+  return [
+    'HOLD_NO="$HDMI_NO"',
+    'if [ -n "$HOLD_NO" ]; then :',
+    'elif [ ! -f "' + HD44_DIR + '/hdmi-dts" ]; then HOLD_NO="Turn on DTS from HDMI devices first."',
+    'elif [ ! -w /sys/module/earc_route/parameters/hdmi_hold_ms ]; then HOLD_NO="The TV still runs the last version\'s kernel module. Use Restart TV in More settings."; fi'
+  ].join("\n");
+}
+
+/** Prevent short dropouts, experimental: earc_route ignores false format changes on the input of DTS from
+ *  HDMI devices. LG's services stay as they are, so it works while something plays. */
+function hd44HoldSteps(on) {
+  return [
+    cxMoveFirst(true),
+    'LOG=' + LOG,
+    'log() { echo "[dts_restore-hdmi-hold $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }'
+  ].concat(on ? [
+    hd44HdmiPrereq(),
+    hd44HoldPrereq(),
+    '[ -z "$HOLD_NO" ] || { echo "ERROR=$HOLD_NO"; exit 1; }',
+    hd44RefreshSteps() + ' || { echo "ERROR=The files could not be copied."; exit 1; }',
+    'HD44=hdmi-hold HD44_HOLD=1 sh "' + HD44_INIT_SCRIPT + '" </dev/null'
+  ] : [
+    '[ ! -f "' + HD44_DIR + '/hdmi-hold" ] || HD44=hdmi-hold HD44_HOLD=0 sh "' + HD44_INIT_SCRIPT + '" </dev/null'
+  ]).concat([
+    hd44HoldProbe(),
+    'echo OK'
+  ]).join("\n");
+}
+
+function hd44HoldProbe() {
+  return [
+    'echo "HOLD=$([ -f "' + HD44_DIR + '/hdmi-hold" ] && echo 1 || echo 0)"',
+    'echo "HOLD_MS=$(cat /sys/module/earc_route/parameters/hdmi_hold_ms 2>/dev/null)"'
+  ].join("\n");
+}
+
 module.exports = {
   hd44HdmiPrereq: hd44HdmiPrereq,
   hd44HdmiProbe: hd44HdmiProbe,
   hd44HdmiSteps: hd44HdmiSteps,
+  hd44HoldPrereq: hd44HoldPrereq,
+  hd44HoldProbe: hd44HoldProbe,
+  hd44HoldSteps: hd44HoldSteps,
   hd44HbrSteps: hd44HbrSteps,
   hd44Steps: hd44Steps
 };

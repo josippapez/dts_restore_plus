@@ -123,6 +123,10 @@ function init() {
   [1, 2, 3, 4].forEach(function (n) {
     $("hdmiDtsIn" + n).addEventListener("click", function () { pickHdmiDtsInput(n); });
   });
+  wireSwitch("hdmiHold", function (on) {
+    runPlan([{ method: "setHdmiHold", params: { enabled: on } }],
+      on ? "Turning on Prevent short dropouts…" : "Turning off Prevent short dropouts…");
+  });
   wireSwitch("rxPlaysDtshd", function (on) {
     runPlan([{ method: "setRxPlaysDtshd", params: { enabled: on } }],
       on ? "Sending DTS-HD to the receiver…" : "Letting the TV decode DTS again…");

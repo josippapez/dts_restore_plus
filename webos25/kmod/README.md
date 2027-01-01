@@ -141,7 +141,7 @@ restarts. The hook sites are under [Kernel 4.4](#kernel-44-webos-6).
 | break-hook list: one node | `register_break_hook` | restart. `unregister_break_hook` only when the load fails with no site patched |
 | three hook sites: one instruction each becomes a `brk` | `aarch64_insn_patch_text` under `get_online_cpus` | restart. `enabled` set to 0 leaves LG's behaviour unchanged |
 | three HBR hook sites, on a CX five, while an `es_*` parameter is not 0 | the same | all three `es_*` set to 0 write LG's instructions back |
-| C1 only: four HDMI hook sites and the thread `earc_hdmi`, while `hdmi` is not 0 | the same, and `kthread_create_on_node` | `hdmi` set to 0 stops the thread and writes LG's instructions back |
+| C1 only: six HDMI hook sites and the thread `earc_hdmi`, while `hdmi` is not 0 | the same, and `kthread_create_on_node` | `hdmi` set to 0 stops the thread and writes LG's instructions back |
 | the resume slots in the module's own text | the same | restart |
 | while an app holds the lease: registers and stack values of the hooked calls, and the mix word of LG's eARC output request | the hooks | none needed: they last for that one call |
 | while an app holds the lease and `es_out` is set: LG's `gArcOutModeFormat` | the `_AUDIO_ConnectOutput_FindOutModule` hook | LG rewrites it at its next output connect |
@@ -642,6 +642,7 @@ then, these hooks are armed (`target/legacy-audio/hdmi.h`):
 | `sndout_earc_output_type` | with no lease held: LG's eARC word becomes `2,6,..,0` (as for TrueHD) or `2,2,..,0` for DTS |
 | `MIXED_IP_AUDIO_SetEarcOutputFormat` | with no lease held: eARC is labelled compressed for DTS |
 | `aud_log_default` | reads the lines the audio DSP logs by itself, for `earc: underflow` and `earc: feed`. Changes nothing |
+| `HDMI21_HAL_Rx_Check_CSDIrq+0x160`, `HDMI21_HAL_Rx_Get_AudioType+0xa4` | the receiver's interrupt and LG's 30 ms poll, each just after reading the format detectors: a false format change reads as the format before it (below) |
 
 The stream's bytes are not read or changed. The hook changes the eARC word only when something
 writes it, and LG's service does not always do so when DTS starts: a film with DTS-HD MA then stayed
@@ -689,14 +690,32 @@ kernel, the one the tests run on. No TV has run that switch yet.
 
 Status: on one C1 (03.53.45, HDMI 1, one eARC receiver) Kodi's DTS, DTS-HD MA and DTS:X play with
 no LG file patched: films, pauses up to 90 seconds and jumps, and a change to and from TrueHD and DD+.
-That build had two more hooks, for the known gap below, and in that session
-a script wrote the eARC word instead of the thread. The thread's write was then checked on the same
+In that session a script wrote the eARC word instead of the thread. The thread's write was then checked on the same
 TV with DTS:X clips and no script: 12 and 59 ms after LG opened its decoder. LG's own write came
 1.5 seconds later. The receiver runs firmware its owner changed to decode DTS. HDMI 2 to 4 and other
 receivers were not tried. The tests in QEMU run on the 03.53.45 kernel.
 
-Known gap: LG's HDMI receiver takes some sample values for the start of another format and mutes for
-0.75 seconds. This module does not change that.
+**False format changes.** LG's HDMI receiver takes any `F872 4E1F` in the samples for the start of
+an IEC 61937 burst, and the next word for its format. LG's driver believes one such reading, mutes
+and checks the input again for 0.75 seconds: a dropout in DTS, Dolby or PCM. With `hdmi_hold_ms` set,
+`target/legacy-audio/hold.h` stops that on the input `hdmi` names; the others are left alone:
+
+- The channel status says "not PCM": a new format is passed on only once it has lasted `hdmi_hold_ms`.
+- It says PCM: only a format word as real streams have it is passed on, 56 of the 65536 values. Some
+  sources may send DTS or Dolby without setting the channel status. LG finds those by that word, and still does.
+
+Real starts and stops change the channel status, which samples cannot, and pass at once. The cost: a real
+change between two formats with no PCM in between comes 150 ms later, and until then LG goes by the old one.
+The app's switch **Prevent short dropouts** sets 150.
+
+Streams marked as PCM were tried on one C1 (03.53.45) with test clips from Kodi, and the switch made no
+difference: AC-3 went to the receiver as AC-3, and DTS as PCM, which is noise. LG does that by itself.
+
+| Parameter | |
+|---|---|
+| `hdmi_hold_ms` | 0, off, is the default |
+| `hdmi_holds`, `hdmi_pcm_holds` | read-only: changes held, and those held in PCM |
+| `hdmi_hold_passed` | read-only: changes that lasted longer and were passed on |
 
 **CX.** `earc_route-4.4-cx.ko` is the same module for a CX (04.64.00, 4.4.84-219.jcl4tvmr.6):
 same vermagic and module ABI as the C1's. Its hooks sit at `_AUDIO_SetSRCFormat+0x64` (device at renderer+0x1a8),

@@ -623,6 +623,15 @@ test("full-rate DTS-HD needs the kernel module and a decoder build that gets DTS
   assert.strictEqual(V.receiver(with_(s, { hd44Ddp: false, hd44HbrRequested: true })).hbr.disabled, false);
 });
 
+test("Prevent short dropouts says what it waits for, and can always be turned off", function () {
+  function hold(more) { return V.receiver(with_(fx("c1-03.53.45-hd44"), Object.assign({ hdmiHoldRequested: true, hdmiDtsInput: 1 }, more))).hdmiHold; }
+  assert.deepStrictEqual([hold({ hdmiHoldReady: true }).text, hold({ hdmiHoldReady: true }).cls], ["On for HDMI 1", "ok"]);
+  assert.strictEqual(hold({ hdmiDtsRequested: true }).text, "On, waiting for DTS from HDMI devices");
+  assert.strictEqual(hold({}).text, "On, used once DTS from HDMI devices is on");
+  assert.strictEqual(hold({ hdmiHoldRefusal: "Why." }).disabled, false);
+  assert.strictEqual(hold({ hdmiHoldRequested: false, hdmiHoldRefusal: "Why." }).disabled, true);
+});
+
 test("DTS from HDMI devices on a C1 says what it waits for", function () {
   var on = with_(fx("c1-03.53.45-hd44"), { hdmiDtsRequested: true, hdmiDtsInput: 1, hdmiDtsReady: true, hdmiDtsList: "hdmi1: DTS and DTS-HD" });
   function state(more) { var v = V.receiver(with_(on, more)).hdmiDts; return [v.text, v.cls]; }
