@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.915", items: [
+      { type: "new", text: "Test version: DTS from HDMI devices also works with a receiver on optical. A player on one HDMI input can send it plain DTS. It needs firmware 03.53.45, DTS picked on the Sound screen and Digital Sound Output on Pass Through. Turn the receiver down first. No TV has played it yet.", tvs: ["c1"] },
+      { type: "fix", text: "In test version 2.128.914 that switch turned itself off again. Now it stays on.", tvs: ["c1"] }
+    ] },
     { version: "2.128.2", items: [
       { type: "new", text: "Experimental switch under DTS from HDMI devices: Prevent short dropouts. Turn it on when the sound from a player on HDMI cuts out for under a second. It needs firmware 03.53.45. Works on a C1 with a soundbar.", tvs: ["c1"] },
       { type: "better", text: "A G2 on firmware 43.22.27 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
