@@ -452,7 +452,7 @@ $CC -std=c11 -O2 -Wall -Wextra -Werror -o "$WORK/test-edidaudio" "$HERE/test-edi
 
 echo
 echo "=== 14a. C1 HDMI EDID hook: add DTS and DTS-HD to a receiver's list ==="
-$CC -std=c11 -O2 -Wall -Wextra -Werror -o "$WORK/test-edidhdmi" "$HERE/test-edidhdmi.c"
+$CC -std=c11 -O2 -Wall -Wextra -Werror -o "$WORK/test-edidhdmi" "$HERE/test-edidhdmi.c" -lpthread
 "$WORK/test-edidhdmi"
 
 echo
