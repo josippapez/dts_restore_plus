@@ -592,3 +592,16 @@ Earlier checks on the same G3 with the previous test build (06bb735af26f):
     and back to 1 s, all 56 remaining pictures and timestamps matched the QEMU run.
   - A synthetic single-track P8.1 kept profile 8 and its original video bytes.
     The DTS payload of DTS-in-mp4.mp4 matched ffmpeg's byte for byte.
+
+MP4 subtitles without their first letters (libgstisomp4.so, 2027-01-01)
+----------------------------------------------------------------------
+patch-mp4-text.py: LG's qtdemux removed the two length bytes of a subtitle twice, so the
+first two bytes of its text went too (#181). Only libgstisomp4.so changed: the other four
+rebuilt byte-identical.
+
+  sha256   : 885fba6f7f08908af6bb06fe1e7fc089429809303448243aaf2ea6c6c8e0c806
+  size     : 635632 bytes
+
+In QEMU, src/test/mp4-text/run.py fails on the file before and passes on this one, and
+src/test/mp4-truehd/run-qemu.py passes. It hasn't run on a TV. The reporter's G2 shows whole
+subtitles with the same first step skipped in the file before.

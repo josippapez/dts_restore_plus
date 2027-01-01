@@ -277,7 +277,8 @@ unchanged.
 For MP4, the [patched](restore/patch-mp4-truehd.py) `qtdemux` exposes `mlpa` tracks as framed
 TrueHD. It accepts `moov` boxes up to 128 MiB and groups contiguous samples within each chunk
 of compatible, nonfragmented tracks, within the existing sample-index memory limit. Declared
-sync points are kept.
+sync points are kept. It also [fixes](restore/patch-mp4-text.py) LG's MP4 subtitles, which lost the
+first one or two letters of every line.
 
 **Caveats (honest):**
 - **Discrete 5.1 reaches LG's sink — confirmed in real playback, no downmix in the pipeline.**

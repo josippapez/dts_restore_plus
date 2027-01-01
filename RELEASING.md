@@ -115,6 +115,7 @@ Never edit a generated `payload/**` binary.
   `webos25/restore/src/qtdemux-p7.h`
 - the MP4 TrueHD and large `moov` patch in `webos25/restore/patch-mp4-truehd.py` and
   `webos25/restore/src/qtdemux-truehd-index.h`
+- the MP4 subtitle patch in `webos25/restore/patch-mp4-text.py`
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
   `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`, and
   `webos25/restore/src/gstdovip7.c`
@@ -453,8 +454,9 @@ Vision MKVs as HDR10** on, a P7 and a P8.1 MKV must show HDR10 and a P5 MKV must
 Dolby Vision. Its ABI report must
 list `NEEDED libbz2.so.1` (the C5 has no `libbz2.so.1.0`). Only then commit the new `.so`.
 If `libgstisomp4.so` changed, run the
-[MP4 TrueHD QEMU regression tests](webos25/restore/src/test/mp4-truehd/README.md) and
-the [dual-track MP4 profile 7 tests](webos25/restore/src/test/mp4-p7/README.md).
+[MP4 TrueHD QEMU regression tests](webos25/restore/src/test/mp4-truehd/README.md), the
+[dual-track MP4 profile 7 tests](webos25/restore/src/test/mp4-p7/README.md) and the
+[MP4 subtitles test](webos25/restore/src/test/mp4-text/README.md).
 On the TV, stop playback and enable the override. Without rebooting, play a
 long TrueHD/Atmos MP4 and seek to multiple positions. In an MP4 with video,
 AC-3 and TrueHD, switch between the audio tracks and confirm playback continues.
