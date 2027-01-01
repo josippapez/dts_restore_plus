@@ -11,6 +11,11 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.2", items: [
+      { type: "new", text: "Experimental switch under DTS from HDMI devices: Prevent short dropouts. Turn it on when the sound from a player on HDMI cuts out for under a second. It needs firmware 03.53.45. Works on a C1 with a soundbar.", tvs: ["c1"] },
+      { type: "better", text: "A G2 on firmware 43.22.27 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
+      { type: "fix", text: "On a C9, E9 or W9 the app said that DTS isn't available. Now it says that the TV plays DTS by itself.", tvs: ["native"] }
+    ] },
     { version: "2.128.1", items: [
       { type: "fix", text: "Subtitles inside MP4 files lost the first one or two letters of every line. Now they show whole. Tried on a C5.", tvs: ["w25"] },
       { type: "better", text: "A C3 on firmware 43.21.96 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
