@@ -31,7 +31,7 @@ it does **not** rebuild from source. Three obligations follow:
      C1 and one CX: re-verify it there, not on the C5)
    - the `dts_support` patch / pinned sources / flags in `webos25/restore/build-demux.sh`, and the
      files it applies: `patch-hdmv-truehd-ac3.py`, `patch-m2ts-p7.py`, `patch-mkv-large-fonts.py` (also in `p7-114-out/`), `patch-mkv-gaps.py` (also in `p7-114-out/`; the CX and C2 have the same change
-     in `gst/libgstmatroska.so`, made by `patch-cx-mkv-gaps.py`, which no TV has run yet), `patch-mp4-truehd.py`,
+     in `gst/libgstmatroska.so`, made by `patch-cx-mkv-gaps.py`, which no TV has run yet), `patch-mp4-truehd.py`, `patch-mp4-text.py`,
      `patch-mkv-ddp-core.py` with `src/matroska-ddp-core.h` (only in `p7-114-out/`, verified on a C1),
      `patch-mp4-p7.py`, `patch-p7-rpu-state.py`, `patch-vc1-optional.py`, `src/tsdemux-p7.h`,
      `src/qtdemux-p7.h` and `src/qtdemux-truehd-index.h`
