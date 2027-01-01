@@ -306,8 +306,9 @@ static const char *earc_verify(const struct earc_part *part)
     }
     mismatch = earc_check(earc_fns, part->function, part->functions);
 #ifdef EARC_TARGET_HDMI
-    if (part->function == EARC_HDMI_FUNCTION) {
-        if (mismatch || (mismatch = earc_target_derive_hdmi(earc_fns)))
+    if (part->function >= EARC_HDMI_FUNCTION) {
+        if (mismatch || (mismatch = part->function == EARC_HDMI_FUNCTION ? earc_target_derive_hdmi(earc_fns)
+                                                                         : earc_target_derive_optical(earc_fns)))
             return mismatch;
     } else
 #endif
@@ -421,26 +422,38 @@ static int earc_hbr_set(const char *text, const void *parameter)
 }
 
 #ifdef EARC_TARGET_HDMI
-static const struct earc_part earc_hdmi_part = {EARC_HDMI_FUNCTION, EF_COUNT, EARC_HDMI_HOOK, EARC_HOOK_COUNT};
+static const struct earc_part
+    earc_hdmi_part = {EARC_HDMI_FUNCTION, EARC_OPTICAL_FUNCTION, EARC_HDMI_HOOK, EARC_OPTICAL_HOOK},
+    earc_optical_part = {EARC_OPTICAL_FUNCTION, EF_COUNT, EARC_OPTICAL_HOOK, EARC_HOOK_COUNT};
 
-/* earc_hbr_switch for the hooks of hdmi.h. */
-static int earc_hdmi_switch(int arm)
+/* earc_hbr_switch for the hooks of hdmi.h and optical.h. */
+static int earc_part_switch(const struct earc_part *part, int *armed, const char *name, int arm)
 {
-    const char *mismatch = arm ? earc_verify(&earc_hdmi_part) : 0;
+    const char *mismatch = arm ? earc_verify(part) : 0;
     int result = -19;
-    if (!mismatch && (!arm || (earc_sites_hold(&earc_hdmi_part, 0) && !earc_fill_slots(&earc_hdmi_part)))) {
-        result = earc_patch_sites(&earc_hdmi_part, arm);
-        if (earc_sites_hold(&earc_hdmi_part, arm)) {
-            hdmi_armed = arm;
-            printk("\0016" EARC_NAME ": HDMI hooks %s\n", arm ? "armed" : "removed");
+    if (!mismatch && (!arm || (earc_sites_hold(part, 0) && !earc_fill_slots(part)))) {
+        result = earc_patch_sites(part, arm);
+        if (earc_sites_hold(part, arm)) {
+            *armed = arm;
+            printk("\0016" EARC_NAME ": %s hooks %s\n", name, arm ? "armed" : "removed");
             return 0;
         }
         if (arm)
-            earc_patch_sites(&earc_hdmi_part, 0);
+            earc_patch_sites(part, 0);
         result = result ? result : -5;
     }
-    printk("\0013" EARC_NAME ": HDMI hooks not changed (%s, %d)\n", mismatch ? mismatch : "patch", result);
+    printk("\0013" EARC_NAME ": %s hooks not changed (%s, %d)\n", name, mismatch ? mismatch : "patch", result);
     return result;
+}
+
+static int earc_hdmi_switch(int arm)
+{
+    return earc_part_switch(&earc_hdmi_part, &hdmi_armed, "HDMI", arm);
+}
+
+static int earc_optical_switch(int arm)
+{
+    return earc_part_switch(&earc_optical_part, &optical_armed, "optical", arm);
 }
 #endif
 
@@ -493,6 +506,7 @@ static const struct target_parameter_operations earc_hbr_operations = {0, earc_h
     {param_name, &__this_module, &earc_hbr_operations, 0644, -1, 0, &variable}
 #ifdef EARC_TARGET_HDMI
 static const struct target_parameter_operations earc_hdmi_operations = {0, earc_hdmi_set, param_get_uint, 0};
+static const struct target_parameter_operations earc_hdmi_optical_operations = {0, earc_hdmi_optical_set, param_get_uint, 0};
 #endif
 EARC_PARAM_TABLE = {
     EARC_PARAM_UINT("enabled", 0644, earc_enabled),
@@ -511,6 +525,10 @@ EARC_PARAM_TABLE = {
     EARC_PARAM_UINT("hdmi_hold_ms", 0644, hdmi_hold_ms),
     EARC_PARAM_UINT("hdmi_hold_passed", 0444, hdmi_hold_passed),
     EARC_PARAM_UINT("hdmi_holds", 0444, hdmi_holds),
+    {"hdmi_optical", &__this_module, &earc_hdmi_optical_operations, 0644, -1, 0, &earc_hdmi_optical},
+    EARC_PARAM_UINT("hdmi_optical_again", 0444, hdmi_optical_again),
+    EARC_PARAM_UINT("hdmi_optical_out", 0444, hdmi_optical_out),
+    EARC_PARAM_UINT("hdmi_optical_to", 0444, hdmi_optical_to),
     EARC_PARAM_UINT("hdmi_pcm_holds", 0444, hdmi_pcm_holds),
     EARC_PARAM_UINT("hdmi_restarts", 0444, earc_hdmi_restarts),
     EARC_PARAM_UINT("hdmi_route", 0444, earc_hdmi_route),

@@ -85,6 +85,7 @@ static int run(const char *dir)
     if (!error) error = earc_target_derive_hbr(fns);
 #ifdef EARC_TARGET_HDMI
     if (!error) error = earc_target_derive_hdmi(fns);
+    if (!error) error = earc_target_derive_optical(fns);
 #endif
     if (error) { printf("FAIL %s: refused (%s)\n", dir, error); return 1; }
     for (i = 0; i < sizeof earc_hooks / sizeof earc_hooks[0]; i++) {

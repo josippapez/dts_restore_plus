@@ -42,7 +42,7 @@ for capture in "$@"; do
     for cpus in 1 4; do
         log="$work/real-${cpus}cpu.log"
         result=0
-        gtimeout --signal=TERM --kill-after=3 60 qemu-system-aarch64 \
+        gtimeout --signal=TERM --kill-after=3 120 qemu-system-aarch64 \
             -machine virt,gic-version=2 -cpu cortex-a53 -accel tcg \
             -m 1024 -smp "$cpus" -display none -monitor none -serial stdio -nic none \
             -kernel "$work/kernel-real.bin" \

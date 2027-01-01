@@ -136,24 +136,26 @@ static u32 earc_word(u32 st, u32 ct, u32 mo)
     return (u32)(request[10] * 2 + request[13]);
 }
 
-/* LG's own eARC control on an ALSA card, for the module's thread to write. */
+/* LG's own eARC and optical controls on an ALSA card, for the module's thread to write. */
 static void control_setup(void)
 {
-    static const char name[] = "Sndout EARC Outputtype";
+    static const char *const names[] = {"Sndout EARC Outputtype", "Sndout Spdif OutputType"};
     void *card = 0;
-    u32 index, at, found = 0;
+    u32 index, name, at, found = 0;
     check(snd_card_new(0, 0, "harness", 0, 0, &card) == 0, "ALSA card");
-    for (index = 0; index < 40 && !found; index++) {
+    for (index = 0; index < 40 && found < 2; index++) {
         const u8 *control = sndout_controls + index * 0x50;  /* struct snd_kcontrol_new, its name at 0x10 */
         const char *text = *(const char *const *)(control + 0x10);
         if (!text)
             break;
-        for (at = 0; at < sizeof name && text[at] == name[at]; at++)
-            ;
-        if (at == sizeof name)
-            found = snd_ctl_add(card, snd_ctl_new1(control, 0)) == 0;
+        for (name = 0; name < 2; name++) {
+            for (at = 0; names[name][at] && text[at] == names[name][at]; at++)
+                ;
+            if (!names[name][at] && !text[at])
+                found += snd_ctl_add(card, snd_ctl_new1(control, 0)) == 0;
+        }
     }
-    check(found && snd_card_register(card) == 0, "LG's eARC control");
+    check(found == 2 && snd_card_register(card) == 0, "LG's eARC and optical controls");
 }
 
 /* The word LG's driver holds, as ct * 2 + mo. */
@@ -500,12 +502,25 @@ static void hdmi_stall_tests(void)
     check(param("hdmi_restarts") == 4, "none of these counts as a stall");
 }
 
+/* The two sites that go on to the hardware return to the harness instead, or are LG's again. */
+static void hdmi_sites_return(int on)
+{
+    static const u32 format_return[2] = {0xa8c27bfd, 0xd65f03c0};  /* ldp x29, x30, [sp], #32; ret */
+    static u32 decoder_word, format_words[2];
+    u32 back = 0x14000000U | (u32)((((s64)(harness_site_return - (u8 *)(HDMI_DECODER_SITE + 1))) >> 2) & 0x3ffffff);
+    if (on) {
+        decoder_word = HDMI_DECODER_SITE[1];
+        format_words[0] = HDMI_FORMAT_SITE[1];
+        format_words[1] = HDMI_FORMAT_SITE[2];
+    }
+    patch(HDMI_DECODER_SITE + 1, on ? &back : &decoder_word, 1);
+    patch(HDMI_FORMAT_SITE + 1, on ? format_return : format_words, 2);
+}
+
 static void hdmi_tests(void)
 {
-    static const u32 nop = 0xd503201f, format_return[2] = {0xa8c27bfd, 0xd65f03c0};  /* ldp x29, x30, [sp], #32; ret */
-    u32 back = 0x14000000U | (u32)((((s64)(harness_site_return - (u8 *)(HDMI_DECODER_SITE + 1))) >> 2) & 0x3ffffff);
+    static const u32 nop = 0xd503201f;
     u32 original = *(volatile u32 *)(HDMI_DECODER_SITE + 1), held, commands, overrides;
-    u32 format_words[2] = {HDMI_FORMAT_SITE[1], HDMI_FORMAT_SITE[2]};
     long holder;
 
     __logm_fd_alsa_dec = __logm_fd_aud_imc = 0;
@@ -516,9 +531,7 @@ static void hdmi_tests(void)
     check(set_param("hdmi", "1") == -19 && param("hdmi") == 0 && hdmi_sites_are(0), "HDMI refused on modified LG code");
     patch(HDMI_DECODER_SITE + 1, &original, 1);
     check(set_param("hdmi", "1") == 1 && param("hdmi") == 1 && hdmi_sites_are(1), "HDMI: naming an input arms its hooks");
-    /* From here the two sites that go on to the hardware return to the harness instead. */
-    patch(HDMI_DECODER_SITE + 1, &back, 1);
-    patch(HDMI_FORMAT_SITE + 1, format_return, 2);
+    hdmi_sites_return(1);
 
     dsp_stopped();
     _gSndOutEarcOnOff = 1;
@@ -696,7 +709,6 @@ static void hdmi_tests(void)
     msleep(500);
     check(param("hdmi_commands") == commands, "HDMI off: no DSP command");
     hdmi_stock_tests();
-    patch(HDMI_DECODER_SITE + 1, &original, 1);
-    patch(HDMI_FORMAT_SITE + 1, format_words, 2);
+    hdmi_sites_return(0);
     hdmi_stress_test();
 }

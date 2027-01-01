@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* DTS from an HDMI input to eARC on webOS 6, while the parameter hdmi names the input (1 to 4).
+/* DTS from an HDMI input to eARC on webOS 6, while the parameter hdmi names the input (1 to 4), and with
+ * hdmi_optical its DTS core to optical (optical.h).
  * LG's HDMI receiver recognises DTS, but its audio service has no route for it. So the hooks tell
  * LG's own code the type whose stock route moves the bytes unread:
  *   DTS-HD MA and DTS:X (192 kHz)  ->  0x3f8, raw HBR: LG's TrueHD passthrough
@@ -47,6 +48,18 @@ static u32 hdmi_feeds, hdmi_starvations;  /* feed lines; underflow lines that fo
 static u64 hdmi_lg_word;  /* 1 << 63 | ct << 1 | mo: what LG wrote, while its driver holds the route's word instead */
 static void *hdmi_task;
 
+/* The kernel's struct snd_ctl_elem_value, and its ioctls. */
+struct hdmi_control {
+    u32 numid, iface, device, subdevice;
+    char name[44];
+    u32 index;
+    u64 indirect, value[128], unused[16];
+};
+_Static_assert(sizeof(struct hdmi_control) == 1224, "struct snd_ctl_elem_value");
+#define HDMI_CONTROL_READ 0xc4c85512U
+#define HDMI_CONTROL_WRITE 0xc4c85513U
+static int (*hdmi_ioctl)(void *file, unsigned int fd, unsigned int command, unsigned long argument);
+
 static u32 hdmi_route(void)
 {
     return (u32)__atomic_load_n(&hdmi_state, __ATOMIC_ACQUIRE) & 3;
@@ -63,13 +76,21 @@ static int hdmi_connected(void)
     return index < 2 && *(const volatile u32 *)(earc_decoder_info + index * 0x68 + 20) == 9 - input;
 }
 
-/* The route, while the sound of the input goes to eARC. When the TV leaves the input for an app, LG closes
- * the decoder at once but disconnects it only after it has written the app's eARC word. */
-static u32 hdmi_route_live(void)
+/* The route, while LG plays the input. When the TV leaves the input for an app, LG closes the decoder at once
+ * but disconnects it only after it has written the app's eARC word. */
+static u32 hdmi_route_playing(void)
 {
-    return hdmi_connected() && *(void *const volatile *)(earc_decoder_info + (*earc_main_index & 1) * 0x68) && *earc_on
+    return hdmi_connected() && *(void *const volatile *)(earc_decoder_info + (*earc_main_index & 1) * 0x68)
         ? hdmi_route() : ROUTE_NONE;
 }
+
+/* The same, while its sound goes to eARC. */
+static u32 hdmi_route_live(void)
+{
+    return *earc_on ? hdmi_route_playing() : ROUTE_NONE;
+}
+
+#include "optical.h"
 
 static void hdmi_publish(u32 ticket, u32 route)
 {
@@ -86,13 +107,13 @@ static void hdmi_publish(u32 ticket, u32 route)
 
 /* LG just read the receiver's audio info for a port: info[1] is the type, info[2] the rate.
  * poll: its service's poll of every port; otherwise it is setting up a decoder (not PCM's), so another port
- * or type ends the route before the output is connected. Without eARC, DTS is left to LG: as PCM it
- * would be noise on the TV's speakers. */
+ * or type ends the route before the output is connected. Without eARC (or optical, for DTS core), DTS is left
+ * to LG: as PCM it would be noise on the TV's speakers. */
 static void hdmi_info(u32 port, u32 *info, int poll)
 {
     u32 type = info[1], dts = ROUTE_NONE, route, last, was, turned, ticket;
     u32 input = __atomic_load_n(&earc_hdmi, __ATOMIC_RELAXED);
-    int connected = hdmi_connected();
+    int connected = hdmi_connected(), optical = optical_ready() && !*earc_on;
     u64 now = ktime_get_mono_fast_ns();
     if (!input || port != 4 - input) {
         if (!poll)
@@ -104,14 +125,14 @@ static void hdmi_info(u32 port, u32 *info, int poll)
         dts = ROUTE_HD;
     else if (type == HDMI_DTS && info[2] == 48000)
         dts = ROUTE_CORE;
-    route = connected && *earc_on ? dts : ROUTE_NONE;
+    route = connected && (*earc_on || (optical && dts == ROUTE_CORE)) ? dts : ROUTE_NONE;
     if (poll) {
         /* When the source left what it played before: no audio, then DTS, is one change. */
         last = __atomic_exchange_n(&hdmi_last_type, type, __ATOMIC_RELAXED);
         if ((type == HDMI_NO_AUDIO || type == HDMI_DTS_HD || type == HDMI_DTS)
             && last != HDMI_NO_AUDIO && last != HDMI_DTS_HD && !(last == HDMI_DTS && type == HDMI_DTS))
             __atomic_store_n(&hdmi_run_ns, now, __ATOMIC_RELAXED);
-        /* DTS changes from the route to LG or back: eARC went off or on. */
+        /* DTS changes from the route to LG or back: eARC or optical went off or on. */
         was = __atomic_load_n(&hdmi_reported_dts, __ATOMIC_RELAXED);
         turned = dts && was && was != (route ? DTS_ROUTED : DTS_LG);
         if (__atomic_exchange_n(&hdmi_turned, turned, __ATOMIC_RELAXED) != turned && turned)
@@ -205,6 +226,10 @@ static void hdmi_apply(const struct earc_hook *hook, struct target_pt_regs *regs
         hdmi_log((u32)regs->regs[0], (const char *)regs->regs[2]);
     } else if (hook->action == EARC_HDMI_HOLD) {
         hold_apply(regs, (int)hook->value);
+    } else if (hook->action == EARC_OPTICAL_CONNECT) {
+        optical_connect(regs, (u32)regs->regs[hook->reg], leased);
+    } else if (hook->action == EARC_OPTICAL_AGAIN) {
+        optical_again(regs);
     } else if (leased) {
         if (hook->function == EF_sndout_earc_output_type)
             __atomic_store_n(&hdmi_lg_word, 0, __ATOMIC_RELEASE);
@@ -218,17 +243,8 @@ static void hdmi_apply(const struct earc_hook *hook, struct target_pt_regs *regs
     }
 }
 
-/* The kernel's struct snd_ctl_elem_value and the control that holds LG's eARC word. */
-static struct hdmi_control {
-    u32 numid, iface, device, subdevice;
-    char name[44];
-    u32 index;
-    u64 indirect, value[128], unused[16];
-} hdmi_control = {.iface = 2, .name = "Sndout EARC Outputtype"};  /* the thread's */
-_Static_assert(sizeof hdmi_control == 1224, "struct snd_ctl_elem_value");
-#define HDMI_CONTROL_READ 0xc4c85512U
-#define HDMI_CONTROL_WRITE 0xc4c85513U
-static int (*hdmi_ioctl)(void *file, unsigned int fd, unsigned int command, unsigned long argument);
+/* The control that holds LG's eARC word. */
+static struct hdmi_control hdmi_control = {.iface = 2, .name = "Sndout EARC Outputtype"};  /* the thread's */
 
 /* Whether the route's word is in the way: PCM comes in now, or the main decoder plays something else.
  * Not on "no audio": a pause would stop and start eARC. */
@@ -321,7 +337,8 @@ static int hdmi_thread(void *data)
     while (!kthread_should_stop()) {
         msleep_interruptible(50);
         /* The input was left or eARC went off: no reading may follow. */
-        if (hdmi_route() && (!__atomic_load_n(&earc_enabled, __ATOMIC_RELAXED) || !hdmi_connected() || !*earc_on))
+        if (hdmi_route() && (!__atomic_load_n(&earc_enabled, __ATOMIC_RELAXED) || !hdmi_connected()
+                             || (!*earc_on && !optical_usable())))
             hdmi_publish(__atomic_add_fetch(&hdmi_ticket, 1, __ATOMIC_RELAXED), ROUTE_NONE);
         start = __atomic_load_n(&hdmi_hd_starts, __ATOMIC_ACQUIRE);
         route = hdmi_route();
@@ -331,6 +348,8 @@ static int hdmi_thread(void *data)
         if (due || (live == ROUTE_CORE && was_live != ROUTE_CORE) || hdmi_word_over())
             hdmi_write_word();
         was_live = live;
+        if (__atomic_load_n(&earc_hdmi_optical, __ATOMIC_ACQUIRE))
+            optical_step();
         if (route != was)
             printk("\0016" EARC_NAME ": from HDMI: %s\n",
                    route == ROUTE_HD ? "DTS-HD" : route == ROUTE_CORE ? "DTS" : "no DTS");

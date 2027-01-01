@@ -139,10 +139,30 @@ extern u8 _gMasterInfo[];
 #define MAIN_DEVICE (*(void *volatile *)(_gMasterInfo + 0x1f8))
 #endif
 
+#ifndef EARC_CX
+/* LG's record of what optical is connected to, and what it connects without an ES renderer. */
+extern u8 _gMasterInfo[];
+#define OPTICAL_PORT (*(void *volatile *)(_gMasterInfo + 0xa8))
+#define MIXER_DEVICE (*(void *volatile *)(_gMasterInfo + 0x1f0))
+
+/* The state of the main audio's decoder: 0 unless a test has one. */
+static u32 *main_decoder;
+
+void *harness_main_decoder(u32 index)
+{
+    (void)index;
+    return main_decoder;
+}
+#endif
+
 int harness_connect(void *found, const u32 *request)
 {
 #ifdef EARC_CX
     EARC_PORT = found;
+#endif
+#ifndef EARC_CX
+    if (request[2] == 2)
+        OPTICAL_PORT = found;
 #endif
     connected.device = found;
     connected.index = request[1];
@@ -702,6 +722,7 @@ static void hbr_on_tests(long holder)
 #ifndef EARC_CX
 #include "harness-hdmi.h"
 #include "harness-hold.h"
+#include "harness-optical.h"
 #endif
 
 static void policy_tests(void)
@@ -767,6 +788,7 @@ static void policy_tests(void)
 #else
     hdmi_tests();
     false_format_tests();
+    optical_tests();
 #endif
     check(sys_delete_module("earc_route", 0) == -16, "rmmod refused: module is permanent (no exit)");
     check(sys_init_module(real_module, real_module_end - real_module, "") == -17, "second load refused");

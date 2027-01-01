@@ -31,7 +31,10 @@
     X(decoder_connect, 112, 0x0b147202, 0) \
     X(aud_log_default, 118, 0xe2c3a844, 0) \
     X(HDMI21_HAL_Rx_Check_CSDIrq, 354, 0xa3965c16, 0) \
-    X(HDMI21_HAL_Rx_Get_AudioType, 862, 0xcf961bc5, 0)
+    X(HDMI21_HAL_Rx_Get_AudioType, 862, 0xcf961bc5, 0) \
+    X(_spdif_connect_output, 218, 0x2d78bf77, 0) \
+    X(sndout_spdif_output_type, 88, 0x7d4b36a1, 0) \
+    X(_ConnectOutputIndex, 352, 0xb0157a19, 0)
 #include "../../core/code.h"
 
 /* From these on, functions are checked and hooks armed only while HBR is configured: the load
@@ -40,6 +43,8 @@ enum { EARC_HBR_FUNCTION = EF__AUDIO_ConnectOutput_FindOutModule, EARC_HBR_HOOK 
 /* And from these on, only while the parameter hdmi names an input (hdmi.h). */
 enum { EARC_HDMI_FUNCTION = EF_decoder_hdmi_audiomode_get, EARC_HDMI_HOOK = 6 };
 #define EARC_TARGET_HDMI "../target/legacy-audio/hdmi.h"
+/* And these only while the parameter hdmi_optical is 1 (optical.h): another build refuses that one alone. */
+enum { EARC_OPTICAL_FUNCTION = EF__spdif_connect_output, EARC_OPTICAL_HOOK = 12 };
 
 /* Encoded types: 3 = ARC port; 6 = MAT, LG's HBR passthrough. The shapes pin these values
  * and offsets: renderer + 0x1b0 = device and device + 0x8c = index (_AUDIO_ConnectRenderer),
@@ -78,6 +83,12 @@ static const struct earc_hook earc_hooks[] = {
     /* The receiver's interrupt and LG's 30 ms poll, each just after reading the format detectors. */
     {EF_HDMI21_HAL_Rx_Check_CSDIrq, 0x160, 0x12190019, HDMI_HOLD(1)},
     {EF_HDMI21_HAL_Rx_Get_AudioType, 0xa4, 0x397a9a62, HDMI_HOLD(0)},
+    /* Optical, EARC_OPTICAL_HOOK on. _spdif_connect_output at `mov w24, w0`: w0 is the encoded type LG picked for
+     * the optical output (0 PCM, 1 AC-3, 5 bypass), x21 the output type it was called with. */
+    {EF__spdif_connect_output, 0x88, 0x2a0003f8, OPTICAL_CONNECT(21)},
+    /* sndout_spdif_output_type at `str w19, [x0, #0x268]`: w19 and w20 are the types it was given for optical and
+     * ARC (u64s, checked as u32s), w1 and w2 the ones it holds. It connects again when w19 and w1 differ. */
+    {EF_sndout_spdif_output_type, 0x34, 0xb9026813, OPTICAL_AGAIN()},
 };
 
 /* LG's eARC-on byte and main renderer index: the one byte store in sndout_earc_onoff and the
@@ -132,6 +143,40 @@ static const char *earc_target_derive_hdmi(const struct earc_code *fns)
         || fn->words[0x6c / 4] != 0xf8616863)
         return "decoder_info";
     earc_decoder_info = (const volatile u8 *)address;
+    return 0;
+}
+
+/* LG's records of its outputs, all from _spdif_connect_output: gAlsaSndoutOutputInfo (+0x8c; the type set for
+ * optical is at +0x268, which sndout_spdif_output_type's shape pins), _gMasterInfo (+0xa4; its mixer's device is at
+ * +0x1f0, and _ConnectOutputIndex's shape pins the device of each output, 56 bytes apart from +0x38), and the
+ * list of connected outputs (+0x2b4; an entry's output is at +0x10). */
+static const volatile u32 *earc_optical_type;
+static const volatile u64 *earc_optical_device, *earc_mixer_device;
+static const u64 *earc_connected;
+
+static u64 earc_page_add(const struct earc_code *fn, u32 at)
+{
+    u32 page = fn->words[at / 4], add = fn->words[at / 4 + 1];
+    s64 pages = (s64)((u64)((page >> 5) & 0x7ffff) << 45 | (u64)((page >> 29) & 3) << 43) >> 43;
+    return ((fn->address + at) & ~0xfffUL) + (u64)(pages << 12) + ((add >> 10) & 0xfff);
+}
+
+static const char *earc_target_derive_optical(const struct earc_code *fns)
+{
+    const struct earc_code *fn = &fns[EF__spdif_connect_output];
+    u64 outputs = earc_page_add(fn, 0x8c), master = earc_page_add(fn, 0xa4), log = earc_page_add(fn, 0x2b4);
+    if (outputs != kallsyms_lookup_name("gAlsaSndoutOutputInfo")
+        || outputs != earc_page_add(&fns[EF_sndout_spdif_output_type], 0x24)
+        || outputs + 0x268 != kallsyms_lookup_name("gAlsaSndoutSpdifOutputType"))
+        return "gAlsaSndoutOutputInfo";
+    if (master != kallsyms_lookup_name("_gMasterInfo") || master != earc_page_add(&fns[EF__ConnectOutputIndex], 0x34))
+        return "_gMasterInfo";
+    if (log + 0x38 != kallsyms_lookup_name("alsa_sndout_connect_list"))
+        return "alsa_sndout_connect_list";
+    earc_optical_type = (const volatile u32 *)(outputs + 0x268);
+    earc_optical_device = (const volatile u64 *)(master + 0x38 + 2 * 56);
+    earc_mixer_device = (const volatile u64 *)(master + 0x1f0);
+    earc_connected = (const u64 *)(log + 0x38);
     return 0;
 }
 

@@ -142,10 +142,12 @@ restarts. The hook sites are under [Kernel 4.4](#kernel-44-webos-6).
 | three hook sites: one instruction each becomes a `brk` | `aarch64_insn_patch_text` under `get_online_cpus` | restart. `enabled` set to 0 leaves LG's behaviour unchanged |
 | three HBR hook sites, on a CX five, while an `es_*` parameter is not 0 | the same | all three `es_*` set to 0 write LG's instructions back |
 | C1 only: six HDMI hook sites and the thread `earc_hdmi`, while `hdmi` is not 0 | the same, and `kthread_create_on_node` | `hdmi` set to 0 stops the thread and writes LG's instructions back |
+| C1 only: two optical hook sites, while `hdmi_optical` is 1 | the same | `hdmi_optical` set to 0 writes LG's instructions back |
 | the resume slots in the module's own text | the same | restart |
 | while an app holds the lease: registers and stack values of the hooked calls, and the mix word of LG's eARC output request | the hooks | none needed: they last for that one call |
 | while an app holds the lease and `es_out` is set: LG's `gArcOutModeFormat` | the `_AUDIO_ConnectOutput_FindOutModule` hook | LG rewrites it at its next output connect |
 | C1 only, while `hdmi` is not 0 and DTS comes in: the audio type LG reads for that input, its eARC output word and transmitter format | the HDMI hooks and the `sndout_earc_output_type` hook | none needed: they last for that one call |
+| C1 only, while `hdmi_optical` is 1 and DTS comes in: the encoded type LG connects optical with | the `_spdif_connect_output` hook | LG's next connect. The thread asks for one when PCM follows |
 | C1 only, when DTS from HDMI starts: LG's ALSA control "Sndout EARC Outputtype" | the thread, through `/dev/snd/controlC0` | LG's service writes it again for the next format |
 | C1 only, during DTS-HD from HDMI: commands to LG's DSP modules HDMI_IN_0 and INCTRL_10 or INCTRL_11 | the thread, through `/proc/aaudio` | LG sets both up again for the next format |
 | CX only, while an app holds the lease: LG's PCM output word becomes `2,5,0,0,0` | the `sndout_earc_output_type` hook | closing the lease passes the kept word to LG's handler |
@@ -675,13 +677,44 @@ during DTS and DTS-HD.
 An app's lease wins over HDMI. `hdmi` set to 0 stops the thread and restores LG's code at the
 sites of its own. An unknown build refuses `hdmi` (`ENODEV`) and keeps the rest.
 
+**HDMI input to optical (off by default, C1 only, no TV has run it yet).** With `hdmi_optical` at
+1, plain DTS from the `hdmi` input also goes to a receiver on optical (`target/legacy-audio/optical.h`).
+DTS-HD has no room there and stays LG's. LG's service takes the DTS for PCM, as on eARC, and its driver would
+then mix it and mark it as PCM, which is noise. Two more hooks stop that, armed only while the parameter is 1:
+
+| Hook | Does |
+|---|---|
+| `_spdif_connect_output+0x88` | LG connects optical: for the DTS from HDMI the encoded type becomes 5, LG's bypass, which sends the input's raw data marked as compressed. LG uses it for AC-3 on Pass Through |
+| `sndout_spdif_output_type+0x34` | LG's handler of "Sndout Spdif OutputType" connects its outputs only when the type changes. A write by the thread, known by a mark in the upper half of the value, counts as a change and changes no type |
+
+LG connects its outputs when it starts a decoder. The thread asks for one more connect in two cases:
+
+- LG had connected before the route was live.
+- PCM follows DTS. LG took the DTS for PCM and keeps its decoder, so optical would still be on the raw data.
+
+A pause alone does nothing. If optical doesn't play the raw data after three connects, 150 ms apart, DTS is
+left to LG until the TV leaves the input.
+
+DTS goes to optical only while LG has the optical output connected and the TV's speakers not, and its output
+type isn't PCM. The module reads that in LG's list of connected outputs at each poll and each connect. It can't
+see Auto, so whoever sets `hdmi_optical` has to: `init_4.4.sh` sets 1 only while LG says exactly
+`external_optical passThrough`. With eARC on, `hdmi_optical` changes nothing.
+
+| Parameter | |
+|---|---|
+| `hdmi_optical` | 0, off, is the default. Another build refuses it alone (`ENODEV`) and keeps `hdmi` |
+| `hdmi_optical_out` | read-only: LG's last connect of optical, its output type times 10 plus the encoded type it got. 75 is Pass Through with the raw data, 70 with PCM |
+| `hdmi_optical_to` | read-only: what optical plays. 0 nothing, 1 LG's mixer, 2 the raw data |
+| `hdmi_optical_again` | read-only: connects the thread asked for |
+
 Read-only: `hdmi_route` (0 none, 1 DTS-HD, 2 DTS), `hdmi_commands` (DSP commands sent),
 `hdmi_restarts` (times they were sent again for an empty output, also during a long pause). `overrides` counts the changed words and formats.
 
 A source sends DTS only if the input's EDID lists it, and on webOS 6 LG leaves the receiver's DTS
 formats out of that list. `libedidhdmi.so` (`../restore/src/edidhdmi.c`), preloaded into `eim`, adds
 them for the input that `hdmi` names, and only to the list LG copies from an eARC receiver on Pass
-Through. If LG's 256-byte EDID has no room for both DTS and DTS-HD, it lists DTS alone, or nothing.
+Through. If LG's 256-byte EDID has no room for both DTS and DTS-HD, it lists DTS alone, or nothing. While
+`hdmi_optical` is 1 it adds DTS alone, to whichever list with AC-3 LG gives that input.
 After a restart of `eim`, restart `extinput-integration` too: it hands `eim` the receiver's list only
 when it starts, and every input keeps LG's basic list until then. The app's experimental switch **DTS from
 HDMI devices** sets `hdmi`, loads the library and restarts both services
