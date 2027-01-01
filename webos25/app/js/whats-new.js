@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.912", items: [
+      { type: "new", text: "See on your phone what the TV does with the sound and the picture while a film plays: Report a problem, Start the live view. The app also says when your setup can't give what you picked, for example DTS-HD over ARC. Works on a C1 with a Denon and Dolby Digital Plus, and on a C5 without a receiver.", tvs: ["w25", "c1", "cx", "c2"] },
+      { type: "fix", text: "Copy for an issue could miss what the TV's sound driver says. Now it waits until that is there.", tvs: ["w25", "c1", "cx", "c2"] }
+    ] },
     { version: "2.128.1", items: [
       { type: "fix", text: "Subtitles inside MP4 files lost the first one or two letters of every line. Now they show whole. Tried on a C5.", tvs: ["w25"] },
       { type: "better", text: "A C3 on firmware 43.21.96 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
