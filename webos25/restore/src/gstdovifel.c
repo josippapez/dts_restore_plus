@@ -325,11 +325,17 @@ conv_want_more_buffers (DoviFelConv * self, gboolean want)
 /* Realtek's decoder gets one block for the motion of its pictures, with room for the largest
  * picture that LG's player names times the number of picture buffers. With two layers each
  * gets half of it. Half isn't enough for a 4K layer, whose pictures then write past the end
- * of the block. So name twice the height. The names are from LG's resource manager, and the
- * decoder reads them when it opens. Fields that aren't there keep their value. A decoder that
- * opened without it must never get two layers. */
-#define DOVIFEL_LARGEST_WIDTH 3840
-#define DOVIFEL_LARGEST_HEIGHT (2 * 2160)
+ * of the block. The names are from LG's resource manager, and the decoder reads them when it
+ * opens. Fields that aren't there keep their value. A decoder that opened without it must
+ * never get two layers.
+ *
+ * The same names size the 12 picture buffers, and a B4 (43.22.79) has 202 MB for those. Twice
+ * the height (3840x4320) asks for 215 MB, so no film would start. The motion block goes by the
+ * width times (height + 128) and the buffers by the width times the height, so a wide and low
+ * picture with more pixels than 4K gives room for all 12 pictures with buffers of 174 MB.
+ * We found no place in the firmware that uses the two for more than sizes. */
+#define DOVIFEL_LARGEST_WIDTH 26368
+#define DOVIFEL_LARGEST_HEIGHT 512
 
 static void
 conv_name_largest (GstElement * decoder, GParamSpec * spec, gpointer user_data)

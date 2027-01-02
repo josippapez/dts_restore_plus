@@ -96,7 +96,7 @@ decoder_change_state (GstElement * element, GstStateChange transition)
 
   if (transition == GST_STATE_CHANGE_NULL_TO_READY && dovifel_realtek ()) {
     g_free (self->layer);
-    self->layer = g_strdup (self->largest[0] == 3840 && self->largest[1] == 4320 ? "el" :
+    self->layer = g_strdup (self->largest[0] == 26368 && self->largest[1] == 512 ? "el" :
         self->largest[0] == 3840 && self->largest[1] == 2160 ? "none" : "wrong size");
   }
   return GST_ELEMENT_CLASS (decoder_parent_class)->change_state (element, transition);

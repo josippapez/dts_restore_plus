@@ -523,21 +523,24 @@ and DTS in MKV are unaffected.
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
     fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
     test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
-  - <a id="fel-on-a-realtek-tv"></a>**On a Realtek TV** (experimental: the one
-    B4 that tried it showed both layers, then froze) it needs **Dolby
+  - <a id="fel-on-a-realtek-tv"></a>**On a Realtek TV** (experimental: two
+    B4s tried it, one showed both layers and then froze, the other froze at once) it needs **Dolby
     Vision for profile 7 films** on as well. The chip's own firmware decodes two-layer HEVC and scales the
     lower layer up by itself: read in the files of the B4 and B5 (43.22.79). The B6's file is
     encrypted, so nobody knows there. The A2, B2 and B3 have such a decoder too, but it stays off on them:
     the chip keeps the motion of each picture for the next ones, and there its room for a second
     layer, a fixed size, holds at most 7 pictures in 4K where it writes at least 8. The rest would go over other memory.
     On the B4 and B5 that room grows with the largest picture LG's player names (the decoder's
-    `resource-info` property). It is made for one layer, and two layers get half of it each, so our plugin
-    names 3840x4320 for these films. Not tested on a TV yet. In an emulator the B4's own code read every header of our
+    `resource-info` property). It is made for one layer, and two layers get half of it each. The same size also decides how big the
+    chip's 12 picture buffers are, and a B4 has 202 MB for those, so twice the height wouldn't fit. Our plugin
+    names 26368x512 for these films: room for all 12 pictures, with buffers of 174 MB. This is worked out
+    from the firmware and its kernel, not tested on a TV yet. In an emulator the B4's own code read every header of our
     stream for two films to the last bit. Three things differ from the stream for LG's chips
     (`felshvc_set_realtek ()`): the metadata belongs to the upper layer, there is no grey picture,
     and the picture numbers go on after a skip, because the chip hides pictures by their number.
     What only a TV can tell: whether the chip is fast enough (a film needs about as many pixels a
-    second as 4K at 60) and has enough picture buffers. If a film stutters or the picture is wrong, turn the
+    second as 4K at 60) and has enough picture buffers: both layers share the 12, and two 1080p pictures
+    take the place of one in 4K, so a film that keeps many pictures can stop at its first one. If a film stutters or the picture is wrong, turn the
     switch off. `fel.log` says `FEL from` and ends in `(Realtek decoder)`. Before it comes `room for two layers`.
     A decoder that is open already can't make that room, so the film then plays as profile 8.1 and the log says
     `no FEL: the decoder has no room for two layers`. FEL also stays off where the TV's board isn't one of
