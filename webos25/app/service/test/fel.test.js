@@ -6,7 +6,7 @@ var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
 var {ROOT, service, sh, write, ok, initFn, INSTALLED} = require("./helpers");
-var {C1, FEL_SO, call, c1Tv, c1App} = require("./c1-tv");
+var {C1, CX, FEL_SO, O20, call, c1Tv, c1App} = require("./c1-tv");
 
 var boot = service.w25InitScriptBody();
 var publish = /^w25_bind_registry\(\) \{\n[\s\S]+$/m.exec(boot)[0];
@@ -222,7 +222,7 @@ test("the switch's refresh retires an idle player, never a playing one", functio
 
 var w25 = "webos25-armel-gst124";
 
-test("setDvFel reports what the TV did, and only on webOS 25 and the C1", async function () {
+test("setDvFel reports what the TV did, and only on webOS 25, the C1 and the CX", async function () {
   async function set(stdout, enabled) { return call(w25, stdout, "setDvFel", {enabled: enabled !== false}); }
   assert.equal((await set("DV_FEL=1\nFEL_RAN=1\nFEL_STAGED=1\nDV_FEL_LIVE=1\n")).summary, "Full Dolby Vision on, from the next video.");
   assert.match((await set("DV_FEL=1\nFEL_STAGED=1\nDV_FEL_LIVE=0\n")).summary, /after Apply/);
@@ -233,7 +233,7 @@ test("setDvFel reports what the TV did, and only on webOS 25 and the C1", async 
   var refused = await set("DV_FEL=1\nREFUSED=drift\nREASON=the TV changed\nFEL_RAN=1\n");
   assert.equal(refused.returnValue, false);
   assert.equal(refused.errorText, "the TV changed");
-  assert.equal((await call("cx-armv7-gst114", "DV_FEL=1\n", "setDvFel", {enabled: true})).returnValue, false);
+  assert.equal((await call("webos23-w23o-diagnostic", "DV_FEL=1\n", "setDvFel", {enabled: true})).returnValue, false);
 });
 
 test("status offers FEL only with every prerequisite", async function () {
@@ -300,6 +300,12 @@ test("status offers FEL only with every prerequisite", async function () {
     });
   });
 
+  test("webOS 5 and 6 " + kind[0] + " boot script: every video decoder firmware that was checked gets FEL", function (t) {
+    var list = require("../lib/cx-constants").C1_VDEC_SHA256.split("|");
+    assert.equal(list.length, 10);
+    list.forEach(function (sha) { assert.ok(boot(t, {vdec: sha}).has("run/dts25/fel"), sha); });
+  });
+
   test("webOS 6 " + kind[0] + " boot script: FEL stays out without the exact decoder firmware or the P7 parser, and says why", function (t) {
     [[{staged: false}, null], [{vdec: "0".repeat(64)}, /FEL off: unrecognized vdec\.bin \(0{64}\)/], [{noP7: true}, /FEL off: the P7 parser is not in use/]].forEach(function (c) {
       var tv = boot(t, c[0]);
@@ -332,6 +338,7 @@ test("init_4.4.sh keeps a live FEL plugin in its own scan, and drops it when tha
     tv.write(tv.cx + "/dovip7/libgstdovip7.so", "p7");
     tv.write(tv.cx + "/" + FEL_SO, "fel");
     tv.write("tmp/gstcool.conf", "[rank]\navdec_dca=290\ndovip7parse=130\n");
+    tv.write("run/dts25/p7-dv", "");
     if (over.live !== false) tv.write("run/dts25/fel", "");
     tv.write(hd + "/init_4.4.sh", tv.move(fs.readFileSync(path.join(ROOT, "webos25/restore/init_4.4.sh"), "utf8")), 0o755);
     ok(sh('sh "' + tv.path(hd + "/init_4.4.sh") + '"', Object.assign({}, tv.env, {GST_REGISTRY_1_0: "", BAD: over.bad || ""})), "init_4.4.sh");
@@ -411,7 +418,8 @@ test("the C1 switch says why it can't be turned on, and a press then changes not
     assert.equal(r.errorText, s.dvFelRefusal, "the same words on the switch and on a press");
     assert.deepEqual(tv.fel(), OFF, String(why));
   }
-  await refused(function (tv) { tv.write("vdec.sha", "0".repeat(64)); }, /firmware 03\.53\.45/);
+  await refused(function (tv) { tv.write("vdec.sha", "0".repeat(64)); }, /^Not checked with this TV firmware yet\./);
+  await refused(function (tv) { tv.write("lib/firmware/vdec.bin", O20.replace("o20", "m16")); }, /^Only for the C1, G1, CX and GX\.$/);
   await refused(function (tv) { fs.rmSync(tv.path("run/dts25/p7-dv")); }, /Profile 7/);
   await refused(function (tv) { fs.rmSync(tv.path(tv.app + "/c1/libgstdovifel.so")); }, /incomplete/);
   await refused(function (tv) { fs.rmSync(tv.path("var/lib/webosbrew/init.d/restore_dts")); }, /^Turn on DTS first\.$/);
@@ -432,12 +440,15 @@ test("the C1 switch after a firmware change: the plugin is out at the next start
   assert.ok(tv.has("run/dts25/p7-dv"));
   var s = await tv.status();
   assert.deepEqual([s.dvFelRequested, s.dvFelReady, s.dvFelAvailable], [true, false, false]);
-  assert.match(s.dvFelRefusal, /firmware 03\.53\.45/);
+  assert.match(s.dvFelRefusal, /^Not checked with this TV firmware yet\./);
 });
 
-test("a CX status has no FEL fields", async function (t) {
-  var s = await call("cx-armv7-gst114", c1App(t).steps(service.cxStatusProbe()), "status");
-  assert.equal("dvFelAvailable" in s, false);
+test("a webOS 5 TV with another chip has no FEL or profile 7 fields to offer", async function (t) {
+  var tv = c1App(t, CX);
+  tv.write("lib/firmware/vdec.bin", O20.replace("o20", "k7l"));
+  tv.steps(service.cxEnable(false));
+  var s = await tv.status();
+  assert.deepEqual(["dvFelAvailable" in s, s.p7OwnOffered, s.p7OwnRequested, s.p7DolbyVision], [false, false, false, false]);
 });
 
 test("the switch on a C1: shown with DTS on, locked with the reason, and never locked while on", function () {
@@ -446,11 +457,11 @@ test("the switch on a C1: shown with DTS on, locked with the reason, and never l
   var v = view();
   assert.deepEqual([v.show, v.checked, v.disabled, v.text], [true, false, false, "Off"]);
   assert.match(v.desc, /Two C1s have played part of a film, no whole film yet\.$/);
-  v = view({dvFelAvailable: false, dvFelRefusal: "Only works with TV firmware 03.53.45 so far."});
-  assert.deepEqual([v.show, v.disabled, v.note], [true, true, "Only works with TV firmware 03.53.45 so far."]);
+  v = view({dvFelAvailable: false, dvFelRefusal: "Not checked with this TV firmware yet. Send the report and it can be added."});
+  assert.deepEqual([v.show, v.disabled, v.note], [true, true, "Not checked with this TV firmware yet. Send the report and it can be added."]);
   assert.equal(view({hookInstalled: false}).show, false);
   assert.equal(view({dvFelRequested: true, dvFelReady: true}).text, "On");
-  v = view({dvFelRequested: true, dvFelAvailable: false, dvFelRefusal: "Only works with TV firmware 03.53.45 so far."});
-  assert.deepEqual([v.disabled, v.cls, v.text], [false, "warn", "On, not used. Only works with TV firmware 03.53.45 so far."]);
+  v = view({dvFelRequested: true, dvFelAvailable: false, dvFelRefusal: "Not checked with this TV firmware yet. Send the report and it can be added."});
+  assert.deepEqual([v.disabled, v.cls, v.text], [false, "warn", "On, not used. Not checked with this TV firmware yet. Send the report and it can be added."]);
   assert.equal(view({profile: "cx-armv7-gst114"}).show, false);
 });

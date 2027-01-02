@@ -14,6 +14,7 @@ var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
 var PAYLOAD_CX_DTS = require("./constants").PAYLOAD_CX_DTS;
 var PAYLOAD_CX_THD = require("./constants").PAYLOAD_CX_THD;
 var PAYLOAD_CX_EAC3 = require("./constants").PAYLOAD_CX_EAC3;
+var PAYLOAD_CX_P7 = require("./constants").PAYLOAD_CX_P7;
 var W25_FEL_LIVE = require("./constants").W25_FEL_LIVE;
 var W25_P7_DV = require("./constants").W25_P7_DV;
 var C1_DOVIP7 = require("./cx-constants").C1_DOVIP7;
@@ -38,6 +39,8 @@ var PT_WATCH_LOOP = require("./cx-constants").PT_WATCH_LOOP;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_RPU_LIB = require("./cx-constants").C1_RPU_LIB;
 var C1_RPU_SHA256 = require("./cx-constants").C1_RPU_SHA256;
+var CX_P7_FLAG = require("./cx-constants").CX_P7_FLAG;
+var O20_SH = require("./cx-constants").O20_SH;
 var C1_THD = require("./cx-constants").C1_THD;
 var C1_THD_FLAG = require("./cx-constants").C1_THD_FLAG;
 var C1_THD_RANK = require("./cx-constants").C1_THD_RANK;
@@ -149,26 +152,30 @@ function cxInitScriptBody() {
     "# dtsdec of a Realtek TV too, so while DTS goes to the receiver this one stays out.",
     'EAC3=""',
     '[ -z "$GAINS" ] && [ -f "' + CX_EAC3_FLAG + '" ] && [ -f "' + CX_EAC3 + '/libgstdtseac3.so" ] && EAC3="' + CX_EAC3 + '"',
-    "# C1/G1 Dolby Vision Profile 7 wrapper: gated on verified librpu_m.so SHA-256.",
+    "# Dolby Vision Profile 7 wrapper: for the video decoder of a C1, G1, CX or GX, and for the two",
+    "# builds of librpu_m.so it was first made for. It no longer uses that library.",
     'P7_DV=' + W25_P7_DV,
     'DOVIP7=""',
     'if [ -f "' + C1_DOVIP7 + '/libgstdovip7.so" ]; then',
     '  rpu_sha=$(sha256sum "' + C1_RPU_LIB + '" 2>/dev/null)',
     '  case "${rpu_sha%% *}" in',
     '    ' + C1_RPU_SHA256 + ') DOVIP7="' + C1_DOVIP7 + '" ;;',
-    '    *) log "P7 parser skipped: unrecognized librpu_m.so (${rpu_sha%% *})" ;;',
+    '    *) if ' + O20_SH + '; then DOVIP7="' + C1_DOVIP7 + '"',
+    '       else log "P7 parser skipped: this is not the video decoder of a C1 or CX"; fi ;;',
     '  esac',
     'fi',
-    "# C1/G1 Full Dolby Vision (FEL), experimental: the app stages the plugin while its switch",
+    "# Full Dolby Vision (FEL), experimental: the app stages the plugin while its switch",
     "# is on. It takes the P7 wrapper's place (its rank is built in), so it needs that one, and",
-    "# the video decoder firmware it was checked with (03.53.45).",
+    "# a video decoder firmware it was checked with.",
     'FEL_LIVE=' + W25_FEL_LIVE,
     'FEL="" FEL_WHY=""',
     'if [ -f "' + C1_FEL + '/libgstdovifel.so" ]; then',
     '  vdec_sha=$(sha256sum "' + C1_VDEC + '" 2>/dev/null)',
     '  if [ -z "$DOVIP7" ]; then FEL_WHY="the P7 parser is not in use"',
-    '  elif [ "${vdec_sha%% *}" != ' + C1_VDEC_SHA256 + ' ]; then FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})"',
-    '  else FEL="' + C1_FEL + '"; fi',
+    '  else case "${vdec_sha%% *}" in',
+    '    ' + C1_VDEC_SHA256 + ') FEL="' + C1_FEL + '" ;;',
+    '    *) FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})" ;;',
+    '  esac; fi',
     'fi',
     "# C1/G1 and CX faster HTTPS films, experimental: the app stages both files while its switch",
     "# is on, and they are used only over the libnettle of 03.53.45 (C1) or 04.64.00 (CX).",
@@ -302,6 +309,8 @@ function cxInitScriptBody() {
     'fi',
     'if [ "$P7_READY" = 1 ] && grep -q "^dovip7parse=" "' + GSTCOOL_TMP + '" 2>/dev/null; then',
     '  mkdir -p "$(dirname "$P7_DV")" && : > "$P7_DV"',
+    "  # Each film notes there how many of its RPUs were converted, from LG's player, which isn't root.",
+    '  : >> "$FEL_LIVE.log"; chmod 666 "$FEL_LIVE.log" 2>/dev/null',
     'else',
     '  rm -f "$P7_DV"',
     'fi',
@@ -600,6 +609,11 @@ function cxEnable(c1, forced) {
     // Only with the experimental Full Dolby Vision switch on. The boot script checks the TV.
     'if [ -f "' + C1_FEL_FLAG + '" ]; then ' + c1FelStage() + ' || log "WARN: Full Dolby Vision plugin not staged"; fi',
   ] : [
+    // Only with the experimental profile 7 switch on, and Full Dolby Vision on top of it. The boot script checks the TV.
+    'if [ -f "' + CX_P7_FLAG + '" ]; then',
+    '  ' + cxP7Stage() + ' || log "WARN: the Dolby Vision profile 7 files were not staged"',
+    '  [ ! -f "' + C1_FEL_FLAG + '" ] || ' + c1FelStage(true) + ' || log "WARN: Full Dolby Vision plugin not staged"',
+    'fi',
     // A Realtek TV with the passthrough switch on. Checked again: a firmware update may have come in between.
     'if [ -f "' + C1_PT_FLAG + '" ]; then',
     marsPrereq(),
@@ -830,37 +844,84 @@ function cxEac3Probe() {
   return 'echo "EAC3_REG=$(. "' + CX_ENV_CONF + '" 2>/dev/null; grep -q "/eac3/libgstdtseac3.so" "${BAKED_GST_REGISTRY:-/nonexistent}" 2>/dev/null && echo 1 || echo 0)"';
 }
 
-/** Stage the Full Dolby Vision plugin as a new file: a player may still map the old one. */
-function c1FelStage() {
-  return '{ rm -rf "' + C1_FEL + '"; mkdir -p "' + C1_FEL + '" && cp -f "' + PAYLOAD_C1 + '/libgstdovifel.so" "' + C1_FEL + '/" && log "staged the Full Dolby Vision plugin" || { rm -rf "' + C1_FEL + '"; false; }; }';
+/** CX, for cxEnable: the MKV reader that hands profile 7 on, over the one just staged, and the wrapper. */
+function cxP7Stage() {
+  return '{ mkdir -p "' + C1_DOVIP7 + '" && cp -f "' + PAYLOAD_CX_P7 + '/libgstdovip7.so" "' + C1_DOVIP7 + '/" && cp -f "' + PAYLOAD_CX_P7 + '/libgstmatroska.so" "' + CX_GST + '/" && log "staged the Dolby Vision profile 7 files" || { rm -rf "' + C1_DOVIP7 + '"; cp -f "' + PAYLOAD_CX + '/libgstmatroska.so" "' + CX_GST + '/"; false; }; }';
 }
 
-/** Sets FEL_NO to why Full Dolby Vision can't work on this C1, or to nothing. Asked before the
- *  switch is offered and again when it is pressed. The Profile 7 marker covers librpu_m.so. */
-function c1FelPrereq() {
+/** Sets P7_NO to why Dolby Vision for profile 7 films can't work on this CX, or to nothing. P7_OFFER
+ *  is 0 on a webOS 5 TV with another chip, which doesn't see the switch. Needs $APPBASE. */
+function cxP7Prereq() {
   return [
-    CX_DIRS_NOW,
-    'VDEC_SHA=$(sha256sum "' + C1_VDEC + '" 2>/dev/null)',
-    'FEL_NO=""',
-    'if [ ! -s "' + PAYLOAD_C1 + '/libgstdovifel.so" ]; then FEL_NO="The app is incomplete. Install it again."',
-    'elif [ "${VDEC_SHA%% *}" != ' + C1_VDEC_SHA256 + ' ]; then FEL_NO="Only works with TV firmware 03.53.45 so far."',
-    'elif [ ! -f "' + W25_P7_DV + '" ]; then FEL_NO="Profile 7 films don\'t play as Dolby Vision right now. Turn DTS off and on again first."; fi'
+    'P7_NO="" P7_OFFER=1',
+    'if ! ' + O20_SH + '; then P7_OFFER=0 P7_NO="Only for the CX and GX."',
+    'elif [ ! -s "' + PAYLOAD_CX_P7 + '/libgstdovip7.so" ] || [ ! -s "' + PAYLOAD_CX_P7 + '/libgstmatroska.so" ]; then P7_NO="The app is incomplete. Install it again."; fi'
   ].join("\n");
 }
 
-/** C1 Full Dolby Vision on/off, experimental. The boot script does the rest, as for TrueHD.
- *  Off also works while DTS is off: then there is only the choice to take back. */
-function c1DvFelSteps(on) {
+/** CX: profile 7 films as Dolby Vision on/off, experimental. It changes the MKV reader, which is
+ *  bound over LG's, so it is Enable that stages it: it takes the old bind off and checks the new one.
+ *  Off takes Full Dolby Vision with it, and also works while DTS is off. */
+function cxP7Steps(on) {
   return [
-    cxMoveFirst(true),
+    cxMoveFirst(false),
+    'HOOKED=; [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] && HOOKED=1'
+  ].concat(on ? [
+    '[ -n "$HOOKED" ] || { echo "ERROR=Turn on DTS first."; exit 1; }',
+    cxP7Prereq(),
+    '[ -z "$P7_NO" ] || { echo "ERROR=$P7_NO"; exit 1; }',
+    'mkdir -p "$(dirname "' + CX_P7_FLAG + '")" && echo on > "' + CX_P7_FLAG + '" || { echo "ERROR=The switch could not be saved."; exit 1; }'
+  ] : [
+    'rm -f "' + CX_P7_FLAG + '" "' + C1_FEL_FLAG + '"'
+  ]).concat([
+    'if [ -n "$HOOKED" ]; then',
+    '  RAN=$(',
+    cxEnable(false),
+    '  )',
+    '  case "$RAN" in *ERROR=*) ' + (on ? 'rm -f "' + CX_P7_FLAG + '"; ' : '') + 'echo "$RAN"; exit 1 ;; esac',
+    'fi',
+    cxP7Probe(),
+    'exit 0'
+  ]).join("\n");
+}
+
+function cxP7Probe() {
+  return 'echo "P7_FLAG=$([ -f "' + CX_P7_FLAG + '" ] && echo on || echo off)"; echo "P7DV=$([ -f ' + W25_P7_DV + ' ] && echo 1 || echo 0)"';
+}
+
+/** Stage the Full Dolby Vision plugin as a new file: a player may still map the old one. */
+function c1FelStage(cx) {
+  return '{ rm -rf "' + C1_FEL + '"; mkdir -p "' + C1_FEL + '" && cp -f "' + (cx ? PAYLOAD_CX_P7 : PAYLOAD_C1) + '/libgstdovifel.so" "' + C1_FEL + '/" && log "staged the Full Dolby Vision plugin" || { rm -rf "' + C1_FEL + '"; false; }; }';
+}
+
+/** Sets FEL_NO to why Full Dolby Vision can't work on this C1 or CX, or to nothing. Asked before the
+ *  switch is offered and again when it is pressed. */
+function c1FelPrereq(cx) {
+  return [
+    CX_DIRS_NOW,
+    'VDEC_SHA=$(sha256sum "' + C1_VDEC + '" 2>/dev/null)',
+    'case "${VDEC_SHA%% *}" in ' + C1_VDEC_SHA256 + ') FEL_NO="" ;; *) FEL_NO="Not checked with this TV firmware yet. Send the report and it can be added." ;; esac',
+    O20_SH + ' || FEL_NO="Only for the C1, G1, CX and GX."',
+    'if [ -n "$FEL_NO" ]; then :',
+    'elif [ ! -s "' + (cx ? PAYLOAD_CX_P7 : PAYLOAD_C1) + '/libgstdovifel.so" ]; then FEL_NO="The app is incomplete. Install it again."',
+    (cx ? 'elif [ ! -f "' + CX_P7_FLAG + '" ]; then FEL_NO="Turn on Dolby Vision for profile 7 films first."' : null),
+    'elif [ ! -f "' + W25_P7_DV + '" ]; then FEL_NO="Profile 7 films don\'t play as Dolby Vision right now. Turn DTS off and on again first."; fi'
+  ].filter(Boolean).join("\n");
+}
+
+/** C1 and CX Full Dolby Vision on/off, experimental. The boot script does the rest, as for TrueHD.
+ *  Off also works while DTS is off: then there is only the choice to take back. */
+function c1DvFelSteps(on, cx) {
+  return [
+    cxMoveFirst(!cx),
     'LOG=' + LOG,
     'log() { echo "[dts_restore-cx-fel $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
     'HOOKED=; [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] && HOOKED=1'
   ].concat(on ? [
     '[ -n "$HOOKED" ] || { echo "ERROR=Turn on DTS first."; exit 1; }',
-    c1FelPrereq(),
+    c1FelPrereq(cx),
     '[ -z "$FEL_NO" ] || { echo "ERROR=$FEL_NO"; exit 1; }',
-    c1FelStage() + ' || { echo "ERROR=The Full Dolby Vision plugin could not be copied."; exit 1; }',
+    c1FelStage(cx) + ' || { echo "ERROR=The Full Dolby Vision plugin could not be copied."; exit 1; }',
     'mkdir -p "$(dirname "' + C1_FEL_FLAG + '")" && : > "' + C1_FEL_FLAG + '"'
   ] : [
     'rm -f "' + C1_FEL_FLAG + '"',
@@ -1052,6 +1113,9 @@ module.exports = {
   cxUninstall: cxUninstall,
   c1TrueHdSteps: c1TrueHdSteps,
   c1TrueHdProbe: c1TrueHdProbe,
+  cxP7Steps: cxP7Steps,
+  cxP7Prereq: cxP7Prereq,
+  cxP7Probe: cxP7Probe,
   c1DvFelSteps: c1DvFelSteps,
   c1DvFelProbe: c1DvFelProbe,
   c1FelPrereq: c1FelPrereq,

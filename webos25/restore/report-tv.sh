@@ -258,7 +258,7 @@ for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
 # The file readers, the FEL plugin and faster HTTPS: a tester's own build looks like a release otherwise.
-for f in "$H"/demux25/*.so "$CX"/fel/*.so "$CX"/https/*.so "$CX"/eac3/*.so /var/lib/webosbrew/dts_restore/fel/*.so /var/lib/webosbrew/dts_restore/https/*.so; do
+for f in "$H"/demux25/*.so "$CX"/dovip7/*.so "$CX"/fel/*.so "$CX"/https/*.so "$CX"/eac3/*.so /var/lib/webosbrew/dts_restore/fel/*.so /var/lib/webosbrew/dts_restore/https/*.so; do
   [ -f "$f" ] && { d=${f%/*}; echo "${d##*/}/${f##*/}.md5=$(hash_of md5 "$f")"; }
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
@@ -271,10 +271,11 @@ echo "hdmi_dts_list=$(cat /run/dts25/hdmi-dts-core 2>/dev/null || echo absent)"
 # Full Dolby Vision records "off" too, so the file alone does not mean on.
 [ -e "$D/dv-fel" ] && [ "$(cat "$D/dv-fel" 2>/dev/null)" != off ] && echo "optin_dv-fel=on" || echo "optin_dv-fel=off"
 echo "fel_live=$([ -e /run/dts25/fel ] && echo yes || echo no)"
-# A C1 or G1 has its own switch, and only runs with the video decoder firmware it was checked
+# A C1, G1, CX or GX has its own switch, and only runs with a video decoder firmware it was checked
 # with. The driver's lite model decides how many picture buffers that decoder adds, and
 # fel_buffers is what the plugin was told.
-if [ "$GST_MM" = 1.16 ]; then
+if [ "$GST_MM" = 1.16 ] || [ "$GST_MM" = 1.14 ]; then
+  [ "$GST_MM" = 1.16 ] || { [ -e "$C1/p7" ] && echo "optin_cx_p7=on" || echo "optin_cx_p7=off"; }
   [ -e "$C1/dv-fel" ] && echo "optin_c1_dv-fel=on" || echo "optin_c1_dv-fel=off"
   echo "p7_live=$([ -e /run/dts25/p7-dv ] && echo yes || echo no)"
   echo "fel_buffers=$(cat /run/dts25/fel 2>/dev/null || echo absent)"
@@ -297,7 +298,7 @@ if [ "$GST_MM" = 1.16 ] || [ "$GST_MM" = 1.14 ]; then
   echo "FEL, Profile 7 and HTTPS at boot:"
   grep -hE "FEL |P7 |HTTPS " /tmp/dts_restore.log /tmp/dtsenabler.log 2>/dev/null | tail -n 20
 fi
-if [ "$GST_MM" = 1.16 ]; then
+if [ "$GST_MM" = 1.16 ] || [ "$GST_MM" = 1.14 ]; then
   echo "Video decoder and output (a film has to be playing):"
   bounded cat /proc/lxvdec/last_created/status | head -n 60
   bounded cat /proc/lxvo/last_created/status | head -n 60

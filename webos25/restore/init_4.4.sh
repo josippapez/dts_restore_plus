@@ -51,16 +51,10 @@ REG_LIVE=${BAKED_GST_REGISTRY:-${GST_REGISTRY_1_0:-}}
 # directories, so it is named too, or turning DTS-HD on would take TrueHD away.
 THD116=$CX_DIR/truehd116
 [ -f "$THD116/libgsttruehddec.so" ] || THD116=
-# The C1's Dolby Vision P7 wrapper, gated on verified librpu_m.so SHA-256: webOS 6.4.0 and
-# 6.5.3 (03.53.45, #107).
+# The Dolby Vision P7 wrapper and the Full Dolby Vision plugin of a C1 or CX. The CX hook runs
+# first, and these files say it found the plugin and the TV good.
 DOVIP7=$CX_DIR/dovip7
-RPU_SHA=$(sha256sum /usr/lib/librpu_m.so 2>/dev/null)
-case "${RPU_SHA%% *}" in
-  2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2) [ -f "$DOVIP7/libgstdovip7.so" ] || DOVIP7= ;;
-  *) DOVIP7= ;;
-esac
-# The C1's Full Dolby Vision plugin. The CX hook runs first, and this file says it found the
-# plugin and the TV good.
+[ -f "$RUN/p7-dv" ] && [ -f "$DOVIP7/libgstdovip7.so" ] || DOVIP7=
 FEL=$CX_DIR/fel
 [ -n "$DOVIP7" ] && [ -f "$RUN/fel" ] && [ -f "$FEL/libgstdovifel.so" ] || FEL=
 # Faster HTTPS films on a C1 or CX, the same way.

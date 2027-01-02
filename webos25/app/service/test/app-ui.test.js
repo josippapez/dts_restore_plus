@@ -580,11 +580,29 @@ test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, s
   assert.strictEqual((await els(Object.assign({ dvL5FullRequested: true }, on))).sDvFel.textContent, "On");
   assert.strictEqual((await els({ dvFelAvailable: false })).cardDvFel.hidden, true);
   assert.strictEqual((await els({ dvFelAvailable: false, dvFelRequested: true })).cardDvFel.hidden, false);
-  // A C1 shows it greyed out with the reason, and a CX not at all.
-  var why = "Only works with TV firmware 03.53.45 so far.";
+  // A C1 shows it greyed out with the reason, and a webOS 5 TV that can't have profile 7 not at all.
+  var why = "Not checked with this TV firmware yet. Send the report and it can be added.";
   var c1 = (await render(Object.assign(fx("c1-03.21.05"), { dvFelAvailable: false, dvFelRefusal: why }))).els;
   assert.deepStrictEqual([c1.cardDvFel.hidden, c1.dvFel.disabled, c1.sDvFel.textContent], [false, true, why]);
   assert.strictEqual((await render(fx("cx"))).els.cardDvFel.hidden, true);
+});
+
+test("Dolby Vision for profile 7 films on a CX: its own switch, off by default, and Full Dolby Vision after it", async function () {
+  var s = Object.assign(fx("cx"), { hookInstalled: true, p7OwnOffered: true, p7OwnRequested: false, p7OwnRefusal: "", p7DolbyVision: false,
+    dvFelAvailable: false, dvFelRefusal: "Turn on Dolby Vision for profile 7 films first." });
+  var page = await render(s);
+  assert.deepStrictEqual([page.els.cardP7Own.hidden, page.els.p7Own.attrs["aria-checked"], page.els.sP7Own.textContent], [false, "false", "Off. They play as HDR10"]);
+  assert.strictEqual(page.els.stP7.textContent, "HDR10, as LG plays it");
+  assert.deepStrictEqual([page.els.cardDvFel.hidden, page.els.dvFel.disabled, page.els.sDvFel.textContent], [false, true, "Turn on Dolby Vision for profile 7 films first."]);
+  await click(page, "p7Own");
+  assert.deepStrictEqual(serviceCalls(page), ['setP7Own {"enabled":true}']);
+  var on = (await render(Object.assign({}, s, { p7OwnRequested: true, p7DolbyVision: true, dvFelAvailable: true, dvFelRefusal: "" }))).els;
+  assert.deepStrictEqual([on.p7Own.attrs["aria-checked"], on.sP7Own.textContent, on.stP7.textContent, on.dvFel.disabled], ["true", "On", "Dolby Vision", false]);
+  var realtek = (await render(Object.assign({}, s, { p7OwnOffered: false }))).els;
+  assert.deepStrictEqual([realtek.cardP7Own.hidden, realtek.cardDvFel.hidden, realtek.stP7.textContent], [true, true, "n/a"]);
+  // A C1 needs no switch for it.
+  var c1 = (await render(Object.assign(fx("c1-03.21.05"), { p7DolbyVision: true }))).els;
+  assert.deepStrictEqual([c1.cardP7Own.hidden, c1.stP7.textContent], [true, "Dolby Vision"]);
 });
 
 test("Smoother films over HTTPS: a C1 or CX with DTS on sees it, off by default, greyed out with the reason", async function () {

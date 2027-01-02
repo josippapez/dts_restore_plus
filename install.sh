@@ -46,6 +46,8 @@ P7_MKV_SO=$SCRIPT_DIR/webos25/restore/p7-114-out/libgstmatroska.so
 P7_DOVI_SO=$SCRIPT_DIR/webos25/restore/p7-114-out/libgstdovip7.so
 # Full Dolby Vision (FEL) for Profile 7, with --fel. Experimental. init_dts.sh checks the TV.
 FEL_SO=$SCRIPT_DIR/webos25/restore/fel-114-out/libgstdovifel.so
+# The CX and GX builds of the wrapper and of FEL, with --p7. Experimental.
+P7_CX_SRC=$SCRIPT_DIR/webos25/restore/p7-cx-out
 # Faster decryption of https:// films, with --https. Experimental. init_dts.sh checks the TV.
 HTTPS_OUT=$SCRIPT_DIR/webos25/restore/https-out
 PT_FLAG=/var/lib/webosbrew/dtsc1/passthrough
@@ -56,6 +58,7 @@ ASSUME_YES=0
 PASSTHROUGH=0
 DOLBY_DIGITAL=0
 TRUEHD=0
+P7=0
 FEL=0
 HTTPS=0
 for arg in "$@"; do
@@ -64,9 +67,10 @@ for arg in "$@"; do
     --passthrough) PASSTHROUGH=1 ;;
     --dolby-digital) PASSTHROUGH=1; DOLBY_DIGITAL=1 ;;
     --truehd) TRUEHD=1 ;;
+    --p7) P7=1 ;;
     --fel) FEL=1 ;;
     --https) HTTPS=1 ;;
-    -h|--help) echo "Usage: install.sh [-y|--yes] [--passthrough] [--dolby-digital] [--truehd] [--fel] [--https]"; exit 0 ;;
+    -h|--help) echo "Usage: install.sh [-y|--yes] [--passthrough] [--dolby-digital] [--truehd] [--p7] [--fel] [--https]"; exit 0 ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -204,10 +208,25 @@ case "$GST_VERSION" in
       else rm -rf "$PAYLOAD_DIR/truehd116"; echo "WARNING: TrueHD decoding is not available on this TV - TrueHD stays silent"; fi
       [ -z "$THD_PROBE" ] || rm -rf "$THD_PROBE"
     fi
+    # Profile 7 films as Dolby Vision on a CX or GX, with the C1's MKV reader, and --fel on top.
+    if [ "$P7" -eq 1 ] || [ "$FEL" -eq 1 ]; then
+      if [ "$(dd if=/lib/firmware/vdec.bin bs=1 skip=12 count=3 2>/dev/null)" = o20 ] &&
+         [ -f "$P7_MKV_SO" ] && mkdir -p "$PAYLOAD_DIR/dovip7" && cp -f "$P7_CX_SRC/libgstdovip7.so" "$PAYLOAD_DIR/dovip7/" &&
+         cp -f "$P7_MKV_SO" "$PAYLOAD_DIR/gst/libgstmatroska.so"; then
+        if [ "$FEL" -eq 1 ]; then
+          mkdir -p "$PAYLOAD_DIR/fel" && cp -f "$P7_CX_SRC/libgstdovifel.so" "$PAYLOAD_DIR/fel/" || {
+            rm -rf "$PAYLOAD_DIR/fel"; echo "WARNING: $P7_CX_SRC/libgstdovifel.so is missing - no Full Dolby Vision"; }
+        fi
+      else
+        rm -rf "$PAYLOAD_DIR/dovip7"; cp -f "$GST_SRC/libgstmatroska.so" "$PAYLOAD_DIR/gst/"
+        echo "WARNING: --p7 and --fel need a CX or GX on webOS 5 - ignored"
+      fi
+    fi
     ;;
   *) [ "$TRUEHD" -eq 1 ] && echo "WARNING: --truehd needs webOS 5 or 6 (GStreamer 1.14 or 1.16) - ignored" ;;
 esac
-case "$FEL:$GST_VERSION" in 0:*|1:1.16.*) ;; *) echo "WARNING: --fel needs webOS 6 (GStreamer 1.16) - ignored" ;; esac
+case "$FEL:$GST_VERSION" in 0:*|1:1.16.*|1:1.14.*) ;; *) echo "WARNING: --fel needs webOS 5 or 6 (GStreamer 1.14 or 1.16) - ignored" ;; esac
+case "$P7:$GST_VERSION" in 1:1.16.*) echo "Profile 7 plays as Dolby Vision on webOS 6 without --p7" ;; esac
 case "$HTTPS:$GST_VERSION" in
   0:*) ;;
   1:1.14.*|1:1.16.*)

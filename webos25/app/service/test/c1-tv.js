@@ -10,7 +10,7 @@ var {service, loadService, sh, write, rmTree, APP_DIR, INSTALLED} = require("./h
 var VDEC = "25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b"; // 03.53.45
 var NETTLE = "66ca0f290efb265c22765543506703722fe08115fcb02f882b592969793f2943"; // 03.53.45
 var CX_NETTLE = "5dcf098dae2d26adfe8c5d351863904039e70f1e5ddf9b993104607369639e60"; // 04.64.00
-var RPU = "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2";
+var O20 = "\0".repeat(12) + "o20 vdec"; // how the video decoder firmware of a C1 and CX starts
 var C1 = "webos6-armel-gst116", CX = "cx-armv7-gst114";
 var FEL_SO = "fel/libgstdovifel.so";
 var C1_PATHS = /\/var\/lib\/webosbrew|\/run\/dts(c1|25)\b|\/usr\/lib\/|\/lib\/firmware|\/proc\/|\/sys\/|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\/|\/media\/developer|\/mnt\/lg/g;
@@ -43,6 +43,7 @@ function c1Tv(t, profile) {
   write(path.join(r, "etc/gst/gstcool.conf"), "[sw_decoder]\navdec_dca=0\n");
   write(path.join(r, "proc/mounts"), "");
   write(reg, "stock");
+  write(path.join(r, "lib/firmware/vdec.bin"), O20);
   write(path.join(r, "vdec.sha"), VDEC);
   write(path.join(r, "nettle.sha"), profile === CX ? CX_NETTLE : NETTLE);
   write(path.join(r, "usr/lib/gstreamer-1.0/libgstsoup.so"), "LG soup");
@@ -54,7 +55,7 @@ function c1Tv(t, profile) {
   stub("pidof", "exit 1");
   stub("uname", "echo 4.4.84-229.kcl4tv.6");
   stub("timeout", '[ "$1" = -t ] || exit 127; shift 2; exec "$@"');
-  stub("sha256sum", 'case "$1" in *vdec.bin) echo "$(cat "' + r + '/vdec.sha")  $1" ;; *libnettle.so.4) echo "$(cat "' + r + '/nettle.sha")  $1" ;; *librpu_m.so) echo "' + RPU + '  $1" ;; esac');
+  stub("sha256sum", 'case "$1" in *vdec.bin) echo "$(cat "' + r + '/vdec.sha")  $1" ;; *libnettle.so.4) echo "$(cat "' + r + '/nettle.sha")  $1" ;; esac');
   // BAD=crash: a scan with the FEL plugin dies. BAD=missing: it goes through without its factory.
   // BAD_SOUP: the same for our libgstsoup.so. LG's own directory is scanned last, as on a TV.
   stub("gst-inspect-1.0", [
@@ -95,10 +96,12 @@ function c1App(t, profile) {
   var tv = c1Tv(t, profile), flag = INSTALLED + "/dtsc1/dv-fel", plugin = tv.cx + "/" + FEL_SO;
   ["libgstdtsdec.so", "libgstdovip7.so", "libgstmatroska.so", "libgstdovifel.so", "libgstsoup.so", "libnettle-fast.so"].forEach(function (f) { tv.write(tv.app + "/c1/" + f, f); });
   tv.write(tv.app + "/cx/libgstlibav.so", "libav");
+  ["libgstdovip7.so", "libgstmatroska.so", "libgstdovifel.so"].forEach(function (f) { tv.write(tv.app + "/cx-p7/" + f, "cx-p7 " + f); });
+  if (profile === CX) tv.write(tv.app + "/cx/libgstmatroska.so", "cx libgstmatroska.so");
   tv.fel = function () { return {flag: tv.has(flag), plugin: tv.has(plugin), live: tv.has("run/dts25/fel")}; };
   tv.https = function () { return {flag: tv.has(INSTALLED + "/dtsc1/https"), staged: tv.has(tv.cx + "/https/libgstsoup.so"), live: tv.has("run/dts25/https-on")}; };
   tv.status = function () { return call(profile || C1, tv.steps(service.cxStatusProbe(profile === CX)), "status"); };
   return tv;
 }
 
-module.exports = {C1: C1, CX: CX, FEL_SO: FEL_SO, call: call, c1Tv: c1Tv, c1App: c1App};
+module.exports = {C1: C1, CX: CX, FEL_SO: FEL_SO, O20: O20, call: call, c1Tv: c1Tv, c1App: c1App};

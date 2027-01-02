@@ -233,12 +233,10 @@ test("init_4.4.sh scans the C1 TrueHD decoder's directory when it is staged", fu
     assert.strictEqual(boot(), stock + ":" + thd + "\n");
     var dovi = path.join(r, INSTALLED, "cx/dovip7");
     write(path.join(dovi, "libgstdovip7.so"), "dovip7");
-    // Unverified librpu_m.so keeps dovip7 out of the scan; verified hash includes it.
+    // The CX hook ran first and says with a file whether it took the P7 wrapper on this TV.
     assert.strictEqual(boot(), stock + ":" + thd + "\n");
-    ["2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3", "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2"].forEach(function (sha) {
-      exe(path.join(tv.bin, "sha256sum"), 'echo "' + sha + '  $1"');
-      assert.strictEqual(boot(), stock + ":" + thd + ":" + dovi + "\n", sha);
-    });
+    write(path.join(r, "run/dts25/p7-dv"), "");
+    assert.strictEqual(boot(), stock + ":" + thd + ":" + dovi + "\n");
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 

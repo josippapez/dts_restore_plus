@@ -156,26 +156,46 @@ var PT_WATCH_LOOP = [
 ];
 
 var C1_PT_RUN       = "/run/dtsc1";
-/* C1/G1 Dolby Vision Profile 7: thin GstBin wrapper around stock h265parse.
- * Registered at GST_RANK_NONE; ranked in gstcool.conf above h265parse (128)
- * and /run/dts25/p7-dv created only after librpu_m.so SHA-256 and registry
- * checks pass. In its own dir so init_4.4.sh can scan it without gst116. */
+/* Dolby Vision Profile 7 on a C1, G1, CX or GX: thin GstBin wrapper around stock h265parse, which
+ * converts the metadata itself, so LG's librpu_m.so can be any build. Registered at GST_RANK_NONE;
+ * ranked in gstcool.conf above h265parse (128), and /run/dts25/p7-dv created only after the
+ * registry check passes. In its own dir so init_4.4.sh can scan it without gst116.
+ * On a C1 it is always staged. On a CX only with the switch on: it also takes the C1's MKV reader
+ * (the same LG source, GStreamer 1.14.4) in place of the CX one, and no CX has run that yet. */
 var C1_DOVIP7       = CX_STATE + "/dovip7";
 var C1_LITE_MODEL   = "/sys/module/fwload_vdec/parameters/vdec_lite_model";
 var C1_DOVIP7_RANK  = "130";
+// A shell case pattern: webOS 6.4.0, then 6.5.3 (03.53.45, #107). Any webOS 6 TV with one of these
+// has the wrapper since before it converted by itself, whatever its chip, and keeps it.
 var C1_RPU_LIB      = "/usr/lib/librpu_m.so";
-// A shell case pattern: webOS 6.4.0, then 6.5.3 (03.53.45, #107).
 var C1_RPU_SHA256   = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|" +
                       "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2";
-/* C1/G1 Full Dolby Vision (FEL), an experimental opt-in: a webOS 6 build of webOS 25's
+var CX_P7_FLAG      = "$DTS_HOME/dtsc1/p7";
+var C1_VDEC         = "/lib/firmware/vdec.bin";
+/* True with the video decoder of these four, LG's chip o20. Others run webOS 5 and 6 too (Realtek,
+ * LM21U), and nobody has looked at Dolby Vision on those. The name is in the firmware's header. */
+var O20_SH          = '[ "$(dd if="' + C1_VDEC + '" bs=1 skip=12 count=3 2>/dev/null)" = o20 ]';
+/* C1/G1 and CX/GX Full Dolby Vision (FEL), an experimental opt-in: a webOS 5 and 6 build of webOS 25's
  * dovifelparse. Staged only while the marker is there, in a directory of its own that both
- * boot scripts add to their scans. It needs what the P7 wrapper needs, and the video decoder
+ * boot scripts add to their scans. It needs what the P7 wrapper needs, and a video decoder
  * firmware it was checked with: how that one hands out its picture buffers decides whether a
- * film plays or stands still. */
+ * film plays or stands still. Real C1s played with that of 03.53.45. The code of the others ran in a
+ * simulator with the same films (webos25/restore/src/test/dovifel/README.md). */
 var C1_FEL          = CX_STATE + "/fel";
 var C1_FEL_FLAG     = "$DTS_HOME/dtsc1/dv-fel";
-var C1_VDEC         = "/lib/firmware/vdec.bin";
-var C1_VDEC_SHA256  = "25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b";   // 03.53.45
+var FEL_VDECS       = [
+  "712d657d77428c65b8f1a73f1fa38a1092c588e07adf4c60d78ccf51c7ebe7bd",   // C1 03.15.95
+  "253fc09e6300b576dd63e81cab91bdbf817824f8b0ce4f53cfa4b2fdc8cd8d6b",   // C1 03.21.20
+  "96eab299ad427fd976ed471c6d465b11647e997f6f7014218e5d425c696a2db6",   // C1 03.36.50 (#178)
+  "a1742bc38e964175442fbc396200a6e43f39c0f67b923156a245ca684e5bcb69",   // C1 03.40.87
+  "25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b",   // C1 03.51.15, 03.53.31 and 03.53.45
+  "9e8b4677d5a8acd1b53638b30ff63b595fa1aff49e9a3d42dc57e4981f30ca55",   // CX 03.21.22
+  "162c661e7d267f678cb637fc1dbec22d678d59c6658db72aedefa127ad06acb2",   // CX 04.30.61
+  "d97182028424e84489184747a1f2ab120d246f2ed9d3fd8c3a0b44977d828447",   // CX 04.40.76
+  "3631590200e41173c336c1e25fa1ffa1a6d0f50fe5e8c68bfa3ed7c398ede6e2",   // CX 04.50.56
+  "dc79ac91cb7f95874d51ae5cdf1f29a285bedf17749aa45a8aece6536957ece8"    // CX 04.63.25 and 04.64.00 (#86)
+];
+var C1_VDEC_SHA256  = FEL_VDECS.join("|");      // a shell case pattern
 /* C1/G1 and CX faster HTTPS films, an experimental opt-in: LG's player decrypts https:// with a libnettle
  * that does AES in software. Staged only while the marker is there. The boot script copies both
  * files to C1_HTTPS_RUN and scans that before LG's plugins, so the player loads our libgstsoup.so,
@@ -319,6 +339,8 @@ module.exports = {
   C1_LITE_MODEL: C1_LITE_MODEL,
   C1_RPU_LIB: C1_RPU_LIB,
   C1_RPU_SHA256: C1_RPU_SHA256,
+  CX_P7_FLAG: CX_P7_FLAG,
+  O20_SH: O20_SH,
   C1_FEL: C1_FEL,
   C1_FEL_FLAG: C1_FEL_FLAG,
   C1_VDEC: C1_VDEC,

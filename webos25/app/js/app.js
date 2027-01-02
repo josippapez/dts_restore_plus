@@ -85,6 +85,7 @@ function init() {
   wireSwitch("earcMat", doEarcMat);
   wireSwitch("dvFull", doDvFull);
   wireSwitch("dvHdr10", doDvHdr10);
+  wireSwitch("p7Own", doP7Own);
   wireSwitch("dvFel", doDvFel);
   wireSwitch("httpsFast", doHttpsFast);
   wireSwitch("mkvFix", doMkvFix);

@@ -42,6 +42,8 @@ var CX_HOOK = require("./cx-constants").CX_HOOK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
 var c1DvFelProbe = require("./cx-shell").c1DvFelProbe;
 var c1FelPrereq = require("./cx-shell").c1FelPrereq;
+var cxP7Prereq = require("./cx-shell").cxP7Prereq;
+var cxP7Probe = require("./cx-shell").cxP7Probe;
 var c1HttpsProbe = require("./cx-shell").c1HttpsProbe;
 var c1HttpsPrereq = require("./cx-shell").c1HttpsPrereq;
 var c1TrueHdProbe = require("./cx-shell").c1TrueHdProbe;
@@ -179,9 +181,12 @@ function cxStatusProbe(cx) {
       cxEac3Prereq(),
       'echo "EAC3_OK=$EAC3_OK"'
     ].join("\n") : ":",
-    // Full Dolby Vision on a C1: the choice, whether it is live, and why it can't be turned on.
+    // Dolby Vision for profile 7 films: in use, and on a CX its switch and why it can't be turned on.
+    cxP7Probe(),
+    cx ? cxP7Prereq() + '\necho "P7_OFFER=$P7_OFFER"; echo "P7_NO=$P7_NO"' : ':',
+    // Full Dolby Vision: the choice, whether it is live, and why it can't be turned on.
     c1DvFelProbe(),
-    c1FelPrereq(),
+    c1FelPrereq(cx),
     'echo "FEL_NO=$FEL_NO"',
     c1HttpsProbe(),
     c1HttpsPrereq(cx),

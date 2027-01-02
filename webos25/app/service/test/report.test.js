@@ -339,11 +339,11 @@ test("the full report shows what LG's video decoder logged, with its errors and 
 });
 
 // The C1 has its own FEL switch, and whether a film can play depends on its decoder's setting.
-test("the full report says for a C1 whether Full Dolby Vision is on, and why not", function () {
+test("the full report says for a C1 and CX whether Full Dolby Vision is on, and why not", function () {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
   try {
     var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
-    var from = src.indexOf('if [ "$GST_MM" = 1.16 ]; then\n'), md5s = src.indexOf('for f in "$H"/demux25/*.so');
+    var from = src.indexOf('if [ "$GST_MM" = 1.16 ] || [ "$GST_MM" = 1.14 ]; then\n  [ '), md5s = src.indexOf('for f in "$H"/demux25/*.so');
     assert.ok(from !== -1 && md5s !== -1);
     var script = [src.slice(src.indexOf("hash_of() {"), src.indexOf('echo "=== dts_restore_plus TV report')),
       src.slice(md5s, src.indexOf("\ndone\n", md5s) + 6), src.slice(from, src.indexOf("\necho \"FEL log:\"", from) + 1)].join("\n")
@@ -356,9 +356,13 @@ test("the full report says for a C1 whether Full Dolby Vision is on, and why not
       return res.stdout;
     };
     h.write(path.join(r, "proc/cpuinfo"), "processor : 0\nFeatures\t: half thumb aes pmull sha1 crc32\n");
-    assert.strictEqual(run("1.14"), "nettle_sha256=25564df1\noptin_c1_https=off\nhttps_live=no\nHTTPS log:\ncpu_crypto=aes pmull \nFEL, Profile 7 and HTTPS at boot:\n", "a CX");
+    assert.match(run("1.14"), /^optin_cx_p7=off\noptin_c1_dv-fel=off\np7_live=no\nfel_buffers=absent\nvdec_lite_model=unreadable\nvdec_bin_sha256=25564df1\nnettle_sha256=25564df1\noptin_c1_https=off\nhttps_live=no\nHTTPS log:\ncpu_crypto=aes pmull \nFEL, Profile 7 and HTTPS at boot:\nVideo decoder and output /, "a CX");
     assert.strictEqual(run("1.18"), "", "a C2");
     assert.match(run("1.16"), /^optin_c1_dv-fel=off\np7_live=no\nfel_buffers=absent\nvdec_lite_model=unreadable\nvdec_bin_sha256=25564df1\nnettle_sha256=25564df1\noptin_c1_https=off\nhttps_live=no\nHTTPS log:\n/m);
+    h.write(path.join(r, "installed/dtsc1/p7"), "on");
+    h.write(path.join(r, "installed/cx/dovip7/libgstdovip7.so"), "p7");
+    assert.match(run("1.14"), /^dovip7\/libgstdovip7\.so\.md5=0a1b\noptin_cx_p7=on$/m);
+    fs.rmSync(path.join(r, "installed/cx/dovip7"), {recursive: true});
     h.write(path.join(r, "installed/dtsc1/dv-fel"), "");
     h.write(path.join(r, "installed/cx/fel/libgstdovifel.so"), "fel");
     h.write(path.join(r, "run/dts25/p7-dv"), "");

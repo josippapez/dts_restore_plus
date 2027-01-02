@@ -71,27 +71,31 @@ PT_RUN=/run/dtsc1
 # In a directory of its own, so it is scanned with or without the dtsdec above.
 THD116=""
 [ -f "$PAYLOAD_DIR/truehd116/libgsttruehddec.so" ] && THD116="$PAYLOAD_DIR/truehd116"
-# webOS 6 Dolby Vision Profile 7 wrapper: gated on verified librpu_m.so SHA-256, a C1's
-# webOS 6.4.0 and 6.5.3 (03.53.45, #107).
+# Dolby Vision Profile 7 wrapper: for the video decoder of a C1, G1, CX or GX, and for the two
+# builds of librpu_m.so it was first made for (webOS 6.4.0 and 6.5.3, #107). It no longer uses
+# that library. install.sh stages it on webOS 6, and on webOS 5 with --p7.
 P7_DV=/run/dts25/p7-dv
 DOVIP7=""
 if [ -f "$PAYLOAD_DIR/dovip7/libgstdovip7.so" ]; then
   rpu_sha=$(sha256sum /usr/lib/librpu_m.so 2>/dev/null)
   case "${rpu_sha%% *}" in
     2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2) DOVIP7="$PAYLOAD_DIR/dovip7" ;;
-    *) log "P7 parser skipped: unrecognized librpu_m.so (${rpu_sha%% *})" ;;
+    *) if [ "$(dd if=/lib/firmware/vdec.bin bs=1 skip=12 count=3 2>/dev/null)" = o20 ]; then DOVIP7="$PAYLOAD_DIR/dovip7"
+       else log "P7 parser skipped: this is not the video decoder of a C1 or CX"; fi ;;
   esac
 fi
-# webOS 6 Full Dolby Vision (FEL): install.sh --fel stages the plugin (experimental). It takes
-# the P7 wrapper's place (its rank is built in), so it needs that one, and the video decoder
-# firmware it was checked with (03.53.45).
+# Full Dolby Vision (FEL): install.sh --fel stages the plugin (experimental). It takes
+# the P7 wrapper's place (its rank is built in), so it needs that one, and a video decoder
+# firmware it was checked with.
 FEL_LIVE=/run/dts25/fel
 FEL="" FEL_WHY=""
 if [ -f "$PAYLOAD_DIR/fel/libgstdovifel.so" ]; then
   vdec_sha=$(sha256sum /lib/firmware/vdec.bin 2>/dev/null)
   if [ -z "$DOVIP7" ]; then FEL_WHY="the P7 parser is not in use"
-  elif [ "${vdec_sha%% *}" != 25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b ]; then FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})"
-  else FEL="$PAYLOAD_DIR/fel"; fi
+  else case "${vdec_sha%% *}" in
+    712d657d77428c65b8f1a73f1fa38a1092c588e07adf4c60d78ccf51c7ebe7bd|253fc09e6300b576dd63e81cab91bdbf817824f8b0ce4f53cfa4b2fdc8cd8d6b|96eab299ad427fd976ed471c6d465b11647e997f6f7014218e5d425c696a2db6|a1742bc38e964175442fbc396200a6e43f39c0f67b923156a245ca684e5bcb69|25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b|9e8b4677d5a8acd1b53638b30ff63b595fa1aff49e9a3d42dc57e4981f30ca55|162c661e7d267f678cb637fc1dbec22d678d59c6658db72aedefa127ad06acb2|d97182028424e84489184747a1f2ab120d246f2ed9d3fd8c3a0b44977d828447|3631590200e41173c336c1e25fa1ffa1a6d0f50fe5e8c68bfa3ed7c398ede6e2|dc79ac91cb7f95874d51ae5cdf1f29a285bedf17749aa45a8aece6536957ece8) FEL="$PAYLOAD_DIR/fel" ;;
+    *) FEL_WHY="unrecognized vdec.bin (${vdec_sha%% *})" ;;
+  esac; fi
 fi
 # Faster HTTPS films: install.sh --https stages both files (experimental), and they are used only
 # over the libnettle of webOS 6 03.53.45 or of the CX's 04.64.00. They run
@@ -241,6 +245,8 @@ elif [ "$P7_READY" != 1 ] && grep -q "^dovip7parse=" /tmp/gstcool.conf 2>/dev/nu
 fi
 if [ "$P7_READY" = 1 ] && grep -q "^dovip7parse=" /tmp/gstcool.conf 2>/dev/null; then
   mkdir -p "$(dirname "$P7_DV")" && : > "$P7_DV"
+  # Each film notes there how many of its RPUs were converted, from LG's player, which isn't root.
+  : >> "$FEL_LIVE.log"; chmod 666 "$FEL_LIVE.log" 2>/dev/null
 else
   rm -f "$P7_DV"
 fi

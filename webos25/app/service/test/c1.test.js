@@ -13,7 +13,7 @@ var {ZERO, aaudio, oldGuard, until} = require("./renderer-tv");
  * of that script (the app's and the repo-root init_dts.sh) run here against a
  * temporary root: every absolute path they touch moves under it, and mount, umount,
  * chown and gst-inspect-1.0 are stubs that record what they were asked to do. */
-var TV_PATHS = /\/var\/lib\/webosbrew|\/media\/developer|\/run\/dtsc1|\/run\/dts25|\/usr\/lib\/librpu_m\.so|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/proc\/aaudio|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
+var TV_PATHS = /\/var\/lib\/webosbrew|\/media\/developer|\/run\/dtsc1|\/run\/dts25|\/usr\/lib\/librpu_m\.so|\/lib\/firmware|\/usr\/lib\/gstreamer-1\.0|\/proc\/mounts|\/proc\/aaudio|\/var\/tmp\/|\/etc\/gst\/|\/usr\/bin\/gst-inspect-1\.0|\/tmp\//g;
 
 var SCRIPTS = {
   app: {
@@ -89,9 +89,9 @@ function tv(kind, c1Kill) {
     dovip7: path.join(r, s.dovip7),
     stage: function () { write(path.join(r, s.gst116, "libgstdtsdec.so"), "dtsdec"); },
     stageTrueHd: function () { write(path.join(r, s.thd116, "libgsttruehddec.so"), "truehddec"); },
-    stageDoviP7: function (rpuSha) {
+    stageDoviP7: function (vdec) {
       write(path.join(r, s.dovip7, "libgstdovip7.so"), "dovip7");
-      if (rpuSha) exe(path.join(bin, "sha256sum"), 'echo "' + rpuSha + '  $1"');
+      if (vdec) write(path.join(r, "lib/firmware/vdec.bin"), vdec);
     },
     run: function (env) {
       var res = sh('sh "' + script + '"', Object.assign({PATH: bin + ":" + process.env.PATH,
@@ -971,42 +971,57 @@ test("setC1TrueHd runs on the C1 and CX profiles only", function () {
   ]);
 });
 
-// webOS 6.4.0, then 6.5.3 (firmware 03.53.45, #107).
-var C1_RPU_SHA = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3";
-var C1_RPU_SHAS = [C1_RPU_SHA, "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2"];
+// The start of the video decoder firmware of a C1, G1, CX and GX, and of another chip's.
+var O20 = require("./c1-tv").O20, OTHER_VDEC = O20.replace("o20", "m16");
 
 Object.keys(SCRIPTS).forEach(function (kind) {
-  test(kind + " boot script: C1 dovip7parse is scanned, ranked and creates p7-dv only on verified librpu_m.so", function () {
-    C1_RPU_SHAS.forEach(function (sha) {
+  test(kind + " boot script: dovip7parse is scanned, ranked and creates p7-dv whatever the firmware's librpu_m.so is", function () {
+    var t = tv(kind);
+    try {
+      t.stage();
+      t.stageDoviP7(O20);
+      exe(path.join(t.bin, "sha256sum"), 'echo "' + "0".repeat(64) + '  $1"');
+      t.run({GST_PLUGIN_PATH: "/lg/extra"});
+      assert.equal(t.read("inspect.path"), t.gst116 + ":" + t.dovip7 + ":/lg/extra\n");
+      assert.equal(t.read("run/dts25/p7-dv"), "");
+      assert.match(t.read("tmp/gstcool.conf"), /^dovip7parse=130$/m);
+    } finally { t.done(); }
+  });
+
+  test(kind + " boot script: a webOS 6 TV with another chip keeps dovip7parse with the librpu_m.so it had it with", function () {
+    require("../lib/cx-constants").C1_RPU_SHA256.split("|").forEach(function (sha) {
       var t = tv(kind);
       try {
         t.stage();
-        t.stageDoviP7(sha);
+        t.stageDoviP7(OTHER_VDEC);
+        exe(path.join(t.bin, "sha256sum"), 'case "$1" in *librpu_m.so) echo "' + sha + '  $1" ;; esac');
         t.run({GST_PLUGIN_PATH: "/lg/extra"});
-        assert.equal(t.read("inspect.path"), t.gst116 + ":" + t.dovip7 + ":/lg/extra\n", sha);
         assert.equal(t.read("run/dts25/p7-dv"), "", sha);
         assert.match(t.read("tmp/gstcool.conf"), /^dovip7parse=130$/m, sha);
       } finally { t.done(); }
     });
   });
 
-  test(kind + " boot script: C1 dovip7parse stays off when librpu_m.so hash does not match", function () {
-    var t = tv(kind);
-    try {
-      t.stage();
-      t.stageDoviP7("0000000000000000000000000000000000000000000000000000000000000000");
-      t.run({GST_PLUGIN_PATH: "/lg/extra"});
-      assert.equal(t.read("inspect.path"), t.gst116 + ":/lg/extra\n");
-      assert.equal(t.read("run/dts25/p7-dv"), null);
-      assert.doesNotMatch(t.read("tmp/gstcool.conf"), /dovip7parse/);
-    } finally { t.done(); }
+  test(kind + " boot script: dovip7parse stays off with the video decoder of another chip, or none", function () {
+    [OTHER_VDEC, null].forEach(function (vdec) {
+      var t = tv(kind);
+      try {
+        t.stage();
+        t.stageDoviP7(vdec);
+        t.run({GST_PLUGIN_PATH: "/lg/extra"});
+        assert.equal(t.read("inspect.path"), t.gst116 + ":/lg/extra\n");
+        assert.equal(t.read("run/dts25/p7-dv"), null);
+        assert.doesNotMatch(t.read("tmp/gstcool.conf"), /dovip7parse/);
+        assert.match(t.read(SCRIPTS[kind].log), /P7 parser skipped: this is not the video decoder of a C1 or CX/);
+      } finally { t.done(); }
+    });
   });
 
   test(kind + " boot script: p7-dv and dovip7parse rank stay off if registry inspection fails", function () {
     var t = tv(kind);
     try {
       t.stage();
-      t.stageDoviP7(C1_RPU_SHA);
+      t.stageDoviP7(O20);
       exe(path.join(t.bin, "gst-inspect-1.0"),
         'if [ "${GST_REGISTRY_UPDATE:-}" = no ]; then exit 1; fi; ' +
         'echo "${GST_PLUGIN_PATH_1_0-unset}" > "' + t.root + '/inspect.path"; ' +
@@ -1021,7 +1036,7 @@ Object.keys(SCRIPTS).forEach(function (kind) {
     var t = tv(kind);
     try {
       t.stage();
-      t.stageDoviP7(C1_RPU_SHA);
+      t.stageDoviP7(O20);
       // No avdec_dca= line -> sed fails to insert dovip7parse=130.
       write(path.join(t.root, "etc/gst/gstcool.conf"), "[sw_decoder]\ndts_audiodec=290\n");
       t.run({GST_PLUGIN_PATH: "/lg/extra"});
@@ -1031,11 +1046,12 @@ Object.keys(SCRIPTS).forEach(function (kind) {
   });
 });
 
-test("C1 Enable stages p7-114 matroska and dovip7parse; CX does not; Disable and Uninstall undo p7-dv", function () {
+test("C1 Enable stages p7-114 matroska and dovip7parse; CX only with its switch on; Disable and Uninstall undo p7-dv", function () {
   var c1 = service.cxEnable(true), cx = service.cxEnable(false);
   assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstmatroska\.so" "\$CX_DIR\/gst\/libgstmatroska\.so"/);
   assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdovip7\.so" "\$CX_DIR\/dovip7\/"/);
-  assert.equal(cx.indexOf("libgstdovip7.so"), -1);
+  assert.match(cx, /if \[ -f "\$DTS_HOME\/dtsc1\/p7" \]; then\n.*cp -f "\$APPBASE\/payload\/cx-p7\/libgstdovip7\.so" "\$CX_DIR\/dovip7\/"/);
+  assert.doesNotMatch(cx, /payload\/c1\/libgst(dovip7|matroska|dovifel)/);
   assert.match(service.cxDisable(), /\/run\/dts25\/p7-dv/);
   assert.match(service.cxUninstall(), /\/run\/dts25\/p7-dv/);
 });
@@ -1050,7 +1066,7 @@ test("install.sh stages p7-114 matroska and dovip7parse on GStreamer 1.16 only, 
     t.sh("bash install.sh -y");
     assert.equal(t.read("var/lib/webosbrew/dts_restore/gst/libgstmatroska.so"), "matroska-p7-114");
     assert.equal(t.read("var/lib/webosbrew/dts_restore/dovip7/libgstdovip7.so"), "dovip7-114");
-    cx.sh("bash install.sh -y");
+    assert.match(cx.sh("bash install.sh -y"), /^(?![^]*WARNING)/);
     assert.notEqual(cx.read("var/lib/webosbrew/dts_restore/gst/libgstmatroska.so"), "matroska-p7-114");
     assert.equal(cx.read("var/lib/webosbrew/dts_restore/dovip7/libgstdovip7.so"), null);
     write(path.join(t.root, "run/dts25/p7-dv"), "");
@@ -1059,10 +1075,10 @@ test("install.sh stages p7-114 matroska and dovip7parse on GStreamer 1.16 only, 
   } finally { t.done(); cx.done(); }
 });
 
-test("install.sh --fel stages Full Dolby Vision on GStreamer 1.16 only, and a run without it or uninstall.sh takes it away", function () {
-  var t = installer("1.16.2"), cx = installer("1.14.4"), so = "var/lib/webosbrew/dts_restore/fel/libgstdovifel.so";
+test("install.sh --fel stages Full Dolby Vision, and a run without it or uninstall.sh takes it away", function () {
+  var t = installer("1.16.2"), c2 = installer("1.18.2"), so = "var/lib/webosbrew/dts_restore/fel/libgstdovifel.so";
   try {
-    [t, cx].forEach(function (i) { write(path.join(i.root, "src/webos25/restore/fel-114-out/libgstdovifel.so"), "fel-114"); });
+    [t, c2].forEach(function (i) { write(path.join(i.root, "src/webos25/restore/fel-114-out/libgstdovifel.so"), "fel-114"); });
     t.sh("bash install.sh -y");
     assert.equal(t.read(so), null, "off by default");
     // This TV has no Profile 7 parser, so the boot script leaves the plugin out and says why.
@@ -1070,14 +1086,36 @@ test("install.sh --fel stages Full Dolby Vision on GStreamer 1.16 only, and a ru
     assert.equal(t.read(so), "fel-114");
     t.sh("bash install.sh -y");
     assert.equal(t.read(so), null);
-    assert.match(cx.sh("bash install.sh -y --fel"), /--fel needs webOS 6/);
-    assert.equal(cx.read(so), null);
+    assert.match(c2.sh("bash install.sh -y --fel"), /--fel needs webOS 5 or 6/);
+    assert.equal(c2.read(so), null);
     t.sh("bash install.sh -y --fel");
     write(path.join(t.root, "run/dts25/fel"), "2\n");
     t.sh("bash uninstall.sh");
     assert.equal(t.read(so), null);
     assert.equal(t.read("run/dts25/fel"), null);
-  } finally { t.done(); cx.done(); }
+  } finally { t.done(); c2.done(); }
+});
+
+test("install.sh --p7 gives a CX the profile 7 files, --fel the second layer on top, and another chip or a run without it neither", function () {
+  var cx = installer("1.14.4"), dir = "var/lib/webosbrew/dts_restore/";
+  function files() { return ["gst/libgstmatroska.so", "dovip7/libgstdovip7.so", "fel/libgstdovifel.so"].map(function (f) { return cx.read(dir + f); }); }
+  var NONE = ["libgstmatroska.so", null, null];
+  try {
+    write(path.join(cx.root, "src/webos25/restore/p7-114-out/libgstmatroska.so"), "matroska-p7-114");
+    ["libgstdovip7.so", "libgstdovifel.so"].forEach(function (f) { write(path.join(cx.root, "src/webos25/restore/p7-cx-out", f), "cx " + f); });
+    write(path.join(cx.root, "lib/firmware/vdec.bin"), O20);
+    cx.sh("bash install.sh -y");
+    assert.deepEqual(files(), NONE, "off by default");
+    cx.sh("bash install.sh -y --p7");
+    assert.deepEqual(files(), ["matroska-p7-114", "cx libgstdovip7.so", null]);
+    cx.sh("bash install.sh -y --fel");
+    assert.deepEqual(files(), ["matroska-p7-114", "cx libgstdovip7.so", "cx libgstdovifel.so"]);
+    cx.sh("bash install.sh -y");
+    assert.deepEqual(files(), NONE);
+    write(path.join(cx.root, "lib/firmware/vdec.bin"), OTHER_VDEC);
+    assert.match(cx.sh("bash install.sh -y --p7 --fel"), /--p7 and --fel need a CX or GX on webOS 5/);
+    assert.deepEqual(files(), NONE);
+  } finally { cx.done(); }
 });
 
 /* The CX has GStreamer 1.14.4: the app carries its own TrueHD build in payload/cx-truehd,

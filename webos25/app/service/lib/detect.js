@@ -9,6 +9,7 @@ var OLD_HOME = require("./constants").OLD_HOME;
 var PAYLOAD_C1 = require("./constants").PAYLOAD_C1;
 var PAYLOAD_LM21U = require("./constants").PAYLOAD_LM21U;
 var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
+var PAYLOAD_CX_P7 = require("./constants").PAYLOAD_CX_P7;
 var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
 var PAYLOAD_W25_DMX = require("./constants").PAYLOAD_W25_DMX;
 var PAYLOAD_W25_THD = require("./constants").PAYLOAD_W25_THD;
@@ -29,6 +30,8 @@ var C2_HOOK = require("./cx-constants").C2_HOOK;
 var C2_OLD_STATE = require("./cx-constants").C2_OLD_STATE;
 var C1_FEL = require("./cx-constants").C1_FEL;
 var C1_FEL_FLAG = require("./cx-constants").C1_FEL_FLAG;
+var C1_DOVIP7 = require("./cx-constants").C1_DOVIP7;
+var CX_P7_FLAG = require("./cx-constants").CX_P7_FLAG;
 var CX_DIRS = require("./cx-constants").CX_DIRS;
 var CX_GST = require("./cx-constants").CX_GST;
 var C1_GST = require("./cx-constants").C1_GST;
@@ -383,8 +386,15 @@ var DETECT_PROBE = [
   "# webOS 5, 6 and 22-24: the MKV reader, while DTS is on. Some also a plugin of their own.",
   "MKV=libgstmatroska.so",
   "case \"$PROFILE\" in",
-  "  " + PROFILE_CX + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV ;;",
+  // With profile 7 on, a CX has another MKV reader and our two plugins.
+  "  " + PROFILE_CX + ") if [ -e " + CX_HOOK + " ]; then",
+  "    if [ ! -f \"" + CX_P7_FLAG + "\" ]; then w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV; else",
+  "      w25_pd_cmp \"" + PAYLOAD_CX_P7 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV",
+  "      w25_pd_cmp \"" + PAYLOAD_CX_P7 + "/libgstdovip7.so\" \"" + C1_DOVIP7 + "/libgstdovip7.so\" libgstdovip7.so",
+  "      [ ! -f \"" + C1_FEL_FLAG + "\" ] || w25_pd_cmp \"" + PAYLOAD_CX_P7 + "/libgstdovifel.so\" \"" + C1_FEL + "/libgstdovifel.so\" libgstdovifel.so",
+  "    fi; fi ;;",
   "  " + PROFILE_C1 + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV",
+  "    [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/libgstdovip7.so\" \"" + C1_DOVIP7 + "/libgstdovip7.so\" libgstdovip7.so",
   "    [ ! -e " + CX_HOOK + " ] || [ ! -f \"" + C1_FEL_FLAG + "\" ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/libgstdovifel.so\" \"" + C1_FEL + "/libgstdovifel.so\" libgstdovifel.so",
   "    # An LM21U TV that got the C1 dtsdec from an older version needs Apply for its own.",
   "    case \"$HARDWARE_ID\" in *_W21U_*) [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdtsdec.so\" \"" + C1_GST + "/libgstdtsdec.so\" libgstdtsdec.so ;; esac ;;",

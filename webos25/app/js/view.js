@@ -570,11 +570,29 @@
     };
   }
 
+  /** More settings: profile 7 films as Dolby Vision. A CX or GX with DTS on sees it, and any TV where
+   * it is on, so it can be turned off. */
+  function p7OwnView(s) {
+    var on = s.p7OwnRequested === true;
+    var live = s.p7DolbyVision === true;
+    return lock({
+      show: kind(s) === "cx" && (on || !!s.hookInstalled && s.p7OwnOffered === true),
+      checked: on,
+      text: !on ? "Off. They play as HDR10"
+        : live && !s.payloadStale ? "On"
+        : s.payloadStale || s.hookStale ? "On. It starts after Apply"
+        : s.p7OwnRefusal ? "On, not used. " + s.p7OwnRefusal
+        : "On, not registered yet. Use Restart TV in More settings.",
+      cls: on ? (live && !s.payloadStale ? "ok" : "warn") : null
+    }, s.p7OwnRefusal || "");
+  }
+
   /** More settings: Full Dolby Vision (FEL). Offered where the service found every prerequisite,
    * and while it is on so it can be turned off. Play Dolby Vision MKVs as HDR10 rules it out.
-   * A C1 with DTS on also sees why it isn't offered there. */
+   * A C1 or CX with DTS on also sees why it isn't offered there. */
   function dvFelView(s) {
-    var c1 = kind(s) === "c1";
+    var cx = kind(s) === "cx";
+    var c1 = kind(s) === "c1" || cx;
     var on = s.dvFelRequested === true;
     var ready = s.dvFelReady === true;
     // A plugin that was never staged is "missing", which payloadStaleFiles does not list.
@@ -582,10 +600,11 @@
       (!ready && !!(s.payloadStale || s.hookStale));
     var conflict = s.dvHdr10Requested ? "Play Dolby Vision MKVs as HDR10" : "";
     return lock({
-      show: c1 ? !!s.hookInstalled || on : kind(s) === "w25" && (s.dvFelAvailable === true || on),
+      show: c1 ? !!s.hookInstalled && (!cx || s.p7OwnOffered === true) || on : kind(s) === "w25" && (s.dvFelAvailable === true || on),
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
-        (c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
+        (cx ? "No CX has played it yet."
+          : c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
           : /^OLED\d+(C[24]|G[234])/.test(s.model || "") ? "Works on a C2, C4, G2, G3 and G4." : "Not tested on this TV yet."),
       text: !on ? "Off"
         : apply ? "On. It starts after Apply"
@@ -1230,6 +1249,7 @@
     volumeView: volumeView,
     dvL5FullView: dvL5FullView,
     dvHdr10View: dvHdr10View,
+    p7OwnView: p7OwnView,
     dvFelView: dvFelView,
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,

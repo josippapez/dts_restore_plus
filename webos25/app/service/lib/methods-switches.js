@@ -15,6 +15,7 @@ var c2Enable = require("./c2-shell").c2Enable;
 var c1PassthroughSteps = require("./cx-shell").c1PassthroughSteps;
 var c1PtReceiver = require("./cx-shell").c1PtReceiver;
 var c1DvFelSteps = require("./cx-shell").c1DvFelSteps;
+var cxP7Steps = require("./cx-shell").cxP7Steps;
 var c1HttpsSteps = require("./cx-shell").c1HttpsSteps;
 var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
 var cxEac3Steps = require("./cx-shell").cxEac3Steps;
@@ -501,16 +502,42 @@ service.register("setTruehdAtmos", function (message) {
   });
 });
 
-/* setDvFel: {enabled:boolean}. webOS 25 and the C1: Full Dolby Vision for profile 7 films. */
+/* setP7Own: {enabled:boolean}. CX and GX: Dolby Vision for profile 7 films. */
+service.register("setP7Own", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_CX) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "This is only available on the CX and GX (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(cxP7Steps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.P7_FLAG !== (want ? "on" : "off")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("p7-own", d.profile, want ? "on" : "off", "p7dv=" + (kv.P7DV || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "Profile 7 films play as HDR10, from the next video."
+          : kv.P7DV === "1" ? "Profile 7 films play as Dolby Vision, from the next video."
+          : "On, not registered yet. Use Restart TV in More settings." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setDvFel: {enabled:boolean}. webOS 25, the C1 and the CX: Full Dolby Vision for profile 7 films. */
 service.register("setDvFel", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {
-    if (d.profile !== PROFILE_W25 && d.profile !== PROFILE_C1) {
+    if (d.profile !== PROFILE_W25 && d.profile !== PROFILE_C1 && d.profile !== PROFILE_CX) {
       message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "Full Dolby Vision is only available on the webOS 25 and C1/G1 profiles (found '" + d.profile + "')." });
+        errorText: "Full Dolby Vision is only available on the webOS 25, C1/G1 and CX profiles (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(d.profile === PROFILE_C1 ? c1DvFelSteps(want) : w25DvFelSteps(want)).then(function (r) {
+    return rootExec(d.profile === PROFILE_W25 ? w25DvFelSteps(want) : c1DvFelSteps(want, d.profile === PROFILE_CX)).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR || kv.REFUSED || kv.DV_FEL !== (want ? "1" : "0")) {
         message.respond({ returnValue: false, errorText: kv.ERROR || kv.REASON || "The setting could not be changed." });

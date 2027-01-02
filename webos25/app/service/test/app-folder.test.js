@@ -272,6 +272,24 @@ test("an app update with a new MKV reader asks for Apply, which puts it in use",
   fel.write(APP + "/payload/c1/" + FEL, "C1 newer " + FEL);
   fs.rmSync(fel.p(INST + "/dtsc1/dv-fel"));
   assert.equal(fel.payload(C1), null, "nothing to say while the switch is off");
+  // Its profile 7 wrapper changed with the MKV reader staying the same.
+  fel.write(APP + "/payload/c1/libgstdovip7.so", "C1 new libgstdovip7.so");
+  assert.deepEqual(Array.from(fel.payload(C1).payloadStaleFiles), ["libgstdovip7.so"]);
+  assert.match(fel.press(service.cxEnable(true)), /^OK$/m);
+  assert.equal(fel.payload(C1), null);
+  // A CX with Dolby Vision for profile 7 films on runs another MKV reader and two plugins of its own.
+  var cx = tv(t), P7 = APP + "/payload/cx-p7/";
+  [MKV, "libgstdovip7.so", FEL].forEach(function (f) { cx.write(P7 + f, "DTS P7 " + f); });
+  assert.match(cx.press(service.cxEnable(false)), /^OK$/m);
+  cx.write(P7 + MKV, "DTS P7 new");
+  assert.equal(cx.payload(CX), null, "nothing of it in use yet");
+  cx.write(INST + "/dtsc1/p7", "on");
+  assert.match(cx.press(service.cxEnable(false)), /^OK$/m);
+  assert.equal(cx.payload(CX), null);
+  cx.write(APP + "/payload/cx/" + MKV, "DTS not in use");
+  assert.equal(cx.payload(CX), null);
+  [MKV, "libgstdovip7.so", FEL].forEach(function (f) { cx.write(P7 + f, "DTS newer " + f); });
+  assert.deepEqual(Array.from(cx.payload(CX).payloadStaleFiles), [MKV, "libgstdovip7.so"]);
   // The LM21U chip's own dtsdec, over the C1's that an older version staged.
   var b1 = tv(t), LM21U = "HE_DTV_W21U_AFADATAA";
   assert.match(b1.press(service.cxEnable(true)), /^OK$/m);
@@ -463,7 +481,7 @@ test("Apply and Turn off move the DTS:X hook into the app's folder, and Remove t
 
 test("no step is too long for a Luna message", function () {
   [service.cxEnable(true, true), service.cxDisable(), service.cxUninstall(), service.c1TrueHdSteps(true, false), service.c1TrueHdSteps(true, true),
-    service.c1DvFelSteps(true), service.c1HttpsSteps(true), service.c1PassthroughSteps(true), service.hd44Steps(true, true, false), service.hd44HbrSteps(true, false),
+    service.c1DvFelSteps(true), service.cxP7Steps(true), service.c1HttpsSteps(true), service.c1PassthroughSteps(true), service.hd44Steps(true, true, false), service.hd44HbrSteps(true, false),
     service.c2Enable(true), service.c2Disable(true)].forEach(function (s, i) {
     assert.ok(JSON.stringify({command: s}).length < 120 * 1024, i + ": " + JSON.stringify({command: s}).length);
   });

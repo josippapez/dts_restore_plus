@@ -248,11 +248,18 @@ function status(message) {
         base.dtsEac3Available = profile === PROFILE_CX && (kv.EAC3_OK === "1" || kv.EAC3_FLAG === "1");
         base.dtsEac3Requested = kv.EAC3_FLAG === "1";
         base.dtsEac3Ready = kv.EAC3_REG === "1";
-        if (profile === PROFILE_C1) {
+        base.p7DolbyVision = kv.P7DV === "1";
+        // A CX has a switch for it. Other webOS 5 TVs don't see it, nor Full Dolby Vision.
+        base.p7OwnRequested = profile === PROFILE_CX && kv.P7_FLAG === "on";
+        base.p7OwnOffered = profile === PROFILE_CX && kv.P7_OFFER === "1";
+        base.p7OwnRefusal = !hook ? "Turn on DTS first." : kv.P7_NO || "";
+        if (profile === PROFILE_C1 || base.p7OwnOffered || kv.DV_FEL === "1") {
           base.dvFelRequested = kv.DV_FEL === "1";
           base.dvFelReady = kv.DV_FEL_LIVE === "1";
           base.dvFelRefusal = !hook ? "Turn on DTS first." : kv.FEL_NO || "";
           base.dvFelAvailable = !base.dvFelRefusal;
+        }
+        if (profile === PROFILE_C1) {
           base.hdmiDtsInput = parseInt(kv.HDMI_INPUT, 10) || 0;
           base.hdmiDtsRequested = base.hdmiDtsInput > 0;
           base.hdmiDtsReady = base.hdmiDtsRequested && kv.HDMI_SET === kv.HDMI_INPUT;

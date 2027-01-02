@@ -47,6 +47,8 @@ webos25/restore/ts114-out/   libgstmpegtsdemux.so                (1.14.4 build, 
 webos25/restore/p7-114-out/  libgstdovip7.so, libgstmatroska.so  (1.14.4 build, C1/G1 Dolby Vision profile 7)
 webos25/restore/fel-114-out/ libgstdovifel.so                    (the same for C1/G1, GStreamer 1.16:
                               experimental opt-in, off by default)
+webos25/restore/p7-cx-out/   libgstdovip7.so, libgstdovifel.so   (both for the CX and GX, GStreamer 1.14:
+                              experimental opt-ins, off by default, no TV has run them)
 webos25/restore/https-out/   libnettle-fast.so, libgstsoup.so    (faster AES-GCM for LG's player over https, C1/G1
                               on 03.53.45 and CX on 04.64.00: experimental opt-in, off by default)
 webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16 dtsdec, C1/G1: root
@@ -122,10 +124,13 @@ Never edit a generated `payload/**` binary.
 - the FEL plugin in `fel-out/`: `gstdovifel.c`, `felshvc.c`, `felshvc.h`, and `dovi-rpu-normalize.h`
   above, all in `webos25/restore/src/`. `fel-114-out/` is built from the same files and
   `compat-fel-114.h`, so rebuild it with `build-fel-114.sh` when they change
+- profile 7 on webOS 5 and 6: `dovi-rpu-webos5-6.h`, `dovi-rpu-own.h` and `dovi-rpu-p81.h` in
+  `webos25/restore/src/` go into `libgstdovip7.so` of `p7-114-out/`, `fel-114-out/` and both files of
+  `p7-cx-out/`. That last folder also has `compat-p7-cx.h` and is built by `build-p7-cx.sh`
 - the https files in `https-out/`: `gstsoupfast.c` and `nettle-2.7.1-armv8.patch` in
   `webos25/restore/src/https/`, built by `build-https.sh`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-p7-cx.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`, which `gstadecswitch.c` uses too)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -229,7 +234,23 @@ decoder adds 4 of its own when the driver's `vdec_lite_model` is N, as on that C
 code 2 when it is Y, which no TV has confirmed. The test build always counted on 4. Ours gets the
 number from the boot script. With a wrong number the film stands still or the decoder runs out of
 buffers, so check both when you change it. The boot script and the app only use the plugin with
-the `vdec.bin` of 03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
+a `vdec.bin` on the list in `cx-constants.js` and `init_dts.sh`. Only that of 03.53.45 has run it on a
+TV. LG's code of the others ran in a simulator: see
+[`src/test/dovifel/README.md`](webos25/restore/src/test/dovifel/README.md). Do that first for a new
+firmware, then add its hash.
+
+**Profile 7 on webOS 5 and 6 converts its RPUs itself, and no TV has run that yet.**
+`libgstdovip7.so` in `p7-114-out/`, `fel-114-out/libgstdovifel.so` and `p7-cx-out/` were rebuilt on
+2027-01-02 with `dovi-rpu-p81.h` in place of LG's `librpu_m.so`. In an emulator with LG's C1 library,
+films with a minimal enhancement layer, profile 8.1, HDR10 and the two-layer stream of FEL films come
+out byte for byte as before. A film with a full one and the FEL switch off differs: LG's library left
+its mapping as it was, now it is identity, as `dovi_tool` makes it. Have a C1 play both kinds.
+
+**The CX and GX profile 7 files are opt-ins no TV has run.** `p7-cx-out/` has the two plugins above
+with `compat-p7-cx.h`, built by `build-p7-cx.sh`, and the app adds `p7-114-out/libgstmatroska.so`, all in
+`payload/cx-p7/`. LG's player there splits the Dolby Vision data off in front of the decoder and puts
+it back by time, so each picture's RPU needs the time of its picture. After a change, play a film with
+LG's `libdv_ves_dmx_m.so` and count pictures and metadata, then have a CX owner play it.
 
 **The C1/G1 and CX https files are an opt-in, confirmed by one tester on a C1 and one on a CX.** `https-out/libnettle-fast.so` is
 nettle 2.7.1 with ARMv8 AES-GCM, and `https-out/libgstsoup.so` loads it into LG's player only. An
@@ -571,6 +592,10 @@ mkdir -p payload/cx-dts
 cp -f  ../restore/gst114-out/libgstdtsdec.so                           payload/cx-dts/
 mkdir -p payload/cx-eac3
 cp -f  ../restore/gst114-out/libgstdtseac3.so                          payload/cx-eac3/
+mkdir -p payload/cx-p7
+cp -f  ../restore/p7-cx-out/libgstdovip7.so \
+       ../restore/p7-cx-out/libgstdovifel.so \
+       ../restore/p7-114-out/libgstmatroska.so                        payload/cx-p7/
 mkdir -p payload/4.4
 cp -f  ../restore/4.4-out/libgstdtsdec.so ../restore/kmod-out/earc_route-4.4.ko \
        ../restore/kmod-out/earc_route-4.4-cx.ko ../restore/edid-out/libedidhdmi.so \

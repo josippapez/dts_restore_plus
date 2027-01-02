@@ -68,7 +68,7 @@ jobs:
                    gst114-out/libgsttruehddec.so gst114-out/libgstdtsdec.so gst114-out/libgstdtseac3.so lm21u-out/libgstdtsdec.so \
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
-                   fel-114-out/libgstdovifel.so \
+                   fel-114-out/libgstdovifel.so p7-cx-out/libgstdovip7.so p7-cx-out/libgstdovifel.so \
                    https-out/libnettle-fast.so https-out/libgstsoup.so \
                    kmod-out/earc_route-5.4.ko kmod-out/earc_route-4.4.ko kmod-out/earc_route-4.4-cx.ko \
                    4.4-out/libgstdtsdec.so; do
@@ -187,6 +187,14 @@ jobs:
           mkdir -p payload/cx-eac3
           cp -f ../restore/gst114-out/libgstdtseac3.so payload/cx-eac3/
           [ -s "payload/cx-eac3/libgstdtseac3.so" ] || { echo "MISSING webOS 5 Dolby Digital Plus payload"; exit 1; }
+          # Dolby Vision profile 7 for the CX and GX, EXPERIMENTAL and off by default. The C1's MKV
+          # reader is the same LG source, and the two plugins are built for webOS 5.
+          mkdir -p payload/cx-p7
+          cp -f ../restore/p7-cx-out/libgstdovip7.so ../restore/p7-cx-out/libgstdovifel.so \
+                ../restore/p7-114-out/libgstmatroska.so payload/cx-p7/
+          for f in libgstdovip7.so libgstdovifel.so libgstmatroska.so; do
+            [ -s "payload/cx-p7/$f" ] || { echo "MISSING CX Dolby Vision payload: $f"; exit 1; }
+          done
           # C2-only TS demuxer (LG 1.14.4). Kept OUT of payload/cx because that
           # directory is shared with the cx-armv7-gst114 profile. Optional at
           # runtime: if it cannot stage or its deps do not resolve, the C2 engine
