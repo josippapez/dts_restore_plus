@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.919", items: [
+      { type: "new", text: "Test version. Experimental switches in More settings for the CX, GX, B1 and QNED91: Dolby Vision for profile 7 films, and Full Dolby Vision (FEL), which adds their second layer. MKV files only. No TV has run it yet.", tvs: ["c1", "cx"] },
+      { type: "better", text: "Test version. A C1 or G1 plays profile 7 MKV films in Dolby Vision on any firmware, and Full Dolby Vision (FEL) works on more of them.", tvs: ["c1"] }
+    ] },
     { version: "2.128.3", items: [
       { type: "fix", text: "Back on the app's home screen did nothing. Now it leaves the app, and newer TVs ask you first. Tried on a C5." },
       { type: "fix", text: "DTS-HD could be turned on with the receiver on optical, where it can't work. Now it's greyed out there, with the reason. On a C1 the same goes for DTS from HDMI devices.", tvs: ["c1", "cx"] },
