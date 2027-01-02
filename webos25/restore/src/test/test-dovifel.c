@@ -8,6 +8,8 @@
 #include <gst/gst.h>
 static gboolean full_frame;     /* the opt-in of Full-frame Dolby Vision, a file on the TV */
 #define g_file_test(path, test) (full_frame)
+static gint realtek_buffers = 11;       /* the film needs all of them */
+#define DOVIFEL_REALTEK_BUFFERS realtek_buffers
 
 #include "../gstdovifel.c"
 
@@ -311,7 +313,7 @@ expected (GArray * film, guint from, guint to, FelShvc ** shvc, gboolean end)
     *shvc = felshvc_new (0);
     felshvc_set_buffers (*shvc, DOVIFEL_BUFFERS);
     if (dovifel_realtek ())
-      felshvc_set_realtek (*shvc);
+      felshvc_set_realtek (*shvc, realtek_buffers);
     else
       felshvc_set_webos26 (*shvc, dovifel_webos26 ());
     felshvc_set_rate (*shvc, 24000, 1001);
@@ -520,6 +522,55 @@ decoder_orders (GArray * film, GArray * two_layers)
         player->decoder->buffers->len, upper);
     player_free (player);
   }
+}
+
+/* Both layers share the 12 picture buffers of a Realtek decoder, which stops for good when they
+ * run out. So a film is looked at before the decoder gets two layers. */
+static void
+too_few_buffers (GArray * film)
+{
+  GstStructure *caps;
+  Player *player;
+  GArray *want;
+  FelShvc *shvc = NULL;
+  gchar *log = NULL;
+  gint profile = 0;
+  guint key = next_key (film, 11);
+
+  realtek_buffers = 10;
+  remove (DOVIFEL_LOG);
+  player = player_play (film, 24000, 1001);
+  caps = gst_caps_get_structure (player->decoder->caps, 0);
+  CHECK (player->decoder->ncaps == 1 && gst_structure_get_int (caps, "dolby-vision-profile", &profile)
+      && profile == 8 && player->decoder->buffers->len == film->len && player->decoder->largest[1] == 2160,
+      "a film that needs too many picture buffers: all of it with one layer");
+  player_free (player);
+  CHECK (g_file_get_contents (DOVIFEL_LOG, &log, NULL, NULL)
+      && strstr (log, "the enhancement layer can't be used: it needs 11 picture buffers, 10 at most: "),
+      "and the log has the numbers");
+  g_free (log);
+  realtek_buffers = 11;
+
+  player = player_new ();
+  player_push (player, film, 0, 10);
+  g_usleep (300000);
+  CHECK (player->decoder == NULL, "after 10 pictures nothing is decided");
+  {
+    GstPad *pad = gst_element_get_static_pad (player->source, "src");
+    GstSegment segment;
+
+    gst_segment_init (&segment, GST_FORMAT_TIME);
+    gst_pad_push_event (pad, gst_event_new_flush_start ());
+    gst_pad_push_event (pad, gst_event_new_flush_stop (TRUE));
+    gst_pad_push_event (pad, gst_event_new_segment (&segment));
+    gst_object_unref (pad);
+  }
+  player_push (player, film, key, film->len);
+  player_wait (player);
+  want = expected (film, key, film->len, &shvc, TRUE);
+  CHECK (want->len > 0 && same (player->decoder, 0, want), "a jump before that: like a start from frame %u", key);
+  player_free (player);
+  felshvc_free (shvc);
 }
 
 static void
@@ -764,6 +815,8 @@ main (int argc, char **argv)
   player_free (player);
 
   more_buffers (film, refused);
+  if (dovifel_realtek ())
+    too_few_buffers (film);
   buffer_pressure ();
 
   g_print ("%s\n", failed ? "FAILED" : "all good");

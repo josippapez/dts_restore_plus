@@ -42,6 +42,12 @@ GST_DEBUG_CATEGORY_STATIC (dovifel_debug);
  * is always there, see park () in felshvc.c. Not one more, see felshvc.h. */
 #define DOVIFEL_BUFFERS 10
 
+/* Realtek's decoder has 12 4K buffers for both layers, the screen's included. One stays spare:
+ * how many pictures its output holds back was read in the firmware, not seen on a TV. */
+#ifndef DOVIFEL_REALTEK_BUFFERS
+#define DOVIFEL_REALTEK_BUFFERS 11
+#endif
+
 /* LG's new video decoder, which needs the other form of the stream, names itself vx_codec in its
  * firmware. Every webOS 26 TV has it, and so do the G4 and G5 on webOS 25. */
 #ifndef DOVIFEL_DECODERS
@@ -150,6 +156,11 @@ dovifel_set_more_buffers (guint more)
 /* felshvc needs the first keyframe and the pictures shown before it. */
 #define DOVIFEL_HOLD_MAX 32
 
+/* Realtek: so many are looked at before the decoder gets two layers. A film that needs too many
+ * picture buffers shows that in its first groups of pictures. Its headers often say more than it
+ * uses: 8 for an enhancement layer that never has more than 4. */
+#define DOVIFEL_LOOK_AT 24
+
 /* ---------------------------------------------------------------- dovifelconv */
 
 typedef enum {
@@ -248,14 +259,16 @@ conv_buffer_pressure (DoviFelConv * self, const FelShvcUnit * unit)
   if (buffers <= self->pressure_seek_peak)
     return;
   self->pressure_seek_peak = buffers;
-  if (buffers < limit - 1)
+  if (buffers < limit - 1 && !dovifel_realtek ())
     return;
   if (buffers > limit)
     level = "over the limit";
   else if (buffers == limit)
     level = "at the limit";
-  else
+  else if (buffers == limit - 1)
     level = "near the limit";
+  else
+    level = "fits";
   if (unit->pts >= 0)
     conv_note ("FEL picture buffer demand: new peak %u/%u (%s) at %" GST_TIME_FORMAT,
         buffers, limit, level, GST_TIME_ARGS ((GstClockTime) unit->pts));
@@ -668,6 +681,13 @@ conv_has_unit (DoviFelConv * self)
   return self->first.data != NULL || felshvc_pull (self->fel, &self->first);
 }
 
+/* A decoder that has two layers already can't go back, and the main video alone always fits. */
+static gboolean
+conv_fits (DoviFelConv * self)
+{
+  return g_atomic_int_get (&self->two_layers) || felshvc_fits (self->fel);
+}
+
 static GstFlowReturn
 conv_push_units (DoviFelConv * self, GstClockTime duration)
 {
@@ -817,10 +837,12 @@ conv_probe (DoviFelConv * self)
   if ((self->fel = felshvc_new (self->length_size)) == NULL)
     return;
   felshvc_set_buffers (self->fel, DOVIFEL_BUFFERS);
-  if (dovifel_realtek ())
-    felshvc_set_realtek (self->fel);
-  else
+  if (dovifel_realtek ()) {
+    felshvc_set_realtek (self->fel, DOVIFEL_REALTEK_BUFFERS);
+    self->pressure_limit = DOVIFEL_REALTEK_BUFFERS;
+  } else {
     felshvc_set_webos26 (self->fel, dovifel_webos26 ());
+  }
   felshvc_set_full_area (self->fel, self->l5_full);
   if (num > 0 && denom > 0)
     felshvc_set_rate (self->fel, num, denom);
@@ -876,7 +898,10 @@ conv_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
       return conv_refuse (self, self->fel ? felshvc_reason (self->fel) : self->no_fel);
     if (++self->held_buffers > DOVIFEL_HOLD_MAX)
       return conv_refuse (self, "no picture of both layers");
-    if (!conv_has_unit (self))
+    if (!conv_fits (self))
+      return conv_refuse (self, felshvc_reason (self->fel));
+    if (!conv_has_unit (self) || (dovifel_realtek () && self->held_buffers < DOVIFEL_LOOK_AT
+            && !g_atomic_int_get (&self->two_layers)))
       return GST_FLOW_OK;
     ret = conv_decide (self, CONV_FEL);
     return self->mode == CONV_FEL ? conv_push_units (self, duration) : ret;
@@ -932,7 +957,9 @@ conv_event (GstPad * pad, GstObject * parent, GstEvent * event)
       self->pressure_seek_peak = 0;
       conv_drop_held (self);
       conv_drop_first (self);
-      if (self->fel != NULL) {
+      if (self->mode == CONV_PROBE && self->caps != NULL) {
+        conv_probe (self);      /* the decoder has nothing of what came out so far */
+      } else if (self->fel != NULL) {
         felshvc_flush (self->fel);
         conv_push_codec_data (self);
       }
@@ -941,10 +968,12 @@ conv_event (GstPad * pad, GstObject * parent, GstEvent * event)
       break;
     case GST_EVENT_EOS:
       if (self->mode == CONV_PROBE && self->caps != NULL) {
-        if (self->fel != NULL && felshvc_drain (self->fel) == FELSHVC_OK && conv_has_unit (self))
-          conv_decide (self, CONV_FEL);
-        else
+        if (self->fel == NULL || felshvc_drain (self->fel) != FELSHVC_OK || !conv_has_unit (self))
           conv_refuse (self, "the film is too short");
+        else if (!conv_fits (self))
+          conv_refuse (self, felshvc_reason (self->fel));
+        else
+          conv_decide (self, CONV_FEL);
       } else if (self->mode == CONV_FEL) {
         felshvc_drain (self->fel);
       }

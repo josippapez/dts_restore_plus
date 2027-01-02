@@ -539,9 +539,18 @@ and DTS in MKV are unaffected.
     (`felshvc_set_realtek ()`): the metadata belongs to the upper layer, there is no grey picture,
     and the picture numbers go on after a skip, because the chip hides pictures by their number.
     What only a TV can tell: whether the chip is fast enough (a film needs about as many pixels a
-    second as 4K at 60) and has enough picture buffers: both layers share the 12, and two 1080p pictures
-    take the place of one in 4K, so a film that keeps many pictures can stop at its first one. If a film stutters or the picture is wrong, turn the
-    switch off. `fel.log` says `FEL from` and ends in `(Realtek decoder)`. Before it comes `room for two layers`.
+    second as 4K at 60). If a film stutters or the picture is wrong, turn the
+    switch off.
+
+    Both layers share the chip's 12 picture buffers, and two 1080p pictures take the place of one in 4K. When
+    none is left the chip waits forever and the picture stands still. So the plugin counts how many a film
+    needs, two for the screen included, and allows 11. It looks at the first second of the film before the decoder
+    opens. A film that needs more plays as profile 8.1, and `fel.log` says `the enhancement layer can't be used: it
+    needs 12 picture buffers, 11 at most` with the pictures of each layer. If that comes later in the
+    film, FEL ends there and doesn't come back until the film starts again. Of three real films we
+    counted, two need 10 and one needs 8. `FEL picture buffer demand` in the log is what this film needs.
+
+    With FEL on, `fel.log` says `FEL from` and ends in `(Realtek decoder)`. Before it comes `room for two layers`.
     A decoder that is open already can't make that room, so the film then plays as profile 8.1 and the log says
     `no FEL: the decoder has no room for two layers`. FEL also stays off where the TV's board isn't one of
     the three above (W24H, W25H, W26H) or can't be read.

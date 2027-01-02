@@ -98,7 +98,8 @@ typedef struct {
   int64_t pts;                    /* negative if unknown */
   bool key;                       /* decoding can start here: the first unit, and the last after a drain */
   bool fel;                       /* its film frame gets the enhancement layer */
-  unsigned picture_buffer_demand; /* new decoder, 4K film picture: held + made + two on screen; 0 otherwise */
+  unsigned picture_buffer_demand; /* new decoder, 4K film picture: held + made + two on screen; 0 otherwise.
+                                     Realtek: with those of layer 0, two in one buffer */
 } FelShvcUnit;
 
 /* length_size: bytes of the length in front of each NAL unit (1 to 4), 0 for
@@ -135,8 +136,14 @@ void felshvc_set_webos26 (FelShvc * s, bool webos26);
  *     shown, at the time of its film frame: it gets the RPU too, and no grey picture goes first.
  *     A flush of the decoder forgets the last number in layer 0 only, so here the numbers go on
  *     after a seek.
+ *   - Both layers share its picture buffers, but it allows each layer as many as if it was
+ *     alone. Once none is left it waits for one forever. buffers is how many the film may need,
+ *     see picture_buffer_demand. Before a film picture would need more, the enhancement layer
+ *     goes, and doesn't come back: felshvc_fits () is false then, and felshvc_reason () has the
+ *     numbers.
  * Before the first push. */
-void felshvc_set_realtek (FelShvc * s);
+void felshvc_set_realtek (FelShvc * s, int buffers);
+bool felshvc_fits (const FelShvc * s);
 
 /* Full-frame Dolby Vision: the active area in the metadata (level 5) becomes the full
  * frame, so that the TV darkens nothing. Before the first push. */

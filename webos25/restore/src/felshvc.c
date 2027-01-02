@@ -7,6 +7,7 @@
  */
 #include "felshvc.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,6 +24,7 @@
 #define GREY_PPS 42             /* of the grey pictures in layer 1 */
 #define MAX_REFS 16
 #define MAX_HELD 7              /* pictures per layer, without the made one */
+#define DISPLAY_BUFFERS 2       /* the picture on the screen and the next one */
 
 /* Picture buffers LG's decoder adds in each layer to the number in the SPS. */
 #ifndef SPARE_BUFFERS
@@ -183,6 +185,9 @@ struct FelShvc {
   int buffers;                  /* for layer 1, 0 = the decoder's own choice */
   bool webos26;                 /* the decoder of webOS 26, and of a G4 or G5 */
   bool realtek;                 /* Realtek's, see felshvc_set_realtek () */
+  int realtek_buffers;          /* its limit */
+  int has[2], demand;           /* pictures it has per layer, and the most they needed since the last made one */
+  char too_many[128];           /* the film needs more than that: no enhancement layer any more */
   int64_t number;               /* of the first film frame: 0, or after a seek on Realtek the next one */
   bool full_area;
   uint32_t rate[2];             /* num and denom of the frame rate, num 0 = not set */
@@ -987,7 +992,9 @@ put_sps (FelShvc * s, Buffer * out, int number)
         /* One more, for the made pictures. The decoder adds 3 and has 9 at least, and
          * no room for more than that, see felshvc_set_buffers (). */
         put_ue (b, s->webos26 ? MAX_HELD : order[0] < 5 ? order[0] + 1 : 5);
-        put_ue (b, order[1]);
+        /* Nothing to reorder, our made copies come in display order. Realtek's decoder
+         * would keep as many of them as this says. */
+        put_ue (b, s->realtek ? 0 : order[1]);
       }
       put_ue (b, 0);
     }
@@ -2532,17 +2539,90 @@ put_made_picture (FelShvc * s, Buffer * out, int layer, const Held * src, const 
   return FELSHVC_OK;
 }
 
-static unsigned
-picture_buffer_demand (const FelShvc * s)
+/* Realtek's decoder takes the pictures of both layers from the same 4K buffers, and at least
+ * two small ones fit in one. */
+static int
+realtek_demand (const int has[2])
 {
-  const unsigned display_buffers = 2;
+  return has[BL] + (has[EL] + 1) / 2 + DISPLAY_BUFFERS;
+}
 
+static void
+count_in (FelShvc * s, int layer, int pictures)
+{
+  int demand;
+
+  s->has[layer] = pictures;
+  demand = realtek_demand (s->has);
+  s->demand = demand > s->demand ? demand : s->demand;
+}
+
+/* The most pictures the layer has with pic and with the picture made after it: now[0] and
+ * now[1]. The same choice as hold_pictures () and then forget_pictures () make. */
+static void
+count_pictures (const FelShvc * s, int layer, const Picture * pic, int now[2])
+{
+  const Layer *l = &s->layer[layer];
+  bool kept[MAX_HELD] = { false };
+  int i, k;
+
+  now[0] = 1;
+  now[1] = 2;
+  for (i = 0; i < pic->rps.n; i++) {
+    int64_t poc = pic->poc + pic->rps.ref[i].delta;
+    bool again = used_again (s, layer, 1, poc);
+
+    for (k = 0; k < l->n_held && l->held[k].poc != poc; k++);
+    if (!again && !pic->rps.ref[i].used)
+      continue;
+    if (k < l->n_held)
+      kept[k] = true;
+    now[0]++;
+    now[1] += again || (k < l->n_held && l->held[k].waiting);
+  }
+  for (k = 0; k < l->n_held; k++) {
+    now[0] += l->held[k].waiting && !kept[k];
+    now[1] += l->held[k].waiting && !kept[k];
+  }
+}
+
+/* Would Realtek's decoder run out of picture buffers with these two? It would wait for one
+ * forever, and the picture stands still. */
+static bool
+too_many_pictures (FelShvc * s, Picture * const *pic)
+{
+  int now[2][2], has[2] = { s->has[EL], s->has[BL] }, i, demand;
+
+  count_pictures (s, EL, pic[EL], now[EL]);
+  count_pictures (s, BL, pic[BL], now[BL]);
+  for (i = 0; i < 4; i++) {     /* in the order in which it gets them */
+    has[i % 2 ? BL : EL] = now[i % 2 ? BL : EL][i / 2];
+    demand = realtek_demand (has);
+    if (demand <= s->realtek_buffers)
+      continue;
+    snprintf (s->too_many, sizeof s->too_many,
+        "it needs %d picture buffers, %d at most: %d pictures in 4K, %d in 1080p, %d on the screen",
+        demand, s->realtek_buffers, has[BL], has[EL], DISPLAY_BUFFERS);
+    return true;
+  }
+  return false;
+}
+
+static unsigned
+picture_buffer_demand (FelShvc * s)
+{
   if (!s->webos26)
     return 0;
+  if (s->realtek) {
+    int demand = s->demand;
+
+    s->demand = 0;
+    return demand;
+  }
 
   /* Held base-layer pictures plus the made picture and
    * the buffers used for display. */
-  return s->layer[BL].n_held + 1 + display_buffers;
+  return s->layer[BL].n_held + 1 + DISPLAY_BUFFERS;
 }
 
 /* Realtek's decoder takes an RPU only right after a picture of the same layer. */
@@ -2565,8 +2645,11 @@ make_picture (FelShvc * s, Held * e, Held * b)
     clear (&unit);
     return s->result;
   }
-  if (e)
+  if (e) {
     rpu = e->meta->sum_rpu.bits ? &e->meta->sum_rpu : &e->meta->rpu;
+    count_in (s, EL, s->layer[EL].n_held + 1);
+  }
+  count_in (s, BL, s->layer[BL].n_held + 1);
   if (rpu->failed)
     unit.failed = true;
   if (rpu->bits)
@@ -2646,6 +2729,24 @@ leave_el (FelShvc * s)
   return make_pictures (s, false);
 }
 
+/* The same for good, and without what is left of it. */
+static FelShvcResult
+give_el_up (FelShvc * s)
+{
+  Layer *el = &s->layer[EL];
+  int i;
+
+  s->reason = s->too_many;
+  if (!can_lose_el (s))
+    return unsupported (s, s->too_many);
+  for (i = 0; i < el->n_held; i++) {
+    free_meta (el->held[i].meta);
+    el->held[i].meta = NULL;
+    el->held[i].waiting = false;
+  }
+  return leave_el (s);
+}
+
 /* PPS get their new numbers in the order in which pictures use them. */
 static void
 use_pps (Layer * l, int pps)
@@ -2708,6 +2809,10 @@ convert (FelShvc * s, Picture ** pic)
 
   if (!s->webos26 && b->poc - s->parked_at >= PARK_AGAIN)
     TRY (park_again (s, b->poc, b->pts));
+  if (s->realtek && pic[EL] && too_many_pictures (s, pic)) {
+    TRY (give_el_up (s));
+    pic[EL] = NULL;
+  }
   if (pic[EL] && hold_pictures (s, EL, pic[EL]) != FELSHVC_OK) {
     if (!can_lose_el (s))
       return s->result;
@@ -2736,12 +2841,20 @@ convert (FelShvc * s, Picture ** pic)
   put_sets (s, &unit, pic);
   if (e) {
     put_picture (s, &unit, EL, e);
+    count_in (s, EL, el->n_held);
     if (e->poc != b->poc) {     /* the layers are coded in different orders */
       TRY (queue_unit (s, &unit, frame_time (s, b, e->poc), false, true, 0));
       put_aud (&unit);
     }
+  } else if (s->realtek && !s->fel && !el->n_held && s->has[EL] > 1) {
+    /* Without another picture in layer 0 the decoder would keep the last ones forever. */
+    Rps none = { 0 };
+
+    put_grey_picture (s, &unit, EL, b->irap ? NAL_CRA : NAL_TRAIL_R, b->poc, &none);
+    count_in (s, EL, 1);
   }
   put_picture (s, &unit, BL, b);
+  count_in (s, BL, bl->n_held);
   if (s->realtek && b->irap && rpu->bits)       /* it may be shown, see felshvc_set_realtek () */
     put_nal (&unit, NAL_RPU, rpu_layer (s), 0, rpu);
   TRY (queue_unit (s, &unit, b->pts, s->realtek && b->irap, s->fel && b->poc >= s->el_from, 0));
@@ -2796,7 +2909,7 @@ start (FelShvc * s, bool fel)
   s->started = true;
   s->fel = fel;
   s->el_from = s->next = s->number;
-  s->reason = fel ? "" : "no keyframe of the enhancement layer yet";
+  s->reason = fel ? "" : *s->too_many ? s->too_many : "no keyframe of the enhancement layer yet";
   s->parked = INT64_MIN;
   return s->realtek ? FELSHVC_OK : park (s, s->first_pts);
 }
@@ -2869,7 +2982,7 @@ advance (FelShvc * s)
     Picture *e = pic[EL], *b = pic[BL];
     bool drop[2] = { true, true }, resume = s->wrapped && s->opened;
     /* the enhancement layer may come in here */
-    bool enter = s->wrapped && e->irap && e->meta && e->meta->sum &&
+    bool enter = s->wrapped && !*s->too_many && e->irap && e->meta && e->meta->sum &&
         (s->started ? !s->fel && b->poc > s->number : b->irap);
     int el_leading = count_leading (s, el), leading = count_leading (s, bl);
 
@@ -3045,9 +3158,16 @@ felshvc_set_webos26 (FelShvc * s, bool webos26)
 }
 
 void
-felshvc_set_realtek (FelShvc * s)
+felshvc_set_realtek (FelShvc * s, int buffers)
 {
   s->webos26 = s->realtek = true;
+  s->realtek_buffers = buffers;
+}
+
+bool
+felshvc_fits (const FelShvc * s)
+{
+  return !*s->too_many;
 }
 
 void
@@ -3126,7 +3246,7 @@ felshvc_flush (FelShvc * s)
   if (s->realtek && s->started)
     s->number = s->main_top + 1;
   s->started = s->draining = false;
-  s->searched = 0;
+  s->searched = s->demand = s->has[EL] = s->has[BL] = 0;
   if (s->result == FELSHVC_BAD_DATA) {
     s->result = FELSHVC_OK;
     s->reason = "";

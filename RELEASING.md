@@ -506,6 +506,8 @@ again with its film time. Stop playback and check that `FEL picture buffers:` su
 before and after the skip.
 A Realtek TV gets a third form (`felshvc_set_realtek ()`), and the line ends in `(Realtek decoder)`. The first
 B4 showed both layers and froze at the clip's scene at 80 s, the second froze at the start of another film.
+Its `FEL picture buffer demand` lines count the pictures of both layers and every new peak, out of 11. A film
+that needs more must play as profile 8.1, with the numbers in the log.
 Neither had the room for the second layer yet. The next one should first play the clip from the start
 without a skip, then skip to 80 s, and `fel.log` must say `room for two layers` and not `no FEL`.
 Then play the FEL test clip with both switches on: the text that only the second layer has must show, with the
