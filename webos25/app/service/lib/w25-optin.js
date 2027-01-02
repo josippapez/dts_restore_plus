@@ -7,9 +7,11 @@ var W25_COMPAT_SH = require("./boot-script").W25_COMPAT_SH;
 var w25InitScriptBody = require("./boot-script").w25InitScriptBody;
 var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
 var PAYLOAD_W25 = require("./constants").PAYLOAD_W25;
+var PAYLOAD_W25_DMX = require("./constants").PAYLOAD_W25_DMX;
 var W25_DEST = require("./constants").W25_DEST;
 var W25_DMX_DEST = require("./constants").W25_DMX_DEST;
 var W25_FEL_LIVE = require("./constants").W25_FEL_LIVE;
+var W25_HI10_LIVE = require("./constants").W25_HI10_LIVE;
 var W25_HOOK = require("./constants").W25_HOOK;
 var W25_INIT_SCRIPT = require("./constants").W25_INIT_SCRIPT;
 var W25_KMOD_DEST = require("./constants").W25_KMOD_DEST;
@@ -104,6 +106,19 @@ function w25FelWantedSh() {
   var from = W25_COMPAT_SH.indexOf("w25_fel_wanted() {");
   return W25_COMPAT_SH.filter(function (l) { return /^FEL_(FLAG|DEFAULT)=/.test(l); })
     .concat(W25_COMPAT_SH.slice(from, W25_COMPAT_SH.indexOf("}", from) + 1)).join("\n");
+}
+
+/* 10-bit H.264 films on the processor. The marker says "on" or "off", as above. */
+var W25_HI10_FLAG = W25_DEST + "/hi10";
+
+/* HI10_FITS=1 where the plugin registers its decoder, asked as the boot script asks it. */
+function w25Hi10FitsSh() {
+  var from = W25_COMPAT_SH.indexOf("w25_hi10_fits() {");
+  return W25_COMPAT_SH.slice(from, W25_COMPAT_SH.indexOf("}", from) + 1).concat([
+    'F="' + PAYLOAD_W25_DMX + '/libgsthi10dec.so"; [ -s "$F" ] || F="' + W25_DMX_DEST + '/libgsthi10dec.so"',
+    'echo "HI10_PAYLOAD=$([ -s "$F" ] && echo 1 || echo 0)"',
+    'echo "HI10_FITS=$({ [ -e ' + W25_HI10_LIVE + ' ] || w25_hi10_fits "$F"; } && echo 1 || echo 0)"'
+  ]).join("\n");
 }
 
 /* truehdmat hands TrueHD to LG's sink on the native ES route, for streams that start while
@@ -317,22 +332,36 @@ function w25DvHdr10Steps(on) {
   ].join("\n");
 }
 
-/* The plugin is in the registry only after the boot script's rescan, and LG's idle player
+/* An opt-in plugin is in the registry only after the boot script's rescan, and LG's idle player
  * keeps the registry it started with: run the installed script, which retires it. Never
  * while DTS is off (that would apply it), nor with a script from before this switch. */
+function w25RescanSh(wantedFn, ran) {
+  return ['if [ -e ' + W25_HOOK + ' ] && grep -q "^' + wantedFn + '()" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
+    // W25_REFRESH_MEDIA is for a boot script from before gate 90.
+    '  APPLY=$(W25_REFRESH_MEDIA=1 W25_NO_APPDTS=1 sh "' + W25_INIT_SCRIPT + '" </dev/null 2>/dev/null)',
+    '  printf "%s\\n" "$APPLY" | grep -e "^REFUSED=" -e "^REASON=" -e "^ERROR="',
+    '  echo "' + ran + '=1"',
+    'fi'].join("\n");
+}
 function w25DvFelSteps(on) {
   return ["set -u",
     'mkdir -p ' + W25_DEST + ' && echo ' + (on ? "on" : "off") + ' > ' + W25_DV_FEL_FLAG,
     w25FelWantedSh(),
     'echo "DV_FEL=$(w25_fel_wanted && echo 1 || echo 0)"',
-    'if [ -e ' + W25_HOOK + ' ] && grep -q "^w25_fel_wanted()" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
-    // W25_REFRESH_MEDIA is for a boot script from before gate 90.
-    '  APPLY=$(W25_REFRESH_MEDIA=1 W25_NO_APPDTS=1 sh "' + W25_INIT_SCRIPT + '" </dev/null 2>/dev/null)',
-    '  printf "%s\\n" "$APPLY" | grep -e "^REFUSED=" -e "^REASON=" -e "^ERROR="',
-    '  echo "FEL_RAN=1"',
-    'fi',
+    w25RescanSh("w25_fel_wanted", "FEL_RAN"),
     'echo "FEL_STAGED=$([ -s ' + W25_DMX_DEST + '/libgstdovifel.so ] && echo 1 || echo 0)"',
     'echo "DV_FEL_LIVE=$([ -e ' + W25_FEL_LIVE + ' ] && echo 1 || echo 0)"',
+    "exit 0"
+  ].join("\n");
+}
+
+function w25Hi10Steps(on) {
+  return ["set -u",
+    'mkdir -p ' + W25_DEST + ' && echo ' + (on ? "on" : "off") + ' > ' + W25_HI10_FLAG,
+    'echo "HI10=$([ "$(cat ' + W25_HI10_FLAG + ' 2>/dev/null)" = on ] && echo 1 || echo 0)"',
+    w25RescanSh("w25_hi10_wanted", "HI10_RAN"),
+    'echo "HI10_STAGED=$([ -s ' + W25_DMX_DEST + '/libgsthi10dec.so ] && echo 1 || echo 0)"',
+    'echo "HI10_LIVE=$([ -e ' + W25_HI10_LIVE + ' ] && echo 1 || echo 0)"',
     "exit 0"
   ].join("\n");
 }
@@ -415,6 +444,9 @@ module.exports = {
   W25_DV_FEL_FLAG: W25_DV_FEL_FLAG,
   w25FelWantedSh: w25FelWantedSh,
   w25DvFelSteps: w25DvFelSteps,
+  W25_HI10_FLAG: W25_HI10_FLAG,
+  w25Hi10Steps: w25Hi10Steps,
+  w25Hi10FitsSh: w25Hi10FitsSh,
   W25_TRUEHD_NATIVE_FLAG: W25_TRUEHD_NATIVE_FLAG,
   w25RouteLogSteps: w25RouteLogSteps,
   w25HdReadinessSteps: w25HdReadinessSteps,

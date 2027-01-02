@@ -550,6 +550,19 @@ test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by 
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvFull.hidden, true);
 });
 
+test("10-bit H.264 films: shown with DTS on, off at first, locked with the reason where it doesn't fit", async function () {
+  var s = Object.assign(fx("w25-c5"), { dtsActive: true, hi10Refusal: "", model: "OLED77C51LA.DEUQLJP" });
+  var page = await render(s);
+  assert.deepStrictEqual([page.els.cardHi10.hidden, page.els.hi10.attrs["aria-checked"], page.els.sHi10.textContent], [false, "false", "Off"]);
+  assert.match(page.els.sHi10Desc.textContent, /Works on a C5\.$/);
+  await click(page, "hi10");
+  assert.deepStrictEqual(serviceCalls(page), ['setHi10 {"enabled":true}']);
+  var why = "Doesn't work on this TV yet. It needs the video player of webOS 25.";
+  var no = (await render(Object.assign({}, s, { hi10Refusal: why }))).els;
+  assert.deepStrictEqual([no.hi10.disabled, no.sHi10.textContent], [true, why]);
+  assert.strictEqual((await render(fx("cx"))).els.cardHi10.hidden, true);
+});
+
 test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, states and conflicts", async function () {
   var s = Object.assign(fx("w25-c5"), { dvFelAvailable: true, model: "OLED77C51LA.DEUQLJP" });
   var page = await render(s);

@@ -13,6 +13,7 @@ var READ_SOUND_OUTPUT = require("./constants").READ_SOUND_OUTPUT;
 var W25_CFG_LIVE = require("./constants").W25_CFG_LIVE;
 var W25_DEST = require("./constants").W25_DEST;
 var W25_FEL_LIVE = require("./constants").W25_FEL_LIVE;
+var W25_HI10_LIVE = require("./constants").W25_HI10_LIVE;
 var PAYLOAD_W25_DMX = require("./constants").PAYLOAD_W25_DMX;
 var W25_DMX_DEST = require("./constants").W25_DMX_DEST;
 var W25_GC_LIVE = require("./constants").W25_GC_LIVE;
@@ -66,6 +67,8 @@ var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
 var W25_PLAIN_TRY_FLAG = require("./w25-optin").W25_PLAIN_TRY_FLAG;
 var w25HdReadinessSteps = require("./w25-optin").w25HdReadinessSteps;
 var w25FelWantedSh = require("./w25-optin").w25FelWantedSh;
+var W25_HI10_FLAG = require("./w25-optin").W25_HI10_FLAG;
+var w25Hi10FitsSh = require("./w25-optin").w25Hi10FitsSh;
 var w25EdidStockSh = require("./w25-optin").w25EdidStockSh;
 var w25HdmiDtsState = require("./w25-optin").w25HdmiDtsState;
 
@@ -120,6 +123,10 @@ function w25StatusProbe() {
     'echo "DV_FEL_LIVE=$([ -e ' + W25_FEL_LIVE + ' ] && echo 1 || echo 0)"',
     APPBASE_PRELUDE,
     'echo "FEL_PAYLOAD=$({ [ -s ' + W25_DMX_DEST + '/libgstdovifel.so ] || [ -s "' + PAYLOAD_W25_DMX + '/libgstdovifel.so" ]; } && echo 1 || echo 0)"',
+    // 10-bit H.264: the same, and whether its plugin fits this TV.
+    'echo "HI10=$([ "$(cat ' + W25_HI10_FLAG + ' 2>/dev/null)" = on ] && echo 1 || echo 0)"',
+    'echo "HI10_LIVE=$([ -e ' + W25_HI10_LIVE + ' ] && echo 1 || echo 0)"',
+    w25Hi10FitsSh(),
     'echo "FEL_DECODER=$(grep -q shvc-layer /usr/lib/gstreamer-1.0/libgstlxvideodec.so 2>/dev/null && echo 1 || echo 0)"',
     'echo "TRUEHD_NATIVE=$([ -f ' + W25_TRUEHD_NATIVE_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "THD_ATMOS=$([ -f ' + W25_THD_ATMOS_FLAG + ' ] && echo 1 || echo 0)"',

@@ -86,6 +86,7 @@ function init() {
   wireSwitch("dvFull", doDvFull);
   wireSwitch("dvHdr10", doDvHdr10);
   wireSwitch("dvFel", doDvFel);
+  wireSwitch("hi10", doHi10);
   wireSwitch("httpsFast", doHttpsFast);
   wireSwitch("mkvFix", doMkvFix);
   wireSwitch("wifiCheck", doWifiCheck);

@@ -57,7 +57,7 @@ function bootRun(t, over) {
     initFn("w25_fel_wanted"),
     initFn("w25_fel_drop"),
     initFn("w25_fel_prepare"),
-    "w25_fel_prepare",
+    "w25_fel_prepare", "HI10_ON=0",
     initFn("w25_reg_has_all").replaceAll("/usr/bin/gst-inspect-1.0", "inspect"),
     initFn("w25_scan_registry"),
     initFn("w25_prove_registry"),
@@ -130,6 +130,7 @@ test("a stand-down drops the plugin once no registry names it", function (t) {
       "w25_reg_is_ours() { return " + (ours ? 0 : 1) + "; }",
       "w25_stock_registry() { return " + (rebuilt ? 0 : 1) + "; }",
       initFn("w25_fel_drop"),
+      "w25_hi10_drop() { :; }",
       initFn("w25_stand_down"),
       "w25_stand_down"
     ].join("\n"));
@@ -142,14 +143,14 @@ test("a stand-down drops the plugin once no registry names it", function (t) {
 
 test("Disable, Remove, self-heal and uninstall.sh drop the folder and the live file", function () {
   [service.w25Disable(), service.w25Uninstall()].forEach(function (s) {
-    assert.ok(s.includes('rm -f "$FEL_LIVE"'));
-    assert.ok(s.indexOf('[ "$REG_REVERTED" != 1 ] || w25_fel_drop') > s.indexOf('echo "REG_REVERTED='));
+    assert.ok(s.includes('rm -f "$FEL_LIVE" "$HI10_LIVE"'));
+    assert.ok(s.indexOf('[ "$REG_REVERTED" != 1 ] || { w25_fel_drop; w25_hi10_drop; }') > s.indexOf('echo "REG_REVERTED='));
     assert.doesNotMatch(s, /rm -f "?\$W25_HOME\/dts25\/dv-fel/, "Turn off keeps the choice");
   });
   assert.ok(initFn("w25_self_heal").includes("$W25_HOME/fel25"));
   var uninstall = fs.readFileSync(path.join(ROOT, "webos25/restore/uninstall.sh"), "utf8");
   assert.match(uninstall, /^FEL_DIR=\/var\/lib\/webosbrew\/fel25$/m);
-  assert.match(uninstall, /for D in [^\n]*"\$FEL_DIR" [^\n]*"\$APP_HOME\/fel25"; do/);
+  assert.match(uninstall, /for D in [^\n]*"\$FEL_DIR" [^\n]*"\$APP_HOME\/fel25"[^\n]*; do/);
   assert.match(uninstall, /^rm -f \/run\/dts25\/fel /m);
 });
 

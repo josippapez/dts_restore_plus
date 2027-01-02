@@ -46,6 +46,7 @@ var w25MultichShared = require("./w25-optin").w25MultichShared;
 var w25DvL5FullSteps = require("./w25-optin").w25DvL5FullSteps;
 var w25DvHdr10Steps = require("./w25-optin").w25DvHdr10Steps;
 var w25DvFelSteps = require("./w25-optin").w25DvFelSteps;
+var w25Hi10Steps = require("./w25-optin").w25Hi10Steps;
 var w25HdmiDtsSteps = require("./w25-optin").w25HdmiDtsSteps;
 var w25TruehdNativeSteps = require("./w25-optin").w25TruehdNativeSteps;
 var w25ThdAtmosOutput = require("./w25-optin").w25ThdAtmosOutput;
@@ -522,6 +523,33 @@ service.register("setDvFel", function (message) {
           : kv.DV_FEL_LIVE === "1" ? "Full Dolby Vision on, from the next video."
           : kv.FEL_RAN !== "1" || kv.FEL_STAGED !== "1" ? "Full Dolby Vision on. It starts after Apply."
           : "Full Dolby Vision on, not registered yet. Use Restart TV in More settings." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setHi10: {enabled:boolean}. webOS 25 only: the TV's processor decodes 10-bit H.264 films. */
+service.register("setHi10", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "10-bit H.264 films are only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25Hi10Steps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.REFUSED || kv.HI10 !== (want ? "1" : "0")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || kv.REASON || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("hi10", d.profile, want ? "on" : "off", "live=" + (kv.HI10_LIVE || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "10-bit H.264 films off, from the next video."
+          : kv.HI10_LIVE === "1" ? "10-bit H.264 films on, from the next video."
+          : kv.HI10_RAN !== "1" || kv.HI10_STAGED !== "1" ? "10-bit H.264 films on. It starts after Apply."
+          : "10-bit H.264 films on, not registered yet. Use Restart TV in More settings." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

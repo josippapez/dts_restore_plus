@@ -18,7 +18,7 @@
 #        - /usr/lib/gstreamer-1.0/libgstmpegpsdemux.so  (DTS in .vob)
 #        - /mnt/flash/data/gst_1_0_registry.arm.bin
 #   2c. Regenerates a clean STOCK registry -- and this gates step 3.
-#   3. Removes dts25/stock.fp and /var/lib/webosbrew/{dts25,truehd,demux25,fel25},
+#   3. Removes dts25/stock.fp and /var/lib/webosbrew/{dts25,truehd,demux25,fel25,hi10dec},
 #      and the same folders the app keeps in its own folder (installed/),
 #      but ONLY if 2c succeeded. If the registry could not be rebuilt the staged
 #      files are kept on purpose (deleting plugins the live registry still names
@@ -36,6 +36,7 @@ DTS_DEST=/var/lib/webosbrew/dts25
 THD_DEST=/var/lib/webosbrew/truehd
 DMX_DEST=/var/lib/webosbrew/demux25
 FEL_DIR=/var/lib/webosbrew/fel25
+HI10_DIR=/var/lib/webosbrew/hi10dec
 HOOK=/var/lib/webosbrew/init.d/restore_dts25
 
 CFG_LIVE=/etc/umediaserver/device_codec_capability_config.json
@@ -92,7 +93,7 @@ fi
 # The app's install watches for its own folder going away.
 GUARD=$(cat /run/dts25/guard.pid 2>/dev/null)
 if [ -n "$GUARD" ] && grep -q dts25 "/proc/$GUARD/cmdline" 2>/dev/null; then kill "$GUARD"; fi
-rm -f /run/dts25/fel /run/dts25/guard.pid
+rm -f /run/dts25/fel /run/dts25/hi10 /run/dts25/guard.pid
 # The app's Try anyway on an untested LG sink, or on plain DTS on webOS 26, must not
 # outlive Remove, even when step 3 keeps $DTS_DEST.
 rm -f "$DTS_DEST/try-untested-sink" "$DTS_DEST/try-plain-dts" "$APP_HOME/dts25/try-untested-sink" "$APP_HOME/dts25/try-plain-dts"
@@ -192,7 +193,7 @@ if [ "$REG_OK" = 1 ]; then
   else
     log "$STOCK_FP not present"
   fi
-  for D in "$DTS_DEST" "$THD_DEST" "$DMX_DEST" "$FEL_DIR" "$APP_HOME/dts25" "$APP_HOME/truehd" "$APP_HOME/demux25" "$APP_HOME/fel25"; do
+  for D in "$DTS_DEST" "$THD_DEST" "$DMX_DEST" "$FEL_DIR" "$HI10_DIR" "$APP_HOME/dts25" "$APP_HOME/truehd" "$APP_HOME/demux25" "$APP_HOME/fel25" "$APP_HOME/hi10dec"; do
     if [ -d "$D" ]; then
       rm -rf "$D" && log "removed $D"
     else
@@ -200,7 +201,7 @@ if [ "$REG_OK" = 1 ]; then
     fi
   done
 else
-  log "DEFERRED: kept $DTS_DEST, $THD_DEST, $DMX_DEST and $FEL_DIR because LG's registry could not be rebuilt"
+  log "DEFERRED: kept $DTS_DEST, $THD_DEST, $DMX_DEST, $FEL_DIR and $HI10_DIR because LG's registry could not be rebuilt"
 fi
 
 # --- 4. Restart media pipeline ---------------------------------------------

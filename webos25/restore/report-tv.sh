@@ -52,7 +52,7 @@ bounded() { # $@=command or function; prints its output, or what it printed plus
 }
 
 echo "=== dts_restore_plus TV report ==="
-echo "report_version=21"
+echo "report_version=22"
 
 echo
 echo "--- loader / ABI ---"
@@ -187,7 +187,7 @@ for h in /var/lib/webosbrew/init.d/restore_dts25 \
   [ -L "$h" ] && echo "hook_target=$(readlink "$h")"
 done
 echo "install_folder=$H"
-echo "folders=$(cd /var/lib/webosbrew && ls -d "$APPBASE"/installed/* dts25 truehd demux25 fel25 dts* 2>/dev/null | sort -u | tr '\n' ' ')"
+echo "folders=$(cd /var/lib/webosbrew && ls -d "$APPBASE"/installed/* dts25 truehd demux25 fel25 hi10dec dts* 2>/dev/null | sort -u | tr '\n' ' ')"
 echo "running_folder=$(readlink /run/dts25/home 2>/dev/null || echo none)"
 # The "Smoother MKV films" switch: LG's reader above reads as patched while it is on.
 [ -L /var/lib/webosbrew/init.d/restore_dts_mkv ] && echo "optin_mkv-fix=on" || echo "optin_mkv-fix=off"
@@ -271,6 +271,10 @@ echo "hdmi_dts_list=$(cat /run/dts25/hdmi-dts-core 2>/dev/null || echo absent)"
 # Full Dolby Vision records "off" too, so the file alone does not mean on.
 [ -e "$D/dv-fel" ] && [ "$(cat "$D/dv-fel" 2>/dev/null)" != off ] && echo "optin_dv-fel=on" || echo "optin_dv-fel=off"
 echo "fel_live=$([ -e /run/dts25/fel ] && echo yes || echo no)"
+# 10-bit H.264 on the processor, and what the boot script said about it.
+[ "$(cat "$D/hi10" 2>/dev/null)" = on ] && echo "optin_hi10=on" || echo "optin_hi10=off"
+echo "hi10_live=$([ -e /run/dts25/hi10 ] && echo yes || echo no)"
+grep -h "10-bit H.264 " /tmp/dts25.log 2>/dev/null | tail -n 3
 # A C1 or G1 has its own switch, and only runs with the video decoder firmware it was checked
 # with. The driver's lite model decides how many picture buffers that decoder adds, and
 # fel_buffers is what the plugin was told.

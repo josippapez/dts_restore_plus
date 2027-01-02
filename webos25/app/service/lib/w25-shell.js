@@ -52,9 +52,9 @@ function w25ExpectedInitMd5() {
   return _expectedInitMd5;
 }
 
-/** The folders of one install, for rm. fel25 only exists while Full Dolby Vision is on. */
+/** The folders of one install, for rm. fel25 and hi10dec only exist while their switch is on. */
 function homeDirs(home) {
-  return ["dts25", "truehd", "demux25", "fel25"].map(function (d) { return '"' + home + "/" + d + '"'; }).join(" ");
+  return ["dts25", "truehd", "demux25", "fel25", "hi10dec"].map(function (d) { return '"' + home + "/" + d + '"'; }).join(" ");
 }
 
 /** enable (webOS 25): stage BOTH payloads, generate BOTH /etc overrides by
@@ -188,6 +188,13 @@ function w25Enable(force) {
     'else',
     '  rm -f "$MYFEL" || log "WARN: could not remove the previously staged Full Dolby Vision plugin"',
     'fi',
+    // The 10-bit H.264 decoder, optional. Mirrors install.sh step 2c.
+    'HI10_SOURCE="' + PAYLOAD_W25_DMX + '/libgsthi10dec.so"',
+    'if [ -f "$HI10_SOURCE" ]; then',
+    '  replace_file "$HI10_SOURCE" "$MYHI10" && log "installed libgsthi10dec.so" || log "WARN: staging the 10-bit H.264 plugin failed"',
+    'else',
+    '  rm -f "$MYHI10" || log "WARN: could not remove the previously staged 10-bit H.264 plugin"',
+    'fi',
     // 2d. Seed first-run audio defaults (only when no config exists yet).
     w25GainConfSeedScript(DTS_GAIN_CONF),
     w25GainConfSeedScript(THD_GAIN_CONF),
@@ -320,9 +327,9 @@ function w25DisableSteps() {
     // still bound or registered, and Disable must not report a clean revert then either.
     'if { ! w25_plugin_binds_present && ! w25_reg_is_ours; } || w25_stock_registry; then REG_REVERTED=1; else REG_REVERTED=0; fi',
     'echo "REG_REVERTED=$REG_REVERTED"',
-    // Full Dolby Vision's copy goes once no registry names it. The choice stays.
-    'rm -f "$FEL_LIVE"',
-    '[ "$REG_REVERTED" != 1 ] || w25_fel_drop',
+    // The opt-in plugins' copies go once no registry names them. The choices stay.
+    'rm -f "$FEL_LIVE" "$HI10_LIVE"',
+    '[ "$REG_REVERTED" != 1 ] || { w25_fel_drop; w25_hi10_drop; }',
     'if killall starfish-media-pipeline 2>>"$LOG"; then log "restarted media pipeline"; else log "note: media pipeline not running"; fi',
     // Show DTS tracks in apps: with the TV unable to decode DTS, apps must not keep
     // being offered DTS tracks. configd keeps the value as an override and applies

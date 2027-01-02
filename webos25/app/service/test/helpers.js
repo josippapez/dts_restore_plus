@@ -41,6 +41,7 @@ function loadService(mocks) {
     c2StatusBindsComplete: get("c2StatusBindsComplete"), c2SelfTest: get("c2SelfTest"),
     DETECT_PROBE: get("DETECT_PROBE"), w25AppDtsSteps: get("w25AppDtsSteps"), w25InitScriptBody: get("w25InitScriptBody"),
     w25PtReceiver: get("w25PtReceiver"), w25HdOutput: get("w25HdOutput"), w25PassthroughSteps: get("w25PassthroughSteps"), w25MultichSteps: get("w25MultichSteps"), w25ThdAtmosSteps: get("w25ThdAtmosSteps"), w25ThdAtmosKnownSh: get("w25ThdAtmosKnownSh"), W25_THD_ATMOS_DECODERS: get("W25_THD_ATMOS_DECODERS"), w25DvL5FullSteps: get("w25DvL5FullSteps"), w25DvHdr10Steps: get("w25DvHdr10Steps"), w25DvFelSteps: get("w25DvFelSteps"), w25TruehdNativeSteps: get("w25TruehdNativeSteps"), w25RxPlaysDtshdSteps: get("w25RxPlaysDtshdSteps"), w25Enable: get("w25Enable"), w25HdmiDtsSteps: get("w25HdmiDtsSteps"),
+    w25Hi10Steps: get("w25Hi10Steps"), w25Hi10FitsSh: get("w25Hi10FitsSh"),
     w25HdReadinessSteps: get("w25HdReadinessSteps"), w25HdReason: get("w25HdReason"), w25RouteLogSteps: get("w25RouteLogSteps"), reportSteps: get("reportSteps"), shareReportSteps: get("shareReportSteps"),
     w25Disable: get("w25Disable"), w25Uninstall: get("w25Uninstall"), dtsxSteps: get("dtsxSteps"), earcMatSteps: get("earcMatSteps"),
     w25KmodReason: get("w25KmodReason"), KeepAlive: get("KeepAlive"), rootExec: get("rootExec"),

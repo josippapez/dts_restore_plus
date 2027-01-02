@@ -43,6 +43,8 @@ webos25/restore/demux-out/   libgstisomp4.so, libgstmpegtsdemux.so (MP4/TS/M2TS 
                               libgstvideoparsersbad.so (HEVC Dolby Vision profile 7 RPU normalization)
 webos25/restore/fel-out/     libgstdovifel.so                    (Dolby Vision profile 7 with its full enhancement
                               layer: experimental opt-in, off by default)
+webos25/restore/hi10-out/    libgsthi10dec.so                    (10-bit H.264 decoded on the processor, webOS 25:
+                              experimental opt-in, off by default)
 webos25/restore/ts114-out/   libgstmpegtsdemux.so                (1.14.4 build, C2 app profile)
 webos25/restore/p7-114-out/  libgstdovip7.so, libgstmatroska.so  (1.14.4 build, C1/G1 Dolby Vision profile 7)
 webos25/restore/fel-114-out/ libgstdovifel.so                    (the same for C1/G1, GStreamer 1.16:
@@ -122,10 +124,12 @@ Never edit a generated `payload/**` binary.
 - the FEL plugin in `fel-out/`: `gstdovifel.c`, `felshvc.c`, `felshvc.h`, and `dovi-rpu-normalize.h`
   above, all in `webos25/restore/src/`. `fel-114-out/` is built from the same files and
   `compat-fel-114.h`, so rebuild it with `build-fel-114.sh` when they change
+- the 10-bit H.264 decoder in `hi10-out/`: everything in `webos25/restore/src/hi10/`, built by
+  `build-hi10.sh`, which pins FFmpeg 9.0.2 and its flags
 - the https files in `https-out/`: `gstsoupfast.c` and `nettle-2.7.1-armv8.patch` in
   `webos25/restore/src/https/`, built by `build-https.sh`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-hi10.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`, which `gstadecswitch.c` uses too)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -471,6 +475,11 @@ Play a full-frame P7 title after one with RPU letterbox offsets and confirm that
 resets the active area. Play the AVS Forum FEL test clip past 0:26 with **Full Dolby Vision
 (FEL)** off and confirm that there are no colour flashes. With it on they are right: that clip
 carries another film's metadata.
+If `libgsthi10dec.so` changed, run `webos25/restore/src/test/hi10/run-hi10.sh` (QEMU, with stand-ins
+for LG's parts), then turn on **10-bit H.264 films** and play a 10-bit H.264 MKV in LG's Media Player:
+24 pictures a second and no dropped ones (`d0` in the last `VDISP0` line of `dmesg`), pause, resume
+and skip, and the next 8-bit film must still use LG's decoder (no `libgsthi10dec` in `/proc/<pid>/maps`
+of `starfish-media-pipeline`).
 If `libgstdovifel.so` changed, turn on **Full Dolby Vision (FEL)** and play a P7 FEL MKV in LG's
 Media Player: `/run/dts25/fel.log` must say `FEL from`. Skip at least 15 times and watch a few
 seconds after each: green or white lines mean that the decoder's first picture buffer was lost
@@ -543,7 +552,8 @@ cp -Pf ../restore/truehd-out/libgstlibav.so ../restore/truehd-out/libav*.so* \
 cp -f  ../restore/demux-out/libgstisomp4.so ../restore/demux-out/libgstmpegtsdemux.so \
        ../restore/demux-out/libgstmatroska.so ../restore/demux-out/libgstmpegpsdemux.so \
        ../restore/demux-out/libgstvideoparsersbad.so \
-       ../restore/fel-out/libgstdovifel.so                             payload/webos25-demux/
+       ../restore/fel-out/libgstdovifel.so \
+       ../restore/hi10-out/libgsthi10dec.so                            payload/webos25-demux/
 mkdir -p payload/webos25-hdmi
 cp -f  ../restore/kmod-out/earc_route-5.4.ko ../restore/kmod-out/earc_route-6.12.ko \
        ../kmod/earc-route-load.sh                                     payload/webos25-hdmi/

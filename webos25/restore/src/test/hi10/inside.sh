@@ -14,6 +14,15 @@ for w in w25 w26; do
 done
 # shellcheck disable=SC2086
 $CC -o test /t/test-hi10dec.c $GST w25/libhma.so.2
+# A program that has none of LG's libraries loaded, as gst-inspect-1.0.
+cat > alone.c <<'C'
+#include <gst/gst.h>
+int main (int c, char **v) { gst_init (&c, &v);
+  GstElementFactory *f = gst_element_factory_find ("hi10dec");
+  return !f || !gst_plugin_feature_load (GST_PLUGIN_FEATURE (f)); }
+C
+# shellcheck disable=SC2086
+$CC -o alone alone.c $GST
 cp /so/libgsthi10dec.so plugins/
 L=/usr/lib/arm-linux-gnueabi
 for p in coreelements typefindfunctions matroska videoparsersbad playback; do cp $L/gstreamer-1.0/libgst$p.so plugins/; done
@@ -50,14 +59,15 @@ PY
 # The loader of the same C library as GStreamer's: threads crash with the cross compiler's.
 export QEMU_LD_PREFIX=/ GST_PLUGIN_SYSTEM_PATH=$W/plugins \
   GST_REGISTRY_FORK=no G_DEBUG=fatal-criticals GST_DEBUG_NO_COLOR=1
+in_qemu() { LD_LIBRARY_PATH=$W/$1:/lib/arm-linux-gnueabi:$L GST_REGISTRY=$W/$1.reg timeout 300 qemu-arm "${@:2}"; }
 run() { # LG's libraries of which webOS, case, file...
-  LD_LIBRARY_PATH=$W/$1:/lib/arm-linux-gnueabi:$L GST_REGISTRY=$W/$1.reg timeout 300 qemu-arm ./test "${@:2}" \
-    || { echo "FAILED: $*"; FAILED=1; }
+  in_qemu "$1" ./test "${@:2}" || { echo "FAILED: $*"; FAILED=1; }
 }
 FAILED=
 A="a.yuv 120 636 358"
 # shellcheck disable=SC2086
 {
+if in_qemu w25 ./alone; then echo "ok: alone"; else echo "FAILED: alone"; FAILED=1; fi
 run w25 all a.mkv $A
 run w25 all cavlc.mkv cavlc.yuv 120 320 180
 run w25 all fine.mkv fine.yuv 120 320 180
@@ -65,6 +75,7 @@ run w25 all field.mkv field.yuv 120 320 192
 run w25 sizes sizes.h264 sizes.yuv 120 320 180 120 480 272
 run w25 seek a.mkv $A
 run w25 pause a.mkv $A
+run w25 exact a.mkv $A
 run w25 stop a.mkv $A
 run w25 memory a.mkv $A
 run w25 damaged damaged.mkv

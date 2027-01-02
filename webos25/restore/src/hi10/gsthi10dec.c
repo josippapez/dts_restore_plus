@@ -101,8 +101,9 @@ lx_layout_is_ours (void)
 static gboolean
 lx_open (void)
 {
+  /* libgstlxbase uses libhma without naming it, so libhma goes first and for everybody. */
+  void *hma = dlopen ("libhma.so.2", RTLD_NOW | RTLD_GLOBAL);
   void *base = dlopen ("libgstlxbase.so.0", RTLD_NOW | RTLD_LOCAL);
-  void *hma = dlopen ("libhma.so.2", RTLD_NOW | RTLD_LOCAL);
 
   if (base == NULL || hma == NULL)
     return FALSE;

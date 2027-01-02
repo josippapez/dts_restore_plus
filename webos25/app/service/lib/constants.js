@@ -25,7 +25,7 @@ var APPBASE_PRELUDE =
   '[ -d "$APPBASE" ] || APPBASE=/usr/palm/applications/' + APP_ID;
 var APP_INSTALL  = "$APPBASE";
 /* What the app stages on the TV and its state live in the app's own folder, so removing the
- * app removes them. $W25_HOME holds dts25/, truehd/, demux25/ and fel25/. It is still the
+ * app removes them. $W25_HOME holds dts25/, truehd/, demux25/, fel25/ and hi10dec/. It is still the
  * old /var/lib/webosbrew after an update until Apply moves it, and always for install.sh.
  * rootExec puts this before every command. */
 var OLD_HOME = "/var/lib/webosbrew";
@@ -140,6 +140,7 @@ var W25_MKV_LIVE    = "/usr/lib/gstreamer-1.0/libgstmatroska.so";
 var W25_P7_DV       = "/run/dts25/p7-dv";
 // And this once the Full Dolby Vision plugin is in the registry.
 var W25_FEL_LIVE    = "/run/dts25/fel";
+var W25_HI10_LIVE   = "/run/dts25/hi10";
 /* awk programs that generate the two overrides (same logic as install.sh;
  * written to the TV via base64 heredoc + run with `awk -f` to avoid any
  * shell quoting hazard). Author constants only -- nothing caller-supplied. */
@@ -239,6 +240,7 @@ module.exports = {
   W25_MKV_LIVE: W25_MKV_LIVE,
   W25_P7_DV: W25_P7_DV,
   W25_FEL_LIVE: W25_FEL_LIVE,
+  W25_HI10_LIVE: W25_HI10_LIVE,
   W25_CAP_AWK: W25_CAP_AWK,
   W25_GC_AWK: W25_GC_AWK,
   SERVICE_DIR: SERVICE_DIR

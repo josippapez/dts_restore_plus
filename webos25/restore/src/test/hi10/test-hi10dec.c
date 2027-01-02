@@ -264,10 +264,16 @@ wait_shown (int count)
 }
 
 static void
-seek (GstElement * pipeline, GstClockTime to)
+seek_with (GstElement * pipeline, GstSeekFlags how, GstClockTime to)
 {
   CHECK (gst_element_seek_simple (pipeline, GST_FORMAT_TIME,
-          GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, to), "seek refused");
+          GST_SEEK_FLAG_FLUSH | how, to), "seek refused");
+}
+
+static void
+seek (GstElement * pipeline, GstClockTime to)
+{
+  seek_with (pipeline, GST_SEEK_FLAG_KEY_UNIT, to);
 }
 
 int
@@ -340,6 +346,21 @@ main (int argc, char **argv)
     /* From the last keyframe at or before 2 s to the end, none twice and none missing. */
     CHECK (first_pts <= 2 * GST_SECOND && shown - held == all - (int) ((first_pts * 24 + GST_SECOND / 2) / GST_SECOND),
         "%d pictures from %" GST_TIME_FORMAT, shown - held, GST_TIME_ARGS (first_pts));
+    stop (p);
+  } else if (strcmp (name, "exact") == 0) {     /* decoded from the keyframe, shown from the target */
+    int held;
+
+    p = start (timed, file);
+    wait_shown (3);
+    gst_element_set_state (p, GST_STATE_PAUSED);
+    gst_element_get_state (p, NULL, NULL, 10 * GST_SECOND);
+    held = shown;
+    seek_with (p, GST_SEEK_FLAG_ACCURATE, 2500 * GST_MSECOND);
+    gst_element_get_state (p, NULL, NULL, 10 * GST_SECOND);
+    gst_element_set_state (p, GST_STATE_PLAYING);
+    wait_shown (held + 1);
+    CHECK (first_pts + GST_SECOND / 24 > 2500 * GST_MSECOND && first_pts < 2600 * GST_MSECOND,
+        "starts at %" GST_TIME_FORMAT, GST_TIME_ARGS (first_pts));
     stop (p);
   } else if (strcmp (name, "stop") == 0) {      /* in the middle, playing and paused */
     for (int i = 0; i < 6; i++) {

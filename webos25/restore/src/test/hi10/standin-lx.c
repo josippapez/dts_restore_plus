@@ -48,7 +48,16 @@ libhma_free (guint32 paddr)
   }
   abort ();                     /* freed twice */
 }
+
+void
+libhma_cache_ctl (void)
+{
+}
 #else
+/* As LG's: used from libhma, which this library doesn't name as needed. */
+void libhma_cache_ctl (void);
+void (*standin_uses_hma) (void) = libhma_cache_ctl;
+
 #ifdef LX_WEBOS26
 #define MOVED 4
 #else

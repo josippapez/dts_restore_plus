@@ -207,6 +207,12 @@ function renderStatus(s) {
   setSwitch("dvFel", dvFel.checked, !dvFel.show || dvFel.disabled);
   if (dvFel.show) $("sDvFelDesc").textContent = dvFel.desc;
   setSwitchState("sDvFel", dvFel.text, dvFel.cls, dvFel.note);
+
+  var hi10 = V.hi10View(s);
+  $("cardHi10").hidden = !hi10.show;
+  setSwitch("hi10", hi10.checked, !hi10.show || hi10.disabled);
+  if (hi10.show) $("sHi10Desc").textContent = hi10.desc;
+  setSwitchState("sHi10", hi10.text, hi10.cls, hi10.note);
   // A faster decryption library for LG's player on a C1 or CX (discussion 117).
   var https = V.httpsFastView(s);
   $("cardHttpsFast").hidden = !https.show;

@@ -114,8 +114,8 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   `libgstisomp4.so` + `libgstmpegtsdemux.so` with DTS and TrueHD support, and
   `libgstmatroska.so`, all three with Dolby Vision
   profile 7 enabled, plus `libgstmpegpsdemux.so`, the HEVC parser
-  `libgstvideoparsersbad.so` and the FEL plugin `libgstdovifel.so`, which stays unused until its
-  switch is on → `/run/dts25/home/demux25/`).
+  `libgstvideoparsersbad.so`, the FEL plugin `libgstdovifel.so` and the 10-bit H.264 decoder
+  `libgsthi10dec.so`, which both stay unused until their switch is on → `/run/dts25/home/demux25/`).
   Generate the two `/etc` overrides
   (codec-capability TRUEHD/MLP; gstcool `avdec_truehd/mlp=310`, and
   `adecswitch=320` in `[rank]` with
@@ -133,7 +133,7 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   live C5's `WebAppMgr` holding `libgstlibav.so` mapped), the registry's included → LG
   originals restored. A registry that a release up to 2.113 wrote over LG's is rebuilt from
   LG's plugins. Staged libs kept.
-- **Uninstall:** disable + remove `dts25`, `truehd`, `demux25` and `fel25` in the app's folder
+- **Uninstall:** disable + remove `dts25`, `truehd`, `demux25`, `fel25` and `hi10dec` in the app's folder
   and in `/var/lib/webosbrew`.
 - **Where the files are:** see "Where the files are" in `../README.md`. `rootExec` sets
   `$W25_HOME` to the folder in use before every command.
@@ -862,6 +862,13 @@ The boot-script side is `restore/init_dts25.sh`.
   play as HDR10, and profile 5 files stay Dolby Vision. From the next video; with it off
   nothing changes. Right after an app update the staged reader is still the old one, which
   ignores the flag, so until Apply the switch says it starts after Apply. Issue #104.
+- **10-bit H.264 films** (experimental): a switch on webOS 25, shown while DTS is on. It calls
+  `setHi10`, which writes `on` or `off` to `dts25/hi10` and runs the boot script: that registers
+  `libgsthi10dec.so` from `/run/dts25/home/hi10dec/`, or takes it out again. `/run/dts25/hi10` marks
+  it live. The plugin registers a decoder only on a TV whose video sink it was written for. The
+  status probe and the boot script both ask it (`w25_hi10_fits`), and where it doesn't the switch is
+  greyed out and says so. Any failure with it in the registry scan is retried without it, so sound
+  never depends on it. See [10-bit H.264 films](../README.md#10-bit-h264-films-opt-in).
 - **Full Dolby Vision (FEL)** (experimental): a switch on webOS 25, shown where the Dolby
   Vision parser runs and while it is on. It calls `setDvFel`, which writes `on` or `off` to
   `dts25/dv-fel` and runs the boot script: that registers `libgstdovifel.so` from
