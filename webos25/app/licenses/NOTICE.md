@@ -65,6 +65,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | `payload/cx-dts/libgstdtsdec.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | gst-plugins-bad `ext/dts` plugin and this project's `gstdtsdec114.c`, built against LG's GStreamer 1.14.4 headers, with FFmpeg's `dca` decoder linked in statically; built by `restore/build-gst114.sh` |
 | `payload/cx-eac3/libgstdtseac3.so` (CLI: `gst114-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst114/gstdtseac3.c`, with FFmpeg's `dca` decoder, `eac3` encoder and libswresample linked in statically; built by `restore/build-gst114.sh` |
 | `payload/c2-51/libgstdtsdec51.so`, `libgsttruehddec51.so` (CLI: `gst118-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst118/gstpcm51dec.c`, built twice, with FFmpeg's `dca`, `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst118.sh` |
+| `payload/dv-118/libgstdovifel.so` (CLI: `fel-118-out/`) | LGPL-2.1-or-later | this project, the same sources as `payload/webos25-demux/libgstdovifel.so` with `restore/src/compat-fel-118.h` and `restore/src/dovi-rpu-p81.h`, for webOS 22 to 24; uses the TV's installed RPU library where it is a known one; built by `restore/build-fel-118.sh` |
 | `payload/c2-ts/libgstmpegtsdemux.so` (CLI: `ts114-out/`) | LGPL-2.1-or-later | LG GStreamer 1.14.4 gst-plugins-bad, unpatched; built by `restore/build-ts114.sh` |
 
 Every `libgstdtsdec.so`, `libgsttruehddec.so`, `libgstdtseac3.so`, `libgstdtsdec51.so` and `libgsttruehddec51.so` here contains a statically linked copy of FFmpeg

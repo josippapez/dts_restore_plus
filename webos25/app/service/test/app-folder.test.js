@@ -10,6 +10,7 @@ var os = require("node:os");
 var path = require("node:path");
 var {service, loadService, sh, write, rmTree, exe, fixture, run, ok} = require("./helpers");
 var CX_DIRS = require("../lib/cx-constants").CX_DIRS;
+var dvSteps = require("../lib/dv-mkv").dvSteps;
 
 var APP = "media/developer/apps/usr/palm/applications/io.github.josippapez.dtsenabler";
 var INST = APP + "/installed", WB = "var/lib/webosbrew", HOOK = WB + "/init.d/restore_dts";
@@ -464,7 +465,7 @@ test("Apply and Turn off move the DTS:X hook into the app's folder, and Remove t
 test("no step is too long for a Luna message", function () {
   [service.cxEnable(true, true), service.cxDisable(), service.cxUninstall(), service.c1TrueHdSteps(true, false), service.c1TrueHdSteps(true, true),
     service.c1DvFelSteps(true), service.c1HttpsSteps(true), service.c1PassthroughSteps(true), service.hd44Steps(true, true, false), service.hd44HbrSteps(true, false),
-    service.c2Enable(true), service.c2Disable(true)].forEach(function (s, i) {
+    service.c2Enable(true), service.c2Disable(true), dvSteps(true)].forEach(function (s, i) {
     assert.ok(JSON.stringify({command: s}).length < 120 * 1024, i + ": " + JSON.stringify({command: s}).length);
   });
 });

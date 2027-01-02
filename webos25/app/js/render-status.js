@@ -132,7 +132,7 @@ function renderStatus(s) {
   // Gate the action buttons.
   $("btnEnable").disabled = !supported;
   $("btnDisable").disabled = !supported;
-  $("btnUninstall").disabled = !supported && !s.mkvFixRequested;
+  $("btnUninstall").disabled = !supported && !s.mkvFixRequested && !s.dvMkvRequested;
   renderVerdict(s, verdict);
   renderHookStale(s);
   renderPayloadStale(s);
@@ -201,6 +201,11 @@ function renderStatus(s) {
   $("cardDvHdr10").hidden = !dvHdr10.show;
   setSwitch("dvHdr10", dvHdr10.checked, !dvHdr10.show);
   setSwitchState("sDvHdr10", dvHdr10.text, dvHdr10.cls);
+  // Dolby Vision in MKV films on webOS 22 to 24, where LG's own reader has none.
+  var dvMkv = V.dvMkvView(s);
+  $("cardDvMkv").hidden = !dvMkv.show;
+  setSwitch("dvMkv", dvMkv.checked, !dvMkv.show || dvMkv.disabled);
+  setSwitchState("sDvMkv", dvMkv.text, dvMkv.cls, dvMkv.note);
   // Full Dolby Vision: the second layer of profile 7 films.
   var dvFel = V.dvFelView(s);
   $("cardDvFel").hidden = !dvFel.show;

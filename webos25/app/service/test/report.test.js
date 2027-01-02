@@ -357,7 +357,12 @@ test("the full report says for a C1 whether Full Dolby Vision is on, and why not
     };
     h.write(path.join(r, "proc/cpuinfo"), "processor : 0\nFeatures\t: half thumb aes pmull sha1 crc32\n");
     assert.strictEqual(run("1.14"), "nettle_sha256=25564df1\noptin_c1_https=off\nhttps_live=no\nHTTPS log:\ncpu_crypto=aes pmull \nFEL, Profile 7 and HTTPS at boot:\n", "a CX");
-    assert.strictEqual(run("1.18"), "", "a C2");
+    assert.strictEqual(run("1.24"), "", "a C5");
+    var c2 = "p7_live=no\nfel_decoder=absent\nvdec_lite_model=unreadable\nvdec_bin_sha256=25564df1\nDolby Vision in MKV films, at boot:\n";
+    assert.strictEqual(run("1.18"), "optin_dv_mkv=off\noptin_dv_fel=off\n" + c2, "a C2");
+    h.write(path.join(r, "installed/dv/mkv"), "");
+    h.write(path.join(r, "tmp/dtsenabler.log"), "other\nDV_REG=0\nDV_SKIP=why\n[dts-dv 2026] off: why\n");
+    assert.strictEqual(run("1.18"), "optin_dv_mkv=on\noptin_dv_fel=off\n" + c2 + "DV_REG=0\nDV_SKIP=why\n[dts-dv 2026] off: why\n");
     assert.match(run("1.16"), /^optin_c1_dv-fel=off\np7_live=no\nfel_buffers=absent\nvdec_lite_model=unreadable\nvdec_bin_sha256=25564df1\nnettle_sha256=25564df1\noptin_c1_https=off\nhttps_live=no\nHTTPS log:\n/m);
     h.write(path.join(r, "installed/dtsc1/dv-fel"), "");
     h.write(path.join(r, "installed/cx/fel/libgstdovifel.so"), "fel");

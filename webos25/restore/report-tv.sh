@@ -182,6 +182,7 @@ for h in /var/lib/webosbrew/init.d/restore_dts25 \
          /var/lib/webosbrew/init.d/restore_dts \
          /var/lib/webosbrew/init.d/restore_dts_c2 \
          /var/lib/webosbrew/init.d/restore_dts_mkv \
+         /var/lib/webosbrew/init.d/restore_dts_dv \
          /var/lib/webosbrew/init.d/restore_dts_wifi; do
   [ -e "$h" ] && echo "hook_present=$h" || echo "hook_absent=$h"
   [ -L "$h" ] && echo "hook_target=$(readlink "$h")"
@@ -204,7 +205,7 @@ grep 'gstreamer-1.0\|gst_1_0_registry\|gstcool.conf\|device_codec_capability' /p
 # What the media pipeline will load: the live registry, read without updating it.
 REG=/mnt/flash/data/gst_1_0_registry.arm.bin
 live_registry() {
-  for e in dtsdec adecswitch truehdmat avdec_truehd truehddec dtseac3parse; do
+  for e in dtsdec adecswitch truehdmat avdec_truehd truehddec dtseac3parse matroskademux dovifelparse; do
     r=$(GST_REGISTRY_1_0=$REG GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no gst-inspect-1.0 "$e" 2>/dev/null |
       grep -E '^  (Filename|Rank)' | tr -s ' ' | tr '\n' ' ')
     echo "registry $e: ${r:-absent}"
@@ -258,7 +259,7 @@ for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
 # The file readers, the FEL plugin and faster HTTPS: a tester's own build looks like a release otherwise.
-for f in "$H"/demux25/*.so "$CX"/fel/*.so "$CX"/https/*.so "$CX"/eac3/*.so /var/lib/webosbrew/dts_restore/fel/*.so /var/lib/webosbrew/dts_restore/https/*.so; do
+for f in "$H"/demux25/*.so "$CX"/fel/*.so "$CX"/https/*.so "$CX"/eac3/*.so /run/dts25/dv/*.so /var/lib/webosbrew/dts_restore/fel/*.so /var/lib/webosbrew/dts_restore/https/*.so; do
   [ -f "$f" ] && { d=${f%/*}; echo "${d##*/}/${f##*/}.md5=$(hash_of md5 "$f")"; }
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
@@ -280,6 +281,19 @@ if [ "$GST_MM" = 1.16 ]; then
   echo "fel_buffers=$(cat /run/dts25/fel 2>/dev/null || echo absent)"
   echo "vdec_lite_model=$(cat /sys/module/fwload_vdec/parameters/vdec_lite_model 2>/dev/null || echo unreadable)"
   echo "vdec_bin_sha256=$(hash_of sha256 /lib/firmware/vdec.bin)"
+fi
+# webOS 22 to 24: Dolby Vision in MKV films, and its second layer on top. The app knows the decoder
+# and the Dolby Vision library above by their hashes.
+if [ "$GST_MM" = 1.18 ]; then
+  for f in mkv fel; do
+    [ -e "$I/dv/$f" ] && echo "optin_dv_$f=on" || echo "optin_dv_$f=off"
+  done
+  echo "p7_live=$([ -e /run/dts25/p7-dv ] && echo yes || echo no)"
+  echo "fel_decoder=$(cat /run/dts25/fel 2>/dev/null || echo absent)"
+  echo "vdec_lite_model=$(cat /sys/module/fwload_vdec/parameters/vdec_lite_model 2>/dev/null || echo unreadable)"
+  echo "vdec_bin_sha256=$(hash_of sha256 /lib/firmware/vdec.bin)"
+  echo "Dolby Vision in MKV films, at boot:"
+  grep -hE "dts-dv|DV_REG=|DV_SKIP=" /tmp/dtsenabler.log 2>/dev/null | tail -n 10
 fi
 # Faster HTTPS films, on a C1 or CX. Without aes and pmull in cpu_crypto the faster libnettle is as
 # slow as LG's. The player lines say which libnettle LG's player has loaded right now, so a film from

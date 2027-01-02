@@ -26,6 +26,9 @@ var dtsxSteps = require("./dtsx").dtsxSteps;
 var dtsxSummary = require("./dtsx").dtsxSummary;
 var earcMatSteps = require("./dtsx").earcMatSteps;
 var earcMatSummary = require("./dtsx").earcMatSummary;
+var dvEligible = require("./dv-mkv").dvEligible;
+var dvFelSteps = require("./dv-mkv").dvFelSteps;
+var dvSteps = require("./dv-mkv").dvSteps;
 var hd44HbrSteps = require("./hd44").hd44HbrSteps;
 var hd44HdmiSteps = require("./hd44").hd44HdmiSteps;
 var hd44HoldSteps = require("./hd44").hd44HoldSteps;
@@ -183,7 +186,7 @@ service.register("setDtsEac3", function (message) {
   });
 });
 
-/* Decode TrueHD, 5.1 PCM and Send DTS to the receiver on a C2, G2 or CS. Each refreshes the whole
+/* Decode TrueHD, 5.1 PCM, Send DTS to the receiver and Dolby Vision in MKV films on a C2, G2 or CS. Each refreshes the whole
  * install, so it needs the same go-ahead as Enable: a refresh on changed firmware would take DTS off. */
 function c2Switch(message, d, switches, name) {
   var compat = compatVerdict(d.profile, d.probes || {});
@@ -209,6 +212,7 @@ function c2Switch(message, d, switches, name) {
           : "Dolby Digital 5.1 is on. It starts once the TV sends sound to an optical or ARC receiver with Digital Sound Output on Pass Through." });
       return;
     }
+    if ("dvmkv" in switches) return dvMkvAnswer(message, d, want, kv, r);
     if ("dtssend" in switches) {
       logActionResult("dts-send", d.profile, want ? "on" : "off", "");
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
@@ -373,6 +377,42 @@ service.register("setMkvFix", function (message) {
   });
 });
 
+/* setDvMkv: {enabled:boolean}. Dolby Vision in MKV films on webOS 22 to 24 (dv-mkv.js). The C2
+ * profile puts it into its own plugin list; off works on any TV. */
+service.register("setDvMkv", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (want && !dvEligible(d.profile, d.probes || {})) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "Dolby Vision in MKV films is only for TVs on webOS 22 to 24 (found '" + d.profile + "')." });
+      return;
+    }
+    var compat = compatVerdict(d.profile, d.probes || {});
+    if (d.profile === PROFILE_C2 && (want || (compat && compat.verdict === "forced"))) {
+      return c2Switch(message, d, { dvmkv: want }, "Dolby Vision in MKV films");
+    }
+    return rootExec(dvSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || !/^OK$/m.test(r.stdout || "")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      return dvMkvAnswer(message, d, want, kv, r);
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+function dvMkvAnswer(message, d, want, kv, r) {
+  logActionResult("dv-mkv", d.profile, want ? "on" : "off", r.stdout);
+  message.respond({ returnValue: true, profile: d.profile, enabled: want,
+    summary: kv.WARN_UNMOUNT ? "Off after the TV restarts."
+      : !want ? "Dolby Vision in MKV films off, from the next video."
+      : kv.DV_REG === "0" ? "Dolby Vision in MKV films is on, but not used. " + (kv.DV_SKIP || "")
+      : "Dolby Vision in MKV films on (experimental), from the next video." });
+}
+
 /* setWifiCheck: {enabled:boolean}. Any TV on Wi-Fi, whatever its profile: it touches nothing of LG's
  * player. Turning it on checks once at the same time. */
 service.register("setWifiCheck", function (message) {
@@ -501,16 +541,18 @@ service.register("setTruehdAtmos", function (message) {
   });
 });
 
-/* setDvFel: {enabled:boolean}. webOS 25 and the C1: Full Dolby Vision for profile 7 films. */
+/* setDvFel: {enabled:boolean}. webOS 25, the C1, and webOS 22 to 24 with Dolby Vision in MKV films on:
+ * Full Dolby Vision for profile 7 films. */
 service.register("setDvFel", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {
-    if (d.profile !== PROFILE_W25 && d.profile !== PROFILE_C1) {
+    var inMkv = dvEligible(d.profile, d.probes || {});
+    if (d.profile !== PROFILE_W25 && d.profile !== PROFILE_C1 && !inMkv) {
       message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "Full Dolby Vision is only available on the webOS 25 and C1/G1 profiles (found '" + d.profile + "')." });
+        errorText: "Full Dolby Vision isn't available on this TV's profile (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(d.profile === PROFILE_C1 ? c1DvFelSteps(want) : w25DvFelSteps(want)).then(function (r) {
+    return rootExec(inMkv ? dvFelSteps(want) : d.profile === PROFILE_C1 ? c1DvFelSteps(want) : w25DvFelSteps(want)).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR || kv.REFUSED || kv.DV_FEL !== (want ? "1" : "0")) {
         message.respond({ returnValue: false, errorText: kv.ERROR || kv.REASON || "The setting could not be changed." });
@@ -520,6 +562,7 @@ service.register("setDvFel", function (message) {
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
         summary: !want ? "Full Dolby Vision off, from the next video."
           : kv.DV_FEL_LIVE === "1" ? "Full Dolby Vision on, from the next video."
+          : inMkv ? "Full Dolby Vision on. It starts once Dolby Vision in MKV films is in use."
           : kv.FEL_RAN !== "1" || kv.FEL_STAGED !== "1" ? "Full Dolby Vision on. It starts after Apply."
           : "Full Dolby Vision on, not registered yet. Use Restart TV in More settings." });
     });

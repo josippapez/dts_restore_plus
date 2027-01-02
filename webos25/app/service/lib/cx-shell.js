@@ -76,6 +76,34 @@ var UNLINKED = 'unlinked() { set -- $(ls -ld "$1" 2>/dev/null); [ "${2:-}" = 0 ]
  * CX mechanism shell builders  (mirror repo-root install.sh / init_dts.sh)
  * ===================================================================== */
 
+/** Ends LG's waiting media player after a bind. Needs log(). dv-mkv.js has it as well. */
+var RETIRE_LINES = [
+  "# LG keeps one media player started ahead of use, and it read the registry and the ranks",
+  "# when it started. The one from boot did that before the binds below and has no DTS",
+  '# decoder: the first play after a restart said "This video does not support audio" (#86).',
+  "# An idle one is ended, and LG starts the next. It is idle when LG lists no pipeline of",
+  '# type "media", the only type that runs in this player: webOS 25 answers an empty list, a',
+  '# CX (04.64.00) an object whose data is "pipeline empty", or, as on a tester\'s after every',
+  '# restart, a list with only the TV input\'s "avconnector" entry. One is left running when a',
+  '# "media" entry is listed, when no entry names a type, or when LG does not answer.',
+  'retire_idle_players() {',
+  "  # The C1's busybox predates 1.30: its timeout takes the seconds as -t SECS.",
+  "  if timeout -t 1 true 2>/dev/null; then t3='timeout -t 3'; else t3='timeout 3'; fi",
+  '  for player in $(pidof starfish-media-pipeline 2>/dev/null); do',
+  '    for _ in 1 2; do',
+  "      active=$($t3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' </dev/null 2>/dev/null | tr -d '\\r\\n')",
+  "      case \"$(printf '%s' \"$active\" | tr -d ' \\t')\" in",
+  "        '[]'|'{'*'\"data\":\"pipelineempty\"'*) ;;",
+  "        '['*'\"type\":\"media\"'*) log \"media player $player left running, LG lists a media pipeline: $(printf '%s' \"$active\" | cut -c1-160)\"; return 0 ;;",
+  "        '['*'\"type\":\"'*']') ;;",
+  "        *) log \"media player $player left running, LG did not say it is idle: $(printf '%s' \"${active:-no answer}\" | cut -c1-160)\"; return 0 ;;",
+  '      esac',
+  '    done',
+  '    kill -TERM "$player" 2>/dev/null && log "ended idle media player $player, started before the registry was bound"',
+  '  done',
+  '}'
+];
+
 /** The boot-time CX init script (mirrors init_dts.sh; constants baked in). */
 function cxInitScriptBody() {
   var libLoop = [
@@ -103,30 +131,7 @@ function cxInitScriptBody() {
     "# A bind of ours on LG's registry path: this script's, init_4.4.sh's (DTS-HD), or one",
     "# whose file was since replaced.",
     OUR_REGISTRY_BIND,
-    "# LG keeps one media player started ahead of use, and it read the registry and the ranks",
-    "# when it started. The one from boot did that before the binds below and has no DTS",
-    '# decoder: the first play after a restart said "This video does not support audio" (#86).',
-    "# An idle one is ended, and LG starts the next. It is idle when LG lists no pipeline of",
-    '# type "media", the only type that runs in this player: webOS 25 answers an empty list, a',
-    '# CX (04.64.00) an object whose data is "pipeline empty", or, as on a tester\'s after every',
-    '# restart, a list with only the TV input\'s "avconnector" entry. One is left running when a',
-    '# "media" entry is listed, when no entry names a type, or when LG does not answer.',
-    'retire_idle_players() {',
-    "  # The C1's busybox predates 1.30: its timeout takes the seconds as -t SECS.",
-    "  if timeout -t 1 true 2>/dev/null; then t3='timeout -t 3'; else t3='timeout 3'; fi",
-    '  for player in $(pidof starfish-media-pipeline 2>/dev/null); do',
-    '    for _ in 1 2; do',
-    "      active=$($t3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' </dev/null 2>/dev/null | tr -d '\\r\\n')",
-    "      case \"$(printf '%s' \"$active\" | tr -d ' \\t')\" in",
-    "        '[]'|'{'*'\"data\":\"pipelineempty\"'*) ;;",
-    "        '['*'\"type\":\"media\"'*) log \"media player $player left running, LG lists a media pipeline: $(printf '%s' \"$active\" | cut -c1-160)\"; return 0 ;;",
-    "        '['*'\"type\":\"'*']') ;;",
-    "        *) log \"media player $player left running, LG did not say it is idle: $(printf '%s' \"${active:-no answer}\" | cut -c1-160)\"; return 0 ;;",
-    '      esac',
-    '    done',
-    '    kill -TERM "$player" 2>/dev/null && log "ended idle media player $player, started before the registry was bound"',
-    '  done',
-    '}',
+    RETIRE_LINES.join("\n"),
     "# The compiled decoders read their settings through this link.",
     linkHomeLines("$DTS_HOME").join("\n"),
     "BAKED_GST_REGISTRY=\"\"",
@@ -1045,6 +1050,7 @@ function c1PassthroughSteps(on, cx, dd) {
 }
 
 module.exports = {
+  RETIRE_LINES: RETIRE_LINES,
   cxMoveFirst: cxMoveFirst,
   hd44RefreshSteps: hd44RefreshSteps,
   cxEnable: cxEnable,

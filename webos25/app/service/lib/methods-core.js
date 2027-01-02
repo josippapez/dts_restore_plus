@@ -31,6 +31,11 @@ var isCxPayloadProfile = require("./detect").isCxPayloadProfile;
 var isKnownProfile = require("./detect").isKnownProfile;
 var payloadStaleness = require("./detect").payloadStaleness;
 var addDtsxFields = require("./dtsx").addDtsxFields;
+var addDvFields = require("./dv-mkv").addDvFields;
+var dvCleanup = require("./dv-mkv").dvCleanup;
+var dvEligible = require("./dv-mkv").dvEligible;
+var dvSteps = require("./dv-mkv").dvSteps;
+var dvStatusProbe = require("./dv-mkv").dvStatusProbe;
 var logActionResult = require("./logging").logActionResult;
 var logDiagnostic = require("./logging").logDiagnostic;
 var addMkvFields = require("./mkv-fix").addMkvFields;
@@ -275,7 +280,8 @@ function status(message) {
     }
 
     if (profile === PROFILE_C2 || p.C2_OWNED === "1") {
-      return rootExec(c2StatusProbe()).then(function (r) {
+      var dvHere = dvEligible(profile, p);
+      return rootExec((dvHere ? "(\n" + dvStatusProbe() + "\n)\n" : "") + c2StatusProbe()).then(function (r) {
         var kv = parseKv(r.stdout);
         var hook = kv.HOOK === "exact";
         var owned = kv.OWNER === "1";
@@ -315,6 +321,9 @@ function status(message) {
           base.passthroughOutput = kv.PT_OUT || "";
           base.passthroughToReceiver = base.passthroughRequested && c1PtReceiver(kv.PT_OUT, false);
         }
+        if (dvHere) {
+          addDvFields(base, kv, c && c.verdict === "drift" ? c.verdictReason : canRefresh && base.active ? "" : "Turn on DTS first.");
+        }
         base.ownershipRefusal = kv.INSPECT !== "1" ? (kv.REASON || "ambiguous C2 ownership") : "";
         base.verified = false;
         respond(base);
@@ -326,8 +335,10 @@ function status(message) {
     base.active = false;
     base.verified = false;
     if (mkvEligible(profile, p)) {
-      return rootExec(mkvStatusProbe()).then(function (r) {
-        respond(addMkvFields(base, parseKv(r.stdout)));
+      var dvToo = dvEligible(profile, p);
+      return rootExec((dvToo ? "(\n" + dvStatusProbe() + "\n)\n" : "") + mkvStatusProbe()).then(function (r) {
+        var kv = parseKv(r.stdout);
+        respond(addMkvFields(dvToo ? addDvFields(base, kv) : base, kv));
       });
     }
     respond(base);
@@ -512,9 +523,9 @@ function runMechanism(message, action) {
       }
     }
 
-    // Remove is all these TVs have to undo: the MKV reader switch.
+    // Remove is all these TVs have to undo: the MKV reader and Dolby Vision switches.
     var mkvRemove = !builder && action === "uninstall" && mkvEligible(profile, d.probes || {});
-    if (mkvRemove) builder = function () { return mkvSteps(false); };
+    if (mkvRemove) builder = function () { return "(\n" + dvSteps(false) + "\n)\n" + mkvSteps(false); };
 
     if (!builder) {
       message.respond({
@@ -528,8 +539,8 @@ function runMechanism(message, action) {
       return;
     }
 
-    // A TV that gets the app's own reader drops what the MKV switch left before an update.
-    var cleanup = mkvEligible(profile, d.probes || {}) ? "" : mkvCleanup() + "\n";
+    // A TV that gets the app's own reader drops what those switches left before an update.
+    var cleanup = mkvEligible(profile, d.probes || {}) ? "" : mkvCleanup() + "\n" + dvCleanup(action === "uninstall") + "\n";
     if (action === "uninstall") cleanup += wifiCleanup() + "\n";
     return rootExec(cleanup + builder()).then(function (r) {
       var kv = parseKv(r.stdout);

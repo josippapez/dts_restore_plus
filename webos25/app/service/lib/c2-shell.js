@@ -43,6 +43,8 @@ var GSTCOOL = require("./cx-constants").GSTCOOL;
 var linkHomeLines = require("./cx-constants").linkHomeLines;
 var dtsxMoveLines = require("./dtsx").dtsxMoveLines;
 var dtsxOffLines = require("./dtsx").dtsxOffLines;
+var dvC2Lines = require("./dv-mkv").dvC2Lines;
+var dvC2Paths = require("./dv-mkv").dvC2Paths;
 var sha256hex = require("./runtime").sha256hex;
 var TEST_WAV_MIN = require("./self-test").TEST_WAV_MIN;
 
@@ -65,6 +67,8 @@ function c2Config(testOverrides) {
     mount: "mount", umount: "umount", cp: "cp", rm: "rm", rmdir: "rmdir", mkdir: "mkdir",
     mv: "mv", chmod: "chmod", ln: "ln", readlink: "readlink", sed: "sed"
   };
+  var dv = dvC2Paths();   // Dolby Vision in MKV films
+  Object.keys(dv).forEach(function (k) { c[k] = dv[k]; });
   if (testOverrides) Object.keys(testOverrides).forEach(function (k) { c[k] = testOverrides[k]; });
   return c;
 }
@@ -225,7 +229,7 @@ function c2SetTest(t) {
 }
 
 function c2EngineLines(c) {
-  var lines = c2InspectorLines(c).concat([
+  var lines = c2InspectorLines(c).concat(dvC2Lines(), [
     'c2_refuse() { echo "REFUSED=$1"; echo "REASON=$2"; exit 0; }',
     'c2_hash() { h=$(sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ -n "$h" ] || h=$(busybox sha256sum "$1" 2>/dev/null | awk \'{print $1}\'); [ "${#h}" -eq 64 ] && case "$h" in *[!0-9a-f]*) return 1;; *) printf "%s" "$h";; esac; }',
     'c2_value() { nyx-cmd "$1" query "$2" 2>/dev/null | head -n1; }',
@@ -276,12 +280,13 @@ function c2EngineLines(c) {
     'c2_recovery_fail() { why=$1; [ "${C2_MOVING:-0}" = 0 ] || c2_unmove "$why"; if [ ! -f "$C2_RECOVERY" ]; then true > "$C2_RECOVERY" 2>/dev/null || { echo "REFUSED=recovery"; echo "REASON=$why; recovery marker could not be written, so no further cleanup mutation was attempted"; exit 0; }; fi; c2_state_known || { echo "REFUSED=recovery"; echo "REASON=$why; unexpected C2 state was retained before detach"; exit 0; }; C2_SNAPSHOT=0; if [ "${WAS_OWNED:-1}" = 0 ] && c2_snapshot_state; then C2_SNAPSHOT=1; fi; c2_inspect && c2_detach || { echo "REFUSED=recovery"; echo "REASON=$why; detach incomplete, so C2 ownership, baseline, hook, and recovery state were retained"; exit 0; }; if [ "${WAS_OWNED:-1}" = 0 ]; then hook_kind=$(c2_hook_kind); [ "$hook_kind" != foreign ] || { echo "REFUSED=recovery"; echo "REASON=$why; hook ownership is ambiguous, so recovery state was retained"; exit 0; }; [ "$hook_kind" != exact ] || { echo "REFUSED=recovery"; echo "REASON=$why; exact hook and dedicated state were retained together for guarded Disable or Uninstall"; exit 0; }; if c2_cleanup_state; then echo "REFUSED=rollback"; echo "REASON=$why; first-install rollback completed"; exit 0; fi; if [ "$C2_SNAPSHOT" = 1 ]; then c2_restore_snapshot || { echo "REFUSED=recovery"; echo "REASON=$why; checked rollback failed and recovery snapshot restoration failed"; exit 0; }; fi; fi; echo "REFUSED=recovery"; echo "REASON=$why; C2 ownership, baseline, exact hook when installed, and recovery marker retained"; exit 0; }',
     'c2_bind() { "$C2_MOUNT" -n --bind -o ro "$1" "$2" || c2_recovery_fail "bind failed for $2"; }',
     'c2_registered() { GST_REGISTRY_1_0="$C2_REGISTRYSOURCE" GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no "$C2_INSPECT" "$1" >/dev/null 2>&1; }',
-    // Built with our decoders first. If that fails, c2_apply builds it once more without them.
-    'c2_registry() { C2_REG_WHY="registry generation failed"; pp=${GST_PLUGIN_PATH_1_0:-${GST_PLUGIN_PATH:-}}; [ -z "$C2_DEC_ON" ] || pp="$C2_DEC${pp:+:$pp}"; GST_PLUGIN_PATH_1_0="$pp" GST_REGISTRY_1_0="$C2_REGISTRYSOURCE" GST_REGISTRY_UPDATE=yes GST_REGISTRY_FORK=no "$C2_INSPECT" >/dev/null 2>&1 || return 1; C2_PROVE="avdec_dca qtdemux matroskademux"; [ "$C2_NATIVE" = 1 ] && C2_PROVE="dts_audiodec qtdemux matroskademux"; [ "$C2_OWN" = 1 ] && C2_PROVE="dtsdec qtdemux matroskademux"; [ "$C2_TS_BOUND" = 1 ] && C2_PROVE="$C2_PROVE tsdemux"; for e in $C2_PROVE; do c2_registered "$e" || { C2_REG_WHY="registry proof missing $e"; return 1; }; done; return 0; }',
+    // Built with our decoders and the Dolby Vision plugins first. If that fails, c2_apply builds it
+    // once more without them.
+    'c2_registry() { C2_REG_WHY="registry generation failed"; pp=${GST_PLUGIN_PATH_1_0:-${GST_PLUGIN_PATH:-}}; [ -z "$C2_DEC_ON" ] || pp="$C2_DEC${pp:+:$pp}"; [ -z "$DV" ] || pp="$DV${pp:+:$pp}"; GST_PLUGIN_PATH_1_0="$pp" GST_REGISTRY_1_0="$C2_REGISTRYSOURCE" GST_REGISTRY_UPDATE=yes GST_REGISTRY_FORK=no "$C2_INSPECT" >/dev/null 2>&1 || return 1; C2_PROVE="avdec_dca qtdemux matroskademux"; [ "$C2_NATIVE" = 1 ] && C2_PROVE="dts_audiodec qtdemux matroskademux"; [ "$C2_OWN" = 1 ] && C2_PROVE="dtsdec qtdemux matroskademux"; [ "$C2_TS_BOUND" = 1 ] && C2_PROVE="$C2_PROVE tsdemux"; for e in $C2_PROVE; do c2_registered "$e" || { C2_REG_WHY="registry proof missing $e"; return 1; }; done; return 0; }',
     // C2_NATIVE=1 (a native set): LG's dts_audiodec must stay the only DTS decoder,
     // so libgstlibav and the avdec_dca rank stay stock and the proof names LG's.
     // C2_OWN=1 (an own set): the same two stay stock, and the proof names our dtsdec.
-    'c2_apply() { c2_own_decode_only || c2_recovery_fail "cannot clear the decoder settings"; [ "$C2_NATIVE$C2_OWN" != 00 ] || c2_bind "$C2_GST/libgstlibav.so" "$C2_GSTTARGET/libgstlibav.so"; c2_bind "$C2_GST/libgstisomp4.so" "$C2_GSTTARGET/libgstisomp4.so"; c2_bind "$C2_GST/libgstmatroska.so" "$C2_GSTTARGET/libgstmatroska.so"; if [ -f "$C2_GSTTARGET/libgstisomp4_1_8.so" ]; then c2_bind "$C2_GST/libgstisomp4_1_8.so" "$C2_GSTTARGET/libgstisomp4_1_8.so"; fi; C2_TS_BOUND=0; if [ "$C2_TS_OK" = 1 ] && [ -f "$C2_GSTTARGET/libgstmpegtsdemux.so" ]; then c2_bind "$C2_GST/libgstmpegtsdemux.so" "$C2_GSTTARGET/libgstmpegtsdemux.so"; C2_TS_BOUND=1; fi; if [ "$C2_NATIVE$C2_OWN" = 00 ]; then "$C2_SED" "s/avdec_dca=0/avdec_dca=' + CX_DCA_RANK + '/" "$C2_GSTCOOL" > "$C2_CONFIGSOURCE" || c2_recovery_fail "config generation failed"; c2_bind "$C2_CONFIGSOURCE" "$C2_GSTCOOL"; fi; if ! c2_registry; then { [ -n "$C2_DEC_ON" ] && [ "$C2_DEC_ON" != " dtsdec" ]; } || c2_recovery_fail "$C2_REG_WHY"; C2_DEC_ON=; c2_dec_skip "the media registry could not be built with the decoder"; c2_dec_remove && c2_own_dec && "$C2_RM" -f "$C2_REGISTRYSOURCE" && c2_registry || c2_recovery_fail "$C2_REG_WHY"; fi; [ ! -f "$C2_MCON" ] || "$C2_MKDIR" -p "$C2_RUN" 2>/dev/null || :; THD_REG=0; MC_REG=0; for e in $C2_DEC_ON; do if c2_registered "$e"; then case "$e" in truehd*) THD_REG=1;; dtsdec) :;; *) MC_REG=1;; esac; else "$C2_RM" -f "$C2_DEC/libgst$e.so"; case "$e" in truehddec) C2_THD_SKIP="the decoder did not register";; *) C2_MC_SKIP="the decoder did not register";; esac; fi; done; c2_bind "$C2_REGISTRYSOURCE" "$C2_REGISTRY"; "$C2_RM" -f "$C2_RECOVERY" || c2_recovery_fail "cannot clear recovery marker"; echo "TS_BOUND=$C2_TS_BOUND"; [ "$C2_TS_BOUND" = 1 ] || echo "TS_SKIP=${C2_TS_SKIP:-stock target absent}"; echo "THD_REG=$THD_REG"; [ -z "$C2_THD_SKIP" ] || echo "THD_SKIP=$C2_THD_SKIP"; echo "MC_REG=$MC_REG"; [ -z "$C2_MC_SKIP" ] || echo "MC_SKIP=$C2_MC_SKIP"; c2_dts_start; [ "$C2_OWN" != 1 ] || c2_dd_start; echo VERDICT=forced; echo OK; }'
+    'c2_apply() { c2_own_decode_only || c2_recovery_fail "cannot clear the decoder settings"; [ "$C2_NATIVE$C2_OWN" != 00 ] || c2_bind "$C2_GST/libgstlibav.so" "$C2_GSTTARGET/libgstlibav.so"; c2_bind "$C2_GST/libgstisomp4.so" "$C2_GSTTARGET/libgstisomp4.so"; c2_bind "$C2_GST/libgstmatroska.so" "$C2_GSTTARGET/libgstmatroska.so"; if [ -f "$C2_GSTTARGET/libgstisomp4_1_8.so" ]; then c2_bind "$C2_GST/libgstisomp4_1_8.so" "$C2_GSTTARGET/libgstisomp4_1_8.so"; fi; C2_TS_BOUND=0; if [ "$C2_TS_OK" = 1 ] && [ -f "$C2_GSTTARGET/libgstmpegtsdemux.so" ]; then c2_bind "$C2_GST/libgstmpegtsdemux.so" "$C2_GSTTARGET/libgstmpegtsdemux.so"; C2_TS_BOUND=1; fi; if [ "$C2_NATIVE$C2_OWN" = 00 ]; then "$C2_SED" "s/avdec_dca=0/avdec_dca=' + CX_DCA_RANK + '/" "$C2_GSTCOOL" > "$C2_CONFIGSOURCE" || c2_recovery_fail "config generation failed"; c2_bind "$C2_CONFIGSOURCE" "$C2_GSTCOOL"; fi; dv_prepare; DV_REG=0; if [ -n "$DV" ]; then if c2_registry && c2_registered dovifelparse && dv_listed "$C2_REGISTRYSOURCE"; then DV_REG=1; else DV=; DV_WHY="The media registry could not be built with it."; "$C2_RM" -f "$C2_REGISTRYSOURCE"; fi; fi; if [ "$DV_REG" = 0 ] && ! c2_registry; then { [ -n "$C2_DEC_ON" ] && [ "$C2_DEC_ON" != " dtsdec" ]; } || c2_recovery_fail "$C2_REG_WHY"; C2_DEC_ON=; c2_dec_skip "the media registry could not be built with the decoder"; c2_dec_remove && c2_own_dec && "$C2_RM" -f "$C2_REGISTRYSOURCE" && c2_registry || c2_recovery_fail "$C2_REG_WHY"; fi; [ ! -f "$C2_MCON" ] || "$C2_MKDIR" -p "$C2_RUN" 2>/dev/null || :; THD_REG=0; MC_REG=0; for e in $C2_DEC_ON; do if c2_registered "$e"; then case "$e" in truehd*) THD_REG=1;; dtsdec) :;; *) MC_REG=1;; esac; else "$C2_RM" -f "$C2_DEC/libgst$e.so"; case "$e" in truehddec) C2_THD_SKIP="the decoder did not register";; *) C2_MC_SKIP="the decoder did not register";; esac; fi; done; c2_bind "$C2_REGISTRYSOURCE" "$C2_REGISTRY"; if [ "$DV_REG" = 1 ]; then dv_live; else dv_gone; fi; "$C2_RM" -f "$C2_RECOVERY" || c2_recovery_fail "cannot clear recovery marker"; echo "TS_BOUND=$C2_TS_BOUND"; [ "$C2_TS_BOUND" = 1 ] || echo "TS_SKIP=${C2_TS_SKIP:-stock target absent}"; echo "THD_REG=$THD_REG"; [ -z "$C2_THD_SKIP" ] || echo "THD_SKIP=$C2_THD_SKIP"; echo "MC_REG=$MC_REG"; [ -z "$C2_MC_SKIP" ] || echo "MC_SKIP=$C2_MC_SKIP"; echo "DV_REG=$DV_REG"; [ -z "$DV_WHY" ] || echo "DV_SKIP=$DV_WHY"; c2_dts_start; [ "$C2_OWN" != 1 ] || c2_dd_start; echo VERDICT=forced; echo OK; }'
   ]);
   return lines;
 }
@@ -319,8 +324,8 @@ function c2InitScriptBody(testOverrides) {
   ], c2LinksGuard(c), ['exit 0']).join("\n") + "\n";
 }
 
-/** switches: {truehd}, {multich} or {dtssend}, true or false, turns Decode TrueHD, 5.1 PCM or Send
- *  DTS to the receiver on or off, and {dd: true} turns DTS as Dolby Digital 5.1 on (a UR73), in an
+/** switches: {truehd}, {multich}, {dtssend} or {dvmkv}, true or false, turns Decode TrueHD, 5.1 PCM,
+ *  Send DTS to the receiver or Dolby Vision in MKV films on or off, and {dd: true} turns DTS as Dolby Digital 5.1 on (a UR73), in an
  *  install that is already ours, by refreshing it, so the registry and the boot script always
  *  match the markers. */
 function c2Enable(firstForce, testOverrides, switches) {
@@ -329,6 +334,7 @@ function c2Enable(firstForce, testOverrides, switches) {
     return typeof switches[m[0]] === "boolean";
   });
   var dd = switches.dd === true;
+  var dv = typeof switches.dvmkv === "boolean";
   var c = c2Config(testOverrides);
   var initBody = c2InitScriptBody(testOverrides);
   var initHash = sha256hex ? sha256hex(initBody) : null;
@@ -343,7 +349,8 @@ function c2Enable(firstForce, testOverrides, switches) {
     'OWNED=0; [ -f "$C2_OWNER" ] && OWNED=1; WAS_OWNED=$OWNED',
     'c2_tx_fail() { why=$1; verdict=$2; if [ "$WAS_OWNED" = 1 ]; then c2_recovery_fail "$why"; fi; [ -d "$C2_STATE" ] && [ ! -L "$C2_STATE" ] || c2_refuse "$verdict" "$why; no transaction-owned state required cleanup"; true > "$C2_RECOVERY" 2>/dev/null || c2_refuse recovery "$why; recovery marker could not be written, so partial first-install state was retained"; c2_recovery_fail "$why"; }',
     '[ "$OWNED" = 0 ] || { c2_baseline_complete || c2_refuse drift "owner exists without complete baseline"; [ ! -f "$C2_RECOVERY" ] || c2_refuse recovery "recovery state is never forceable"; }',
-    (!changes.length && !dd ? ':' : '[ "$OWNED" = 1 ] && [ "$(c2_hook_kind)" = exact ] || { echo "ERROR=Turn on DTS first."; exit 0; }'),
+    (switches.dvmkv === false ? '[ "$OWNED" = 1 ] && [ "$(c2_hook_kind)" = exact ] || { rm -rf "${DV_HOME:?}"; dv_gone; echo OK; exit 0; }' : ':'),
+    (!changes.length && !dd && !dv ? ':' : '[ "$OWNED" = 1 ] && [ "$(c2_hook_kind)" = exact ] || { echo "ERROR=Turn on DTS first."; exit 0; }'),
     (firstForce ? ':' : '[ "$OWNED" = 1 ] || c2_refuse unverified "first C2/G2 enable requires literal force:true after canForce"'),
     'c2_inspect || c2_refuse foreign "$C2_INSPECT_REASON"',
     (switches.truehd ? 'c2_thd_usable || { echo "ERROR=TrueHD decoding is not available on this TV."; exit 0; }' : ':'),
@@ -352,6 +359,7 @@ function c2Enable(firstForce, testOverrides, switches) {
     (switches.multich ? '[ ! -f "$C2_DTSON" ] || { echo "ERROR=Turn off Send DTS to the receiver first."; exit 0; }' : ':'),
     (switches.dtssend ? '[ ! -f "$C2_MCON" ] || { echo "ERROR=Turn off 5.1 when the TV decodes first."; exit 0; }; c2_dts_tv || { echo "ERROR=Sending DTS is not available on this TV."; exit 0; }' : ':'),
     (switches.dtssend === false ? 'c2_dts_off' : ':'),
+    (switches.dvmkv ? 'dv_check; dv_tv; [ -z "$DV_NO" ] || { echo "ERROR=$DV_NO"; exit 0; }' : ':'),
     (dd ? 'c2_baseline_own || { echo "ERROR=Dolby Digital 5.1 from DTS is not available on this TV."; exit 0; }' : ':'),
     'if [ "$OWNED" = 0 ]; then [ "$C2_HOOK_KIND" = absent ] || c2_refuse foreign "C2 hook already exists"; { [ ! -e "$C2_LEGACYHOOK" ] && [ ! -L "$C2_LEGACYHOOK" ]; } || c2_refuse foreign "legacy hook exists"; c2_any_mount && c2_refuse foreign "managed target is already mounted"; { [ ! -e "$C2_STATE" ] && [ ! -L "$C2_STATE" ]; } || c2_refuse foreign "unowned C2 state exists"; else [ "$C2_INIT_KIND" = exact ] || c2_refuse drift "C2 init content is foreign"; [ "$C2_HOOK_KIND" != foreign ] || c2_refuse drift "C2 hook is foreign"; fi',
     'if [ "$OWNED" = 1 ]; then true > "$C2_RECOVERY" || c2_refuse recovery "cannot write recovery marker"; c2_detach || c2_recovery_fail "refresh detach incomplete"; fi',
@@ -364,6 +372,7 @@ function c2Enable(firstForce, testOverrides, switches) {
       return (switches[m[0]] ? 'true > "' + m[1] + '"' : '"$C2_RM" -f "' + m[1] + '"') + ' || c2_recovery_fail "cannot save the switch"';
     }).join("\n") || ':',
     (dd ? 'c2_dd_set || c2_recovery_fail "cannot save the switch"' : ':'),
+    (!dv ? ':' : switches.dvmkv ? '"$C2_MKDIR" -p "$DV_HOME" && true > "$DV_HOME/mkv" || c2_recovery_fail "cannot save the switch"' : 'rm -rf "${DV_HOME:?}"'),
     'c2_payload || c2_tx_fail "payload: ${C2_PAYLOAD_FAIL:-one of four copies or loader traces failed}" payload',
     'if [ "$OWNED" = 0 ]; then { echo "hardware_id=$HW"; echo "product_id=$PID"; echo "board_type=$BT"; echo "firmware=$FW"; echo "webos=$WOS"; echo "gstreamer=$GST"; echo "libgstlibav=$H_LIBAV"; echo "libgstisomp4=$H_ISO"; echo "libgstmatroska=$H_MKV"; echo "gstcool=$H_GC"; echo "registry=$reg"; echo "init_sha256=' + initHash + '"; echo "hook_sha256=' + hookHash + '"; } > "$C2_BASELINE.tmp" || c2_tx_fail "cannot write baseline" state; else "$C2_SED" "s/^init_sha256=.*/init_sha256=' + initHash + '/;s/^hook_sha256=.*/hook_sha256=' + hookHash + '/" "$C2_BASELINE" > "$C2_BASELINE.tmp" || c2_recovery_fail "cannot refresh generated-file baseline"; fi',
     'base64 -d > "$C2_INIT.tmp" <<\'C2INIT\'', b64, 'C2INIT',
@@ -404,7 +413,7 @@ function c2Disable(removeState, testOverrides) {
     (removeState ? 'c2_snapshot_state || c2_refuse foreign "dedicated C2 state is incomplete or contains unexpected entries or symlinks"' : ':'),
     'c2_dts_off',
     'true > "$C2_RECOVERY" || c2_refuse recovery "cannot write recovery marker"',
-    'c2_detach || c2_recovery_fail "detach incomplete"',
+    'c2_detach || c2_recovery_fail "detach incomplete"', 'dv_gone',
     // A UR73's watcher stops with either; Remove forgets the switch too.
     '! c2_baseline_own || { c2_dd_stop; ' + (removeState ? 'c2_dd_clear && { "$C2_RMDIR" "${C2_STATE%/*}/dtsc1" 2>/dev/null || :; } || c2_recovery_fail "cannot clear the decoder settings"; ' : '') + '}',
     (removeState ? ':' : 'if [ "$HOOK_KIND" = exact ]; then "$C2_RM" -f "$C2_HOOK" && { [ ! -e "$C2_HOOK" ] && [ ! -L "$C2_HOOK" ]; } || c2_recovery_fail "cannot remove exact hook"; fi'),

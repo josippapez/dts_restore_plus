@@ -248,6 +248,14 @@ function doWifiCheck(on) {
   }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
 }
 
+function doDvMkv(on) {
+  toast(on ? "Turning on…" : "Turning off…", "busy");
+  callService("setDvMkv", { enabled: on }).then(function (res) {
+    toast(res.summary || (on ? "Saved" : "Turned off"), res.returnValue ? "ok" : "err");
+    return refreshStatus(true);
+  }).catch(function (e) { toast("Could not change it: " + errText(e), "err"); });
+}
+
 function doDvFel(on) {
   toast(on ? "Turning on…" : "Turning off…", "busy");
   callService("setDvFel", { enabled: on }).then(function (res) {

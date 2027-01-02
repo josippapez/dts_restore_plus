@@ -68,7 +68,7 @@ jobs:
                    gst114-out/libgsttruehddec.so gst114-out/libgstdtsdec.so gst114-out/libgstdtseac3.so lm21u-out/libgstdtsdec.so \
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
-                   fel-114-out/libgstdovifel.so \
+                   fel-114-out/libgstdovifel.so fel-118-out/libgstdovifel.so \
                    https-out/libnettle-fast.so https-out/libgstsoup.so \
                    kmod-out/earc_route-5.4.ko kmod-out/earc_route-4.4.ko kmod-out/earc_route-4.4-cx.ko \
                    4.4-out/libgstdtsdec.so; do
@@ -200,6 +200,11 @@ jobs:
           for f in libgstdtsdec51.so libgsttruehddec51.so; do
             [ -s "payload/c2-51/$f" ] || { echo "MISSING C2 5.1 payload: $f"; exit 1; }
           done
+          # Dolby Vision in MKV films on webOS 22 to 24, EXPERIMENTAL and off by default. Its MKV
+          # reader is payload/c1/libgstmatroska.so.
+          mkdir -p payload/dv-118
+          cp -f ../restore/fel-118-out/libgstdovifel.so payload/dv-118/
+          [ -s "payload/dv-118/libgstdovifel.so" ] || { echo "MISSING webOS 22 to 24 Dolby Vision payload"; exit 1; }
           # Kernel 4.4 (webOS 6) DTS-HD, EXPERIMENTAL and off by default: staged on the TV only
           # when the user turns it on (setHd44Passthrough).
           mkdir -p payload/4.4

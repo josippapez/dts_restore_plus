@@ -570,11 +570,29 @@
     };
   }
 
+  /** More settings: Dolby Vision in MKV films (service/lib/dv-mkv.js). Shown on webOS 22 to 24 where the
+   * TV has LG's Dolby Vision library, with the reason while it can't be used. */
+  function dvMkvView(s) {
+    var on = s.dvMkvRequested === true;
+    var ready = s.dvMkvReady === true;
+    return lock({
+      show: s.dvMkvShow === true,
+      checked: on,
+      text: !on ? "Off"
+        : s.dvMkvRefusal ? "On, not used. " + s.dvMkvRefusal
+        : ready ? "On" : "On, not in use. Use Restart TV in More settings.",
+      cls: on ? (ready && !s.dvMkvRefusal ? "ok" : "warn") : null
+    }, s.dvMkvRefusal || "");
+  }
+
   /** More settings: Full Dolby Vision (FEL). Offered where the service found every prerequisite,
    * and while it is on so it can be turned off. Play Dolby Vision MKVs as HDR10 rules it out.
-   * A C1 with DTS on also sees why it isn't offered there. */
+   * A C1 with DTS on also sees why it isn't offered there, and so does a TV on webOS 22 to 24,
+   * where it needs Dolby Vision in MKV films. */
   function dvFelView(s) {
     var c1 = kind(s) === "c1";
+    var inMkv = s.dvMkvShow === true;
+    var refusal = c1 || inMkv ? s.dvFelRefusal || "" : "";
     var on = s.dvFelRequested === true;
     var ready = s.dvFelReady === true;
     // A plugin that was never staged is "missing", which payloadStaleFiles does not list.
@@ -582,18 +600,18 @@
       (!ready && !!(s.payloadStale || s.hookStale));
     var conflict = s.dvHdr10Requested ? "Play Dolby Vision MKVs as HDR10" : "";
     return lock({
-      show: c1 ? !!s.hookInstalled || on : kind(s) === "w25" && (s.dvFelAvailable === true || on),
+      show: inMkv || (c1 ? !!s.hookInstalled || on : kind(s) === "w25" && (s.dvFelAvailable === true || on)),
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
-        (c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
+        (c1 ? "Two C1s have played part of a film, no whole film yet." : inMkv ? "Not tested on a TV with this webOS version yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
           : /^OLED\d+(C[24]|G[234])/.test(s.model || "") ? "Works on a C2, C4, G2, G3 and G4." : "Not tested on this TV yet."),
       text: !on ? "Off"
         : apply ? "On. It starts after Apply"
-        : c1 && s.dvFelRefusal ? "On, not used. " + s.dvFelRefusal
+        : refusal ? "On, not used. " + refusal
         : !ready ? "On, not registered yet. Use Restart TV in More settings."
         : conflict ? "On, not used while " + conflict + " is on" : "On",
       cls: on ? (ready && !apply && !conflict ? "ok" : "warn") : null
-    }, conflict ? "Turn off " + conflict + " first." : (c1 && s.dvFelRefusal) || "");
+    }, conflict ? "Turn off " + conflict + " first." : refusal);
   }
 
   /** More settings: smoother films over HTTPS. A C1 or CX with DTS on sees it, also with the reason
@@ -1230,6 +1248,7 @@
     volumeView: volumeView,
     dvL5FullView: dvL5FullView,
     dvHdr10View: dvHdr10View,
+    dvMkvView: dvMkvView,
     dvFelView: dvFelView,
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,

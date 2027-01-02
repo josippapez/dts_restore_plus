@@ -47,6 +47,8 @@ webos25/restore/ts114-out/   libgstmpegtsdemux.so                (1.14.4 build, 
 webos25/restore/p7-114-out/  libgstdovip7.so, libgstmatroska.so  (1.14.4 build, C1/G1 Dolby Vision profile 7)
 webos25/restore/fel-114-out/ libgstdovifel.so                    (the same for C1/G1, GStreamer 1.16:
                               experimental opt-in, off by default)
+webos25/restore/fel-118-out/ libgstdovifel.so                    (the same for webOS 22 to 24, GStreamer 1.18:
+                              experimental opt-in, off by default, no TV has run it)
 webos25/restore/https-out/   libnettle-fast.so, libgstsoup.so    (faster AES-GCM for LG's player over https, C1/G1
                               on 03.53.45 and CX on 04.64.00: experimental opt-in, off by default)
 webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16 dtsdec, C1/G1: root
@@ -121,11 +123,12 @@ Never edit a generated `payload/**` binary.
   `webos25/restore/src/gstdovip7.c`
 - the FEL plugin in `fel-out/`: `gstdovifel.c`, `felshvc.c`, `felshvc.h`, and `dovi-rpu-normalize.h`
   above, all in `webos25/restore/src/`. `fel-114-out/` is built from the same files and
-  `compat-fel-114.h`, so rebuild it with `build-fel-114.sh` when they change
+  `compat-fel-114.h`, so rebuild it with `build-fel-114.sh` when they change. `fel-118-out/` adds
+  `compat-fel-118.h`, `dovi-rpu-own.h` and `dovi-rpu-p81.h`, and `build-fel-118.sh` builds it
 - the https files in `https-out/`: `gstsoupfast.c` and `nettle-2.7.1-armv8.patch` in
   `webos25/restore/src/https/`, built by `build-https.sh`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-fel-118.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`, which `gstadecswitch.c` uses too)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -230,6 +233,14 @@ code 2 when it is Y, which no TV has confirmed. The test build always counted on
 number from the boot script. With a wrong number the film stands still or the decoder runs out of
 buffers, so check both when you change it. The boot script and the app only use the plugin with
 the `vdec.bin` of 03.53.45, and with a `librpu_m.so` that `libgstdovip7.so` is used with.
+
+**The webOS 22 to 24 Dolby Vision plugin is an opt-in no TV has run.** `fel-118-out/libgstdovifel.so` is
+that plugin for GStreamer 1.18. The app uses it with `p7-114-out/libgstmatroska.so` for
+[Dolby Vision in MKV films](webos25/app/README.md#dolby-vision-in-mkv-films-webos-22-to-24). In QEMU, LG's own player of 04.40.93, 13.30.85,
+13.40.76 (on the files of 13.30.85), 23.25.55 and 23.23.30 took profile 7 and 8.1 films as Dolby
+Vision with it, and the two-layer stream came out in 4K and in order, skips included, of the decoder program in each of those
+firmwares. Repeat that after a rebuild. How many picture buffers the decoder adds was read from its code
+(`src/compat-fel-118.h`): with a wrong number a film stands still.
 
 **The C1/G1 and CX https files are an opt-in, confirmed by one tester on a C1 and one on a CX.** `https-out/libnettle-fast.so` is
 nettle 2.7.1 with ARMv8 AES-GCM, and `https-out/libgstsoup.so` loads it into LG's player only. An
@@ -555,6 +566,8 @@ cp -f  ../restore/ts114-out/libgstmpegtsdemux.so                       payload/c
 mkdir -p payload/c2-51
 cp -f  ../restore/gst118-out/libgstdtsdec51.so \
        ../restore/gst118-out/libgsttruehddec51.so                     payload/c2-51/
+mkdir -p payload/dv-118
+cp -f  ../restore/fel-118-out/libgstdovifel.so                         payload/dv-118/
 mkdir -p payload/c1
 cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/gst116-out/libgsttruehddec.so \
