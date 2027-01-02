@@ -56,9 +56,7 @@
               <span id="payloadStaleReason">&nbsp;</span>
             </p>
             <p id="forceWarning" class="note-warn" hidden>
-              &ldquo;Try anyway&rdquo; replaces system media plugins on a TV that isn't on the
-              tested list. On a C2, G2 or CS, TrueHD has its own switch in More settings. If playback breaks, press
-              <strong>Turn off</strong>. A restart won't undo it.
+              If something stops playing, press <strong>Turn off</strong> here and restart the TV. A restart alone doesn't undo it.
             </p>
             <div id="permBlock" class="note-warn" hidden>
               <p>
@@ -79,7 +77,8 @@
               <button id="btnEnable" class="btn btn--primary focusable" data-nav hidden disabled>Turn on</button>
               <button id="btnDisable" class="btn focusable" data-nav hidden disabled>Turn off</button>
               <button id="btnVerdict" class="btn btn--primary focusable" data-nav aria-expanded="false" hidden>Send a report</button>
-              <button id="btnForce" class="btn btn--warn focusable" data-nav hidden disabled>Try anyway (risky)</button>
+              <button id="btnForce" class="btn btn--primary focusable" data-nav hidden disabled>Turn on and try it</button>
+              <button id="btnTellUs" class="btn focusable" data-nav hidden>Send a report</button>
             </div>
           </div>
         </section>
@@ -559,8 +558,24 @@
               <button id="hdmiDts" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
                 <span class="sw__text">
                   <span class="sw__title">DTS from HDMI devices <span class="tag">Experimental</span></span>
-                  <span class="sw__desc">Lets players and consoles on the TV's HDMI inputs send basic DTS to a receiver on optical or ARC. Also turns on Show DTS tracks in apps, and Kodi 22 can't play DTS with that on.</span>
+                  <span id="sHdmiDtsDesc" class="sw__desc">Lets players and consoles on the TV's HDMI inputs send basic DTS to a receiver on optical or ARC. Also turns on Show DTS tracks in apps, and Kodi 22 can't play DTS with that on.</span>
                   <span id="sHdmiDts" class="sw__state"></span>
+                </span>
+                <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+              </button>
+              <div id="hdmiDtsInputs" class="row" role="radiogroup" aria-label="HDMI input" hidden>
+                <button id="hdmiDtsIn1" class="btn btn--sm focusable" data-nav role="radio" aria-checked="true">HDMI 1</button>
+                <button id="hdmiDtsIn2" class="btn btn--sm focusable" data-nav role="radio" aria-checked="false">HDMI 2</button>
+                <button id="hdmiDtsIn3" class="btn btn--sm focusable" data-nav role="radio" aria-checked="false">HDMI 3</button>
+                <button id="hdmiDtsIn4" class="btn btn--sm focusable" data-nav role="radio" aria-checked="false">HDMI 4</button>
+              </div>
+            </div>
+            <div id="rxHdmiHoldRow" hidden>
+              <button id="hdmiHold" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
+                <span class="sw__text">
+                  <span class="sw__title">Prevent short dropouts <span class="tag">Experimental</span></span>
+                  <span class="sw__desc">For DTS from HDMI devices. The TV can mistake a loud moment for a new sound format and go silent for almost a second. This ignores such mistakes. A change straight from one format to another can come 0.15 seconds later. If a device plays noise or nothing, turn this off.</span>
+                  <span id="sHdmiHold" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
               </button>
@@ -591,6 +606,16 @@
                   <span class="sw__title">Full-rate DTS-HD <span class="tag">Experimental</span></span>
                   <span id="sHbrDesc" class="sw__desc">Keeps 96/24 tracks in DTS-HD and sends TrueHD to the receiver.</span>
                   <span id="sHbr" class="sw__state"></span>
+                </span>
+                <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+              </button>
+            </div>
+            <div id="rxEac3Row" hidden>
+              <button id="dtsEac3" class="sw sw--inset focusable" data-nav role="switch" aria-checked="false">
+                <span class="sw__text">
+                  <span class="sw__title">DTS as Dolby Digital Plus 5.1 <span class="tag">Experimental</span></span>
+                  <span class="sw__desc">For a receiver or soundbar without DTS, which gets stereo otherwise. The sound is converted, so it isn't lossless, not even from DTS-HD. Needs Digital Sound Output on Pass Through. Tested on one BX so far.</span>
+                  <span id="sDtsEac3" class="sw__state"></span>
                 </span>
                 <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
               </button>

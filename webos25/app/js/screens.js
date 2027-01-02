@@ -47,7 +47,7 @@ function goHome() {
 
 // The first button the home card offers: what most people open the app for.
 function homeStart() {
-  var ids = ["btnCheck", "btnEnable", "btnVerdict", "btnForce", "tileSound", "tileVolume", "tileMore"];
+  var ids = ["btnCheck", "btnEnable", "btnForce", "btnVerdict", "tileSound", "tileVolume", "tileMore"];
   for (var i = 0; i < ids.length; i++) {
     var b = $(ids[i]);
     if (!b.hidden && !b.disabled) return b;
@@ -126,8 +126,8 @@ function renderTest() {
     $("tResultTitle").textContent = r.title;
     $("tResultTitle").className = "question " + (r.ok ? "val--ok" : "val--warn");
     $("tResultText").textContent = r.text;
-    // Nothing to report when it works: just Done.
-    $("btnTReport").hidden = r.ok;
+    // Nothing to report when it works, except on a TV that isn't on the tested list yet.
+    $("btnTReport").hidden = r.ok && lastStatus.verdict !== "forced";
     $("btnTAgain").className = "btn focusable" + (r.ok ? "" : " btn--primary");
     $("btnTHome").className = "btn focusable" + (r.ok ? " btn--primary" : "");
     setFocus(r.ok ? $("btnTHome") : $("btnTAgain"));

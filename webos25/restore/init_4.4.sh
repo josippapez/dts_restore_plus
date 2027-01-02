@@ -8,7 +8,10 @@
 #                          reboot: the 4.4 build has no exit
 #   HD44=stop sh init_4.4.sh   stop the watcher, unbind dtsdec and put Full-rate's earc_route
 #                          settings back to 0; the module stays loaded but holds nothing
-#                          without the lease, so LG's audio is stock
+#                          without the lease, so LG's audio is stock. Also turns DTS from HDMI
+#                          devices off
+#   HD44=hdmi HD44_INPUT=0..4 sh init_4.4.sh   DTS from HDMI devices from that input, 0 = off
+#   HD44=hdmi-hold HD44_HOLD=0|1 sh init_4.4.sh   Prevent short dropouts on that input
 # Always exits 0 at boot: a non-zero webosbrew init script disables root customisations.
 set -u
 # This file is in $BASE/dts25/4.4, and the other files of the app are in $BASE too: its own
@@ -253,6 +256,88 @@ hd44_watch_renderer() {
   done
 }
 
+# DTS from HDMI devices (C1/G1 on 03.53.45, experimental): the marker holds the input, 1 to 4.
+# earc_route sends that input's DTS on to an eARC receiver (its parameter hdmi). A device only sends
+# DTS that its input lists, so LG's eim, which writes those lists, gets libedidhdmi.so. The drop-in is
+# in /run, so eim starts as LG made it at each boot and gets the library once the module is ready.
+HDMI_FLAG=$HD44_DIR/hdmi-dts
+HDMI_TRYING=$HD44_DIR/hdmi-dts.trying
+HDMI_HOLD=$HD44_DIR/hdmi-hold
+HDMI_LIB=$HD44_DIR/libedidhdmi.so
+HDMI_ON=$RUN/hdmi-dts
+EIM_DROP=/run/systemd/system/eim.service.d/dtsenabler.conf
+hd44_eim_hooked() { grep -q libedidhdmi "/proc/$(pidof eim | cut -d' ' -f1)/maps" 2>/dev/null; }
+hd44_film_plays() {
+  if timeout -t 1 true 2>/dev/null; then T3='timeout -t 3'; else T3='timeout 3'; fi
+  # shellcheck disable=SC2086 # T3 is the command and its options
+  case "$($T3 luna-send -n 1 luna://com.webos.media/getActivePipelines '{}' </dev/null 2>/dev/null | tr -d ' \t\r\n')" in
+    *'"type":"media"'*) true ;; *) false ;;
+  esac
+}
+# LG's arccontroller requires eim, so systemd restarts it too. extinput-integration hands eim the
+# receiver's list only when it starts or when the list changes: without its restart every input
+# keeps LG's basic list. After a few crashes systemd refuses a start until reset-failed.
+hd44_eim_restart() {
+  rm -f "$RUN/edidhdmi"
+  systemctl daemon-reload
+  systemctl reset-failed eim 2>/dev/null
+  systemctl restart eim
+  systemctl restart extinput-integration
+}
+hd44_hdmi_off() {
+  [ -f "$HDMI_FLAG" ] || [ -f "$HDMI_ON" ] || [ -f "$EIM_DROP" ] || return 0
+  rm -f "$HDMI_FLAG" "$HDMI_ON" "$HDMI_TRYING"
+  [ ! -w "$PARAMS/hdmi" ] || echo 0 > "$PARAMS/hdmi"
+  if [ -f "$EIM_DROP" ] || hd44_eim_hooked; then rm -f "$EIM_DROP"; hd44_eim_restart; fi
+  hd44_log "HDMI DTS off"
+}
+# Prevent short dropouts: the module ignores false format changes shorter than this, in ms.
+hd44_hdmi_hold() {
+  [ -w "$PARAMS/hdmi_hold_ms" ] || return 0
+  if [ -f "$HDMI_HOLD" ]; then echo 150; else echo 0; fi > "$PARAMS/hdmi_hold_ms"
+}
+hd44_hdmi_on() { # $1=the input; WHY says what went wrong
+  hd44_hdmi_hold
+  WHY="the kernel module does not take it on this TV"
+  echo "$1" > "$PARAMS/hdmi" || return 1
+  [ "$(cat "$HDMI_ON" 2>/dev/null)" != "$1" ] || ! hd44_eim_hooked || return 0
+  WHY="the settings could not be written"
+  # Still there at the next boot: the TV went down here.
+  cat /proc/sys/kernel/random/boot_id > "$HDMI_TRYING" || return 1
+  sync
+  LGPRE=$(sed -n 's/^Environment=LD_PRELOAD=\$LD_PRELOAD://p' /etc/systemd/system/eim.service 2>/dev/null | head -n1)
+  mkdir -p "${EIM_DROP%/*}" &&
+    printf '[Service]\nEnvironment=LD_PRELOAD=%s\n' "$HDMI_LIB${LGPRE:+:$LGPRE}" > "$EIM_DROP" || return 1
+  hd44_eim_restart
+  i=0; while ! hd44_eim_hooked && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
+  # A crash comes back with another pid.
+  EIM=$(pidof eim)
+  sleep 3
+  WHY="LG's HDMI service did not start with it"
+  hd44_eim_hooked && [ "$(pidof eim)" = "$EIM" ] || return 1
+  echo "$1" > "$HDMI_ON"; rm -f "$HDMI_TRYING"
+  hd44_log "HDMI DTS on for HDMI $1"
+}
+# Does what the marker says. ERROR= on stdout is for the app's switch. A failure puts all of it back.
+# One at a time: the boot's own run may still wait when the app's comes.
+hd44_hdmi_apply() {
+  i=0; until mkdir "$RUN/hdmi.lock" 2>/dev/null || [ "$i" -ge 40 ]; do sleep 1; i=$((i + 1)); done
+  INPUT=$(head -c 1 "$HDMI_FLAG" 2>/dev/null)
+  case "$INPUT" in
+    [1-4]) hd44_hdmi_on "$INPUT" || { hd44_log "HDMI DTS failed: $WHY"; echo "ERROR=It was turned off again: $WHY."; hd44_hdmi_off; } ;;
+    *) hd44_hdmi_off ;;
+  esac
+  rmdir "$RUN/hdmi.lock" 2>/dev/null
+}
+# The boot script runs before boot is over, and LG's services are still starting then.
+hd44_hdmi_boot() {
+  i=0
+  until systemctl is-active bootmode-normal-boot-done.service >/dev/null 2>&1 || [ "$i" -ge 180 ]; do sleep 1; i=$((i + 1)); done
+  if hd44_film_plays; then hd44_log "HDMI DTS waits until the film is over"; fi
+  while [ -f "$HDMI_FLAG" ] && hd44_film_plays; do sleep 5; done
+  [ ! -f "$HDMI_FLAG" ] || hd44_hdmi_apply
+}
+
 hd44_stop() {
   : > "$RUN/stopping" 2>/dev/null
   for f in watcher.pid recorder.pid renderer.pid; do
@@ -264,12 +349,29 @@ hd44_stop() {
   [ -f /tmp/gstcool.conf ] && sed '/^dtsdec=/d;/^dtsddp=/d;/^truehdddp=/d' /tmp/gstcool.conf > "$RUN/gstcool.conf" \
     && cat "$RUN/gstcool.conf" > /tmp/gstcool.conf; rm -f "$RUN/gstcool.conf"
   hd44_hbr_reset
+  if [ -f "$HDMI_FLAG" ] || [ -f "$EIM_DROP" ]; then rm -f "$HDMI_FLAG"; hd44_hdmi_apply; fi
+  rm -f "$HDMI_HOLD"; hd44_hdmi_hold
   # dtsdec stays registered until the next boot but decodes again: its markers are gone.
   hd44_log "stopped; dtsdec decodes again, earc_route stays loaded until reboot, idle without the lease"
 }
 
 if [ "${HD44:-}" = stop ]; then hd44_stop; exit 0; fi
 [ -f "$HD44_DIR/enabled" ] || exit 0
+if [ "${HD44:-}" = hdmi-hold ]; then
+  if [ "${HD44_HOLD:-}" = 1 ]; then : > "$HDMI_HOLD"; else rm -f "$HDMI_HOLD"; fi
+  hd44_hdmi_hold
+  hd44_log "HDMI short dropouts: hdmi_hold_ms=$(cat "$PARAMS/hdmi_hold_ms" 2>/dev/null)"
+  exit 0
+fi
+if [ "${HD44:-}" = hdmi ]; then
+  if hd44_film_plays; then echo "ERROR=A video is playing. Stop it, then try again."; exit 0; fi
+  mkdir -p "$RUN"
+  case "${HD44_INPUT:-}" in [1-4]) echo "$HD44_INPUT" > "$HDMI_FLAG" ;; *) rm -f "$HDMI_FLAG" ;; esac
+  hd44_hdmi_apply
+  # The library's word on the list comes once LG hands over the receiver's.
+  i=0; while [ -f "$HDMI_FLAG" ] && [ ! -s "$RUN/edidhdmi" ] && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
+  exit 0
+fi
 
 # An app update changes the app's payload, not these staged copies, and a tester restarted
 # without pressing Enable (which copies them) and kept the old init_4.4.sh. Each goes in as a
@@ -285,7 +387,7 @@ if [ -z "${HD44_REFRESHED:-}" ]; then
   [ -d "$APPBASE" ] || APPBASE=/usr/palm/applications/io.github.josippapez.dtsenabler
   NEW=''
   # init_4.4.sh last: the new one starts with the other new files in place.
-  for f in libgstdtsdec.so $KO earc-route-load.sh init_4.4.sh; do
+  for f in libgstdtsdec.so $KO libedidhdmi.so earc-route-load.sh init_4.4.sh; do
     [ -f "$APPBASE/payload/4.4/$f" ] || continue
     cmp -s "$APPBASE/payload/4.4/$f" "$HD44_DIR/$f" 2>/dev/null && continue
     if cp -f "$APPBASE/payload/4.4/$f" "$HD44_DIR/$f.new" && mv -f "$HD44_DIR/$f.new" "$HD44_DIR/$f"; then
@@ -457,5 +559,13 @@ if [ -n "$HD44_KMOD" ] && [ -f "$HD44_DIR/hbr" ] && [ -d /sys/module/earc_route 
   else
     hd44_log "earc_route: high bitrate refused: $(cat $PARAMS/es_ch $PARAMS/es_rate $PARAMS/es_out 2>&1 | tr '\n' ' ')"
   fi
+fi
+# DTS from HDMI devices. Until the module of this version is loaded the choice waits for a restart.
+if [ -f "$HDMI_FLAG" ]; then
+  if [ -f "$HDMI_TRYING" ] && [ "$(cat "$HDMI_TRYING")" != "$(cat /proc/sys/kernel/random/boot_id)" ]; then
+    hd44_log "HDMI DTS off: the TV went down while it was being turned on"
+    hd44_hdmi_off
+  elif [ ! -w "$PARAMS/hdmi" ]; then hd44_log "HDMI DTS waits: earc_route is not loaded, or from an older version"
+  else ( hd44_hdmi_boot ) </dev/null >/dev/null 2>&1 & fi
 fi
 exit 0

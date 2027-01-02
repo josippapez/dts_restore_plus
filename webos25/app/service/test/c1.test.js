@@ -152,6 +152,8 @@ function hd44Flow() {
   write(path.join(payload, "init_4.4.sh"), '[ -f "' + r + '/' + INSTALLED + '/dts25/4.4/enabled" ] && echo run >> "' + runs + '"\nexit 0\n');
   write(path.join(r, "var/lib/webosbrew/init.d/restore_dts"), "");
   exe(path.join(t.bin, "uname"), "echo 4.4.84-219.jcl4tvmr.6");
+  // DTS-HD is refused on any output but eARC.
+  exe(path.join(t.bin, "luna-send"), 'echo \'{"settings":{"soundOutput":"external_arc","soundOutputDigital":"passThrough"}}\'');
   write(path.join(r, APP_DIR, "payload/cx/libgstlibav.so"), "libav");
   var old = path.join(r, "var/lib/webosbrew/dtsenabler/cx/init_dts.sh");
   function step(script) {

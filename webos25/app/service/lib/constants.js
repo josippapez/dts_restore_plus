@@ -50,22 +50,26 @@ var PAYLOAD_LM21U   = APP_INSTALL + "/payload/c1-lm21u";         // the dtsdec f
 var PAYLOAD_C2_51   = APP_INSTALL + "/payload/c2-51";             // GStreamer 1.18 dtsdec51 and truehddec51 (C2/G2/CS)
 var PAYLOAD_CX_THD  = APP_INSTALL + "/payload/cx-truehd";        // GStreamer 1.14.4 truehddec (CX, and C2/G2/CS)
 var PAYLOAD_CX_DTS  = APP_INSTALL + "/payload/cx-dts";           // GStreamer 1.14.4 dtsdec (Realtek webOS 5 TVs)
+var PAYLOAD_CX_EAC3 = APP_INSTALL + "/payload/cx-eac3";         // GStreamer 1.14.4 dtseac3parse (webOS 5)
 // C2-only, deliberately NOT in payload/cx: that directory is shared with the
 // cx-armv7-gst114 profile, and adding a TS demuxer there would change CX behaviour.
 var PAYLOAD_C2_TS   = APP_INSTALL + "/payload/c2-ts";            // LG 1.14.4 TS demuxer (C2 only)
 var PAYLOAD_TESTS   = APP_INSTALL + "/payload/testfiles";        // the test clips, once get-clip.js got them
 // Kernel 4.4 (webOS 6) DTS-HD opt-in, EXPERIMENTAL: dtsdec built for GStreamer 1.16,
-// earc_route-4.4.ko and its loader, and init_4.4.sh. Staged only when the user opts in.
+// earc_route-4.4.ko and its loader, libedidhdmi.so and init_4.4.sh. Staged only when the user opts in.
 var PAYLOAD_44      = APP_INSTALL + "/payload/4.4";
 // In $DTS_HOME: the scripts that use these begin with one of the DIRS blocks in cx-constants.js.
 var HD44_DIR          = "$DTS_HOME/dts25/4.4";
 var HD44_INIT_SCRIPT  = HD44_DIR + "/init_4.4.sh";
 /* DTS-HD's Try anyway on LG libraries that are not the analysed builds (init_4.4.sh, TRY). */
 var HD44_TRY_FLAG     = HD44_DIR + "/try-untested-libs";
-var HD44_FILES        = "libgstdtsdec.so earc_route-4.4.ko earc_route-4.4-cx.ko earc-route-load.sh init_4.4.sh";
+var HD44_FILES        = "libgstdtsdec.so earc_route-4.4.ko earc_route-4.4-cx.ko libedidhdmi.so earc-route-load.sh init_4.4.sh";
 /* The kernels init_4.4.sh runs on. A CX has its own module, earc_route-4.4-cx.ko, loaded only for Full-rate. */
 var HD44_C1_KERNEL    = "4.4.84-229.kcl4tv.6";
 var HD44_CX_KERNEL    = "4.4.84-219.jcl4tvmr.6";
+/* uname -v of the kernel earc_route's HDMI hooks were tested on: firmware 03.53.45 of a C1 and a G1.
+ * The module refuses other code, so a TV with another kernel is not offered the switch. */
+var HD44_HDMI_BUILD   = "#1 SMP PREEMPT Sat Sep 13 08:10:48 UTC 2025";
 
 var LOG = "/tmp/dtsenabler.log";
 
@@ -191,6 +195,7 @@ module.exports = {
   READ_SOUND_OUTPUT: READ_SOUND_OUTPUT,
   PAYLOAD_CX_THD: PAYLOAD_CX_THD,
   PAYLOAD_CX_DTS: PAYLOAD_CX_DTS,
+  PAYLOAD_CX_EAC3: PAYLOAD_CX_EAC3,
   PAYLOAD_C2_TS: PAYLOAD_C2_TS,
   PAYLOAD_TESTS: PAYLOAD_TESTS,
   PAYLOAD_44: PAYLOAD_44,
@@ -200,6 +205,7 @@ module.exports = {
   HD44_FILES: HD44_FILES,
   HD44_C1_KERNEL: HD44_C1_KERNEL,
   HD44_CX_KERNEL: HD44_CX_KERNEL,
+  HD44_HDMI_BUILD: HD44_HDMI_BUILD,
   LOG: LOG,
   PROFILE_W25: PROFILE_W25,
   PROFILE_CX: PROFILE_CX,

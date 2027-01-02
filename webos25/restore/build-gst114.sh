@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 #
 # build-gst114.sh -- Reproducible cross-build of the TrueHD decoder for LG OLED
-# CX, and of the DTS decoder for Realtek TVs (webOS 5, GStreamer 1.14.4), and test
-# them under qemu on a 1.14.4 core.
+# CX, of the DTS decoder for Realtek TVs and of the DTS to Dolby Digital Plus converter
+# (webOS 5, GStreamer 1.14.4), and test them under qemu on a 1.14.4 core.
 #
 # truehddec is the same plugin as the C1/G1 one: src/gst116/gsttruehddec116.c,
 # compiled against GStreamer 1.14.4 headers instead of 1.16.2.
 # gst_plugin_check_version rejects a plugin whose GST_PLUGIN_DEFINE minor is newer
 # than the core's (see build-ts114.sh), so the 1.16 build in gst116-out/ cannot
 # load on a CX. dtsdec is the C1/G1 one behind a gate that waits for LG's gains:
-# see src/gst116/gstdtsdec114.c.
+# see src/gst116/gstdtsdec114.c. dtseac3parse is src/gst114/gstdtseac3.c.
 #
 # Target ABI (OLED55CX6LA, firmware 04.64.00, from LG's own audio libraries):
 #   ELF32 ARM, EABI5 soft-float (e_flags 0x05000200), glibc 2.28, GStreamer 1.14.4.
@@ -17,12 +17,15 @@
 # Toolchain and sources, all pinned: debian:11-slim from a dated snapshot
 # (arm-linux-gnueabi gcc 10, meson 0.56.2), LG's public GStreamer 1.14.4 trees
 # at the commits build-p7-114.sh uses, and FFmpeg n4.4.4 with the truehd and mlp
-# decoders only, and once more with the dca decoder only (static, --exclude-libs:
-# no exported av_* symbols).
+# decoders only, once more with the dca decoder only, and a third time with the dca
+# decoder and the eac3 encoder (static, --exclude-libs: no exported av_* symbols). The
+# third one is built with NEON, as LG's own libraries are: it decodes and encodes in
+# floating point.
 #
 # Output in webos25/restore/gst114-out/:
 #   libgsttruehddec.so  Dolby TrueHD and MLP decoded to stereo PCM
 #   libgstdtsdec.so     DTS to an ARC receiver on a Realtek TV, or stereo decode
+#   libgstdtseac3.so    DTS to Dolby Digital Plus 5.1, for LG's Dolby decoder
 #   BUILD-REPORT.txt    ELF header, NEEDED, max GLIBC, exports, qemu results
 #
 # Usage:  bash build-gst114.sh [src-cache-dir] [out-dir]
@@ -90,10 +93,13 @@ perl -0pi -e "s/^subdir\('isomp4_1_8'\)\n//m" "$CTX/src/gst-plugins-good/gst/mes
 perl -0pi -e 's/gstpbutils_dep, zlib_dep\]/gstpbutils_dep, zlib_dep, libm]/ or die' "$CTX/src/gst-plugins-good/gst/isomp4/meson.build"
 
 cat > "$CTX/ffctx/symver.h" <<'EOF'
+/* FFmpeg's flags reach its assembly files too, and those take no C. */
+#ifndef __ASSEMBLER__
 __asm__(".symver exp,exp@GLIBC_2.4");
 __asm__(".symver exp2,exp2@GLIBC_2.4");
 __asm__(".symver log,log@GLIBC_2.4");
 __asm__(".symver pow,pow@GLIBC_2.4");
+#endif
 EOF
 
 cat > "$CTX/ffctx/cross-armel.txt" <<'EOF'
@@ -143,7 +149,7 @@ mkdir -p /opt/gstplugins && cp "$WORK/good/gst/matroska/libgstmatroska.so" "$WOR
 exec > >(tee "$R") 2>&1
 TEE=$!
 trap 'exec >&- 2>&-; wait $TEE' EXIT
-echo "=== webOS 5 (GStreamer 1.14.4) truehddec and dtsdec build ==="
+echo "=== webOS 5 (GStreamer 1.14.4) truehddec, dtsdec and dtseac3parse build ==="
 echo "toolchain: $(arm-linux-gnueabi-gcc --version | head -1)"
 echo "gstreamer headers: $(pkg-config --modversion gstreamer-1.0) / base $(pkg-config --modversion gstreamer-audio-1.0)"
 echo "glib headers: $(pkg-config --modversion glib-2.0)"
@@ -179,6 +185,21 @@ arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -shared -fPIC -O2 \
   -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed
 arm-linux-gnueabi-strip --strip-unneeded /out/libgstdtsdec.so
 
+# dtseac3parse: VFP and NEON inside, the same soft-float calls outside.
+arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=softfp -mfpu=neon -shared -fPIC -O2 \
+  -Wall -Wextra -Wno-unused-parameter -Werror \
+  -ffile-prefix-map=/plugin114=. -include /symver.h \
+  -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_40 \
+  -DGLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_2_40 -DGST_DISABLE_DEPRECATED \
+  -DVERSION='"1.14.4-webos5eac3"' -DPACKAGE='"gst-plugins-bad"' \
+  -DGST_PACKAGE_NAME='"WebOS DTS restore (webOS 5)"' \
+  -DGST_PACKAGE_ORIGIN='"https://github.com/josippapez/dts_restore_plus"' \
+  -I/opt/ffeac3/include $CF \
+  -o /out/libgstdtseac3.so /plugin114/gstdtseac3.c \
+  /opt/ffeac3/lib/libavcodec.a /opt/ffeac3/lib/libswresample.a /opt/ffeac3/lib/libavutil.a $LB -lm \
+  -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed
+arm-linux-gnueabi-strip --strip-unneeded /out/libgstdtseac3.so
+
 # report NAME: the ABI checks of /out/libgstNAME.so.
 report() {
 name=$1
@@ -209,6 +230,7 @@ echo; sha256sum $so; ls -l $so
 }
 report truehddec
 report dtsdec
+report dtseac3
 
 [ -z "${SKIP_TESTS:-}" ] || exit 0
 
@@ -373,9 +395,56 @@ for why in withdrawn dead optical; do
 done
 kill $W; wait $W 2>/dev/null || true
 
+# The element itself is tested on the host by src/test/run-dtseac3.sh: seeks, gaps, damaged
+# frames. This is the shipped binary, with its own FFmpeg.
+echo "--- 12. dtseac3parse loads in the 1.14.4 core, as a parser"
+INSP dtseac3parse > /tmp/inspect.txt || fail "gst-inspect could not load the plugin"
+grep -E "Version|Rank|Long-name|Klass" /tmp/inspect.txt
+grep -q "Codec/Parser/Audio" /tmp/inspect.txt && grep -q "audio/x-dts" /tmp/inspect.txt || fail "class or sink caps"
+
+echo "--- 13. DTS 5.1 -> E-AC-3 5.1 at 960 kbit/s: every channel in its place"
+noise() { echo "anoisesrc=d=6:r=48000:c=pink:a=0.4:s=$1[n$1];"; }
+ffmpeg -v error -y -filter_complex "$(for i in 1 2 3 4 5 6; do noise $i; done)[n4]lowpass=f=80,volume=3[l4];[n1][n2][n3][l4][n5][n6]join=inputs=6:channel_layout=5.1(side)[o]" \
+  -map '[o]' -c:a dca -strict -2 -b:a 1509k -f dts /tmp/noise.dts
+GL filesrc location=/tmp/noise.dts blocksize=1000 ! "audio/x-dts" ! dtseac3parse ! filesink location=/tmp/noise.eac3
+got=$(ffprobe -v error -f eac3 -show_entries stream=codec_name,channels,channel_layout,sample_rate,bit_rate -of csv=p=0 /tmp/noise.eac3)
+echo "$got, $(stat -c%s /tmp/noise.eac3) bytes"
+[ "$got" = "eac3,48000,6,5.1(side),960000" ] || fail "not E-AC-3 5.1 at 960 kbit/s"
+ffmpeg -v error -y -i /tmp/noise.dts -f f32le /tmp/noise.want
+ffmpeg -v error -y -drc_scale 0 -f eac3 -i /tmp/noise.eac3 -f f32le /tmp/noise.got
+python3 /likeness.py /tmp/noise.want /tmp/noise.got || fail "the channels are not those of the DTS track"
+
+echo "--- 14. stereo stays stereo, at 448 kbit/s"
+ffmpeg -v error -y -f lavfi -i "sine=f=300:d=4:r=48000,aformat=channel_layouts=stereo" -c:a dca -strict -2 -b:a 755k -f dts /tmp/stereo.dts
+GL filesrc location=/tmp/stereo.dts blocksize=1000 ! "audio/x-dts" ! dtseac3parse ! filesink location=/tmp/stereo.eac3
+got=$(ffprobe -v error -f eac3 -show_entries stream=codec_name,channels,channel_layout,sample_rate,bit_rate -of csv=p=0 /tmp/stereo.eac3)
+echo "$got, $(stat -c%s /tmp/stereo.eac3) bytes"
+[ "$got" = "eac3,48000,2,stereo,448000" ] || fail "not E-AC-3 stereo at 448 kbit/s"
+
+echo "--- 15. decodebin goes on with Dolby Digital Plus, as LG's player does"
+GL filesrc location=/tmp/noise.dts ! "audio/x-dts" ! decodebin caps=audio/x-eac3 ! filesink location=/tmp/auto.eac3
+cmp /tmp/noise.eac3 /tmp/auto.eac3 || fail "decodebin did not use dtseac3parse"
+echo "identical"
+
 echo; echo "ALL QEMU TESTS PASSED"
 EOF
 chmod +x "$CTX/ffctx/build-inside.sh"
+
+# Each channel against the same one of the DTS track. An E-AC-3 decoder starts 256 samples
+# late, and FFmpeg's encoder keeps about 0.95 of unrelated noises at this rate.
+cat > "$CTX/ffctx/likeness.py" <<'EOF'
+import array, sys
+want, got = (array.array("f", open(p, "rb").read()) for p in sys.argv[1:3])
+least = 1
+for at in range(24000, min(len(want), len(got)) // 6 - 8192, 24000):
+    for c in range(6):
+        a = want[at * 6 + c:(at + 4096) * 6:6]
+        b = got[(at + 256) * 6 + c:(at + 256 + 4096) * 6:6]
+        ab, aa, bb = (sum(x * y for x, y in zip(p, q)) for p, q in ((a, b), (a, a), (b, b)))
+        least = min(least, ab / ((aa * bb) ** 0.5 or 1))
+print("%d samples for %d, likeness %.3f" % (len(got) // 6, len(want) // 6, least))
+sys.exit(least < 0.93 or abs(len(got) - len(want)) > 6 * 2 * 1536)
+EOF
 
 cat > "$CTX/ffctx/Dockerfile" <<EOF
 FROM debian:11-slim
@@ -388,7 +457,7 @@ RUN dpkg --add-architecture armel && \\
     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::http::Pipeline-Depth=0 -y --allow-downgrades dist-upgrade && \\
     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=120 -o Acquire::http::Pipeline-Depth=0 install -y --no-install-recommends \\
       build-essential gcc-arm-linux-gnueabi g++-arm-linux-gnueabi \\
-      meson ninja-build pkg-config flex bison python3 \\
+      meson ninja-build pkg-config flex bison python3 ffmpeg \\
       libglib2.0-dev-bin libglib2.0-dev:armel zlib1g-dev:armel libbz2-dev:armel \\
       file binutils binutils-arm-linux-gnueabi qemu-user make && \\
     rm -rf /var/lib/apt/lists/*
@@ -425,13 +494,28 @@ RUN cd /src/FFmpeg && ./configure --cross-prefix=arm-linux-gnueabi- \\
       || { echo "ERROR: FFmpeg configured without the dca decoder"; exit 1; }; } \\
  && make -j"\$(nproc)" install >/dev/null \\
  && rm -rf /src/FFmpeg
+# A third one for dtseac3parse, in its own prefix and layer: the two above are what they were.
+COPY src/FFmpeg /src/FFmpeg
+RUN cd /src/FFmpeg && ./configure --cross-prefix=arm-linux-gnueabi- \\
+      --enable-cross-compile --arch=arm --cpu=armv7-a --target-os=linux \\
+      --prefix=/opt/ffeac3 --extra-cflags="-mfloat-abi=softfp -mfpu=neon -include /symver.h" \\
+      --disable-everything --enable-decoder=dca --enable-parser=dca --enable-encoder=eac3 \\
+      --disable-avformat --disable-avfilter --disable-swscale \\
+      --disable-avdevice --disable-postproc --disable-network \\
+      --disable-programs --disable-doc --disable-autodetect --disable-pthreads \\
+      --enable-static --disable-shared --enable-pic >/dev/null \\
+ && for d in DCA_DECODER DCA_PARSER EAC3_ENCODER SWRESAMPLE; do grep -q "CONFIG_\${d} 1" config.h \\
+      || { echo "ERROR: FFmpeg configured without \$d"; exit 1; }; done \\
+ && make -j"\$(nproc)" install >/dev/null \\
+ && rm -rf /src/FFmpeg
+COPY likeness.py /likeness.py
 COPY cross-armel.txt /cross-armel.txt
 COPY build-inside.sh /build-inside.sh
 RUN chmod +x /build-inside.sh
 EOF
 $OCI build --build-arg SNAPSHOT=$SNAPSHOT -t "$IMAGE" "$CTX/ffctx"
 $OCI run --rm -e GLIBC_CEILING="$GLIBC_CEILING" -e SKIP_TESTS="${SKIP_TESTS:-}" \
-  -v "$CTX/src":/src:ro -v "$HERE/src/gst116":/plugin:ro -v "$HERE/testfiles":/testfiles:ro \
+  -v "$CTX/src":/src:ro -v "$HERE/src/gst116":/plugin:ro -v "$HERE/src/gst114":/plugin114:ro -v "$HERE/testfiles":/testfiles:ro \
   -v "$OUT":/out "$IMAGE" /build-inside.sh
 
 if [ "$CLEAN" = "1" ]; then

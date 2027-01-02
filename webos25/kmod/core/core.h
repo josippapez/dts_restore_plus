@@ -16,9 +16,15 @@ static u32 earc_loaded, earc_hbr_armed;
 static struct earc_code earc_fns[EF_COUNT];
 static u64 earc_sites[EARC_HOOK_COUNT];
 /* Per hook: the replaced instruction, then B back to the next one; UDF until filled at load. */
+#ifdef EARC_TARGET_HDMI
+#define EARC_SLOT_MAX 16
+#define EARC_SLOT_WORDS "32"
+#else
 #define EARC_SLOT_MAX 8
+#define EARC_SLOT_WORDS "16"
+#endif
 _Static_assert(sizeof earc_hooks / sizeof earc_hooks[0] <= EARC_SLOT_MAX, "too many hooks");
-__asm__(".pushsection .text\n.balign 8\nearc_slots:\n.fill 16, 4, 0\n.popsection\n");
+__asm__(".pushsection .text\n.balign 8\nearc_slots:\n.fill " EARC_SLOT_WORDS ", 4, 0\n.popsection\n");
 extern u32 earc_slots[EARC_SLOT_MAX][2];
 #define EARC_LEASE_COPY_BYTE(to, from) earc_platform_copy_byte(to, from)
 #ifdef EARC_TARGET_HOLD_WORD
@@ -134,6 +140,13 @@ static void earc_released(void)
     earc_quiet_set(0);
 #endif
 }
+#endif
+
+#ifdef EARC_TARGET_HDMI
+#include EARC_TARGET_HDMI
+#else
+#define EARC_HDMI_FUNCTION EF_COUNT
+#define EARC_HDMI_HOOK EARC_HOOK_COUNT
 #endif
 
 /* Returns the address to resume at instead of the resume slot, or 0. */
@@ -254,6 +267,10 @@ static int earc_break(struct target_pt_regs *regs, unsigned int syndrome)
         /* Read once: a release in between must not turn the index into -1. */
         leased = APP_ROUTE();
         resume = earc_hook_wanted(hook, regs, leased) ? earc_hook_apply(hook, regs, leased) : 0;
+#ifdef EARC_TARGET_HDMI
+        if (__atomic_load_n(&earc_enabled, __ATOMIC_RELAXED))
+            hdmi_apply(hook, regs, leased);
+#endif
 #ifdef EARC_TARGET_QUIET
         if (!leased && hook->action == EARC_ES_RATE)
             __atomic_add_fetch(&earc_es_stock, 1, __ATOMIC_RELAXED);
@@ -269,7 +286,7 @@ static int earc_break(struct target_pt_regs *regs, unsigned int syndrome)
 static const struct earc_part {
     unsigned int function, functions, hook, hooks;
 } earc_base = {0, EARC_HBR_FUNCTION, 0, EARC_HBR_HOOK},
-  earc_hbr_part = {EARC_HBR_FUNCTION, EF_COUNT, EARC_HBR_HOOK, EARC_HOOK_COUNT};
+  earc_hbr_part = {EARC_HBR_FUNCTION, EARC_HDMI_FUNCTION, EARC_HBR_HOOK, EARC_HDMI_HOOK};
 
 /* Every function by name, sized up to the next symbol, of the analysed shape; then the
  * target's data and the resume slots. The first mismatch, or 0. */
@@ -288,6 +305,12 @@ static const char *earc_verify(const struct earc_part *part)
         earc_fns[index].count = earc_functions[index].count;
     }
     mismatch = earc_check(earc_fns, part->function, part->functions);
+#ifdef EARC_TARGET_HDMI
+    if (part->function == EARC_HDMI_FUNCTION) {
+        if (mismatch || (mismatch = earc_target_derive_hdmi(earc_fns)))
+            return mismatch;
+    } else
+#endif
     if (mismatch || (mismatch = part == &earc_base ? earc_target_derive(earc_fns) : earc_target_derive_hbr(earc_fns)))
         return mismatch;
     for (index = part->hook; index < part->hooks; index++) {
@@ -397,6 +420,30 @@ static int earc_hbr_set(const char *text, const void *parameter)
     return earc_hbr_armed && !earc_hbr() ? earc_hbr_switch(0) : 0;
 }
 
+#ifdef EARC_TARGET_HDMI
+static const struct earc_part earc_hdmi_part = {EARC_HDMI_FUNCTION, EF_COUNT, EARC_HDMI_HOOK, EARC_HOOK_COUNT};
+
+/* earc_hbr_switch for the hooks of hdmi.h. */
+static int earc_hdmi_switch(int arm)
+{
+    const char *mismatch = arm ? earc_verify(&earc_hdmi_part) : 0;
+    int result = -19;
+    if (!mismatch && (!arm || (earc_sites_hold(&earc_hdmi_part, 0) && !earc_fill_slots(&earc_hdmi_part)))) {
+        result = earc_patch_sites(&earc_hdmi_part, arm);
+        if (earc_sites_hold(&earc_hdmi_part, arm)) {
+            hdmi_armed = arm;
+            printk("\0016" EARC_NAME ": HDMI hooks %s\n", arm ? "armed" : "removed");
+            return 0;
+        }
+        if (arm)
+            earc_patch_sites(&earc_hdmi_part, 0);
+        result = result ? result : -5;
+    }
+    printk("\0013" EARC_NAME ": HDMI hooks not changed (%s, %d)\n", mismatch ? mismatch : "patch", result);
+    return result;
+}
+#endif
+
 int init_module(void)
 {
     const char *mismatch = earc_verify(&earc_base);
@@ -444,6 +491,9 @@ EARC_THIS_MODULE(EARC_NAME, init_module, 0);
 static const struct target_parameter_operations earc_hbr_operations = {0, earc_hbr_set, param_get_uint, 0};
 #define EARC_PARAM_HBR(param_name, variable) \
     {param_name, &__this_module, &earc_hbr_operations, 0644, -1, 0, &variable}
+#ifdef EARC_TARGET_HDMI
+static const struct target_parameter_operations earc_hdmi_operations = {0, earc_hdmi_set, param_get_uint, 0};
+#endif
 EARC_PARAM_TABLE = {
     EARC_PARAM_UINT("enabled", 0644, earc_enabled),
 #ifdef EARC_TARGET_QUIET
@@ -454,6 +504,16 @@ EARC_PARAM_TABLE = {
     EARC_PARAM_HBR("es_rate", earc_es_rate),
 #ifdef EARC_TARGET_QUIET
     EARC_PARAM_UINT("es_stock", 0444, earc_es_stock),
+#endif
+#ifdef EARC_TARGET_HDMI
+    {"hdmi", &__this_module, &earc_hdmi_operations, 0644, -1, 0, &earc_hdmi},
+    EARC_PARAM_UINT("hdmi_commands", 0444, earc_hdmi_commands),
+    EARC_PARAM_UINT("hdmi_hold_ms", 0644, hdmi_hold_ms),
+    EARC_PARAM_UINT("hdmi_hold_passed", 0444, hdmi_hold_passed),
+    EARC_PARAM_UINT("hdmi_holds", 0444, hdmi_holds),
+    EARC_PARAM_UINT("hdmi_pcm_holds", 0444, hdmi_pcm_holds),
+    EARC_PARAM_UINT("hdmi_restarts", 0444, earc_hdmi_restarts),
+    EARC_PARAM_UINT("hdmi_route", 0444, earc_hdmi_route),
 #endif
     EARC_PARAM_UINT("hits", 0444, earc_hits),
     EARC_PARAM_UINT("lease", 0444, app_route),

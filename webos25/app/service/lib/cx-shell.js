@@ -13,6 +13,7 @@ var PAYLOAD_LM21U = require("./constants").PAYLOAD_LM21U;
 var PAYLOAD_CX = require("./constants").PAYLOAD_CX;
 var PAYLOAD_CX_DTS = require("./constants").PAYLOAD_CX_DTS;
 var PAYLOAD_CX_THD = require("./constants").PAYLOAD_CX_THD;
+var PAYLOAD_CX_EAC3 = require("./constants").PAYLOAD_CX_EAC3;
 var W25_FEL_LIVE = require("./constants").W25_FEL_LIVE;
 var W25_P7_DV = require("./constants").W25_P7_DV;
 var C1_DOVIP7 = require("./cx-constants").C1_DOVIP7;
@@ -33,12 +34,15 @@ var C1_GST = require("./cx-constants").C1_GST;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
 var LM21U_SH = require("./cx-constants").LM21U_SH;
+var PT_WATCH_LOOP = require("./cx-constants").PT_WATCH_LOOP;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_RPU_LIB = require("./cx-constants").C1_RPU_LIB;
 var C1_RPU_SHA256 = require("./cx-constants").C1_RPU_SHA256;
 var C1_THD = require("./cx-constants").C1_THD;
 var C1_THD_FLAG = require("./cx-constants").C1_THD_FLAG;
 var C1_THD_RANK = require("./cx-constants").C1_THD_RANK;
+var CX_EAC3 = require("./cx-constants").CX_EAC3;
+var CX_EAC3_FLAG = require("./cx-constants").CX_EAC3_FLAG;
 var C1_VDEC = require("./cx-constants").C1_VDEC;
 var C1_VDEC_SHA256 = require("./cx-constants").C1_VDEC_SHA256;
 var CX_DCA_RANK = require("./cx-constants").CX_DCA_RANK;
@@ -140,6 +144,11 @@ function cxInitScriptBody() {
     "# the dtsdec above.",
     'THD116=""',
     '[ -f "' + C1_THD + '/libgsttruehddec.so" ] && THD116="' + C1_THD + '"',
+    "# webOS 5: DTS as Dolby Digital Plus 5.1 (experimental), staged while its switch is on. A",
+    "# parser, so GStreamer picks it before any decoder and it needs no rank. That holds for the",
+    "# dtsdec of a Realtek TV too, so while DTS goes to the receiver this one stays out.",
+    'EAC3=""',
+    '[ -z "$GAINS" ] && [ -f "' + CX_EAC3_FLAG + '" ] && [ -f "' + CX_EAC3 + '/libgstdtseac3.so" ] && EAC3="' + CX_EAC3 + '"',
     "# C1/G1 Dolby Vision Profile 7 wrapper: gated on verified librpu_m.so SHA-256.",
     'P7_DV=' + W25_P7_DV,
     'DOVIP7=""',
@@ -180,13 +189,15 @@ function cxInitScriptBody() {
     "# 1) Override the GStreamer plugins LG nerfed (guarded against double-mount).",
     libLoop,
     "# 2) Refresh the GStreamer registry (regenerated in /tmp, bound over the real path).",
-    "#    A bound registry is rebuilt when it lists dtsdec, truehddec, dovip7, dovifel or our",
-    "#    libgstsoup and it is not staged now, or the other way round.",
+    "#    A bound registry is rebuilt when it lists dtsdec, truehddec, dtseac3, dovip7, dovifel or",
+    "#    our libgstsoup and it is not staged now, or the other way round.",
     'REG="${GST_REGISTRY_1_0:-$BAKED_GST_REGISTRY}"',
     'REBOUND=""',
     'if [ -n "$REG" ] && [ -f "$REG" ]; then',
     '  THD_REG=""',
     '  grep -q "/truehd116/libgsttruehddec.so" "$REG" && THD_REG=1',
+    '  EAC3_REG=""',
+    '  grep -q "/eac3/libgstdtseac3.so" "$REG" && EAC3_REG=1',
     '  P7_REG=""',
     '  grep -q "/dovip7/libgstdovip7.so" "$REG" && P7_REG=1',
     '  FEL_REG=""',
@@ -195,7 +206,7 @@ function cxInitScriptBody() {
     '  grep -q "$HTTPS_RUN/libgstsoup.so" "$REG" && HTTPS_REG=1',
     '  if grep -q " $REG " /proc/mounts 2>/dev/null &&',
     '     { if [ -n "$GST116" ]; then grep -q "$GST116/libgstdtsdec.so" "$REG"; else ! grep -q "/gst116/libgstdtsdec.so" "$REG"; fi; } &&',
-    '     [ "$THD_REG" = "${THD116:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ] && [ "$FEL_REG" = "${FEL:+1}" ] && [ "$HTTPS_REG" = "${HTTPS:+1}" ]; then log "registry already overridden";',
+    '     [ "$THD_REG" = "${THD116:+1}" ] && [ "$EAC3_REG" = "${EAC3:+1}" ] && [ "$P7_REG" = "${DOVIP7:+1}" ] && [ "$FEL_REG" = "${FEL:+1}" ] && [ "$HTTPS_REG" = "${HTTPS:+1}" ]; then log "registry already overridden";',
     '  else',
     '    log "refreshing GStreamer registry"',
     '    export GST_REGISTRY_1_0=/tmp/gst_1_0_registry.arm.bin',
@@ -212,7 +223,7 @@ function cxInitScriptBody() {
     '    while :; do',
     "      # GStreamer keeps the first plugin of a name, so our libgstsoup.so goes before LG's.",
     '      D=""',
-    '      for d in "$HTTPS" "$GST116" "$THD116" "$DOVIP7" "$FEL"; do [ -n "$d" ] && D="${D:+$D:}$d"; done',
+    '      for d in "$HTTPS" "$GST116" "$THD116" "$EAC3" "$DOVIP7" "$FEL"; do [ -n "$d" ] && D="${D:+$D:}$d"; done',
     '      [ -z "$D$HTTPS_WHY" ] || export GST_PLUGIN_PATH_1_0="$D${D:+${P:+:}}$P"',
     "      # LG runs its services with GST_REGISTRY_UPDATE=no, and GStreamer then keeps a registry",
     "      # file it finds: a decoder a switch staged after boot was only picked up at the next",
@@ -375,19 +386,7 @@ function cxInitScriptBody() {
     '        usleep 200000 || sleep 1',
     '      done',
     '    ) & fi',
-    '    while [ -f "$PT_FLAG" ]; do',
-    '      out= digital=',
-    '      luna-send -i luna://com.webos.settingsservice/getSystemSettings \\',
-    '        \'{"category":"sound","keys":["soundOutput","soundOutputDigital"],"subscribe":true}\' \\',
-    '        </dev/null | while read -r line; do',
-    '          v=$(echo "$line" | sed -n \'s/.*"soundOutput" *: *"\\([^"]*\\)".*/\\1/p\'); [ -n "$v" ] && out=$v',
-    '          v=$(echo "$line" | sed -n \'s/.*"soundOutputDigital" *: *"\\([^"]*\\)".*/\\1/p\'); [ -n "$v" ] && digital=$v',
-    '          [ -n "$out" ] && [ -n "$digital" ] || continue',
-    '          echo "$MY $out $digital" > "$PT_RUN/sound-output.tmp" && mv -f "$PT_RUN/sound-output.tmp" "$PT_RUN/sound-output"',
-    '        done',
-    '      rm -f "$PT_RUN/sound-output"   # subscription ended: decode until it is back',
-    '      sleep 5',
-    '    done',
+  ], PT_WATCH_LOOP, [
     '  ) </dev/null >/dev/null 2>&1 &',
     '  log "sound-output watcher started"',
     'fi',
@@ -613,6 +612,8 @@ function cxEnable(c1, forced) {
     'if [ -f "' + C1_THD_FLAG + '" ]; then',
     '  ' + c1TrueHdStage(!c1) + ' || log "WARN: TrueHD decoder not staged; TrueHD stays silent"',
     'fi',
+    // Only with DTS as Dolby Digital Plus on, which is offered on webOS 5 alone.
+    (c1 ? ':' : 'if [ -f "' + CX_EAC3_FLAG + '" ]; then ' + cxEac3Stage() + ' || log "WARN: Dolby Digital Plus converter not staged"; fi'),
 
     // 2. Bake the GStreamer registry path from THIS exec session (boot has none).
     'if [ -n "${GST_REGISTRY_1_0:-}" ] && [ -f "${GST_REGISTRY_1_0:-}" ]; then',
@@ -779,6 +780,54 @@ function c1TrueHdSteps(on, cx) {
     c1TrueHdProbe(),
     'echo OK'
   ]).join("\n");
+}
+
+/** Stage the DTS to Dolby Digital Plus converter as a new file: a player may still map the old one. */
+function cxEac3Stage() {
+  return '{ rm -rf "' + CX_EAC3 + '"; mkdir -p "' + CX_EAC3 + '" && cp -f "' + PAYLOAD_CX_EAC3 + '/libgstdtseac3.so" "' + CX_EAC3 + '/" && log "staged the Dolby Digital Plus converter" || { rm -rf "' + CX_EAC3 + '"; false; }; }';
+}
+
+/** DTS as Dolby Digital Plus 5.1 on/off on webOS 5, experimental. The boot script does the
+ *  rest, as for TrueHD. */
+function cxEac3Steps(on) {
+  return [
+    cxMoveFirst(false),
+    'LOG=' + LOG,
+    'log() { echo "[dts_restore-cx-eac3 $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
+    '[ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] || { echo "ERROR=Turn on DTS first."; exit 1; }'
+  ].concat(on ? [
+    marsPrereq(),
+    cxEac3Prereq(),
+    '[ "$EAC3_OK" = 1 ] || { echo "ERROR=This TV can\'t turn DTS into Dolby Digital Plus."; exit 1; }',
+    cxEac3Stage() + ' || { echo "ERROR=The converter could not be copied."; exit 1; }',
+    // Not ": >": where that can't write, the shell ends there.
+    '{ mkdir -p "$(dirname "' + CX_EAC3_FLAG + '")" && echo on > "' + CX_EAC3_FLAG + '"; } || { rm -rf "' + CX_EAC3 + '"; echo "ERROR=The switch could not be saved."; exit 1; }'
+  ] : [
+    'rm -f "' + CX_EAC3_FLAG + '"',
+    'rm -rf "' + CX_EAC3 + '"'
+  ]).concat(cxInitScriptWrite(), [
+    'sh "' + CX_INIT_SCRIPT + '" </dev/null',
+    cxEac3Probe(),
+    'echo OK'
+  ]).join("\n");
+}
+
+/** Sets EAC3_OK=1 on a Realtek TV (marsPrereq, which has to run first) whose own GStreamer loads the
+ *  converter, from a scan of that one file into a registry nobody else reads (cxTrueHdPrereq says why).
+ *  A CX has another chip and LG decoder, and nobody has tried the converter there. */
+function cxEac3Prereq() {
+  return [
+    'EAC3_OK=0',
+    'if [ "$MARS_OK" = 1 ] && [ -f "' + PAYLOAD_CX_EAC3 + '/libgstdtseac3.so" ] && THD_PROBE=$(mktemp -d 2>/dev/null) && [ -d "$THD_PROBE" ]; then',
+    privateScan(PAYLOAD_CX_EAC3, "dtseac3parse") + '; then EAC3_OK=1; fi',
+    '  rm -rf "$THD_PROBE"',
+    'fi'
+  ].join("\n");
+}
+
+/** EAC3_REG: 1 when the registry LG's player reads lists dtseac3parse. */
+function cxEac3Probe() {
+  return 'echo "EAC3_REG=$(. "' + CX_ENV_CONF + '" 2>/dev/null; grep -q "/eac3/libgstdtseac3.so" "${BAKED_GST_REGISTRY:-/nonexistent}" 2>/dev/null && echo 1 || echo 0)"';
 }
 
 /** Stage the Full Dolby Vision plugin as a new file: a player may still map the old one. */
@@ -1011,6 +1060,9 @@ module.exports = {
   c1HttpsPrereq: c1HttpsPrereq,
   cxTrueHdPrereq: cxTrueHdPrereq,
   marsPrereq: marsPrereq,
+  cxEac3Steps: cxEac3Steps,
+  cxEac3Prereq: cxEac3Prereq,
+  cxEac3Probe: cxEac3Probe,
   c1PtReceiver: c1PtReceiver,
   c1PassthroughSteps: c1PassthroughSteps
 };

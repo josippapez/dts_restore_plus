@@ -125,8 +125,11 @@ function onKey(e) {
     case KEY.DOWN:  move(KEY.DOWN);  e.preventDefault(); break;
     case KEY.ENTER: activate(cur);   e.preventDefault(); break;
     case KEY.BACK:
-      // On any other screen BACK goes back; on home the platform closes the app.
-      if (currentScreen) { goBack(); e.preventDefault(); }
+      // disableBackHistoryAPI leaves Back to the app. On home it asks the TV: webOS 6 and newer
+      // show their "close the app?" question, older ones open the Home screen.
+      if (currentScreen) goBack();
+      else if (window.PalmSystem && window.PalmSystem.platformBack) window.PalmSystem.platformBack();
+      e.preventDefault();
       break;
     default: break;
   }

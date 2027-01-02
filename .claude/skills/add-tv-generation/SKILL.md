@@ -142,6 +142,7 @@ or the docs say that it doesn't and why.
 | Dolby Vision profile 7 | MKV, MP4 and M2TS play as Dolby Vision, only while our RPU parser is bound | the same build scripts, `patch-m2ts-p7.py`, `gstdovip7.c` | a profile 7 MKV shows the Dolby Vision badge, an 8.1 one still does |
 | Blu-ray style Dolby Digital Plus | such a track has a Dolby Digital core first, so LG calls it `ac3` and the receiver doesn't get Dolby Digital Plus | webOS 25: `adecswitch` corrects LG's label. C1/G1, MKV only: `patch-mkv-ddp-core.py`, called by `build-p7-114.sh`; works on a C1 (#151). The CX and C2 family don't have it and nobody has checked them | `src/test/mkv-ddp-core/run.py` |
 | TrueHD and DTS in the readers | tracks that LG hides | `build-demux.sh`, `patch-hdmv-truehd-ac3.py`, `patch-mp4-truehd.py` | the app's self-tests |
+| MP4 subtitles | LG's GStreamer 1.24 `qtdemux` cuts the first two bytes off every line. The 1.14 readers in `gst/` don't | `patch-mp4-text.py`, called by `build-demux.sh` | `src/test/mp4-text/run.py` |
 
 - **A TV that keeps LG's own reader has none of these**, except that the app's **Smoother MKV
   films** switch gives it the silent-track fix, if its file is in the table. Check LG's file with

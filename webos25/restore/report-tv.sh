@@ -204,7 +204,7 @@ grep 'gstreamer-1.0\|gst_1_0_registry\|gstcool.conf\|device_codec_capability' /p
 # What the media pipeline will load: the live registry, read without updating it.
 REG=/mnt/flash/data/gst_1_0_registry.arm.bin
 live_registry() {
-  for e in dtsdec adecswitch truehdmat avdec_truehd truehddec; do
+  for e in dtsdec adecswitch truehdmat avdec_truehd truehddec dtseac3parse; do
     r=$(GST_REGISTRY_1_0=$REG GST_REGISTRY_UPDATE=no GST_REGISTRY_FORK=no gst-inspect-1.0 "$e" 2>/dev/null |
       grep -E '^  (Filename|Rank)' | tr -s ' ' | tr '\n' ' ')
     echo "registry $e: ${r:-absent}"
@@ -258,7 +258,7 @@ for f in init_dts25.sh libgstadecswitch.so libgstdtsdec.so; do
   [ -f "$D/$f" ] && echo "$f.md5=$(md5sum < "$D/$f" | cut -d' ' -f1)"
 done
 # The file readers, the FEL plugin and faster HTTPS: a tester's own build looks like a release otherwise.
-for f in "$H"/demux25/*.so "$CX"/fel/*.so "$CX"/https/*.so /var/lib/webosbrew/dts_restore/fel/*.so /var/lib/webosbrew/dts_restore/https/*.so; do
+for f in "$H"/demux25/*.so "$CX"/fel/*.so "$CX"/https/*.so "$CX"/eac3/*.so /var/lib/webosbrew/dts_restore/fel/*.so /var/lib/webosbrew/dts_restore/https/*.so; do
   [ -f "$f" ] && { d=${f%/*}; echo "${d##*/}/${f##*/}.md5=$(hash_of md5 "$f")"; }
 done
 grep -hE '^(verified|forced)=' "$D/stock.fp" 2>/dev/null
@@ -266,6 +266,8 @@ for f in passthrough passthrough-hd try-plain-dts try-untested-sink multich rx-p
   [ -e "$D/$f" ] && echo "optin_$f=on" || echo "optin_$f=off"
 done
 echo "hdmi_dts_list=$(cat /run/dts25/hdmi-dts-core 2>/dev/null || echo absent)"
+# DTS as Dolby Digital Plus 5.1 (webOS 5).
+[ "$GST_MM" != 1.14 ] || { [ -e "$C1/eac3" ] && echo "optin_cx_eac3=on" || echo "optin_cx_eac3=off"; }
 # Full Dolby Vision records "off" too, so the file alone does not mean on.
 [ -e "$D/dv-fel" ] && [ "$(cat "$D/dv-fel" 2>/dev/null)" != off ] && echo "optin_dv-fel=on" || echo "optin_dv-fel=off"
 echo "fel_live=$([ -e /run/dts25/fel ] && echo yes || echo no)"
@@ -301,7 +303,7 @@ if [ "$GST_MM" = 1.16 ]; then
   bounded cat /proc/lxvo/last_created/status | head -n 60
 fi
 echo "FEL log:"
-tail -n 40 /run/dts25/fel.log 2>/dev/null
+tail -n 200 /run/dts25/fel.log 2>/dev/null
 # A broken picture leaves nothing in the FEL log (a C2, #111). LG's decoder says in the kernel
 # log what it was given, the size it shows after each start and skip (1920x1080 there is the
 # wrong layer), its errors, and the pictures it dropped.
@@ -378,8 +380,9 @@ case "$GST_MM" in
     else PROFILE="webos25-${LOADER}-${FLOAT_ABI}"; fi ;;
   1.18)
     case "$HARDWARE_ID" in
-      HE_DTV_W22O_AFABATAA|HE_DTV_W22O_AFABATPU|HE_DTV_W23M_AFADATAA)
+      HE_DTV_W22O_AFABATAA|HE_DTV_W22O_AFABATPU|HE_DTV_W23M_AFADATAA|HE_DTV_W23A_AFADATAA)
         case "$PRODUCT_ID" in OLED*C2*|OLED*G2*|OLED*CS*|[0-9][0-9]UR91*) C2_MODEL=1 ;; *) C2_MODEL=0 ;; esac
+        if [ "$HARDWARE_ID" = HE_DTV_W23A_AFADATAA ]; then case "$PRODUCT_ID" in [0-9][0-9]UR7[35]*|[0-9][0-9]UR8[01]*) C2_MODEL=1 ;; *) C2_MODEL=0 ;; esac; fi
         case "$WEBOS_RELEASE:$GST_VERSION" in 7.*:1.18.2|8.*:1.18.5|9.*:1.18.5) C2_FWOK=1 ;; *) C2_FWOK=0 ;; esac
         [ "$WEBOS_MANUFACTURING_VERSION" != unknown ] || C2_FWOK=0
         [ "$C2_MODEL" = 1 ] || C2_GATE_FAIL="$C2_GATE_FAIL model($PRODUCT_ID)"
@@ -408,6 +411,8 @@ case "$PROFILE" in
     if [ "$HAS_DTS_AUDIODEC" = "yes" ]; then
       if [ "$DCA_RANK" = "0" ]; then PROFILE=native-dts-gated
       else PROFILE=native-dts; fi
+      # A 2019 TV: avdec_dca=0 only says that LG does not use that decoder. Its own dts_audiodec plays DTS.
+      case "$GST_MM:$WEBOS_RELEASE" in 1.14:4.*) PROFILE=native-dts ;; esac
     fi ;;
 esac
 echo "PROFILE=$PROFILE"
@@ -493,6 +498,16 @@ if [ -d "$HD" ] || [ -f "$L" ]; then
   echo "--- webOS 6 DTS-HD ---"
   echo "files: $(ls "$HD" 2>/dev/null | tr '\n' ' ')"
   [ -e "$HD/try-untested-libs" ] && echo "optin_try-untested-libs=on" || echo "optin_try-untested-libs=off"
+  # DTS from HDMI devices on a C1 or G1: the input picked, what the module makes of it (hdmi_route 1 is
+  # DTS-HD, 2 DTS), whether LG's HDMI service has our library, and what that could list for the input.
+  if [ "$GST_MM" = 1.16 ]; then
+    echo "c1_hdmi_dts_input=$(cat "$HD/hdmi-dts" 2>/dev/null || echo off)"
+    echo "c1_hdmi_dts_module: $(for p in hdmi hdmi_route hdmi_commands hdmi_restarts hdmi_hold_ms hdmi_holds hdmi_pcm_holds hdmi_hold_passed; do printf '%s=%s ' "$p" "$(cat "/sys/module/earc_route/parameters/$p" 2>/dev/null || echo absent)"; done)"
+    eim_has_hdmi_lib() { grep -q libedidhdmi "/proc/$(pidof eim | cut -d' ' -f1)/maps" 2>/dev/null && echo yes || echo no; }
+    echo "c1_hdmi_dts_eim_library=$(bounded eim_has_hdmi_lib)"
+    echo "c1_hdmi_dts_eim_dropin=$(grep LD_PRELOAD /run/systemd/system/eim.service.d/dtsenabler.conf 2>/dev/null || echo none)"
+    echo "c1_hdmi_dts_list=$(cat /run/dts25/edidhdmi 2>/dev/null || echo none)"
+  fi
   tail -n 40 "$L" 2>/dev/null
 fi
 
@@ -520,8 +535,52 @@ grep -a -E "Set_RestartHPD|__HDMI21_HAL_Rx_Set_HPD|Set_EDID|SCDC TMDS Config Cha
 
 echo
 echo "--- audio DSP crashes ---"
-{ zcat /var/log/audio_dspdump_dmesg0.gz 2>/dev/null; cat /var/log/legacy-log 2>/dev/null; } \
-  | grep -a -E "Exception: cause|eform_flush|is DEAD" | cut -c1-300 | tail -n 10
+# LG saves the kernel log of a crash per sound chip, and legacy-log rotates within minutes. A CS's report
+# said that chip 2 was dead, but this read only chip 0's log, so not why (#61). For each crash: what LG's
+# eARC output was set to from a second before the first sign of trouble on, where the chip failed if it
+# says so, and its end.
+dsp_crashes() {
+  for f in /var/log/audio_dspdump_dmesg*.gz /var/log/legacy-log /var/log/legacy-log.*; do
+    [ -f "$f" ] || continue
+    case "$f" in *.gz) zcat < "$f" ;; *) cat "$f" ;; esac 2>/dev/null |
+      grep -a -E "Earc Output Type|heartbeat count not changed|Exception: cause|\] pc [0-9a-f]+ |back trace:|Backtrace: sp|\] +[0-9]+: 0x|is DEAD" |
+      awk -v file="${f##*/}" '
+        function text(s, i) { while ((i = index(s, "] "))) s = substr(s, i + 2); return s }
+        function line(s) { return substr(sprintf("%s[%.3f] %s", clock, t, s), 1, 200) "\n" }
+        function crash(end, from, i, out) {
+          from = failed ? failed_at : t
+          if (stuck && stuck_at < from) from = stuck_at
+          for (i = words > 12 ? words - 11 : 1; i <= words; i++)
+            if (at[i % 12] >= from - 1 && at[i % 12] <= t) out = out word[i % 12]
+          found[++crashes % 2] = out failed stuck end
+          failed = stuck = ""
+        }
+        { t = 0; clock = "" }
+        match($0, /\[ *[0-9]+\.[0-9]+\]/) { t = substr($0, RSTART + 1, RLENGTH - 2) + 0 }
+        match($0, /^[^T ]*T[0-9:.]+Z/) { clock = substr($0, 1, RLENGTH) " " }
+        failed && t - failed_at > 5 { crash("") }
+        stuck && t - stuck_at > 5 { stuck = "" }
+        /Earc Output Type/ { sub(/.*[0-9]+: /, ""); words++; at[words % 12] = t; word[words % 12] = line($0); next }
+        /heartbeat count not changed/ { if (!stuck) { sub(/.*[0-9]+: dsp/, "dsp"); stuck = line($0); stuck_at = t } next }
+        /Exception: cause/ {
+          if (failed) crash("")
+          chip = match($0, /aud[0-9]+ /) ? substr($0, RSTART, RLENGTH) : ""
+          failed = line(chip text($0)); failed_at = t; tasks = frames = 0
+          next
+        }
+        /is DEAD/ { sub(/.*[0-9]+: dsp/, "dsp"); crash(line($0)); next }
+        !failed { next }
+        /Backtrace: sp/ { tasks++; next }
+        /\] +[0-9]+: 0x/ { if (tasks == 1 && ++frames <= 12) failed = failed "  " substr(text($0), 1, 120) "\n"; next }
+        /back trace:|\] pc [0-9a-f]+ / { if (tasks == 0) failed = failed "  " substr(text($0), 1, 160) "\n" }
+        END {
+          if (failed) crash("")
+          if (crashes) print file ", " crashes " in it, the last " (crashes > 1 ? 2 : 1) ":"
+          for (i = crashes > 1 ? crashes - 1 : 1; i <= crashes; i++) printf "%s", found[i % 2]
+        }'
+  done
+}
+bounded dsp_crashes | head -n 150
 
 # Printed before the driver reads below, so it survives one of them hanging: the
 # kernel stacks name the lock a stuck task waits for. LG's kernel threads idle in

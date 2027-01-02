@@ -5,6 +5,7 @@ var assert = require("node:assert");
 var fs = require("node:fs");
 var os = require("node:os");
 var path = require("node:path");
+var zlib = require("node:zlib");
 var spawn = require("node:child_process").spawn;
 var spawnSync = require("node:child_process").spawnSync;
 var h = require("./helpers.js");
@@ -229,6 +230,68 @@ test("the full report never opens a /proc/aaudio file that LG's sound driver or 
     writers.forEach(function (w) { w.kill("SIGKILL"); });
     fs.rmSync(r, {recursive: true, force: true});
   }
+});
+
+// A CS lost all sound: chip 2 died, and the report read only chip 0's dump and the newest legacy-log (#61).
+test("the full report says how LG's sound chip crashed, from every chip's dump and the rotated logs", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  try {
+    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+    var fn = src.slice(src.indexOf("dsp_crashes() {"), src.indexOf("bounded dsp_crashes"));
+    assert.ok(fn.length > 20 && src.indexOf("bounded dsp_crashes") !== -1);
+    var gz = function (name, lines) {
+      h.write(path.join(r, "var/log", name), "");
+      fs.writeFileSync(path.join(r, "var/log", name), zlib.gzipSync(lines.join("\n") + "\n"));
+    };
+    var run = function () {
+      var res = h.sh(fn.split("/var/log/").join(r + "/var/log/") + "dsp_crashes");
+      assert.strictEqual(res.status, 0, res.stderr);
+      assert.strictEqual(res.stderr, "");
+      return res.stdout;
+    };
+    var dmesg = function (t, text) { return "[ " + t + "] " + text; };
+    var word = function (codec, mix) {
+      return "alsasndout   NOT (02243:02243) sndout_earc_output_type  5150: Earc Output Type: st(2), ct(" + codec + "), cn(0), sr(0), mo(" + mix + ").";
+    };
+    var stuck = "aud_dsp      NOT (01555:01555) _check_heartbeat          442: dsp2 heartbeat count not changed. fbca63a7, runmod 0x0(NOT_DEF), debugpc 0x6008d2c3";
+    var dead = "aud_kaimc    NOT (01531:01531) aimc_set_dsp_dead        1143: dsp2 is DEAD";
+    var chip = function (text) { return "aud_kaimc    NOT (27609:27609) aud2                      610:    50.848633] " + text; };
+    assert.strictEqual(run(), "", "no logs, no crash");
+    // A hang: no exception. The word from a second before the first missed heartbeat on.
+    gz("audio_dspdump_dmesg2.gz", [dmesg("58.500000", word(2, 0)), dmesg("59.900000", word(7, 1)), dmesg("59.960000", word(6, 0)),
+      dmesg("60.500000", stuck), dmesg("60.700000", stuck), dmesg("60.900000", dead), dmesg("60.910000", "aud_dsp do dspdump... dsp 2")]);
+    // An exception, with the traces of other tasks after it, in a rotated log. Then one more crash.
+    var trace = [chip("Exception: cause 28, vaddr 0x30aee7e4, pc 0x60103fa0"), chip("exception, LoadProhibited, at 0x30aee7e4"),
+      chip("pc 60103fa0 memcpy() + 0x7c"), chip("back trace: 0x600fa54f, 0x60103fa0"), chip("pc 0x60103fa0:"), chip("Backtrace: sp=0x60396bb0")];
+    for (var i = 0; i < 20; i++) trace.push(chip("  " + i + ": 0x60396bb0 0x600fa54f fn" + i + "() + 0x4c"));
+    trace.push(chip("backtrace done."), chip("Backtrace: sp=0x60d7feb0"), chip("   0: 0x60d7feb0 0x600fa54f other_task() + 0x1"));
+    var iso = function (s, text) { return "2026-12-30T21:56:" + s + "0000Z [7" + s + "] kern.notice kernel " + text; };
+    gz("legacy-log.0.gz", [iso("20.10", word(7, 1))].concat(trace.map(function (l) { return iso("20.20", l); }),
+      [iso("20.40", stuck), iso("20.90", dead)]));
+    h.write(path.join(r, "var/log/legacy-log"), iso("50.10", dead.replace("dsp2", "dsp0")) + "\nnothing else\n");
+    var out = run();
+    assert.strictEqual(out, [
+      "audio_dspdump_dmesg2.gz, 1 in it, the last 1:",
+      "[59.900] Earc Output Type: st(2), ct(7), cn(0), sr(0), mo(1).",
+      "[59.960] Earc Output Type: st(2), ct(6), cn(0), sr(0), mo(0).",
+      "[60.500] dsp2 heartbeat count not changed. fbca63a7, runmod 0x0(NOT_DEF), debugpc 0x6008d2c3",
+      "[60.900] dsp2 is DEAD",
+      "legacy-log, 1 in it, the last 1:",
+      "2026-12-30T21:56:50.100000Z [750.100] dsp0 is DEAD",
+      "legacy-log.0.gz, 1 in it, the last 1:",
+      "2026-12-30T21:56:20.100000Z [720.100] Earc Output Type: st(2), ct(7), cn(0), sr(0), mo(1).",
+      "2026-12-30T21:56:20.200000Z [720.200] aud2 Exception: cause 28, vaddr 0x30aee7e4, pc 0x60103fa0",
+      "  pc 60103fa0 memcpy() + 0x7c", "  back trace: 0x600fa54f, 0x60103fa0"
+    ].concat(Array.from({length: 12}, function (_, n) { return "    " + n + ": 0x60396bb0 0x600fa54f fn" + n + "() + 0x4c"; }), [
+      "2026-12-30T21:56:20.400000Z [720.400] dsp2 heartbeat count not changed. fbca63a7, runmod 0x0(NOT_DEF), debugpc 0x6008d2c3",
+      "2026-12-30T21:56:20.900000Z [720.900] dsp2 is DEAD", ""]).join("\n"));
+    // Many crashes, and an output word written all the time: still a short answer.
+    var many = [];
+    for (i = 0; i < 400; i++) many.push(dmesg((100 + i / 100).toFixed(6), word(6, 0)));
+    for (i = 0; i < 50; i++) many.push(dmesg((104 + i / 1000).toFixed(6), dead));
+    gz("audio_dspdump_dmesg2.gz", many);
+    assert.strictEqual(run().split("legacy-log, ")[0].split("\n").length, 1 + 2 * 13 + 1);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
 // Kept by init_4.4.sh on a CX only (#86).

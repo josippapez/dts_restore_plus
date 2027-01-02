@@ -277,7 +277,8 @@ unchanged.
 For MP4, the [patched](restore/patch-mp4-truehd.py) `qtdemux` exposes `mlpa` tracks as framed
 TrueHD. It accepts `moov` boxes up to 128 MiB and groups contiguous samples within each chunk
 of compatible, nonfragmented tracks, within the existing sample-index memory limit. Declared
-sync points are kept.
+sync points are kept. It also [fixes](restore/patch-mp4-text.py) LG's MP4 subtitles, which lost the
+first one or two letters of every line.
 
 **Caveats (honest):**
 - **Discrete 5.1 reaches LG's sink — confirmed in real playback, no downmix in the pipeline.**
@@ -496,8 +497,10 @@ and DTS in MKV are unaffected.
     Dolby Vision** and skipped fine. A G3 (OLED65G33LA, webOS 26 43.21.71) played seven minutes of a
     FEL film with ten skips (issue #140), and another G3 owner on 43.22.04 reports it works.
     A C4 (OLED77C47LA, 43.21.96) played Kodi's FEL test clips in Plex, with five skips forward and back (issue #161). A G4
-    (OLED65G48LW, 43.21.96) plays FEL films, but two of them stuttered up to app 2.125.0 and played
-    smoothly with the switch off (issue #163). The fix below hasn't run on that TV yet.
+    (OLED65G48LW, 43.21.96) plays FEL films. Two of them stuttered up to app 2.125.0. With 2.126.0 both are
+    smooth, and A Bronx Tale dropped none of 3,556 pictures (issue #163).
+    A G2 (OLED65G23LA, 43.22.27) played a FEL test clip without a decoder error (issue #182).
+    A G6 (OLED65G66LS, 43.22.54) played part of a FEL film with both layers and no dropped pictures (issue #191).
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
     fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
     test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
@@ -508,8 +511,9 @@ and DTS in MKV are unaffected.
     decoder's form there, which breaks the picture, so update the app before you turn this on. The
     plugin now looks for the decoder's own name (`vx_codec` in `/lib/firmware/vdec.bin`) instead of
     the webOS version. "webOS 26" below means the new decoder, and "webOS 25" the old one.
-  - The picture differs from the exact Dolby formula by less than one 10-bit code in luma on
-    average.
+  - The picture differs from the exact Dolby formula by less than one 10-bit code on average, in
+    luma and in colour. The worst pictures of one test clip are about 3 codes off in colour, mostly
+    in strongly coloured areas. A user measured 0.1 to 0.2 on 364 frames of a film (issue #185).
   - The player's own info can say 1920x1080 while it is on: it reads the size of the first layer,
     and the enhancement layer goes first. The TV still gets the 4K picture.
   - webOS 25: LG's decoder can lose track of its first picture buffer when a skip cuts off a hidden
@@ -541,6 +545,10 @@ and DTS in MKV are unaffected.
     four pictures for each of the film's, and a C5 dropped 12 % of a clip with 50 a second and 11 % of
     one with 60.
   - It logs to `/run/dts25/fel.log`: whether a film uses its enhancement layer, and why not.
+    On the new decoder it also logs a new peak in picture buffer demand near, at or over
+    the limit, with the film time. After a skip it starts logging new peaks again, but the
+    `FEL picture buffers:` summary when the film ends or stops counts the whole playback.
+    This is calculated buffer demand, not a reading of the decoder's actual buffer occupancy.
     If the picture breaks, send the [full report](#reporting-a-tv) right after playing the file.
 - **Known issue:** with the stock HEVC parser, a P7 **FEL** MKV or MP4 on a C5 could
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
@@ -759,10 +767,12 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C5 | webOS 25 | Sonos Arc or Arc Ultra | TrueHD 5.1 and Atmos, plus plain DTS 5.1 for DTS and DTS-HD MA (discussion #155) |
   | C2 | not given | Samsung Q995GF | DTS-HD, TrueHD |
   | C2 OLED65C24LA | 33.31.68 | Denon AVR-X2800H | DTS-HD, TrueHD Atmos (issue #103) |
+  | C2 OLED65C22LB | 43.21.74 | Sonos Arc | TrueHD Atmos. It takes no DTS-HD, so the TV decodes DTS. **5.1 when the TV decodes** works there (issue #188) |
   | C2 OLED48C24LA | 43.22.27 | LG S95TR | DTS:X, TrueHD Atmos (issue #97) |
   | C2 | webOS 26 | Denon AVR-X3300W behind an eARC adapter | DTS in films. The app's test clip crackled |
   | CS | 33.31.68 | Samsung HW-Q930F | DTS, DTS-HD and DTS:X demos (discussion #17) |
   | G2 OLED55G26LA | 33.22.95 | Denon AVR-S770H | DTS-HD, TrueHD 7.1, before the kernel module. DTS-HD now loads it after a second press, not tested there |
+  | G2 OLED65G23LA | 43.22.27 | Samsung HW-Q800C | DTS:X, TrueHD Atmos (issue #182) |
   | C3 OLED55C32LA | 43.21.71 | Denon DHT-S517 | TrueHD Atmos |
   | C3 OLED65C31LA | 43.21.71 | Denon | DTS:X, TrueHD Atmos |
   | C3 OLED55C35LA | 33.31.68 | Denon AVR-X1700H | DTS-HD, TrueHD (issue #68) |
@@ -771,7 +781,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | G3 OLED77G36LA | 43.22.04 | Denon AVC-X3800H | DTS-HD, TrueHD Atmos (issue #70) |
   | C4 OLED83C47LA | 43.22.04 | Denon AVR-X4400H | DTS-HD MA, TrueHD Atmos (issue #98) |
   | C4 OLED77C47LA | 43.21.96 | LG SN8Y | TrueHD Atmos with **TrueHD on LG's own route** on, with the TV's own notice (issue #161) |
-  | G4 OLED77G45LW | 33.23.05 | not given | TrueHD, after **try anyway** (issue #153) |
+  | G4 OLED77G45LW | 33.23.05 | not given | TrueHD, after **Turn on and try it** (issue #153) |
   | G4 OLED55G42LW | 43.21.73 | Samsung HW-Q930D | DTS-HD, TrueHD (issue #160) |
   | G4 OLED77G45LW | 43.21.96 | Denon AVR-X6700H | TrueHD (issue #157) |
   | G5 OLED65G56LS | 43.21.77, 43.21.96 | Sonos Beam Gen 2 | TrueHD 5.1, 7.1, Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #53) |
@@ -827,7 +837,8 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
 - **Videos only.** LG applies −3 dB / +3 dB to audio-only files (music), which breaks
   the bitstream, so an audio-only DTS file can come out as loud noise.
 - **Plain DTS is loud noise on webOS 26.** Testers on a C2 (optical), a G3, a C5 and a G5 got
-  noise with **DTS** picked, and nobody has reported it working there. The cause is in how
+  noise with **DTS** picked. It works on one C6 (43.11.71) with a JBL Bar 9.1 on eARC, after
+  pressing **DTS** twice (issue #187). The cause is in how
   webOS 26 plays the stereo stream that carries the core, and isn't known in detail. So
   `dtsdec` decodes DTS there instead of sending the core, also when **DTS-HD and TrueHD** is
   picked but its route isn't ready. The route log says `dts: plain DTS is noise on webOS 26,
@@ -836,7 +847,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   - On eARC, pick **DTS-HD and TrueHD**. It sends plain DTS tracks too, inside the DTS-HD
     carrier: a C2 on webOS 26 with an LG S95TR showed DTS for a DTS 5.1 track (issue #97).
     The receiver has to list DTS-HD, otherwise the TV decodes DTS on webOS 26.
-  - On optical, or on a B6, nothing gets DTS to the receiver on webOS 26 yet. The TV decodes it.
+  - On optical, or on a B6, the TV decodes DTS on webOS 26, unless the last step below works on it.
   - To hear for yourself whether your TV has the noise, turn the receiver down and press **DTS**
     twice, or create `/run/dts25/home/dts25/try-plain-dts` next to `passthrough`. Any other
     choice, or **Remove from TV**, deletes that file.
@@ -891,25 +902,28 @@ GStreamer major.minor version:
 | LG C4 OLED77C4PUA (webOS 10.3.1, firmware 33.31.69) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG UR7500 43UR7500PSC (webOS 10.3.1) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG G5 OLED77G54LW (webOS 11.2.0) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `8fa3f7b96a045765a28a62011ff02a66` | `fc717f70284deebecd4a1ea1254617e7` |
+| LG C5 OLED65C5PUA (webOS 10.3.0, firmware 33.30.80) | 1.24.0 | `cda26d25d5f5ea2dac269b79f50bf2b6` | `393fafc4eab7bfc7e84166cff8778115` | `7e8dd94b0b3659b5eb9f0f7735b14cb3` |
 | LG C5 OLED65C5PUA (webOS 11.2.0) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `8fa3f7b96a045765a28a62011ff02a66` | `fc717f70284deebecd4a1ea1254617e7` |
 | LG G2 OLED77G23LA (webOS 11.2.0) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
 | LG G5 OLED65G56LS (webOS 10.3.0) | 1.24.0 | `3c8efc3a8af078f64d18fd2ce4f3ef71` | `18172fc834da68c7f31f36e46afbc5bd` | `2c7a44bc37a01a9f22adf93444467655` |
 | LG G5 OLED65G56LS (webOS 11.2.0, firmware 43.21.96) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `eb2eb413e1c7eb79e5b2410e8874c42b` | `a5faf1715dd48b1545bfdb2df8368925` |
 | LG UA73 55UA73006LA (webOS 10.3.2) | 1.24.0 | `3697edfd5fbb50309c54d28f76b6fc6b` | `d79a311c3783a7498576b7a88c0c8a97` | `772fb3b29e224423035eec9e93615b23` |
 | LG UT81 75UT81006LA (webOS 10.2.2) | 1.24.0 | `5cf50dcb495ff34ced38a6ed3798d87e` | `09d6385016be02c4552e719f3a01ef52` | `b0380d3c66d382c15504b81b09ff94bd` |
+| LG C6 OLED77C6ELB (webOS 11.1.0, firmware 43.11.71) | 1.24.10 | `ef654f3c0a6d55000e261967e1a13ca3` | `b1e1c1de5cc96b24511710c5a9566dd5` | `a99bb8693c4694d491e7a6d0217b4ae3` |
 | LG C6 OLED77C62LA (firmware 43.21.79) | 1.24.10 | `6f65d9b227544502e89031d3f1fc7288` | `24a41b3fb814b8df8d87b4748d57541d` | `4c0ba70033691ff1c665f8c8356fd46f` |
 | LG B5 OLED48B5PUA (firmware 43.22.72) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `61cd58e420b151d168d8a53ac0a71c0e` | `ab6f349937c03ba95d0ebcfcb0d625e1` |
 | LG B4 OLED55B46LA (firmware 43.22.79) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `4ecaf3c54aeeb62549eab2b1e24876b9` | `f1eb4c9aa6989487493ac58eb9543afa` |
 | LG B6 OLED55B62LA (firmware 43.22.31) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C6 OLED77C6HUP (firmware 43.21.98) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
-| LG C4 OLED77C47LA, G4 OLED77G45LW (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
+| LG G6 OLED65G66LS (webOS 11.2.0, firmware 43.22.54) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
+| LG C4 OLED77C47LA, G4 OLED77G45LW, C3 OLED65C38LA (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA, G2 OLED65G23LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
 | LG B3 OLED55B33LA, A2 OLED55A29LA (webOS 10.3.2, firmware 33.31.75) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG C3 OLED55C35LA (webOS 10.3.1, firmware 33.31.68) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
-| LG C3 OLED65C31LA, G3 OLED65G33LA (webOS 11.2.0, firmware 43.21.71), G4 OLED55G42LW (43.21.73) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
+| LG C3 OLED65C31LA, G3 OLED65G33LA (webOS 11.2.0, firmware 43.21.71), G4 OLED55G42LW (43.21.73), C2 OLED65C22LB (43.21.74) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
 
 A TV whose stock hashes are **not** in the table is refused by default — Enable/the boot
 hook show the probed values so they can be reported for a future entry — with an explicit
-two-step **Try anyway (risky)** opt-in that applies the override only if the
+two-step **Turn on and try it** opt-in that applies the override only if the
 payload's own dynamic dependencies actually resolve on that TV. This is deliberately **not**
 a soname-equality check against stock: the verified C5's **stock** `libgstlibav.so` links
 **ffmpeg 5.x** (`libavcodec.so.59`, `libavformat.so.59`, `libavutil.so.57`,
@@ -987,7 +1001,7 @@ repair one thing: if a registry of ours is still live while our plugins are gone
 back. The two container demuxers stay **optional** — a build without
 `demux-out/` is a normal MKV-only install, not a fault.
 
-**Forcing from the CLI.** The app's two-step **Try anyway (risky)** only ever offers itself for
+**Forcing from the CLI.** The app's two-step **Turn on and try it** only ever offers itself for
 an `unverified` verdict. The CLI equivalent is explicit:
 
 ```sh

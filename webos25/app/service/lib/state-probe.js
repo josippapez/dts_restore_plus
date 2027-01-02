@@ -25,11 +25,17 @@ var W25_REG_TARGET = require("./constants").W25_REG_TARGET;
 var W25_STOCK_FP = require("./constants").W25_STOCK_FP;
 var W25_THD_DEST = require("./constants").W25_THD_DEST;
 var W25_TSD_LIVE = require("./constants").W25_TSD_LIVE;
+var hd44HdmiPrereq = require("./hd44").hd44HdmiPrereq;
+var hd44HdmiProbe = require("./hd44").hd44HdmiProbe;
+var hd44HoldPrereq = require("./hd44").hd44HoldPrereq;
+var hd44HoldProbe = require("./hd44").hd44HoldProbe;
+var hd44OutputNow = require("./hd44").hd44OutputNow;
 var C1_GAINS = require("./cx-constants").C1_GAINS;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_THD_FLAG = require("./cx-constants").C1_THD_FLAG;
+var CX_EAC3_FLAG = require("./cx-constants").CX_EAC3_FLAG;
 var CX_DIRS_NOW = require("./cx-constants").CX_DIRS_NOW;
 var CX_GST = require("./cx-constants").CX_GST;
 var CX_HOOK = require("./cx-constants").CX_HOOK;
@@ -39,6 +45,8 @@ var c1FelPrereq = require("./cx-shell").c1FelPrereq;
 var c1HttpsProbe = require("./cx-shell").c1HttpsProbe;
 var c1HttpsPrereq = require("./cx-shell").c1HttpsPrereq;
 var c1TrueHdProbe = require("./cx-shell").c1TrueHdProbe;
+var cxEac3Prereq = require("./cx-shell").cxEac3Prereq;
+var cxEac3Probe = require("./cx-shell").cxEac3Probe;
 var cxTrueHdPrereq = require("./cx-shell").cxTrueHdPrereq;
 var marsPrereq = require("./cx-shell").marsPrereq;
 var W25_APPDTS_FLAG = require("./w25-optin").W25_APPDTS_FLAG;
@@ -165,6 +173,13 @@ function cxStatusProbe(cx) {
     'echo "THD_CX_OK=$CXTHD_OK"',
     // Passthrough on a Realtek webOS 5 TV: can it work here, or is it on already.
     cx ? marsPrereq() + '\necho "MARS_OK=$MARS_OK"; echo "MARS_ON=$([ -f "' + C1_GAINS + '" ] && echo 1 || echo 0)"' : ':',
+    // DTS as Dolby Digital Plus, on a Realtek webOS 5 TV only: it needs the MARS_OK above.
+    cx ? [
+      'echo "EAC3_FLAG=$([ -f "' + CX_EAC3_FLAG + '" ] && echo 1 || echo 0)"',
+      cxEac3Probe(),
+      cxEac3Prereq(),
+      'echo "EAC3_OK=$EAC3_OK"'
+    ].join("\n") : ":",
     // Full Dolby Vision on a C1: the choice, whether it is live, and why it can't be turned on.
     c1DvFelProbe(),
     c1FelPrereq(),
@@ -175,12 +190,17 @@ function cxStatusProbe(cx) {
     'echo "HD44_KERNEL=$(uname -r)"',
     'echo "HD44_ENABLED=$([ -f "' + HD44_DIR + '/enabled" ] && echo 1 || echo 0)"',
     'echo "HD44_KMOD=$([ -d /sys/module/earc_route ] && echo 1 || echo 0)"',
-    'P=$(cat /run/dts25/watcher.pid 2>/dev/null); echo "HD44_OUT=$([ -n "$P" ] && [ -d /proc/$P ] && cut -d" " -f2- /run/dts25/sound-output 2>/dev/null)"',
+    'P=$(cat /run/dts25/watcher.pid 2>/dev/null); S=; [ -n "$P" ] && [ -d /proc/$P ] && S=$(cut -d" " -f2- /run/dts25/sound-output 2>/dev/null); echo "HD44_OUT=$S"',
+    // While DTS-HD is off no watcher of its own runs: a one-off reading says whether it can go anywhere.
+    '[ -n "$S" ] || { ' + hd44OutputNow() + '; }; echo "SOUND_OUT=$S"',
     'echo "HD44_LAST=$(tail -n1 "$HD44_LOG" 2>/dev/null | cut -c1-200)"',
     'echo "HD44_HBR=$([ -f "' + HD44_DIR + '/hbr" ] && echo 1 || echo 0)"',
     'echo "HD44_HBR_SET=$(cat /sys/module/earc_route/parameters/es_out 2>/dev/null)"',
     'echo "HD44_DDP=$([ -f /run/dts25/ddp-ok ] && echo 1 || echo 0)"',
     'echo "HD44_TRY=$([ -f "' + HD44_TRY_FLAG + '" ] && echo 1 || echo 0)"',
+    // DTS from HDMI devices, C1 only: the input, whether it is set up, and why it can't be turned on.
+    cx ? ':' : hd44HdmiProbe() + '\n' + hd44HdmiPrereq() + '\necho "HDMI_NO=$HDMI_NO"\n' +
+      hd44HoldProbe() + '\n' + hd44HoldPrereq() + '\necho "HOLD_NO=$HOLD_NO"',
     // Are LG's sink, decoder and liblxa the builds init_4.4.sh analysed? Its own lists decide, as at boot.
     c1Hd44MatchSh()
   ].join("\n");

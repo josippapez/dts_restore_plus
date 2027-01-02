@@ -1,4 +1,5 @@
 typedef unsigned long u64;
+typedef long s64;
 typedef unsigned int u32;
 typedef unsigned char u8;
 
@@ -698,6 +699,11 @@ static void hbr_on_tests(long holder)
     sys_write(holder, "0", 1);
 }
 
+#ifndef EARC_CX
+#include "harness-hdmi.h"
+#include "harness-hold.h"
+#endif
+
 static void policy_tests(void)
 {
     long first, second;
@@ -758,6 +764,9 @@ static void policy_tests(void)
     hold_tests();
     quiet_tests();
     switch_tests();
+#else
+    hdmi_tests();
+    false_format_tests();
 #endif
     check(sys_delete_module("earc_route", 0) == -16, "rmmod refused: module is permanent (no exit)");
     check(sys_init_module(real_module, real_module_end - real_module, "") == -17, "second load refused");

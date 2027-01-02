@@ -30,6 +30,25 @@ test("4.4 DTS-HD steps refuse other kernels and a TV without the DTS restore", f
   assert.ok(on.indexOf(': > "$DTS_HOME/dts25/4.4/enabled"') < on.lastIndexOf('sh "' + HD44_INIT + '"'), "marker before the apply");
 });
 
+// A C1 with its receiver on optical could pick DTS-HD, which can't get there (#186).
+test("4.4 DTS-HD steps refuse an output that isn't eARC before they copy anything", function () {
+  [["external_optical", "passThrough", "DTS-HD needs eARC. Optical carries only the DTS core."],
+   ["tv_speaker", "passThrough", "DTS-HD needs an eARC receiver as the sound output."],
+   ["external_arc", "auto", null], ["external_arc", "passThrough", null], ["", "", null]].forEach(function (c) {
+    var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-hd44-out-"))), bin = path.join(r, "bin");
+    try {
+      write(path.join(r, "var/lib/webosbrew/init.d/restore_dts"), "");
+      exe(path.join(bin, "uname"), "echo 4.4.84-229.kcl4tv.6");
+      exe(path.join(bin, "timeout"), '[ "$1" = -t ] || exit 1; shift 2; exec "$@"');
+      exe(path.join(bin, "luna-send"), c[0] ? 'echo \'{"settings":{"soundOutput":"' + c[0] + '","soundOutputDigital":"' + c[1] + '"}}\'' : "exit 1");
+      var res = sh(underRoot(service.hd44Steps(true), r), {PATH: bin + ":" + process.env.PATH});
+      // Past the check it stops at the payload, which isn't there.
+      assert.match(res.stdout, c[2] ? new RegExp("^ERROR=" + c[2].replace(/\./g, "\\.") + "$", "m") : /^ERROR=The 4\.4 payload is incomplete/m, c.join(" ") + res.stderr);
+      assert.strictEqual(fs.existsSync(path.join(r, INSTALLED, "dts25/4.4")), !c[2], c.join(" "));
+    } finally { fs.rmSync(r, {recursive: true, force: true}); }
+  });
+});
+
 test("turning 4.4 DTS-HD on says whether this TV's LG audio build gets DTS-HD", function () {
   function on(stdout) {
     var m = loadService({

@@ -14,10 +14,11 @@ static Sent sent[1000];
 static int n_sent;
 
 /* The 4K pictures of a unit, with the ones the decoder still has for each. */
-static void
+static unsigned
 read_unit (const uint8_t * nal, size_t size)
 {
   const uint8_t *end = nal + size;
+  unsigned demand = 0;
 
   for (; nal + 8 < end; nal++) {
     Sent *pic = &sent[n_sent];
@@ -34,7 +35,8 @@ read_unit (const uint8_t * nal, size_t size)
       skip (&r, 1);
     i = get_ue (&r);
     get_ue (&r);
-    if (i != MADE_PPS + BL)
+    bool made = i == MADE_PPS + BL;
+    if (!made)
       skip (&r, 1);
     pic->poc = poc = (int16_t) get (&r, POC_BITS);
     skip (&r, 1);
@@ -51,9 +53,12 @@ read_unit (const uint8_t * nal, size_t size)
       puts ("FAIL  can't read the new stream");
       exit (1);
     }
+    if (made)
+      demand = pic->n + 3;
     clear (&header);
     n_sent++;
   }
+  return demand;
 }
 
 /* From picture i on, does one use it before the decoder lets go of it? */
@@ -86,7 +91,7 @@ main (int argc, char **argv)
     FelShvc *s = felshvc_new (0);
     FelShvcUnit unit;
     size_t at = 0, next;
-    int n = 0, i, k, idle = 0;
+    int n = 0, i, k, idle = 0, marked = 0, wrong = 0;
 
     felshvc_set_buffers (s, 10);
     felshvc_set_webos26 (s, form);
@@ -96,11 +101,18 @@ main (int argc, char **argv)
       if (next == size)
         felshvc_drain (s);
       while (felshvc_pull (s, &unit)) {
-        read_unit (unit.data, unit.size);
+        unsigned expected_demand = read_unit (unit.data, unit.size);
+
+        marked += unit.picture_buffer_demand != 0;
+        wrong += unit.picture_buffer_demand != (form ? expected_demand : 0);
         free (unit.data);
       }
     }
     felshvc_free (s);
+    failed |= wrong != 0 || marked != (form ? n : 0);
+    printf ("%s  %s decoder: %d made pictures carry correct buffer pressure metadata\n",
+        wrong == 0 && marked == (form ? n : 0) ? "ok  " : "FAIL",
+        form ? "newer" : "older", marked);
     /* the parked picture of the older form has a number below 0 */
     for (i = 0; i < n_sent; i++)
       for (k = 0; k < sent[i].n; k++)

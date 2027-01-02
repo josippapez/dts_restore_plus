@@ -93,6 +93,7 @@ dovifel_webos26 (void)
 /* The new decoder has 8 buffers for the 4K layer. A film that keeps 6 pictures takes 9: the
  * made one is on top of them, and the screen holds two. This setting of LG's gives every film
  * opened after it more buffers, which are taken when they are needed. */
+#define DOVIFEL_BASE_BUFFERS 8
 #define DOVIFEL_MORE_BUFFERS 2
 #ifndef DOVIFEL_DECODER_COMMAND
 #define DOVIFEL_DECODER_COMMAND "/proc/lxipc/vdec/user_command"
@@ -165,6 +166,9 @@ typedef struct {
   gint shown_fel;               /* for the log: -1 nothing yet, else FelShvcUnit.fel */
   gboolean l5_full;             /* Full-frame Dolby Vision was on when the film started */
   gboolean more_buffers;        /* this film asked for them */
+  guint pressure_limit;         /* configured capacity: base + accepted extra buffer request */
+  guint pressure_peak, pressure_seek_peak;
+  guint64 pressure_frames, pressure_near, pressure_at, pressure_over;
 
   GMutex lock;
   gint two_layers;              /* atomic: the decoder is open for two layers */
@@ -210,6 +214,57 @@ conv_note (const gchar * format, ...)
   fclose (log);
 }
 
+/* Count the made pictures submitted, not those discarded on a seek. Only log a
+ * new high-water mark at or near the configured capacity since the last seek. */
+static void
+conv_buffer_pressure (DoviFelConv * self, const FelShvcUnit * unit)
+{
+  guint buffers = unit->picture_buffer_demand, limit = self->pressure_limit;
+  const gchar *level;
+
+  if (!buffers || !limit)
+    return;
+  self->pressure_frames++;
+  if (buffers > limit)
+    self->pressure_over++;
+  else if (buffers == limit)
+    self->pressure_at++;
+  else if (buffers == limit - 1)
+    self->pressure_near++;
+  self->pressure_peak = MAX (self->pressure_peak, buffers);
+  if (buffers <= self->pressure_seek_peak)
+    return;
+  self->pressure_seek_peak = buffers;
+  if (buffers < limit - 1)
+    return;
+  if (buffers > limit)
+    level = "over the limit";
+  else if (buffers == limit)
+    level = "at the limit";
+  else
+    level = "near the limit";
+  if (unit->pts >= 0)
+    conv_note ("FEL picture buffer demand: new peak %u/%u (%s) at %" GST_TIME_FORMAT,
+        buffers, limit, level, GST_TIME_ARGS ((GstClockTime) unit->pts));
+  else
+    conv_note ("FEL picture buffer demand: new peak %u/%u (%s) at unknown time",
+        buffers, limit, level);
+}
+
+/* A playback may contain several seeks. Report once at EOS or when it stops. */
+static void
+conv_pressure_summary (DoviFelConv * self)
+{
+  if (self->pressure_frames)
+    conv_note ("FEL picture buffers: peak demand %u/%u, %" G_GUINT64_FORMAT
+        " pictures, %" G_GUINT64_FORMAT " near the limit, %" G_GUINT64_FORMAT
+        " at the limit, %" G_GUINT64_FORMAT " over",
+        self->pressure_peak, self->pressure_limit, self->pressure_frames,
+        self->pressure_near, self->pressure_at, self->pressure_over);
+  self->pressure_peak = self->pressure_seek_peak = 0;
+  self->pressure_frames = self->pressure_near = self->pressure_at = self->pressure_over = 0;
+}
+
 static void
 conv_note_caps (const gchar * what, GstCaps * caps)
 {
@@ -250,6 +305,7 @@ conv_want_more_buffers (DoviFelConv * self, gboolean want)
   } else if (!want && --films == 0 && more > 0) {
     dovifel_set_more_buffers (0);
   }
+  self->pressure_limit = want ? DOVIFEL_BASE_BUFFERS + more : 0;
   g_mutex_unlock (&films_lock);
 }
 
@@ -386,6 +442,7 @@ conv_drop_first (DoviFelConv * self)
 static void
 conv_reset (DoviFelConv * self)
 {
+  conv_pressure_summary (self);
   conv_drop_held (self);
   conv_drop_first (self);
   felshvc_free (self->fel);
@@ -481,6 +538,7 @@ conv_push_units (DoviFelConv * self, GstClockTime duration)
     if (self->discont)
       GST_BUFFER_FLAG_SET (buffer, GST_BUFFER_FLAG_DISCONT);
     self->discont = self->end_sequence = FALSE;
+    conv_buffer_pressure (self, &unit);
     ret = gst_pad_push (self->src, buffer);
   }
   return ret;
@@ -686,6 +744,7 @@ conv_event (GstPad * pad, GstObject * parent, GstEvent * event)
       return TRUE;
     }
     case GST_EVENT_FLUSH_STOP:
+      self->pressure_seek_peak = 0;
       conv_drop_held (self);
       conv_drop_first (self);
       if (self->fel != NULL) {
@@ -706,6 +765,7 @@ conv_event (GstPad * pad, GstObject * parent, GstEvent * event)
       }
       if (self->mode == CONV_FEL)
         conv_push_units (self, GST_CLOCK_TIME_NONE);
+      conv_pressure_summary (self);
       break;
     default:
       break;

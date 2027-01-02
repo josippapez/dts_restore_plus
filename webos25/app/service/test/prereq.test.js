@@ -62,6 +62,24 @@ test("the probe reads the sound output once through luna when no watcher runs", 
   assert.strictEqual(sh(script + '\n', {PATH: none + ":" + process.env.PATH}).stdout.trim(), "SOUND_OUT=");
 });
 
+// The C1's watcher only runs while DTS-HD is on, so its tile had nothing to go by on optical (#186).
+test("the C1 and CX probe reads the sound output through luna while DTS-HD's watcher is off", function () {
+  var reply = '{"returnValue":true,"settings":{"soundOutput":"external_optical","soundOutputDigital":"passThrough"}}';
+  var old = '[ "$1" = -t ] || exit 1; shift 2; exec "$@"', now = '[ "$1" != -t ] || exit 1; shift; exec "$@"';
+  [false, true].forEach(function (cx) {
+    var script = lines(service.cxStatusProbe(cx), "P=$(cat /run/dts25/watcher.pid 2>/dev/null); S=;", "[ -n \"$S\" ] ||");
+    [old, now].forEach(function (timeout) {
+      var bin = stubs({"luna-send": "echo '" + reply + "'", timeout: timeout});
+      assert.strictEqual(sh(script, {PATH: bin + ":" + process.env.PATH}).stdout.trim(), "HD44_OUT=\nSOUND_OUT=external_optical passThrough", timeout);
+    });
+  });
+});
+
+test("the C1 status carries the sound output for a TV with DTS-HD off", async function () {
+  var s = await statusOf("webos6-armel-gst116", "HOOK=1\nHD44_OUT=\nSOUND_OUT=external_optical passThrough\n");
+  assert.deepStrictEqual([s.soundOutputNow, s.hd44Output], ["external_optical passThrough", ""]);
+});
+
 test("the C1 status carries the LG library match and whether ddp-ok is there", async function () {
   var s = await statusOf("webos6-armel-gst116", "HOOK=1\nLIBSTAGED=1\nHD44_KERNEL=4.4.84-229.kcl4tv.6\nHD44_DDP=0\nHD44_MATCH=1\n");
   assert.deepStrictEqual([s.hd44Ddp, s.hd44Match], [false, true]);

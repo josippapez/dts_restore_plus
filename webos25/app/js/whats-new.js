@@ -11,6 +11,33 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.3", items: [
+      { type: "fix", text: "Back on the app's home screen did nothing. Now it leaves the app, and newer TVs ask you first. Tried on a C5." },
+      { type: "fix", text: "DTS-HD could be turned on with the receiver on optical, where it can't work. Now it's greyed out there, with the reason. On a C1 the same goes for DTS from HDMI devices.", tvs: ["c1", "cx"] },
+      { type: "better", text: "A C6 on firmware 43.11.71 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
+      { type: "better", text: "A C2 on firmware 43.21.74 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] }
+    ] },
+    { version: "2.128.2", items: [
+      { type: "new", text: "Experimental switch under DTS from HDMI devices: Prevent short dropouts. Turn it on when the sound from a player on HDMI cuts out for under a second. It needs firmware 03.53.45. Works on a C1 with a soundbar.", tvs: ["c1"] },
+      { type: "better", text: "A G2 on firmware 43.22.27 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
+      { type: "fix", text: "On a C9, E9 or W9 the app said that DTS isn't available. Now it says that the TV plays DTS by itself.", tvs: ["native"] }
+    ] },
+    { version: "2.128.1", items: [
+      { type: "fix", text: "Subtitles inside MP4 files lost the first one or two letters of every line. Now they show whole. Tried on a C5.", tvs: ["w25"] },
+      { type: "better", text: "A C3 on firmware 43.21.96 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
+      { type: "better", text: "A C1 on firmware 03.36.50 is now on the tested list, so DTS turns on with one press.", tvs: ["c1"] },
+      { type: "better", text: "A UN73 on firmware 04.50.56 is now on the tested list, so DTS turns on with one press.", tvs: ["cx"] }
+    ] },
+    { version: "2.128.0", items: [
+      { type: "new", text: "A UR73 with webOS 23, and other TVs with the same board, can now play DTS in stereo. Works on a 65UR73. Two experimental extras aren't tested on a TV yet: Dolby Digital 5.1 for a receiver on optical or ARC, on the Sound screen, and Decode TrueHD.", tvs: ["c2"] },
+      { type: "new", text: "Experimental switch in More settings: DTS from HDMI devices. A player on one HDMI input can send DTS, DTS-HD and DTS:X to an eARC receiver. It needs firmware 03.53.45 and DTS-HD picked. Works on a C1 with a soundbar.", tvs: ["c1"] }
+    ] },
+    { version: "2.127.0", items: [
+      { type: "new", text: "TVs with webOS 5 and a Realtek chip, like the BX, can now send DTS to a receiver or soundbar as Dolby Digital Plus 5.1 instead of stereo. It's an experimental switch in More settings. Tried on a BX with a Sonos soundbar.", tvs: ["cx"] },
+      { type: "better", text: "On a TV nobody has tested yet, the app now asks you to try DTS first and to send a report after that. Before, it said risky and asked for the report first." },
+      { type: "better", text: "A C5 on firmware 33.30.80 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
+      { type: "fix", text: "On some TVs the test clips didn't download. Now they do." }
+    ] },
     { version: "2.126.0", items: [
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films stuttered, A Bronx Tale for example. Now they play smoothly. Tried on a C5, and on a C4 with webOS 26.", tvs: ["w25"] },
       { type: "fix", text: "With Full Dolby Vision (FEL) on, some films could stutter. Now they should play smoothly. Tried on a C5, not on a C1 yet.", tvs: ["c1"] },

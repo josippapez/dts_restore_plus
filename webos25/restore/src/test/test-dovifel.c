@@ -432,6 +432,108 @@ more_buffers (GArray * film, GArray * refused)
   CHECK (buffers_asked () == none, "and gives them back");
 }
 
+static void
+buffer_pressure (void)
+{
+  DoviFelConv *self = g_object_new (dovi_fel_conv_get_type (), NULL);
+  FelShvcUnit unit = { 0 };
+  gchar *log = NULL;
+
+  if (dovifel_webos26 ()) {
+    static const gchar *const pools[] = {
+      "0x56c00000\t0xef00000\tvpb\n",
+      "0x56c00000\t0xf000000\tvpb\n",
+      "0x56c00000\t0x12c00000\tvpb\n"
+    };
+
+    for (guint i = 0; i < G_N_ELEMENTS (pools); i++) {
+      g_file_set_contents (DOVIFEL_MEMORY_POOLS, pools[i], -1, NULL);
+      conv_want_more_buffers (self, TRUE);
+      CHECK (self->pressure_limit == 8 + i, "configured capacity follows the %u extra buffers requested", i);
+      conv_want_more_buffers (self, FALSE);
+      CHECK (self->pressure_limit == 0, "no capacity after releasing the decoder");
+    }
+  }
+  remove (DOVIFEL_LOG);
+  unit.picture_buffer_demand = 10;
+  conv_buffer_pressure (self, &unit);
+  CHECK (self->pressure_frames == 0, "no buffer demand tracking without a configured limit");
+
+  self->pressure_limit = 10;
+  unit.picture_buffer_demand = 0;
+  conv_buffer_pressure (self, &unit);
+  unit.picture_buffer_demand = 8;
+  conv_buffer_pressure (self, &unit);
+  unit.picture_buffer_demand = 9;
+  unit.pts = 123;
+  conv_buffer_pressure (self, &unit);
+  unit.pts = 124;
+  conv_buffer_pressure (self, &unit);
+  unit.picture_buffer_demand = 10;
+  unit.pts = 125;
+  conv_buffer_pressure (self, &unit);
+  unit.picture_buffer_demand = 11;
+  unit.pts = 126;
+  conv_buffer_pressure (self, &unit);
+  CHECK (self->pressure_frames == 5 && self->pressure_peak == 11 && self->pressure_near == 2
+      && self->pressure_at == 1 && self->pressure_over == 1, "pressure counts made pictures only");
+  /* Flush as on a seek: rearm the warning without losing playback totals. */
+  conv_event (self->sink, GST_OBJECT (self), gst_event_new_flush_stop (TRUE));
+  CHECK (self->pressure_frames == 5 && self->pressure_peak == 11
+      && self->pressure_seek_peak == 0 && self->pressure_limit == 10
+      && self->pressure_near == 2 && self->pressure_at == 1 && self->pressure_over == 1,
+      "a seek resets the warning peak but not the playback statistics");
+  unit.picture_buffer_demand = 9;
+  unit.pts = 127;
+  conv_buffer_pressure (self, &unit);
+  unit.pts = 128;
+  conv_buffer_pressure (self, &unit);
+  unit.picture_buffer_demand = 10;
+  unit.pts = 129;
+  conv_buffer_pressure (self, &unit);
+  conv_event (self->sink, GST_OBJECT (self), gst_event_new_flush_stop (TRUE));
+  unit.picture_buffer_demand = 9;
+  unit.pts = 130;
+  conv_buffer_pressure (self, &unit);
+  conv_pressure_summary (self);
+  conv_pressure_summary (self);
+  CHECK (self->pressure_frames == 0 && self->pressure_peak == 0
+      && self->pressure_seek_peak == 0 && self->pressure_limit == 10,
+      "summary resets counts and both peaks but keeps the decoder's configured limit");
+  if (g_file_get_contents (DOVIFEL_LOG, &log, NULL, NULL)) {
+    const gchar *summary = strstr (log, "FEL picture buffers:");
+
+    CHECK (strstr (log, "FEL picture buffer demand: new peak 9/10 (near the limit) at 0:00:00.000000123")
+        && !strstr (log, "0:00:00.000000124")
+        && strstr (log, "FEL picture buffer demand: new peak 10/10 (at the limit) at 0:00:00.000000125")
+        && strstr (log, "FEL picture buffer demand: new peak 11/10 (over the limit) at 0:00:00.000000126")
+        && strstr (log, "FEL picture buffer demand: new peak 9/10 (near the limit) at 0:00:00.000000127")
+        && !strstr (log, "0:00:00.000000128")
+        && strstr (log, "FEL picture buffer demand: new peak 10/10 (at the limit) at 0:00:00.000000129")
+        && strstr (log, "FEL picture buffer demand: new peak 9/10 (near the limit) at 0:00:00.000000130")
+        && strstr (log, "peak demand 11/10, 9 pictures, 5 near the limit, 2 at the limit, 1 over")
+        && summary && !strstr (summary + 1, "FEL picture buffers:"),
+        "only a new high-water mark near the limit is logged per seek, with one playback summary");
+  } else {
+    CHECK (FALSE, "pressure log is readable");
+  }
+  g_free (log);
+
+  for (guint limit = 8; limit <= 10; limit++) {
+    self->pressure_limit = limit;
+    unit.picture_buffer_demand = limit - 1;
+    conv_buffer_pressure (self, &unit);
+    unit.picture_buffer_demand = limit;
+    conv_buffer_pressure (self, &unit);
+    unit.picture_buffer_demand = limit + 1;
+    conv_buffer_pressure (self, &unit);
+    CHECK (self->pressure_frames == 3 && self->pressure_near == 1 && self->pressure_at == 1
+        && self->pressure_over == 1, "capacity %u: near, at and over", limit);
+    conv_pressure_summary (self);
+  }
+  gst_object_unref (self);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -523,6 +625,7 @@ main (int argc, char **argv)
   player_free (player);
 
   more_buffers (film, refused);
+  buffer_pressure ();
 
   g_print ("%s\n", failed ? "FAILED" : "all good");
   return failed != 0;

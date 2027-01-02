@@ -24,12 +24,22 @@
     X(_AUDIO_ConnectRenderer, 190, 0xfbd15345, 0) \
     X(_AUDIO_ConnectOutput_FindOutCtrlModule, 290, 0x6d51cac6, 0) \
     X(_AUDIO_ConnectOutput_FindConnectModule, 508, 0x4d33bae8, 0) \
-    X(_AUDIO_ConnectOutput_FindOutModule, 352, 0x47d00ffc, 0)
+    X(_AUDIO_ConnectOutput_FindOutModule, 352, 0x47d00ffc, 0) \
+    X(decoder_hdmi_audiomode_get, 292, 0x326b3096, 0) \
+    X(decoder_config, 580, 0x377f23a1, 0) \
+    X(MIXED_IP_AUDIO_SetEarcOutputFormat, 152, 0xd0b1de00, 0) \
+    X(decoder_connect, 112, 0x0b147202, 0) \
+    X(aud_log_default, 118, 0xe2c3a844, 0) \
+    X(HDMI21_HAL_Rx_Check_CSDIrq, 354, 0xa3965c16, 0) \
+    X(HDMI21_HAL_Rx_Get_AudioType, 862, 0xcf961bc5, 0)
 #include "../../core/code.h"
 
 /* From these on, functions are checked and hooks armed only while HBR is configured: the load
  * neither needs nor touches them. */
 enum { EARC_HBR_FUNCTION = EF__AUDIO_ConnectOutput_FindOutModule, EARC_HBR_HOOK = 3 };
+/* And from these on, only while the parameter hdmi names an input (hdmi.h). */
+enum { EARC_HDMI_FUNCTION = EF_decoder_hdmi_audiomode_get, EARC_HDMI_HOOK = 6 };
+#define EARC_TARGET_HDMI "../target/legacy-audio/hdmi.h"
 
 /* Encoded types: 3 = ARC port; 6 = MAT, LG's HBR passthrough. The shapes pin these values
  * and offsets: renderer + 0x1b0 = device and device + 0x8c = index (_AUDIO_ConnectRenderer),
@@ -55,6 +65,19 @@ static const struct earc_hook earc_hooks[] = {
     /* _AUDIO_ConnectOutput_FindOutModule, eARC port, at `ldp w6, w7, [sp, #0x44]` just before it
      * sends the ARC module its es-out (sp + 0x44), mode (+0x48) and channels (+0x4c). */
     {EF__AUDIO_ConnectOutput_FindOutModule, 0xc4, 0x29489fe6, WHEN_HBR(), ES_FORCE(0x44)},
+    /* HDMI, EARC_HDMI_HOOK on; the word of sndout_earc_output_type above is theirs too when no
+     * lease is held. decoder_hdmi_audiomode_get ("AudioMode", which LG's service polls) at `ldr
+     * w1, [sp, #0x9c]`, after KDRV_HDMI21_HAL_Rx_GetAudioInfo(x22 = port, sp + 0x98). */
+    {EF_decoder_hdmi_audiomode_get, 0x40, 0xb9409fe1, HDMI_INFO(22, 0x98, 1)},
+    /* decoder_config at `ldr w2, [sp, #0x130]`, after the same call (x28 = port, sp + 0x128). */
+    {EF_decoder_config, 0x638, 0xb94133e2, HDMI_INFO(28, 0x128, 0)},
+    /* MIXED_IP_AUDIO_SetEarcOutputFormat(format, rate). */
+    {EF_MIXED_IP_AUDIO_SetEarcOutputFormat, 0, 0xa9be7bfd, HDMI_FORMAT(0)},
+    /* aud_log_default(core, time, text): LG's driver prints each line of the audio DSPs' own logs here. */
+    {EF_aud_log_default, 0, 0xd10143ff, HDMI_LOG()},
+    /* The receiver's interrupt and LG's 30 ms poll, each just after reading the format detectors. */
+    {EF_HDMI21_HAL_Rx_Check_CSDIrq, 0x160, 0x12190019, HDMI_HOLD(1)},
+    {EF_HDMI21_HAL_Rx_Get_AudioType, 0xa4, 0x397a9a62, HDMI_HOLD(0)},
 };
 
 /* LG's eARC-on byte and main renderer index: the one byte store in sndout_earc_onoff and the
@@ -89,6 +112,26 @@ static const char *earc_target_derive_hbr(const struct earc_code *fns)
     if (scan.found != 1 || scan.address != kallsyms_lookup_name("gArcOutModeFormat"))
         return "gArcOutModeFormat";
     earc_arc_format = (volatile u32 *)scan.address;
+    return 0;
+}
+
+/* LG's decoder_info[2], 0x68 bytes each. At +0 is the handle of the open decoder (`ldr x3, [x3, x1]`),
+ * which decoder_stop clears; decoder_connect stores the connected input at +20 (`str
+ * w20, [x21, #20]`) and decoder_disconnect clears it. The array is decoder_connect's `adrp` at +0x28
+ * and the two `add`s at +0x2c and +0x38; the shape pins their places and the size of an entry. */
+static const volatile u8 *earc_decoder_info;
+
+static const char *earc_target_derive_hdmi(const struct earc_code *fns)
+{
+    const struct earc_code *fn = &fns[EF_decoder_connect];
+    u32 page = fn->words[0x28 / 4];
+    s64 pages = (s64)((u64)((page >> 5) & 0x7ffff) << 45 | (u64)((page >> 29) & 3) << 43) >> 43;
+    u64 address = ((fn->address + 0x28) & ~0xfffUL) + (u64)(pages << 12)
+        + ((fn->words[0x2c / 4] >> 10) & 0xfff) + ((fn->words[0x38 / 4] >> 10) & 0xfff);
+    if (address != kallsyms_lookup_name("decoder_info") || fn->words[0x58 / 4] != 0xb90016b4
+        || fn->words[0x6c / 4] != 0xf8616863)
+        return "decoder_info";
+    earc_decoder_info = (const volatile u8 *)address;
     return 0;
 }
 
