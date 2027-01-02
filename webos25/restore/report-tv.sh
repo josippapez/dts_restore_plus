@@ -502,9 +502,12 @@ if [ -d "$HD" ] || [ -f "$L" ]; then
   # DTS-HD, 2 DTS), whether LG's HDMI service has our library, and what that could list for the input.
   # hdmi_optical_out: LG's last connect of optical, its output type * 10 + what it got (75: passthrough, the
   # raw data; 70: PCM). hdmi_optical_to: what optical plays (0 nothing, 1 LG's mixer, 2 the raw data).
+  # Kept since the module was loaded, for a report made after the film: _packs decoders set up to pack DTS, _ms how
+  # long optical played it, _fed and _blocked LG's checks with its data let through or not, _empty times the
+  # optical output had nothing to send.
   if [ "$GST_MM" = 1.16 ]; then
     echo "c1_hdmi_dts_input=$(cat "$HD/hdmi-dts" 2>/dev/null || echo off)"
-    echo "c1_hdmi_dts_module: $(for p in hdmi hdmi_route hdmi_commands hdmi_restarts hdmi_hold_ms hdmi_holds hdmi_pcm_holds hdmi_hold_passed hdmi_optical hdmi_optical_again hdmi_optical_out hdmi_optical_to; do printf '%s=%s ' "$p" "$(cat "/sys/module/earc_route/parameters/$p" 2>/dev/null || echo absent)"; done)"
+    echo "c1_hdmi_dts_module: $(for p in hdmi hdmi_route hdmi_commands hdmi_restarts hdmi_hold_ms hdmi_holds hdmi_pcm_holds hdmi_hold_passed hdmi_optical hdmi_optical_again hdmi_optical_out hdmi_optical_to hdmi_optical_packs hdmi_optical_ms hdmi_optical_fed hdmi_optical_blocked hdmi_optical_empty; do printf '%s=%s ' "$p" "$(cat "/sys/module/earc_route/parameters/$p" 2>/dev/null || echo absent)"; done)"
     eim_has_hdmi_lib() { grep -q libedidhdmi "/proc/$(pidof eim | cut -d' ' -f1)/maps" 2>/dev/null && echo yes || echo no; }
     echo "c1_hdmi_dts_eim_library=$(bounded eim_has_hdmi_lib)"
     echo "c1_hdmi_dts_eim_dropin=$(grep LD_PRELOAD /run/systemd/system/eim.service.d/dtsenabler.conf 2>/dev/null || echo none)"

@@ -34,7 +34,9 @@
     X(HDMI21_HAL_Rx_Get_AudioType, 862, 0xcf961bc5, 0) \
     X(_spdif_connect_output, 218, 0x2d78bf77, 0) \
     X(sndout_spdif_output_type, 88, 0x7d4b36a1, 0) \
-    X(_ConnectOutputIndex, 352, 0xb0157a19, 0)
+    X(_ConnectOutputIndex, 352, 0xb0157a19, 0) \
+    X(_AUDIO_SetDecoderParam_Input, 200, 0x64045f44, 0) \
+    X(KDRV_AUDIO_SetHDMIOutputDataDrop, 82, 0x29f754ab, 0)
 #include "../../core/code.h"
 
 /* From these on, functions are checked and hooks armed only while HBR is configured: the load
@@ -89,6 +91,9 @@ static const struct earc_hook earc_hooks[] = {
     /* sndout_spdif_output_type at `str w19, [x0, #0x268]`: w19 and w20 are the types it was given for optical and
      * ARC (u64s, checked as u32s), w1 and w2 the ones it holds. It connects again when w19 and w1 differ. */
     {EF_sndout_spdif_output_type, 0x34, 0xb9026813, OPTICAL_AGAIN()},
+    /* _AUDIO_SetDecoderParam_Input at `cmp w0, #1`, for an HDMI input only: w0 is the decoder's codec (1 PCM),
+     * x19 the decoder. What follows picks how the DSP hands the input on (0x4301000c): 0 for PCM, 1 for AC-3. */
+    {EF__AUDIO_SetDecoderParam_Input, 0x210, 0x7100041f, OPTICAL_PACK(19)},
 };
 
 /* LG's eARC-on byte and main renderer index: the one byte store in sndout_earc_onoff and the

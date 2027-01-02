@@ -47,6 +47,7 @@ enum earc_action {
     EARC_HDMI_HOLD,      /* the receiver's format detectors were just read (hold.h); value 1: in its interrupt */
     EARC_OPTICAL_CONNECT, /* LG connects optical with the encoded type in w0, for the output type x[reg] (optical.h) */
     EARC_OPTICAL_AGAIN,  /* LG's handler of the optical output type was given one (optical.h) */
+    EARC_OPTICAL_PACK,   /* LG sets up the HDMI input of decoder x[reg] for the codec in w0 (optical.h) */
 };
 
 #define WHEN_EARC_PORT(r, v) .when = EARC_WHEN_EARC_PORT, .when_reg = r, .when_value = v
@@ -68,6 +69,7 @@ enum earc_action {
 #define HDMI_HOLD(interrupt) .action = EARC_HDMI_HOLD, .value = interrupt
 #define OPTICAL_CONNECT(r) .action = EARC_OPTICAL_CONNECT, .reg = r
 #define OPTICAL_AGAIN() .action = EARC_OPTICAL_AGAIN
+#define OPTICAL_PACK(r) .action = EARC_OPTICAL_PACK, .reg = r
 #define CONNECT_LEASED(r, v, x, to) .action = EARC_CONNECT_LEASED, .reg = r, .value = v, .a = x, .jump = to
 
 /* function is an EF_ index of the target's EARC_FUNCTIONS; the site, its address + offset,

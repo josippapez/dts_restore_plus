@@ -113,7 +113,7 @@ static void hdmi_info(u32 port, u32 *info, int poll)
 {
     u32 type = info[1], dts = ROUTE_NONE, route, last, was, turned, ticket;
     u32 input = __atomic_load_n(&earc_hdmi, __ATOMIC_RELAXED);
-    int connected = hdmi_connected(), optical = optical_ready() && !*earc_on;
+    int connected = hdmi_connected(), optical = optical_ready() && !*earc_on, hold;
     u64 now = ktime_get_mono_fast_ns();
     if (!input || port != 4 - input) {
         if (!poll)
@@ -140,7 +140,8 @@ static void hdmi_info(u32 port, u32 *info, int poll)
         if (route && route != hdmi_route() && __atomic_load_n(&hdmi_reported, __ATOMIC_RELAXED) == HDMI_PCM
             && !(route == ROUTE_CORE && was == DTS_ROUTED))
             turned = 1;
-        if ((dts && !connected)
+        hold = optical_hold(type, route, now);
+        if (hold || (dts && !connected)
             || (turned && now - __atomic_load_n(&hdmi_run_ns, __ATOMIC_RELAXED) < HDMI_LEAD_NS)) {
             info[1] = HDMI_NO_AUDIO;
             route = ROUTE_NONE;
@@ -153,6 +154,8 @@ static void hdmi_info(u32 port, u32 *info, int poll)
         __atomic_store_n(&hdmi_reported_dts, route ? DTS_ROUTED : dts ? DTS_LG : 0, __ATOMIC_RELAXED);
     }
     hdmi_publish(ticket, route);
+    if (poll)
+        optical_note_feed();
     if (!poll && route)
         __atomic_store_n(&hdmi_word_due, 1, __ATOMIC_RELEASE);
 }
@@ -201,7 +204,8 @@ static void hdmi_log(u32 core, const char *text)
     if (core != 3 || !text)
         return;
     for (at = 0; at < HDMI_LOG_LENGTH && text[at] && !hdmi_begins(text + at, "earc: "); at++)
-        ;
+        if (hdmi_begins(text + at, "spdif: underflow") && optical_live())
+            __atomic_add_fetch(&hdmi_optical_empty, 1, __ATOMIC_RELAXED);
     if (at == HDMI_LOG_LENGTH || !text[at])
         return;
     text += at + 6;
@@ -230,6 +234,8 @@ static void hdmi_apply(const struct earc_hook *hook, struct target_pt_regs *regs
         optical_connect(regs, (u32)regs->regs[hook->reg], leased);
     } else if (hook->action == EARC_OPTICAL_AGAIN) {
         optical_again(regs);
+    } else if (hook->action == EARC_OPTICAL_PACK) {
+        optical_pack(regs, regs->regs[hook->reg], leased);
     } else if (leased) {
         if (hook->function == EF_sndout_earc_output_type)
             __atomic_store_n(&hdmi_lg_word, 0, __ATOMIC_RELEASE);

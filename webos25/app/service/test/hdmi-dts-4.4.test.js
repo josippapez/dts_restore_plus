@@ -16,7 +16,8 @@ var CX_DIRS_NOW = require("../lib/cx-constants").CX_DIRS_NOW;
 
 var BUILD = "#1 SMP PREEMPT Sat Sep 13 08:10:48 UTC 2025";
 var PARAMS = ["hdmi", "hdmi_route", "hdmi_commands", "hdmi_restarts", "hdmi_hold_ms", "hdmi_holds", "hdmi_pcm_holds", "hdmi_hold_passed",
-  "hdmi_optical", "hdmi_optical_again", "hdmi_optical_out", "hdmi_optical_to"];
+  "hdmi_optical", "hdmi_optical_again", "hdmi_optical_out", "hdmi_optical_to",
+  "hdmi_optical_packs", "hdmi_optical_ms", "hdmi_optical_fed", "hdmi_optical_blocked", "hdmi_optical_empty"];
 var RESTARTS = ["daemon-reload", "reset-failed eim", "restart eim", "restart extinput-integration"];
 
 function tv(t) {
@@ -527,13 +528,15 @@ test("the full report shows the input, the module's counters and whether eim has
   var part = 'bounded() { "$@"; }; HD="' + v.dir + '"; GST_MM=1.16\n' + src.slice(from, src.indexOf("\n  fi\n", from) + 6);
   var run = function (script) { return sh(v.map(script), {PATH: path.join(v.r, "bin") + ":" + process.env.PATH}).stdout; };
   assert.strictEqual(run(part), "c1_hdmi_dts_input=off\nc1_hdmi_dts_module: hdmi=0 hdmi_route=0 hdmi_commands=0 hdmi_restarts=0 hdmi_hold_ms=0 hdmi_holds=0 hdmi_pcm_holds=0 hdmi_hold_passed=0 " +
-    "hdmi_optical=0 hdmi_optical_again=0 hdmi_optical_out=0 hdmi_optical_to=0 \n" +
+    "hdmi_optical=0 hdmi_optical_again=0 hdmi_optical_out=0 hdmi_optical_to=0 " +
+    "hdmi_optical_packs=0 hdmi_optical_ms=0 hdmi_optical_fed=0 hdmi_optical_blocked=0 hdmi_optical_empty=0 \n" +
     "c1_hdmi_dts_eim_library=no\nc1_hdmi_dts_eim_dropin=none\nc1_hdmi_dts_list=none\n");
   v.press(1);
   v.pressHold(true);
   write(path.join(v.params, "hdmi_commands"), "8\n");
   assert.strictEqual(run(part), "c1_hdmi_dts_input=1\nc1_hdmi_dts_module: hdmi=1 hdmi_route=0 hdmi_commands=8 hdmi_restarts=0 hdmi_hold_ms=150 hdmi_holds=0 hdmi_pcm_holds=0 hdmi_hold_passed=0 " +
-    "hdmi_optical=0 hdmi_optical_again=0 hdmi_optical_out=0 hdmi_optical_to=0 \n" +
+    "hdmi_optical=0 hdmi_optical_again=0 hdmi_optical_out=0 hdmi_optical_to=0 " +
+    "hdmi_optical_packs=0 hdmi_optical_ms=0 hdmi_optical_fed=0 hdmi_optical_blocked=0 hdmi_optical_empty=0 \n" +
     "c1_hdmi_dts_eim_library=yes\nc1_hdmi_dts_eim_dropin=Environment=LD_PRELOAD=" + v.dir + "/libedidhdmi.so:/usr/lib/libsystrim.so.3\nc1_hdmi_dts_list=hdmi1: DTS and DTS-HD\n");
   assert.strictEqual(run(part.replace("GST_MM=1.16", "GST_MM=1.14")), "");
   // /proc/aaudio's status files make the audio DSP print, which has crashed one.

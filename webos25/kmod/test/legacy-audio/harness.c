@@ -82,6 +82,7 @@ static struct { u32 calls, index, type, sub; } lookup;
 static struct { void *device; u32 index, output, calls; } connected;
 static struct { u32 index, mode; } decoder;
 static struct { u32 out, mode, channels, set_channels, rate_in, rate_out, bypass; } es;
+static struct { u32 mode, port, channels; } hdmi_setup;  /* of the HDMI input module */
 static void *es_device;  /* LG's lookup finds this device */
 static u8 device[0x298], output_table[OUTPUT_TABLE];
 
@@ -103,6 +104,12 @@ int harness_imc(u32 command, u32 module, u32 size, const u32 *data)
         es.mode = data[0];
     if (command == 0x60060004)
         es.channels = data[0];
+    if (command == 0x4301000c) {
+        hdmi_setup.mode = data[0];
+        hdmi_setup.port = data[1];
+    }
+    if (command == 0x43020004)
+        hdmi_setup.channels = data[0];
     if (command == 0x50020020 && size == 32) {
         for (index = 0; index < 8; index++)
             captured_src[index] = data[index];

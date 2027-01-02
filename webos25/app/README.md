@@ -625,7 +625,8 @@ LG leaves the receiver's DTS formats out of what it tells the app on webOS 6, so
 the receiver plays DTS. With one that doesn't, leave this off: the players would send it DTS anyway.
 
 **With a receiver on optical** the same switch sends plain DTS only, and needs **DTS** picked on **Sound**
-instead of DTS-HD. No TV has run that yet. DTS-HD is greyed out there, so nothing else has staged the files or
+instead of DTS-HD. The first test on a TV was silent, and no TV has run the fix for it yet
+([why](../kmod/README.md#kernel-44-webos-6)). DTS-HD is greyed out there, so nothing else has staged the files or
 loaded the module. The switch copies `payload/4.4` to `installed/dts25/4.4` first, and `init_4.4.sh` loads the
 module, now and at each boot. Without DTS-HD's own marker (`4.4/enabled`) it does only that, the watcher of the
 sound output and the steps below. LG's registry, the plugin ranks and `dtsdec` stay as the DTS choice made them.

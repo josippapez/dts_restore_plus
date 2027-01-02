@@ -40,15 +40,17 @@ static u32 mode(u32 port)
  * 0 disconnects. The decoder and renderer it writes the input to are fakes. */
 extern int decoder_connect(void *, void *), decoder_disconnect(void *, void *);
 extern volatile u8 decoder_info[], renderer_info[];
+extern void *__get_free_pages(u32, u32);
+static u32 *decoders[2];  /* 0x2200 bytes each */
 
 static void connect(u32 index, u32 from)
 {
-    static u64 decoder[8], renderer[8];
+    static u64 renderer[8];
     u64 value[24] = {0};
     volatile u32 *info = (volatile u32 *)(decoder_info + index * 0x68);
     value[9] = index;
     value[10] = from;
-    *(volatile u64 *)info = (u64)decoder;
+    *(volatile u64 *)info = (u64)decoders[index];
     *(volatile u64 *)(renderer_info + index * 16) = (u64)renderer;
     info[2] = 1;  /* open */
     if (info[5])
@@ -61,8 +63,7 @@ static void connect(u32 index, u32 from)
 /* As decoder_stop and decoder_start leave LG's decoder: closed, still connected; open again. */
 static void decoder_open_is(u32 index, int open)
 {
-    static u64 decoder[8];
-    *(volatile u64 *)(decoder_info + index * 0x68) = open ? (u64)decoder : 0;
+    *(volatile u64 *)(decoder_info + index * 0x68) = open ? (u64)decoders[index] : 0;
 }
 
 static void input(u32 port, u32 type, u32 rate)
@@ -522,6 +523,9 @@ static void hdmi_tests(void)
     static const u32 nop = 0xd503201f;
     u32 original = *(volatile u32 *)(HDMI_DECODER_SITE + 1), held, commands, overrides;
     long holder;
+    decoders[0] = __get_free_pages(0x24000c0, 3);  /* GFP_KERNEL, 8 pages */
+    decoders[1] = decoders[0] + 0x4000 / 4;
+    memset(decoders[0], 0, 0x8000);
 
     __logm_fd_alsa_dec = __logm_fd_aud_imc = 0;
     dsp_setup();
