@@ -602,7 +602,7 @@
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
         (c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
-          : /^OLED\d+(C[24]|G[234])/.test(s.model || "") ? "Works on a C2, C4, G2, G3 and G4." : "Not tested on this TV yet."),
+          : /^OLED\d+(C[24]|G[2346])/.test(s.model || "") ? "Works on a C2, C4, G2, G3, G4 and G6." : "Not tested on this TV yet."),
       text: !on ? "Off"
         : apply ? "On. It starts after Apply"
         : c1 && s.dvFelRefusal ? "On, not used. " + s.dvFelRefusal

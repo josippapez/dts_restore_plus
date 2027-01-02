@@ -519,6 +519,10 @@ and DTS in MKV are unaffected.
     (OLED65G48LW, 43.21.96) plays FEL films. Two of them stuttered up to app 2.125.0. With 2.126.0 both are
     smooth, and A Bronx Tale dropped none of 3,556 pictures (issue #163).
     A G2 (OLED65G23LA, 43.22.27) played a FEL test clip without a decoder error (issue #182).
+    A G6 (OLED65G66LS, 43.22.54) played part of a FEL film with both layers and no dropped pictures (issue #191).
+    A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
+    fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
+    test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
   - <a id="fel-on-a-realtek-tv"></a>**On a Realtek TV** (not tested on a TV yet) it needs **Dolby
     Vision for profile 7 films** on as well. The chip's own firmware decodes two-layer HEVC and scales the
     lower layer up by itself: read in the files of the A2, B3, B4 and B5 (43.22.79). The B6's file is
@@ -529,9 +533,6 @@ and DTS in MKV are unaffected.
     What only a TV can tell: whether the chip is fast enough (a film needs about as many pixels a
     second as 4K at 60) and has enough picture buffers. If a film stutters or the picture is wrong, turn the
     switch off. `fel.log` says `FEL from` and ends in `(Realtek decoder)`.
-    A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
-    fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
-    test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
   - On a G3 with webOS 25, a dual-track `hvc1` + `dvh1` MP4 played in Dolby Vision
     with FEL on and off, also after a skip. With FEL on, the decoder reported two
     layers. See the [build report](restore/demux-out/BUILD-REPORT.txt).
@@ -937,6 +938,7 @@ GStreamer major.minor version:
 | LG B4 OLED55B46LA (firmware 43.22.79) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `4ecaf3c54aeeb62549eab2b1e24876b9` | `f1eb4c9aa6989487493ac58eb9543afa` |
 | LG B6 OLED55B62LA (firmware 43.22.31) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C6 OLED77C6HUP (firmware 43.21.98) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
+| LG G6 OLED65G66LS (webOS 11.2.0, firmware 43.22.54) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C4 OLED77C47LA, G4 OLED77G45LW, C3 OLED65C38LA (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA, G2 OLED65G23LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
 | LG B3 OLED55B33LA, A2 OLED55A29LA (webOS 10.3.2, firmware 33.31.75) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG C3 OLED55C35LA (webOS 10.3.1, firmware 33.31.68) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |

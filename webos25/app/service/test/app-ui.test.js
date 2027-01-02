@@ -582,9 +582,10 @@ test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, s
   assert.deepStrictEqual(serviceCalls(page), ['setDvFel {"enabled":true}']);
   async function els(over) { return (await render(Object.assign({}, s, over))).els; }
   assert.match((await els({ model: "OLED65G54LW" })).sDvFelDesc.textContent, /Not tested on this TV yet\.$/);
-  assert.match((await els({ model: "OLED65G48LW", webosVersion: "11.2.0" })).sDvFelDesc.textContent, /Works on a C2, C4, G2, G3 and G4\.$/);
-  assert.match((await els({ model: "OLED65G23LA", webosVersion: "11.2.0" })).sDvFelDesc.textContent, /Works on a C2, C4, G2, G3 and G4\.$/);
-  assert.match((await els({ model: "OLED55C2PSA", webosVersion: "10.3.1" })).sDvFelDesc.textContent, /Works on a C2, C4, G2, G3 and G4\.$/);
+  assert.match((await els({ model: "OLED65G48LW", webosVersion: "11.2.0" })).sDvFelDesc.textContent, /Works on a C2, C4, G2, G3, G4 and G6\.$/);
+  assert.match((await els({ model: "OLED65G66LS", webosVersion: "11.2.0" })).sDvFelDesc.textContent, /Works on a C2, C4, G2, G3, G4 and G6\.$/);
+  assert.match((await els({ model: "OLED65G23LA", webosVersion: "11.2.0" })).sDvFelDesc.textContent, /Works on a C2, C4, G2, G3, G4 and G6\.$/);
+  assert.match((await els({ model: "OLED55C2PSA", webosVersion: "10.3.1" })).sDvFelDesc.textContent, /Works on a C2, C4, G2, G3, G4 and G6\.$/);
   var on = { dvFelRequested: true, dvFelReady: true };
   assert.strictEqual((await els(on)).sDvFel.textContent, "On");
   assert.strictEqual((await els({ dvFelRequested: true })).sDvFel.textContent, "On, not registered yet. Use Restart TV in More settings.");
