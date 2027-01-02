@@ -160,19 +160,25 @@ def main():
         data, _, _, expected = fixture(dvh1=True, start=24)
         (work / 'input.mp4').write_bytes(data)
         env.update(P7_PROBE_MP4='1', GST_DEBUG='0')
-        subprocess.run([*qemu, probe, plugins / 'libgstcoreelements.so',
-                        plugins / 'libgstisomp4.so', work / 'input.mp4', work, '1', '1000'],
-                       env=env, check=True, timeout=30)
-        actual = bytearray()
-        with (work / 'video_0').open('rb') as stream:
-            while line := stream.readline():
-                pts, dts, size = map(int, line.split())
-                if not actual and dts != 1000000000:
-                    raise RuntimeError(f'Unexpected first DTS after seek: {dts}')
-                actual.extend(stream.read(size))
-        if actual != expected:
-            raise RuntimeError('dvh1 parameter sets or pictures differ after seek')
-        print('PASS dvh1 after seek')
+        # Joined for the FEL plugin, then without it for a TV that decodes one layer.
+        for case, paths in [('dvh1', [plugins, RESTORE / 'fel-out']), ('one layer', [plugins])]:
+            own.write_text('base' if case == 'one layer' else 'rpu')
+            env.update(GST_PLUGIN_PATH_1_0=os.pathsep.join(map(str, paths)),
+                       GST_REGISTRY_1_0=str(work / f'push-{case}.bin'))
+            (work / 'video_0').unlink(missing_ok=True)
+            subprocess.run([*qemu, probe, plugins / 'libgstcoreelements.so',
+                            plugins / 'libgstisomp4.so', work / 'input.mp4', work, '1', '1000'],
+                           env=env, check=True, timeout=30)
+            actual = bytearray()
+            with (work / 'video_0').open('rb') as stream:
+                while line := stream.readline():
+                    pts, dts, size = map(int, line.split())
+                    if not actual and dts != 1000000000:
+                        raise RuntimeError(f'Unexpected first DTS after seek: {dts}')
+                    actual.extend(stream.read(size))
+            if actual != expected:
+                raise RuntimeError(f'{case}: parameter sets or pictures differ after seek')
+            print(f'PASS {case} after seek')
 
 
 if __name__ == '__main__':

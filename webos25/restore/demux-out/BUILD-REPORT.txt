@@ -625,6 +625,6 @@ In QEMU, with LG's GStreamer 1.24 and a FEL film of 2876 pictures as MKV:
   - without that file, with the C5's librpu_m.so, and with "rpu" without it: the same video
     stream, byte for byte. M2TS and 20 s of MP4 (480 pictures) also gave the same with both
   - with "base": the same bytes as dovi_tool 2.3.4 -m 2 convert --discard, caps profile 8
-  - src/test/mp4-p7/run-qemu.py: all 12 cases pass. Its skip step fails in this emulator, with the
-    released libgstisomp4.so too
+  - src/test/mp4-p7/run-qemu.py, its skips included, src/test/mp4-truehd/run-qemu.py and
+    src/test/mp4-text/run.py pass with this libgstisomp4.so, and with the file before it
 Not run on a TV yet.
