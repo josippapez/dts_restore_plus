@@ -193,6 +193,7 @@ echo "running_folder=$(readlink /run/dts25/home 2>/dev/null || echo none)"
 [ -L /var/lib/webosbrew/init.d/restore_dts_mkv ] && echo "optin_mkv-fix=on" || echo "optin_mkv-fix=off"
 # "Fix slow Wi-Fi": result, time, KB/s before (or "late", from the chip's count), KB/s after. Then the Wi-Fi chip's counters before the last reconnect.
 [ -f "$APPBASE/installed/wifi/log" ] && tail -n 8 "$APPBASE/installed/wifi/log" | sed 's/^/wifi-check: /'
+[ -e "$APPBASE/installed/wifi/wifi5" ] && echo "wifi-check: Wi-Fi 6 is off on this TV"
 [ -f "$APPBASE/installed/wifi/stat" ] && sed 's/^/wifi-stat: /' "$APPBASE/installed/wifi/stat"
 [ -f "$APPBASE/installed/mkv/stock" ] && echo "mkv-fix.lg_sha256=$(cat "$APPBASE/installed/mkv/stock")"
 echo "our_mounts=$(grep -c 'gstreamer-1.0\|gst_1_0_registry\|gstcool.conf\|device_codec_capability' /proc/self/mountinfo 2>/dev/null || echo 0)"

@@ -479,6 +479,13 @@ A reconnect by hand there took 4 seconds, and a 4K film from the internet played
   more late than good ones, twice in a row 10 seconds apart, and it reconnects. The log then says
   `late` in place of the speed before. It runs on a C5, where a
   reconnect with made-up counts worked. No TV has had a real slow spell with it yet.
+- **Wi-Fi 6 off after that.** The C5 of issue #183 got stuck within 5 to 15 minutes on Wi-Fi 6, and
+  not once in about 10 hours on Wi-Fi 5. So when the chip's count shows that the Wi-Fi is stuck, the script
+  turns Wi-Fi 6 off in the TV's driver (`SET_CFG StaHE 0`) before it reconnects, and again after each
+  start of the TV, which can cost one more reconnect. `wifi5` in the folder below remembers it. The
+  router and other devices keep Wi-Fi 6. It doesn't do this on a 6 GHz network, which has no Wi-Fi 5,
+  or when only the download was slow. Turn the switch off and restart the TV to get Wi-Fi 6 back.
+  **No TV has done this on its own yet**: the owner of that C5 set it by hand.
 - **After an update** the script on the TV stays the old one. Turn the switch off and on, then
   restart the TV.
 - **Files.** `installed/wifi/` in the app's folder: the boot script, `log` with the last 40

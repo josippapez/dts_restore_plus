@@ -929,6 +929,7 @@
       : "On";
     if (on && fixed) text += ". Reconnected " + whenText(fixed.at) +
       (fixed.before === "late" ? ", when most packets came too late" : ", when it was at " + fixed.before + " KB/s");
+    if (on && s.wifiCheckFive) text += ". Wi-Fi 6 is off on this TV, because the Wi-Fi got stuck with it";
     return { show: on || s.wifiCheckAvailable === true, checked: on, text: text, cls: !on ? null : bad ? "warn" : "ok" };
   }
 

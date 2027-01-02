@@ -4,7 +4,9 @@
  * when it's that slow. Works on any TV that is on Wi-Fi, whatever its profile.
  * A MediaTek Wi-Fi chip also counts the packets that come too late to use. While a C5 is stuck
  * there are 7 to 10 of them for each good one, otherwise under 1 in 200 (two C5s, issue #183).
- * So there the hook looks at that count every minute, which needs no download. */
+ * So there the hook looks at that count every minute, which needs no download.
+ * One of them got stuck within minutes on Wi-Fi 6 and not once on Wi-Fi 5 (#183). So a TV that gets
+ * stuck this way goes on with Wi-Fi 5, also after a restart: WIFI_FIVE remembers it. */
 "use strict";
 
 var APPBASE_PRELUDE = require("./constants").APPBASE_PRELUDE;
@@ -17,6 +19,7 @@ var WIFI_VARS = [
   'WIFI_DIR="$APPBASE/installed/wifi"',
   'WIFI_HOOK=' + cxc.WIFI_HOOK,
   'WIFI_LOG="$WIFI_DIR/log"',
+  'WIFI_FIVE="$WIFI_DIR/wifi5"',
   // On Wi-Fi, and Wi-Fi is what the internet goes through: not with a network cable as well.
   'wifi_state() { wpa_cli -i wlan0 status 2>/dev/null | grep -q "^wpa_state=COMPLETED"; }',
   'wifi_route() { awk \'$1 == "wlan0" && $2 == "00000000" { w = 1 } $1 != "wlan0" && $2 == "00000000" { o = 1 } END { exit !(w && !o) }\' /proc/net/route 2>/dev/null; }',
@@ -80,6 +83,21 @@ function wifiBootScript() {
     // The driver starts at 0 again after some reconnects.
     '  [ "$GOOD" -ge 0 ] && [ "$LATE" -ge "$1" ] && [ "$LATE" -gt "$GOOD" ]',
     '}',
+    // Wi-Fi 6 off in MediaTek's driver, from the next join until the TV restarts. A 6 GHz network has no Wi-Fi 5.
+    'wifi_five() {',
+    '  [ -w "$WIFI_DRV" ] || return 1',
+    '  Q=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n "s/^freq=//p"); [ "${Q:-0}" -lt 5900 ] || return 1',
+    '  printf "SET_CFG StaHE 0" > "$WIFI_DRV" 2>/dev/null && cat "$WIFI_DRV" >/dev/null 2>&1',
+    '}',
+    'wifi_is_six() { printf STAT > "$WIFI_DRV" 2>/dev/null && cat "$WIFI_DRV" 2>/dev/null | grep -q "^Last RX Rate.*HE_"; }',
+    // The driver has forgotten it. Three times at most, for one that doesn't listen.
+    'wifi_keep_five() {',
+    '  [ -e "$WIFI_FIVE" ] && [ "$F" -lt 3 ] && wifi_ready && wifi_is_six || return 0',
+    '  F=$((F + 1))',
+    '  mkdir "$WIFI_LOCK" 2>/dev/null || return 0',
+    '  WIFI_SEEN=; wifi_five && wifi_reconnect',
+    '  rmdir "$WIFI_LOCK" 2>/dev/null',
+    '}',
     // Two looks in a row, 10 seconds apart. Returns 1 when a reconnect didn't help.
     'wifi_look() {',
     '  wifi_late 200 && wifi_ready || return 0',
@@ -89,15 +107,17 @@ function wifiBootScript() {
     '  R=0',
     '  if [ -L "$WIFI_HOOK" ]; then',
     '    wifi_stat; echo "Late packets in 10 s: $LATE, good ones: $GOOD" >> "$WIFI_DIR/stat"',
-    '    wifi_fix late || R=1',
+    '    wifi_five && FIVE=1; wifi_fix late || R=1',
     '  fi',
     '  rmdir "$WIFI_LOCK" 2>/dev/null',
     '  return "$R"',
     '}',
     // $1: KB/s before, or "late". Returns 1 when it's still slow or the network didn't come back.
     'wifi_fix() {',
-    '  WIFI_SEEN=',
+    '  WIFI_SEEN=; J=$FIVE; FIVE=',
     '  wifi_reconnect || { wifi_say lost "$1"; return 1; }',
+    // Only now: the TV can join this network without Wi-Fi 6.
+    '  [ -z "$J" ] || : > "$WIFI_FIVE"',
     '  sleep 5; A=$(wifi_speed)',
     '  if [ -n "$A" ] && [ "$A" -ge 100 ]; then wifi_say fixed "$1" "$A"; return 0; fi',
     // No answer from GitHub says nothing about the Wi-Fi: the next look at the count does.
@@ -119,14 +139,15 @@ function wifiBootScript() {
     '  if [ -z "$V" ]; then wifi_say none; C=0',
     '  elif [ "$C" -lt 3 ]; then wifi_say fine "$V"; C=0',
     '  elif [ ! -L "$WIFI_HOOK" ]; then C=0   # turned off meanwhile',
-    '  elif wifi_stat; wifi_fix "$V"; then C=0; fi',
+    '  elif wifi_stat; { wifi_late 30 && wifi_five && FIVE=1; wifi_fix "$V"; }; then C=0; fi',
     '  rmdir "$WIFI_LOCK" 2>/dev/null',
     '  [ "$C" -lt 3 ]',
     '}',
     // Two reconnects in a row that don't help are the last: then it's the internet that is slow.
     'wifi_watch() {',
-    '  K=0; M=0; WIFI_SEEN=',
+    '  K=0; M=0; F=0; FIVE=; WIFI_SEEN=',
     '  while [ -L "$WIFI_HOOK" ]; do',
+    '    wifi_keep_five',
     '    if [ "$M" = 0 ]; then',
     '      if wifi_check; then K=0; else K=$((K + 1)); fi',
     '    else wifi_look || K=$((K + 1)); fi',
@@ -139,9 +160,11 @@ function wifiBootScript() {
     'mkdir -p /run/dtsc1',
     // One loop at a time. Turned off and on again within 10 minutes, the old one goes on.
     'P=$(cat "$WIFI_PID" 2>/dev/null)',
-    'if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then wifi_check </dev/null >/dev/null 2>&1 &',
+    'if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then FIVE=; WIFI_SEEN=; wifi_check </dev/null >/dev/null 2>&1 &',
     'else',
     '  rmdir "$WIFI_LOCK" 2>/dev/null',
+    // Before the TV joins the network, where that is still to come.
+    '  [ ! -e "$WIFI_FIVE" ] || wifi_five',
     // At boot the TV needs a moment to join the network.
     '  ( trap "" HUP; [ "${1:-}" = now ] || sleep 40; wifi_watch ) </dev/null >/dev/null 2>&1 &',
     '  echo "$!" > "$WIFI_PID"',
@@ -183,6 +206,7 @@ function wifiProbeLines() {
     'echo "WIFI_ON=$([ -L "$WIFI_HOOK" ] && echo 1 || echo 0)"',
     'echo "WIFI_READY=$(wifi_ready && echo 1 || echo 0)"',
     'echo "WIFI_LAST=$(tail -n 1 "$WIFI_LOG" 2>/dev/null)"',
+    'echo "WIFI_FIVE=$([ -e "$WIFI_FIVE" ] && echo 1 || echo 0)"',
     'echo "WIFI_FIXED=$(grep "^fixed " "$WIFI_LOG" 2>/dev/null | tail -n 1)"'
   ]);
 }
@@ -200,6 +224,7 @@ function addWifiFields(res, kv) {
   res.wifiCheckAvailable = kv.WIFI_READY === "1";
   res.wifiCheckLast = wifiResult(kv.WIFI_LAST);
   res.wifiCheckFixed = wifiResult(kv.WIFI_FIXED);
+  res.wifiCheckFive = kv.WIFI_FIVE === "1";
   return res;
 }
 

@@ -29,13 +29,16 @@ function tv(t, speeds, rejoin, counts) {
   var p = function (f) { return path.join(r, f); };
   h.write(p("state"), "COMPLETED\n");
   h.write(p("calls"), "");
+  h.write(p("freq"), "5180\n");
+  h.write(p("rate"), "HE_SU\n");   // what the TV is joined with
+  h.write(p("next"), "HE_SU\n");   // what it joins with next
   h.write(p("speeds"), speeds.join("\n") + "\n");
   h.write(p("proc/net/route"), WLAN);
   h.write(p("proc/uptime"), "9999.10 1.0\n");
   h.exe(path.join(bin, "wpa_cli"), 'case $3 in\n' +
-    'status) echo "wpa_state=$(cat ' + p("state") + ')" ;;\n' +
+    'status) echo "freq=$(cat ' + p("freq") + ')"; echo "wpa_state=$(cat ' + p("state") + ')" ;;\n' +
     'disconnect) echo off >> ' + p("calls") + '; echo DISCONNECTED > ' + p("state") + ' ;;\n' +
-    'reconnect) echo on >> ' + p("calls") + '; [ "$(grep -c on ' + p("calls") + ')" -lt ' + (rejoin || 1) + ' ] || echo COMPLETED > ' + p("state") + ' ;;\nesac');
+    'reconnect) echo on >> ' + p("calls") + '; [ "$(grep -c on ' + p("calls") + ')" -lt ' + (rejoin || 1) + ' ] || { echo COMPLETED > ' + p("state") + '; cat ' + p("next") + ' > ' + p("rate") + '; } ;;\nesac');
   h.exe(path.join(bin, "curl"), 'S=$(head -n 1 ' + p("speeds") + ')\n' +
     '[ "$(wc -l < ' + p("speeds") + ')" -lt 2 ] || { tail -n +2 ' + p("speeds") + ' > ' + p("s2") + '; mv ' + p("s2") + " " + p("speeds") + '; }\n' +
     'case $S in none) echo "000 0 0"; exit 28 ;; 404) echo "404 14 900" ;; *) echo "206 100000 $S" ;; esac');
@@ -57,7 +60,8 @@ function tv(t, speeds, rejoin, counts) {
   h.exe(path.join(bin, "cat"), 'if [ "$1" = ' + p("proc/net/wlan/driver") + ' ] && [ -e ' + p("counts") + ' ] && [ "$(/bin/cat "$1")" = STAT ]; then\n' +
     '  read -r B G < ' + p("counts") + '\n' +
     '  [ "$(wc -l < ' + p("counts") + ')" -lt 2 ] || { tail -n +2 ' + p("counts") + ' > ' + p("c2") + '; mv ' + p("c2") + " " + p("counts") + '; }\n' +
-    '  printf "RX Success = 9\\nRx reorder miss = 0\\nRx reorder within = $G\\nRx reorder ahead = 0\\nRx reorder behind = $B\\n"; exit 0; fi\n' +
+    '  printf "RX Success = 9\\nLast RX Rate = NSTS2_MCS0, BW20, $(/bin/cat ' + p("rate") + ')\\nRx reorder miss = 0\\nRx reorder within = $G\\nRx reorder ahead = 0\\nRx reorder behind = $B\\n"; exit 0; fi\n' +
+    'if [ "$1" = ' + p("proc/net/wlan/driver") + ' ] && [ "$(/bin/cat "$1")" = "SET_CFG StaHE 0" ]; then [ -e ' + p("deaf") + ' ] || echo VHT > ' + p("next") + '; exit 0; fi\n' +
     'if [ "$1" = ' + p("proc/net/wlan/driver") + ' ]; then exec /bin/cat "' + r + '/$(/bin/cat "$1")"; fi; exec /bin/cat "$@"');
   fs.mkdirSync(p(APP), {recursive: true});
   function map(s) { return s.replace(PATHS, function (x) { return r + x; }); }
@@ -104,7 +108,7 @@ function tv(t, speeds, rejoin, counts) {
 
 test("on checks at once, a good Wi-Fi stays connected, and off leaves nothing", function (t) {
   var f = tv(t, [GOOD]);
-  assert.deepEqual(f.status(), {wifiCheckRequested: false, wifiCheckAvailable: true, wifiCheckLast: null, wifiCheckFixed: null});
+  assert.deepEqual(f.status(), {wifiCheckRequested: false, wifiCheckAvailable: true, wifiCheckLast: null, wifiCheckFixed: null, wifiCheckFive: false});
   assert.match(f.run(wifi.wifiSteps(true)), /^WIFI_LAST=fine \d{4}-\d\d-\d\d \d\d:\d\d 4700 ?\nOK\n$/);
   assert.equal(f.drops(), 0);
   var s = f.status();
@@ -269,4 +273,75 @@ test("late packets while GitHub doesn't answer: reconnected, and not called slow
   f.restart(0, 4);
   assert.deepEqual(f.lines(3), ["fine 4700", "fine 4700", "fixed late"]);
   assert.deepEqual(f.status().wifiCheckFixed.after, null);
+});
+
+var STUCK = ["100 9000", "4100 9500", "4800 9580", "4900 9600", "0 0"];
+function rate(f) { return fs.readFileSync(f.p("rate"), "utf8").trim(); }
+
+test("stuck on Wi-Fi 6: goes on with Wi-Fi 5, also after a restart, until the switch is off", function (t) {
+  var f = tv(t, [GOOD], 1, STUCK);
+  f.run(wifi.wifiSteps(true));
+  assert.equal(rate(f), "HE_SU", "good Wi-Fi keeps Wi-Fi 6");
+  assert.equal(f.status().wifiCheckFive, false);
+  f.restart(0, 3);
+  f.lines(3);
+  assert.equal(rate(f), "VHT");
+  assert.equal(f.status().wifiCheckFive, true);
+  // The TV restarts and has joined with Wi-Fi 6 again before the hook runs.
+  h.write(f.p("rate"), "HE_SU\n"); h.write(f.p("next"), "HE_SU\n");
+  f.restart(0, 2);
+  f.lines(4);
+  assert.equal(rate(f), "VHT");
+  assert.equal(f.drops(), 2);
+  f.run(wifi.wifiSteps(false));
+  assert.equal(f.status().wifiCheckFive, false);
+});
+
+test("the hook runs before the TV joins: Wi-Fi 5 at once, no extra reconnect", function (t) {
+  var f = tv(t, [GOOD], 1, ["0 0"]);
+  f.run(wifi.wifiSteps(true));
+  h.write(f.p(DIR + "/wifi5"), "");
+  f.restart();
+  assert.equal(fs.readFileSync(f.p("next"), "utf8"), "VHT\n");
+  f.lines(2);
+  h.write(f.p("rate"), "VHT\n");
+  var drops = f.drops();
+  f.restart(0, 3);
+  f.lines(3); wait(300);
+  assert.equal(f.drops(), drops);
+});
+
+test("a driver that stays on Wi-Fi 6 is asked three times, not for ever", function (t) {
+  var f = tv(t, [GOOD], 1, ["0 0"]);
+  f.run(wifi.wifiSteps(true));
+  h.write(f.p(DIR + "/wifi5"), "");
+  h.write(f.p("deaf"), "");
+  f.restart(0, 8);
+  f.lines(2); wait(1500);
+  assert.equal(f.drops(), 3);
+});
+
+test("slow without late packets, or a 6 GHz network: Wi-Fi 6 stays on", function (t) {
+  var slow = tv(t, [GOOD, "13000", "13000", "13000", GOOD], 1, ["100 9000", "100 19000"]);
+  slow.run(wifi.wifiSteps(true));
+  slow.restart(1);
+  slow.lines(2);
+  assert.equal(slow.drops(), 1);
+  assert.equal(slow.status().wifiCheckFive, false);
+  var six = tv(t, [GOOD], 1, STUCK);
+  h.write(six.p("freq"), "5975\n");
+  six.run(wifi.wifiSteps(true));
+  six.restart(0, 3);
+  assert.deepEqual(six.lines(3), ["fine 4700", "fine 4700", "fixed late 4700"]);
+  assert.equal(rate(six), "HE_SU");
+  assert.equal(six.status().wifiCheckFive, false);
+});
+
+test("the slow download notices it first: Wi-Fi 5 as well", function (t) {
+  var f = tv(t, [GOOD, GOOD, "13000", "13000", "13000", GOOD], 1,
+    ["0 9000"].concat(Array(9).fill("10 19000"), ["4100 19500", "0 0"]));
+  f.run(wifi.wifiSteps(true));
+  f.restart(1);
+  assert.equal(f.lines(3)[2], "fixed 13 4700");
+  assert.equal(f.status().wifiCheckFive, true);
 });
