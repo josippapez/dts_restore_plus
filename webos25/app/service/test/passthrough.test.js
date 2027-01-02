@@ -1207,6 +1207,8 @@ test("the verified set covers the C4, G4, G3, C2 and G2 on webOS 26, the B3 and 
     ["OLED65G48LW.DEUQDJP", webos26, "LG G4 OLED77G45LW (firmware 43.21.96, GStreamer 1.24.10)"],
     ["OLED55G42LW.DEUQLJP", "M_LIBAV=cb40b8b3bcda13d2c5a662762f8ff1b2 M_ISOMP4=d4e37523bcd2b00c16fc8792d75e1ae4 M_MPEGTS=66ac51a0c81efbb8a705d0c60ab62cfa",
       "LG G4 OLED55G42LW (webOS 11.2.0, GStreamer 1.24.10)"],
+    ["OLED65C22LB", "M_LIBAV=cb40b8b3bcda13d2c5a662762f8ff1b2 M_ISOMP4=d4e37523bcd2b00c16fc8792d75e1ae4 M_MPEGTS=66ac51a0c81efbb8a705d0c60ab62cfa",
+      "LG C2 OLED65C22LB (firmware 43.21.74, GStreamer 1.24.10)"],
     ["OLED48C24LA", webos26, "LG C2 OLED48C24LA (firmware 43.22.27, GStreamer 1.24.10)"],
     ["OLED65G23LA", webos26, "LG G2 OLED65G23LA (firmware 43.22.27, GStreamer 1.24.10)"],
     ["OLED55B33LA", "M_LIBAV=73e01f3d1ed9d9feb95f1260bfdda2f9 M_ISOMP4=cf4d9bb9e3c3ad83f1a75a399d2f0b93 M_MPEGTS=772fb3b29e224423035eec9e93615b23",

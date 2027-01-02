@@ -205,7 +205,8 @@ EXPECT_GST=1.24
 #   121 verified set for the C3 on firmware 43.21.96 (issue #177).
 #   122 verified set for the G2 on firmware 43.22.27 (issue #182).
 #   124 verified set for the C6 on firmware 43.11.71 (issue #187).
-W25_GATE_VERSION=124
+#   125 verified set for the C2 on firmware 43.21.74 (issue #188).
+W25_GATE_VERSION=125
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -902,6 +903,9 @@ w25_verdict() {
 # the C4 (owner reports). After opting in, an OLED55G42LW on 43.21.73 sent DTS-HD and TrueHD to a
 # Samsung HW-Q930D (#160), and an OLED77G45LW on 43.21.96 TrueHD to a Denon AVR-X6700H (#157).
 1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*G4*|LG G4 OLED55G42LW (webOS 11.2.0, GStreamer 1.24.10)
+# C2 on 43.21.74: the same three again. An OLED65C22LB sent TrueHD Atmos to an eARC receiver
+# after opting in (#188).
+1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*C2*|LG C2 OLED65C22LB (firmware 43.21.74, GStreamer 1.24.10)
 1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*G4*|LG G4 OLED77G45LW (firmware 43.21.96, GStreamer 1.24.10)
 W25_SETS
   [ "$VERDICT" = verified ] && return 0
