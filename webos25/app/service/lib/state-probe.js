@@ -21,6 +21,7 @@ var W25_ISO_LIVE = require("./constants").W25_ISO_LIVE;
 var W25_LGLIBAV = require("./constants").W25_LGLIBAV;
 var W25_MKV_LIVE = require("./constants").W25_MKV_LIVE;
 var W25_P7_DV = require("./constants").W25_P7_DV;
+var W25_P7_STATE = require("./constants").W25_P7_STATE;
 var W25_REG_TARGET = require("./constants").W25_REG_TARGET;
 var W25_STOCK_FP = require("./constants").W25_STOCK_FP;
 var W25_THD_DEST = require("./constants").W25_THD_DEST;
@@ -55,6 +56,7 @@ var W25_HD_FLAG = require("./w25-optin").W25_HD_FLAG;
 var W25_MULTICH_FLAG = require("./w25-optin").W25_MULTICH_FLAG;
 var W25_DV_L5_FULL_FLAG = require("./w25-optin").W25_DV_L5_FULL_FLAG;
 var W25_DV_HDR10_FLAG = require("./w25-optin").W25_DV_HDR10_FLAG;
+var W25_P7_OWN_FLAG = require("./w25-optin").W25_P7_OWN_FLAG;
 var W25_TRUEHD_NATIVE_FLAG = require("./w25-optin").W25_TRUEHD_NATIVE_FLAG;
 var W25_THD_ATMOS_FLAG = require("./w25-optin").W25_THD_ATMOS_FLAG;
 var w25ThdAtmosKnownSh = require("./w25-optin").w25ThdAtmosKnownSh;
@@ -93,6 +95,10 @@ function w25StatusProbe() {
     'echo "TSDBIND=$(grep -c " ' + W25_TSD_LIVE + ' " /proc/mounts 2>/dev/null)"',
     'echo "MKVBIND=$(grep -c " ' + W25_MKV_LIVE + ' " /proc/mounts 2>/dev/null)"',
     'echo "P7DV=$([ -f ' + W25_P7_DV + ' ] && echo 1 || echo 0)"',
+    'P7_STATE=$(cat ' + W25_P7_STATE + ' 2>/dev/null); echo "P7_STATE=$P7_STATE"',
+    'echo "P7_FLAG=$(cat ' + W25_P7_OWN_FLAG + ' 2>/dev/null)"',
+    // The firmware is the same on TVs with and without Dolby Vision. LG's config says which this is.
+    'case "$P7_STATE" in base*) echo "DV_TV=$(script -q -e -c "luna-send -n 1 luna://com.webos.service.config/getConfigs \'{\\"configNames\\":[\\"tv.config.supportDolbyHDRContents\\"]}\'" /dev/null 2>/dev/null | sed -n \'s/.*"tv.config.supportDolbyHDRContents": *\\([a-z]*\\).*/\\1/p\' | head -n1)" ;; esac',
     'echo "DMXSTAGED=$([ -f ' + W25_DMX_DEST + '/libgstisomp4.so ] && [ -f ' + W25_DMX_DEST + '/libgstmpegtsdemux.so ] && echo 1 || echo 0)"',
     // The boot hook rewrites stock.fp on EVERY run, so "mtime older than boot"
     // means the hook has not run yet this boot. Read all three clocks in one

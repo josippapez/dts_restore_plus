@@ -142,6 +142,14 @@ function status(message) {
         base.mpegtsBound = tsdbind;
         base.matroskaBound = parseInt(kv.MKVBIND, 10) > 0;   // Dolby Vision profile 7 MKV
         base.p7DolbyVision = kv.P7DV === "1";
+        // "<kind> <why it isn't in use>", from the boot script.
+        base.p7Kind = (kv.P7_STATE || "").split(" ")[0];
+        base.p7Why = (kv.P7_STATE || "").split(" ").slice(1).join(" ");
+        base.p7OwnRequested = (kv.P7_FLAG || (base.p7Kind === "own" ? "on" : "off")) === "on";
+        if (kv.DV_TV === "false") {
+          base.p7Kind = "none";
+          base.p7Why = "this TV has no Dolby Vision";
+        }
         base.demuxPayloadStaged = kv.DMXSTAGED === "1";
         base.containersActive = hook && isobind && tsdbind;   // mp4/ts/m2ts DTS
         // `dtsdecPresent` (gst-inspect finds dtsdec) is the authoritative signal that the

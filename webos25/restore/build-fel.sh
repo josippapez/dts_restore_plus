@@ -10,7 +10,7 @@
 #
 # It links nothing but GStreamer core and glib. The RPU of a film that can't use its
 # enhancement layer is rewritten by LG's librpu_m.so, opened at run time as in
-# libgstvideoparsersbad.so.
+# libgstvideoparsersbad.so, or by src/dovi-rpu-p81.h where the boot script says so.
 #
 # Output in webos25/restore/fel-out/:
 #   libgstdovifel.so    src/gstdovifel.c and src/felshvc.c
@@ -60,7 +60,7 @@ echo "toolchain: $(arm-linux-gnueabi-gcc --version | head -1)"
 echo "gstreamer headers: $(pkg-config --modversion gstreamer-1.0), glib $(pkg-config --modversion glib-2.0)"
 arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=softfp -mfpu=neon -shared -fPIC -O2 -std=gnu11 \
   -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Werror -fvisibility=hidden \
-  -ffile-prefix-map=/plugin=. -DVERSION='"1.24.0-webosdts"' -DPACKAGE='"dts_restore_plus"' \
+  -ffile-prefix-map=/plugin=. -DDOVI_OWN_RPU -DVERSION='"1.24.0-webosdts"' -DPACKAGE='"dts_restore_plus"' \
   -DGST_PACKAGE_NAME='"WebOS DTS restore"' \
   -DGST_PACKAGE_ORIGIN='"https://github.com/josippapez/dts_restore_plus"' \
   -I/plugin -o "$so" /plugin/gstdovifel.c /plugin/felshvc.c \

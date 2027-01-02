@@ -6,7 +6,7 @@
  * HEVC that the TV's decoder adds up itself (felshvc.h).
  *
  * A film it can't do goes on exactly as without this plugin: the main video with
- * the RPU rewritten by dovi-rpu-normalize.h. So the caps are held back until felshvc
+ * the RPU rewritten by dovi-rpu-own.h. So the caps are held back until felshvc
  * has made its first picture or has refused, which takes a few frames.
  *
  * LG's decoder has to be told about the two layers before it opens, and only a
@@ -29,7 +29,7 @@
 #include <gst/gst.h>
 
 #include "felshvc.h"
-#include "dovi-rpu-normalize.h"
+#include "dovi-rpu-own.h"
 
 GST_DEBUG_CATEGORY_STATIC (dovifel_debug);
 #define GST_CAT_DEFAULT (dovifel_debug)
@@ -485,7 +485,7 @@ conv_send_caps (DoviFelConv * self)
 static GstFlowReturn
 conv_push_plain (DoviFelConv * self, GstBuffer * buffer)
 {
-  GstBuffer *out = dovi_normalize_buffer (GST_ELEMENT (self), buffer,
+  GstBuffer *out = dovi_convert_buffer (GST_ELEMENT (self), buffer,
       self->length_size == 0, self->length_size);
 
   gst_buffer_unref (buffer);

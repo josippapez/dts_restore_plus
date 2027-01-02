@@ -22,6 +22,7 @@ and the unchanged RPU. A malformed sample, a gap and an early end of the
 enhancement track must leave the corresponding base pictures intact.
 With the FEL parser absent or at rank zero, or with two-byte NAL lengths,
 both tracks must come out separately with LG's compositor caps.
+With `/run/dts25/p7-own-rpu` at `base` they are joined without the FEL parser too.
 
 The `hvc1` + `dvh1` fixture keeps the enhancement layer's VPS, SPS and PPS
 only in `hvcC`. Each must appear wrapped in a type 63 NAL before the first

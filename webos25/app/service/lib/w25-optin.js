@@ -15,6 +15,7 @@ var W25_INIT_SCRIPT = require("./constants").W25_INIT_SCRIPT;
 var W25_KMOD_DEST = require("./constants").W25_KMOD_DEST;
 var W25_MKV_LIVE = require("./constants").W25_MKV_LIVE;
 var W25_P7_DV = require("./constants").W25_P7_DV;
+var W25_P7_STATE = require("./constants").W25_P7_STATE;
 
 /* setMakeupGain: write BOTH gain.conf files (DTS + TrueHD/MLP) via rootExec --
  * now the full per-codec config: the bare-float gain line PLUS the DRC
@@ -98,6 +99,9 @@ var W25_DV_HDR10_FLAG = W25_DEST + "/dv-hdr10";
 
 /* Full Dolby Vision. The marker says "on" or "off"; the boot script reads it (w25_fel_wanted). */
 var W25_DV_FEL_FLAG = W25_DEST + "/dv-fel";
+
+/* Profile 7 on a TV without the RPU library of LG that we know. The file holds "on" or "off". */
+var W25_P7_OWN_FLAG = W25_DEST + "/p7-own";
 
 /* The boot script's own answer to "is it wanted", so the app never decides the default. */
 function w25FelWantedSh() {
@@ -317,18 +321,38 @@ function w25DvHdr10Steps(on) {
   ].join("\n");
 }
 
-/* The plugin is in the registry only after the boot script's rescan, and LG's idle player
- * keeps the registry it started with: run the installed script, which retires it. Never
- * while DTS is off (that would apply it), nor with a script from before this switch. */
+/* Run the installed boot script: what it registers is there only after its rescan, and LG's
+ * idle player keeps the registry it started with, so the script retires it. Never while DTS is
+ * off (that would apply it), nor with a script from before the switch, which has no such name. */
+function w25ApplySh(name) {
+  return [
+    'if [ -e ' + W25_HOOK + ' ] && grep -q "^' + name + '()" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
+    // W25_REFRESH_MEDIA is for a boot script from before gate 90.
+    '  APPLY=$(W25_REFRESH_MEDIA=1 W25_NO_APPDTS=1 sh "' + W25_INIT_SCRIPT + '" </dev/null 2>/dev/null)',
+    '  printf "%s\\n" "$APPLY" | grep -e "^REFUSED=" -e "^REASON=" -e "^ERROR="'
+  ].join("\n");
+}
+
+/* Profile 7 through our own conversion. The boot script binds the parser for it, or not. */
+function w25P7OwnSteps(on) {
+  return ["set -u",
+    'mkdir -p ' + W25_DEST + ' && echo ' + (on ? "on" : "off") + ' > ' + W25_P7_OWN_FLAG,
+    'echo "P7_FLAG=$(cat ' + W25_P7_OWN_FLAG + ' 2>/dev/null)"',
+    w25ApplySh("w25_p7_wanted"),
+    '  echo "P7_RAN=1"',
+    'fi',
+    'echo "P7DV=$([ -f ' + W25_P7_DV + ' ] && echo 1 || echo 0)"',
+    'echo "P7_STATE=$(cat ' + W25_P7_STATE + ' 2>/dev/null)"',
+    "exit 0"
+  ].join("\n");
+}
+
 function w25DvFelSteps(on) {
   return ["set -u",
     'mkdir -p ' + W25_DEST + ' && echo ' + (on ? "on" : "off") + ' > ' + W25_DV_FEL_FLAG,
     w25FelWantedSh(),
     'echo "DV_FEL=$(w25_fel_wanted && echo 1 || echo 0)"',
-    'if [ -e ' + W25_HOOK + ' ] && grep -q "^w25_fel_wanted()" "' + W25_INIT_SCRIPT + '" 2>/dev/null; then',
-    // W25_REFRESH_MEDIA is for a boot script from before gate 90.
-    '  APPLY=$(W25_REFRESH_MEDIA=1 W25_NO_APPDTS=1 sh "' + W25_INIT_SCRIPT + '" </dev/null 2>/dev/null)',
-    '  printf "%s\\n" "$APPLY" | grep -e "^REFUSED=" -e "^REASON=" -e "^ERROR="',
+    w25ApplySh("w25_fel_wanted"),
     '  echo "FEL_RAN=1"',
     'fi',
     'echo "FEL_STAGED=$([ -s ' + W25_DMX_DEST + '/libgstdovifel.so ] && echo 1 || echo 0)"',
@@ -415,6 +439,8 @@ module.exports = {
   W25_DV_FEL_FLAG: W25_DV_FEL_FLAG,
   w25FelWantedSh: w25FelWantedSh,
   w25DvFelSteps: w25DvFelSteps,
+  W25_P7_OWN_FLAG: W25_P7_OWN_FLAG,
+  w25P7OwnSteps: w25P7OwnSteps,
   W25_TRUEHD_NATIVE_FLAG: W25_TRUEHD_NATIVE_FLAG,
   w25RouteLogSteps: w25RouteLogSteps,
   w25HdReadinessSteps: w25HdReadinessSteps,

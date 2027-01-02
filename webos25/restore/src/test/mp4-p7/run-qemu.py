@@ -115,10 +115,10 @@ def main():
         command = [*qemu, prefix / 'bin/gst-launch-1.0', '-v', 'filesrc', 'location=input.mp4',
                    'smart-properties=smart-properties,dolby-vision-support=(boolean)true']
         for mode, queue in [('pull', []), ('push', ['!', 'queue'])]:
-            for case in ('off', 'on', 'short lengths', 'rank zero', 'dvh1'):
-                joined = case in ('on', 'dvh1')
+            for case in ('off', 'on', 'short lengths', 'rank zero', 'one layer', 'dvh1'):
+                joined = case in ('on', 'dvh1', 'one layer')
                 paths = [str(plugins)]
-                if case != 'off':
+                if case not in ('off', 'one layer'):
                     paths.append(str(RESTORE / 'fel-out'))
                 env['GST_PLUGIN_PATH_1_0'] = os.pathsep.join(paths)
                 env['GST_REGISTRY_1_0'] = str(work / f'{mode}-{case}.bin')
@@ -126,6 +126,9 @@ def main():
                     env['GST_PLUGIN_FEATURE_RANK'] = 'dovifelparse:0'
                 else:
                     env.pop('GST_PLUGIN_FEATURE_RANK', None)
+                # A TV that decodes one layer: joined without the FEL plugin, for the RPU.
+                own = gates / 'p7-own-rpu'
+                own.write_text('base' if case == 'one layer' else 'rpu')
                 data, base, extra, expected = fixture(2 if case == 'short lengths' else 4,
                                                       dvh1=case == 'dvh1')
                 (work / 'input.mp4').write_bytes(data)

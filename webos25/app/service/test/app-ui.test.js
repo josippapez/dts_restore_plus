@@ -550,6 +550,27 @@ test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by 
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvFull.hidden, true);
 });
 
+test("Dolby Vision for profile 7 films: shown where LG's RPU library isn't one we know", async function () {
+  var s = Object.assign(fx("w25-c5"), { p7Kind: "base", p7Why: "not switched on", p7OwnRequested: false });
+  var page = await render(s);
+  assert.deepStrictEqual([page.els.cardP7Own.hidden, page.els.p7Own.attrs["aria-checked"], page.els.sP7Own.textContent], [false, "false", "Off. They play as HDR10"]);
+  assert.strictEqual(page.els.stP7.textContent, "HDR10, as LG plays it: not switched on");
+  await click(page, "p7Own");
+  assert.deepStrictEqual(serviceCalls(page), ['setP7Own {"enabled":true}']);
+  async function els(over) { return (await render(Object.assign({}, s, over))).els; }
+  var on = await els({ p7OwnRequested: true, p7DolbyVision: true, p7Why: "" });
+  assert.deepStrictEqual([on.p7Own.attrs["aria-checked"], on.sP7Own.textContent, on.stP7.textContent], ["true", "On", "Dolby Vision"]);
+  assert.strictEqual((await els({ p7OwnRequested: true, p7Why: "the installed parser is an old one" })).sP7Own.textContent,
+    "On, not in use: the installed parser is an old one");
+  assert.strictEqual((await els({ p7OwnRequested: true, payloadStale: true })).sP7Own.textContent, "On. It starts after Apply");
+  assert.strictEqual((await els({ p7Kind: "own", p7OwnRequested: true, p7DolbyVision: true })).cardP7Own.hidden, false);
+  // Nothing to switch with LG's library, and no Dolby Vision to have on some Realtek TVs.
+  assert.strictEqual((await els({ p7Kind: "lg", p7DolbyVision: true })).cardP7Own.hidden, true);
+  var none = await els({ p7Kind: "none", p7Why: "this TV has no Dolby Vision" });
+  assert.deepStrictEqual([none.cardP7Own.hidden, none.stP7.textContent], [true, "HDR10, as LG plays it: this TV has no Dolby Vision"]);
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardP7Own.hidden, true);
+});
+
 test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, states and conflicts", async function () {
   var s = Object.assign(fx("w25-c5"), { dvFelAvailable: true, model: "OLED77C51LA.DEUQLJP" });
   var page = await render(s);

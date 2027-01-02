@@ -27,6 +27,7 @@ function bootRun(t, over) {
     LGPARSE: "/lg/parse.so", LGPSD: "/lg/psd.so", LXVDEC: path.join(dir, "libgstlxvideodec.so"),
     MYFEL: path.join(dir, "demux25/libgstdovifel.so"), FEL_DIR: path.join(dir, "fel25"),
     FEL_FLAG: path.join(dir, "dts25/dv-fel"), FEL_LIVE: path.join(dir, "run/fel"),
+    P7_STATE: path.join(dir, "p7-state"), P7_OWN: path.join(dir, "p7-own"), P7_KIND: "own", P7_WHY: "",
     HDMI_DTS_FLAG: path.join(dir, "hdmi-dts"), FEL_DEFAULT: "off", VERDICT: "verified", PARSER_BOUND: "1", SCAN: "ok", MISSING: ""
   }, over.env || {});
   write(env.EVENTS, "");
@@ -234,6 +235,55 @@ test("setDvFel reports what the TV did, and only on webOS 25 and the C1", async 
   assert.equal(refused.returnValue, false);
   assert.equal(refused.errorText, "the TV changed");
   assert.equal((await call("cx-armv7-gst114", "DV_FEL=1\n", "setDvFel", {enabled: true})).returnValue, false);
+});
+
+test("setP7Own writes the switch, runs the boot script, and reports what the TV did", async function (t) {
+  var dir = fixture(t);
+  var dts = path.join(dir, "dts25"), hook = path.join(dir, "hook"), init = path.join(dts, "init_dts25.sh");
+  function run(on) {
+    var r = sh(service.w25P7OwnSteps(on)
+      .split("/var/lib/webosbrew/init.d/restore_dts25").join(hook)
+      .split("$W25_HOME/dts25").join(dts));
+    ok(r, "switch");
+    return r.stdout;
+  }
+  // DTS off: only remembered.
+  var out = run(true);
+  assert.match(out, /^P7_FLAG=on$/m);
+  assert.doesNotMatch(out, /P7_RAN/);
+  assert.equal(fs.readFileSync(path.join(dts, "p7-own"), "utf8"), "on\n");
+  write(hook, "");
+  // A boot script from before the switch isn't run.
+  write(init, "echo RAN >&2; exit 1\n");
+  assert.doesNotMatch(run(true), /P7_RAN/);
+  write(init, "w25_p7_wanted() {\n  :\n}\necho REFUSED=drift\necho REASON=changed\n");
+  out = run(false);
+  assert.match(out, /^P7_FLAG=off$/m);
+  assert.match(out, /^REFUSED=drift\nREASON=changed\nP7_RAN=1$/m);
+
+  async function set(stdout, enabled) { return call(w25, stdout, "setP7Own", {enabled: enabled !== false}); }
+  assert.match((await set("P7_FLAG=on\nP7_RAN=1\nP7DV=1\nP7_STATE=base\n")).summary, /as Dolby Vision, from the next video/);
+  assert.match((await set("P7_FLAG=on\nP7DV=0\n")).summary, /after Apply/);
+  assert.equal((await set("P7_FLAG=on\nP7_RAN=1\nP7DV=0\nP7_STATE=base our parser is not bound\n")).summary, "On, but not in use: our parser is not bound.");
+  assert.match((await set("P7_FLAG=off\nP7_RAN=1\nP7DV=0\n", false)).summary, /as HDR10/);
+  assert.equal((await set("P7_FLAG=off\n")).returnValue, false, "an unwritten switch is not success");
+  assert.equal((await set("P7_FLAG=on\nREFUSED=drift\nREASON=the TV changed\nP7_RAN=1\n")).errorText, "the TV changed");
+  assert.equal((await call(C1, "P7_FLAG=on\n", "setP7Own", {enabled: true})).returnValue, false);
+});
+
+test("status says how profile 7 plays and why not", async function () {
+  async function p7(stdout) {
+    var s = await call(w25, "HOOK=1\nDTSDEC=1\n" + stdout, "status");
+    return [s.p7DolbyVision, s.p7Kind, s.p7Why, s.p7OwnRequested];
+  }
+  assert.deepEqual(await p7("P7DV=1\nP7_STATE=lg \n"), [true, "lg", "", false]);
+  assert.deepEqual(await p7("P7DV=1\nP7_STATE=own \nP7_FLAG=\n"), [true, "own", "", true]);
+  assert.deepEqual(await p7("P7DV=0\nP7_STATE=own not switched on\nP7_FLAG=off\n"), [false, "own", "not switched on", false]);
+  assert.deepEqual(await p7("P7DV=0\nP7_STATE=base not switched on\nP7_FLAG=\nDV_TV=true\n"), [false, "base", "not switched on", false]);
+  assert.deepEqual(await p7("P7DV=1\nP7_STATE=base\nP7_FLAG=on\nDV_TV=\n"), [true, "base", "", true]);
+  assert.deepEqual(await p7("P7DV=0\nP7_STATE=base not switched on\nDV_TV=false\n"), [false, "none", "this TV has no Dolby Vision", false]);
+  // A boot script from an earlier version leaves no such file.
+  assert.deepEqual(await p7("P7DV=1\nP7_STATE=\n"), [true, "", "", false]);
 });
 
 test("status offers FEL only with every prerequisite", async function () {

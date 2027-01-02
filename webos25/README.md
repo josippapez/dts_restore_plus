@@ -153,7 +153,7 @@ old folders once the new ones work. If that fails, the older install goes on. Th
    three play Dolby Vision profile 7 (see
    [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-mp4-and-m2ts)), other video is
    untouched. `libgstvideoparsersbad.so` (the HEVC
-   parser profile 7 needs) is bound only on firmware whose Dolby Vision library was tested.
+   parser profile 7 needs) is bound on TVs with LG's video decoder, and on Realtek TVs with the switch on.
    `libgstmpegpsdemux.so` adds DTS in `.vob` files. No TV has played one with it yet.
 
 3. **Codec capability** — `TRUEHD` + `MLP` audio-codec objects are added to
@@ -391,12 +391,16 @@ of the player. Never start a process from a plugin any other way. Reproduced and
 ### Dolby Vision profile 7 (MKV, MP4 and M2TS)
 
 **Profile 7 playing as HDR10 is expected.** That is what LG's own player does with profile 7
-in MKV, MP4 and M2TS. We turn on Dolby Vision for profile 7 only on firmware whose Dolby Vision
-library (`/usr/lib/librpu_m.so`) we have tested. A C6 on 43.21.98 plays it as Dolby Vision (issue
-#124). The G6 (43.21.63) has the same library, but no G6 has run it yet. Everywhere else, and on any TV with the app
-turned off, profile 7 plays as HDR10, as it would without this project. The app shows which
-one a TV gets under More settings > Technical details > Dolby Vision profile 7. To get a firmware
-added, open an issue with the app's full report, which includes that library's hash.
+in MKV, MP4 and M2TS, and what a TV with the app turned off does. What a TV gets with it on
+depends on two of LG's files, and the app shows it, with the reason if it stays HDR10, under
+More settings > Technical details > Dolby Vision profile 7:
+
+| TV | Profile 7 | FEL switch | State |
+|---|---|---|---|
+| LG's video decoder, and a build of LG's Dolby library (`/usr/lib/librpu_m.so`) that we know | Dolby Vision, converted by LG's library | yes | works, see below. A C6 on 43.21.98 plays it (#124). The G6 (43.21.63) has the same library, but no G6 has run it yet |
+| LG's video decoder, another build of the library, such as a C6 on 43.11.71 | Dolby Vision, with [our own conversion](#profile-7-without-lgs-library) | yes | not tested on a TV yet |
+| Realtek's video decoder: B3, B4, B5, B6, A2 and others, which have no such library | HDR10, or Dolby Vision with the switch **Dolby Vision for profile 7 films** (experimental, off by default) | no, the chip decodes one layer | not tested on a TV yet |
+| A Realtek TV that LG sells without Dolby Vision, such as a UT81 | HDR10 | no | the TV has no Dolby Vision to turn on |
 
 Stock LG `matroskademux` plays a Dolby Vision **profile 7** MKV (UHD Blu-ray) as plain
 HDR10: it returns early with *"Dolby Vision profile 7 is not supported, but can play as
@@ -410,15 +414,29 @@ Verified on a C5 in LG's Media Player: P7 MEL and P7 FEL MKVs show the **Dolby V
 badge with correct colours; P8.1 and P5 MKVs still play as Dolby Vision with Atmos; TrueHD
 and DTS in MKV are unaffected.
 
-- DV comes from the **base layer + RPU metadata**. On firmware with a supported native
-  RPU library, the HEVC parser disables the FEL residual request for this playback path
-  and keeps the profile 7 signalling. A FEL mapping is designed for the base layer plus
+- DV comes from the **base layer + RPU metadata**. The HEVC parser disables the FEL residual
+  request for this playback path and keeps the profile 7 signalling. A FEL mapping is designed for the base layer plus
   the residual, so the parser also sets it to identity, as `dovi_tool -m 2` does
   (issue #88). MEL keeps its mapping.
 - **Only where that parser runs.** The boot script writes `/run/dts25/p7-dv` once the
   parser is bound, and the three demuxers signal profile 7 as Dolby Vision only while that
-  file exists. Without it (an RPU library the parser was not tested with) profile 7 plays as
-  HDR10, as on a stock TV, instead of washed out or with bars.
+  file exists. Without it profile 7 plays as HDR10, as on a stock TV, instead of washed out or
+  with bars. `/run/dts25/p7-state` says which conversion the TV has and why it isn't in use.
+- <a id="profile-7-without-lgs-library"></a>**Without LG's library** (not tested on a TV yet).
+  `src/dovi-rpu-p81.h` is our own conversion of the metadata (RPU). In an emulator it wrote the
+  same bytes as LG's library for all RPUs of the test films, with each of the four builds for
+  webOS 24 to 26 that we have ([numbers](restore/src/test/p7-rpu/README.md)). The boot script turns it on by
+  itself where LG's library is a build it doesn't know and the TV has LG's video decoder: the
+  decoder then gets what it gets on the TVs above. TVs with a build we know keep LG's library,
+  so nothing changes there. An RPU it can't convert goes on as it is.
+  - **On a Realtek TV** the switch also takes the enhancement layer out and marks the film as
+    profile 8.1: the decoder gets what `dovi_tool -m 2 convert --discard` makes, byte for byte. That
+    such a TV plays it is likely: a B4 on webOS 24 does with files converted that way
+    ([webos-mkv-dolbyvision #5](https://github.com/kewe87/webos-mkv-dolbyvision/issues/5)).
+  - Realtek's Dolby decoder opens one video decoder, for the base layer. It has no place for a
+    second layer, so FEL isn't possible on that path (read in the B4's `librpccore.so`, 43.22.79).
+  - `/run/dts25/fel.log` has a line for each film with the number of RPUs converted.
+  - To undo it, turn the switch off. `dts25/p7-own` holds `on` or `off`.
 - **MP4 too (since webos25-2.44):** `qtdemux.c` has the same gate, folded the same way in
   `libgstisomp4.so`. It reads the DOVI config only from the `dvcC`/`dvvC` box, so the MKV
   `hvcE` fix has no MP4 counterpart. Verified with P7 MEL/FEL MP4s (DV badge, sound), a P8.1

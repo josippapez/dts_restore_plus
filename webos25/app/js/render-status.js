@@ -65,7 +65,8 @@ function renderStatus(s) {
     var cont = !!s.containersActive;
     setVal("stContainers", cont ? "MP4 / TS / M2TS active" : "inactive", cont ? "ok" : "off");
     // HDR10 is what LG's own player does with profile 7, so it isn't a fault.
-    setVal("stP7", s.p7DolbyVision ? "Dolby Vision" : "HDR10, as LG plays it", s.p7DolbyVision ? "ok" : "");
+    setVal("stP7", s.p7DolbyVision && s.p7Kind !== "none" ? "Dolby Vision"
+      : "HDR10, as LG plays it" + (s.p7Why ? ": " + s.p7Why : ""), s.p7DolbyVision ? "ok" : "");
   } else if (profile === "webos22-o22-gst118" || s.ownerMarker) {
     var c2cont = !!s.containersActive;
     // TS/M2TS is optional on C2: the demuxer only binds when it stages and its
@@ -201,6 +202,11 @@ function renderStatus(s) {
   $("cardDvHdr10").hidden = !dvHdr10.show;
   setSwitch("dvHdr10", dvHdr10.checked, !dvHdr10.show);
   setSwitchState("sDvHdr10", dvHdr10.text, dvHdr10.cls);
+  // Profile 7 where LG's RPU library isn't one we know.
+  var p7Own = V.p7OwnView(s);
+  $("cardP7Own").hidden = !p7Own.show;
+  setSwitch("p7Own", p7Own.checked, !p7Own.show);
+  setSwitchState("sP7Own", p7Own.text, p7Own.cls);
   // Full Dolby Vision: the second layer of profile 7 films.
   var dvFel = V.dvFelView(s);
   $("cardDvFel").hidden = !dvFel.show;

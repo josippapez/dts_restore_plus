@@ -92,7 +92,7 @@ fi
 # The app's install watches for its own folder going away.
 GUARD=$(cat /run/dts25/guard.pid 2>/dev/null)
 if [ -n "$GUARD" ] && grep -q dts25 "/proc/$GUARD/cmdline" 2>/dev/null; then kill "$GUARD"; fi
-rm -f /run/dts25/fel /run/dts25/guard.pid
+rm -f /run/dts25/fel /run/dts25/p7-own-rpu /run/dts25/p7-state /run/dts25/guard.pid
 # The app's Try anyway on an untested LG sink, or on plain DTS on webOS 26, must not
 # outlive Remove, even when step 3 keeps $DTS_DEST.
 rm -f "$DTS_DEST/try-untested-sink" "$DTS_DEST/try-plain-dts" "$APP_HOME/dts25/try-untested-sink" "$APP_HOME/dts25/try-plain-dts"

@@ -610,3 +610,21 @@ On a C5 (33.31.68), bound over the live reader:
     and sound of a TrueHD, a DTS and a profile 8.1 MP4 are the same bytes with both.
   - LG's player plays an MP4 with subtitles, TrueHD, DTS, profile 8.1 and dual-track profile 7
     with FEL, the longer ones also after a skip. The screen was off.
+
+Dolby Vision profile 7 without LG's RPU library (2027-01-02)
+------------------------------------------------------------
+libgstvideoparsersbad.so and libgstisomp4.so changed, the other three rebuilt byte-identical.
+The parser has src/dovi-rpu-own.h and src/dovi-rpu-p81.h beside dovi-rpu-normalize.h and uses
+them only while /run/dts25/p7-own-rpu exists. With the word "base" in it the parser also takes
+the enhancement layer out and says profile 8, and the MP4 reader joins a dual-track file.
+
+  libgstvideoparsersbad.so  sha256 91237659c338f3e6d20f2415a5c54712e082c14fbd597a09483fcd0fcc9eaa05  298880 bytes
+  libgstisomp4.so           sha256 f5a5b8f2b270c3d907ba2e2409cad08bb23e0dcd3288d08faf11226f92a79f71  635636 bytes
+
+In QEMU, with LG's GStreamer 1.24 and a FEL film of 2876 pictures as MKV:
+  - without that file, with the C5's librpu_m.so, and with "rpu" without it: the same video
+    stream, byte for byte. M2TS and 20 s of MP4 (480 pictures) also gave the same with both
+  - with "base": the same bytes as dovi_tool 2.3.4 -m 2 convert --discard, caps profile 8
+  - src/test/mp4-p7/run-qemu.py: all 12 cases pass. Its skip step fails in this emulator, with the
+    released libgstisomp4.so too
+Not run on a TV yet.

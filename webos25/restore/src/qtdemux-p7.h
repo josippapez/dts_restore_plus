@@ -2,6 +2,8 @@
  * In a dual-track profile 7 MP4, LG's parsebin combines the two video tracks
  * after parsing. The FEL parser needs both to decide how to play the first
  * picture. Give it one track, as in MKV. Keep both tracks on the MP4 clock.
+ * The same on a TV that gets one layer only ("base", dovi-rpu-own.h): the base
+ * layer needs the metadata, which is in the other track.
  *
  * Included in qtdemux.c by patch-mp4-p7.py. Both the pull loop and the push
  * chain serialize samples on the sink pad. */
@@ -25,11 +27,32 @@ qt_p7_find (GstQTDemux * demux, guint role)
   return NULL;
 }
 
+static gboolean
+qt_p7_base_only (void)
+{
+  gchar *word = NULL;
+  gboolean base = g_file_get_contents ("/run/dts25/p7-own-rpu", &word, NULL, NULL)
+      && g_str_has_prefix (word, "base");
+
+  g_free (word);
+  return base;
+}
+
+static gboolean
+qt_p7_fel (void)
+{
+  GstElementFactory *fel = gst_element_factory_find ("dovifelparse");
+  gboolean on = fel && gst_plugin_feature_get_rank (GST_PLUGIN_FEATURE (fel)) >= GST_RANK_MARGINAL;
+
+  if (fel)
+    gst_object_unref (fel);
+  return on;
+}
+
 static void
 qt_p7_select (GstQTDemux * demux)
 {
   QtDemuxStream *base = NULL, *extra = NULL;
-  GstElementFactory *fel;
   guint i;
 
   if (demux->fragmented || !demux->dolby_vision_support || !demux->is_dolby_hdr ||
@@ -76,14 +99,8 @@ qt_p7_select (GstQTDemux * demux)
   if (!base || !extra)
     return;
   /* With the opt-in off, leave the two tracks to LG's compositor. */
-  fel = gst_element_factory_find ("dovifelparse");
-  if (!fel)
+  if (!qt_p7_fel () && !qt_p7_base_only ())
     return;
-  if (gst_plugin_feature_get_rank (GST_PLUGIN_FEATURE (fel)) < GST_RANK_MARGINAL) {
-    gst_object_unref (fel);
-    return;
-  }
-  gst_object_unref (fel);
   base->p7_role = QT_P7_BL;
   extra->p7_role = QT_P7_EL;
   GST_INFO_OBJECT (demux, "P7 MP4: joining tracks %u and %u before parsing",

@@ -465,44 +465,63 @@ test("the Enable call fits a luna message and writes the exact boot script", fun
   assert.strictEqual(fs.readFileSync(out, "utf8"), service.w25InitScriptBody());
 });
 
-test("the optional Profile 7 parser requires a verified native library and a working loader", function () {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "dts-p7-parser-"));
-  var staged = path.join(dir, "staged.so");
-  var stock = path.join(dir, "stock.so");
-  write(staged, "staged parser");
-  write(stock, "stock parser");
-  var verifiedHash = "a7434cf3b77c46be2d806e17bf38bfaeacfa51decec6fc64ee75089707827c83";
+test("profile 7: LG's RPU library where we know the build, our own conversion elsewhere", function () {
+  var dir = tempDir("dts-p7-parser-");
+  var at = function (f) { return path.join(dir, f); };
+  var staged = at("staged.so"), old = at("old.so"), lx = at("lx.so"), omx = at("omx.so"), flag = at("p7-own"), marker = at("run/p7-own-rpu");
+  write(staged, "parser that reads " + marker);
+  write(old, "parser from an earlier version");
+  write(lx, "");
+  write(omx, "");
+  // C5 and the rest of webOS 25, webOS 26 (#83), C6 and G6.
+  var lg = ["a7434cf3b77c46be2d806e17bf38bfaeacfa51decec6fc64ee75089707827c83",
+    "0b9a2d14c354a4219eac35520270b7713bf1450e402adaa1007c60e0737cf39a",
+    "172be3da94259af739b582bd2f95928a44fe6bb30c98796104cd0cb1338f4194"];
   var script = [
     "set -u",
-    "MYLIBS= LD_SO=trace_loader",
-    'w25_log() { :; }',
-    'sha256sum() { [ "$1" = /usr/lib/librpu_m.so ] && printf "%s  %s\\n" "$NATIVE_HASH" "$1"; }',
+    "MYLIBS= LD_SO=trace_loader P7_OWN=" + marker + " P7_FLAG=" + flag,
+    'w25_log() { echo "log $*"; }',
+    'sha256sum() { [ "$1" = /usr/lib/librpu_m.so ] && [ -n "$NATIVE_HASH" ] && printf "%s  %s\\n" "$NATIVE_HASH" "$1"; }',
     'trace_loader() { printf "%s\\n" "$TRACE_OUTPUT"; return "$TRACE_STATUS"; }',
+    initFn("w25_p7_wanted"),
     initFn("w25_p7_parser_ready"),
-    "w25_p7_parser_ready"
+    'if w25_p7_parser_ready; then echo ready; fi; echo "$P7_KIND|$P7_WHY"'
   ].join("\n");
-  try {
-    var defaults = { MYPARSE: staged, LGPARSE: stock, NATIVE_HASH: verifiedHash, TRACE_OUTPUT: "", TRACE_STATUS: "0" };
-    assert.strictEqual(sh(script, defaults).status, 0);
-    // The C2 43.22.27 / G3 43.22.04 / C4 43.21.96 build (issue #83).
-    var webos26Hash = "0b9a2d14c354a4219eac35520270b7713bf1450e402adaa1007c60e0737cf39a";
-    assert.strictEqual(sh(script, Object.assign({}, defaults, { NATIVE_HASH: webos26Hash })).status, 0);
-    // C6 43.21.79 and G6 43.21.63.
-    var c6Hash = "172be3da94259af739b582bd2f95928a44fe6bb30c98796104cd0cb1338f4194";
-    assert.strictEqual(sh(script, Object.assign({}, defaults, { NATIVE_HASH: c6Hash })).status, 0);
-    [
-      { MYPARSE: path.join(dir, "missing.so") },
-      { LGPARSE: path.join(dir, "missing.so") },
-      { NATIVE_HASH: "unknown" },
-      { TRACE_OUTPUT: "libdl.so.2 => not found" },
-      { TRACE_STATUS: "1" }
-    ].forEach(function (testCase) {
-      var result = sh(script, Object.assign({}, defaults, testCase));
-      assert.strictEqual(result.status, 1, JSON.stringify(testCase) + "\n" + result.stderr);
-    });
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+  // want: the marker's word, "" where the parser runs without one, null where the stock parser stays.
+  function check(over, kind, want, why) {
+    fs.rmSync(flag, { force: true });
+    if (over.flag) write(flag, over.flag + "\n");
+    write(marker, "left by the last run");
+    var res = sh(script, Object.assign({ MYPARSE: staged, LGPARSE: staged, LXVDEC: lx, LGOMX: at("none"), NATIVE_HASH: "another build",
+      TRACE_OUTPUT: "", TRACE_STATUS: "0" }, over));
+    var said = JSON.stringify(over) + "\n" + res.stdout + res.stderr;
+    assert.strictEqual(res.status, 0, said);
+    assert.strictEqual(/^ready$/m.test(res.stdout), want !== null, said);
+    assert.strictEqual(fs.existsSync(marker) ? fs.readFileSync(marker, "utf8").trim() : "", want || "", said);
+    assert.ok(res.stdout.trim().endsWith(kind + "|" + why), said);
   }
+  var bound = "our parser is not bound";   // until the registry is proven
+  lg.forEach(function (hash) {
+    check({ NATIVE_HASH: hash }, "lg", "", bound);
+    // The switch is for the other TVs, and a parser from before it still works here.
+    check({ NATIVE_HASH: hash, flag: "off", MYPARSE: old }, "lg", "", bound);
+  });
+  var realtek = { LXVDEC: at("none"), LGOMX: omx, NATIVE_HASH: "" };
+  check({}, "own", "rpu", bound);
+  check({ NATIVE_HASH: "" }, "own", "rpu", bound);
+  check({ flag: "off" }, "own", null, "not switched on");
+  check({ MYPARSE: old }, "own", null, "the installed parser is an old one");
+  check(realtek, "base", null, "not switched on");
+  check(Object.assign({ flag: "on" }, realtek), "base", "base", bound);
+  check(Object.assign({ flag: "on" }, realtek, { MYPARSE: old }), "base", null, "the installed parser is an old one");
+  check(Object.assign({ flag: "on" }, realtek, { LGOMX: at("none") }), "none", null, "this TV's video decoder is not one we know");
+  [{ NATIVE_HASH: lg[0] }, {}].forEach(function (tv) {
+    var kind = tv.NATIVE_HASH ? "lg" : "own";
+    check(Object.assign({ TRACE_OUTPUT: "libdl.so.2 => not found" }, tv), kind, null, "loader could not resolve the parser dependencies");
+    check(Object.assign({ TRACE_STATUS: "1" }, tv), kind, null, "loader could not resolve the parser dependencies");
+    check(Object.assign({ MYPARSE: at("none") }, tv), "none", null, "the app has no parser for this TV");
+    check(Object.assign({ LGPARSE: at("none") }, tv), "none", null, "the app has no parser for this TV");
+  });
 });
 
 test("registry proof loads every factory from the bound video parser and only retries its failures", function () {
@@ -512,6 +531,7 @@ test("registry proof loads every factory from the bound video parser and only re
   var parsers = "h263parse h264parse diracparse mpegvideoparse mpeg4videoparse pngparse jpeg2000parse h265parse vc1parse vp9parse av1parse".split(" ");
   var script = [
     "set -u",
+    "P7_WHY='our parser is not bound'",
     "LGPARSE=/usr/lib/gstreamer-1.0/libgstvideoparsersbad.so",
     "LGPSD=/usr/lib/gstreamer-1.0/libgstmpegpsdemux.so",
     'event() { printf "%s\\n" "$*" >> "$EVENTS"; }',
@@ -652,7 +672,8 @@ test("our registry is mounted over LG's, never written to disk, before the boot 
   var env = {
     REG: path.join(dir, "live"), REG_NEW: path.join(dir, "new"), REG_LIVE: path.join(dir, "bound"),
     LOG: path.join(dir, "log"), EVENTS: path.join(dir, "events"), VERDICT: "verified",
-    LGPARSE: "/usr/lib/gstreamer-1.0/libgstvideoparsersbad.so", P7_DV: path.join(dir, "run/p7-dv")
+    LGPARSE: "/usr/lib/gstreamer-1.0/libgstvideoparsersbad.so", P7_DV: path.join(dir, "run/p7-dv"),
+    P7_STATE: path.join(dir, "p7-state"), P7_OWN: path.join(dir, "none"), P7_KIND: "lg", P7_WHY: "our parser is not bound"
   };
   var script = [
     "set -u",
@@ -689,6 +710,8 @@ test("our registry is mounted over LG's, never written to disk, before the boot 
     assert.deepStrictEqual(fs.readFileSync(env.EVENTS, "utf8").trim().split("\n"), events);
     assert.strictEqual(fs.readFileSync(env.REG, "utf8"), "original", "LG's file on disk stays");
     assert.strictEqual(fs.existsSync(env.P7_DV), !!marker, "P7 Dolby Vision marker");
+    if (stdout === "APPLIED=verified")
+      assert.strictEqual(fs.readFileSync(env.P7_STATE, "utf8").trim(), marker ? "lg" : "lg our parser is not bound", "what the app shows");
   }
 
   var refusal = "REFUSED=pipeline\nREASON=", stop = ["stop-passthrough", "unmount"];

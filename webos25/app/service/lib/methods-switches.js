@@ -46,6 +46,7 @@ var w25MultichShared = require("./w25-optin").w25MultichShared;
 var w25DvL5FullSteps = require("./w25-optin").w25DvL5FullSteps;
 var w25DvHdr10Steps = require("./w25-optin").w25DvHdr10Steps;
 var w25DvFelSteps = require("./w25-optin").w25DvFelSteps;
+var w25P7OwnSteps = require("./w25-optin").w25P7OwnSteps;
 var w25HdmiDtsSteps = require("./w25-optin").w25HdmiDtsSteps;
 var w25TruehdNativeSteps = require("./w25-optin").w25TruehdNativeSteps;
 var w25ThdAtmosOutput = require("./w25-optin").w25ThdAtmosOutput;
@@ -495,6 +496,33 @@ service.register("setTruehdAtmos", function (message) {
         summary: !want ? "Dolby Atmos in TrueHD off, from the next video."
           : w25ThdAtmosOutput(kv.PT_OUT) ? "Dolby Atmos in TrueHD on, from the next video."
           : "Dolby Atmos in TrueHD on. It starts on the TV speakers, or on a receiver with Digital Sound Output on Auto." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setP7Own: {enabled:boolean}. webOS 25 only: profile 7 without the RPU library of LG that we know. */
+service.register("setP7Own", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_W25) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "This is only available on the webOS 25 profile (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(w25P7OwnSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.REFUSED || kv.P7_FLAG !== (want ? "on" : "off")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || kv.REASON || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("p7-own", d.profile, want ? "on" : "off", "p7dv=" + (kv.P7DV || "") + " state=" + (kv.P7_STATE || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? "Profile 7 films play as HDR10, from the next video."
+          : kv.P7DV === "1" ? "Profile 7 films play as Dolby Vision, from the next video."
+          : kv.P7_RAN !== "1" ? "Saved. It starts after Apply."
+          : "On, but not in use: " + (kv.P7_STATE || "").split(" ").slice(1).join(" ") + "." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

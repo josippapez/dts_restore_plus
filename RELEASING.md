@@ -117,9 +117,10 @@ Never edit a generated `payload/**` binary.
   `webos25/restore/src/qtdemux-truehd-index.h`
 - the MP4 subtitle patch in `webos25/restore/patch-mp4-text.py`
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
-  `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`, and
+  `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`,
+  `dovi-rpu-own.h` and `dovi-rpu-p81.h` beside it (our conversion, for TVs without LG's library), and
   `webos25/restore/src/gstdovip7.c`
-- the FEL plugin in `fel-out/`: `gstdovifel.c`, `felshvc.c`, `felshvc.h`, and `dovi-rpu-normalize.h`
+- the FEL plugin in `fel-out/`: `gstdovifel.c`, `felshvc.c`, `felshvc.h`, and the three `dovi-rpu-*.h`
   above, all in `webos25/restore/src/`. `fel-114-out/` is built from the same files and
   `compat-fel-114.h`, so rebuild it with `build-fel-114.sh` when they change
 - the https files in `https-out/`: `gstsoupfast.c` and `nettle-2.7.1-armv8.patch` in
@@ -471,6 +472,10 @@ Play a full-frame P7 title after one with RPU letterbox offsets and confirm that
 resets the active area. Play the AVS Forum FEL test clip past 0:26 with **Full Dolby Vision
 (FEL)** off and confirm that there are no colour flashes. With it on they are right: that clip
 carries another film's metadata.
+It also has the conversion for TVs without LG's library, which a C5 doesn't use by itself. Try it
+there as well: `echo rpu > /run/dts25/p7-own-rpu`, play the P7 MKV, M2TS and MP4, then the same with
+`base` (what a Realtek TV gets, a profile 8.1 stream), and delete the file. Each time the badge and the
+picture must be the same as without it, and `/run/dts25/fel.log` must say `RPUs converted, 0 not`.
 If `libgstdovifel.so` changed, turn on **Full Dolby Vision (FEL)** and play a P7 FEL MKV in LG's
 Media Player: `/run/dts25/fel.log` must say `FEL from`. Skip at least 15 times and watch a few
 seconds after each: green or white lines mean that the decoder's first picture buffer was lost

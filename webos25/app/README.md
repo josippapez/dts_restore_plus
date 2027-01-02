@@ -862,6 +862,13 @@ The boot-script side is `restore/init_dts25.sh`.
   play as HDR10, and profile 5 files stay Dolby Vision. From the next video; with it off
   nothing changes. Right after an app update the staged reader is still the old one, which
   ignores the flag, so until Apply the switch says it starts after Apply. Issue #104.
+- **Dolby Vision for profile 7 films** (experimental, not tested on a TV yet): a switch on webOS
+  25, shown where LG's Dolby library isn't a build we know. It calls `setP7Own`, which writes `on`
+  or `off` to `dts25/p7-own` and runs the boot script. Without that file it is off on a TV with
+  Realtek's video decoder, and on with LG's. The boot script leaves the kind of TV and the reason
+  why profile 7 isn't in use in `/run/dts25/p7-state`, and the app shows both. On a Realtek TV
+  whose `tv.config.supportDolbyHDRContents` is false the switch isn't shown. See
+  [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
 - **Full Dolby Vision (FEL)** (experimental): a switch on webOS 25, shown where the Dolby
   Vision parser runs and while it is on. It calls `setDvFel`, which writes `on` or `off` to
   `dts25/dv-fel` and runs the boot script: that registers `libgstdovifel.so` from

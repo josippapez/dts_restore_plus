@@ -271,6 +271,10 @@ echo "hdmi_dts_list=$(cat /run/dts25/hdmi-dts-core 2>/dev/null || echo absent)"
 # Full Dolby Vision records "off" too, so the file alone does not mean on.
 [ -e "$D/dv-fel" ] && [ "$(cat "$D/dv-fel" 2>/dev/null)" != off ] && echo "optin_dv-fel=on" || echo "optin_dv-fel=off"
 echo "fel_live=$([ -e /run/dts25/fel ] && echo yes || echo no)"
+# Profile 7: "lg" converts with LG's library, "own" and "base" with our code, then why it isn't in use.
+echo "p7_state=$(cat /run/dts25/p7-state 2>/dev/null || echo absent)"
+echo "p7_own_switch=$(cat "$D/p7-own" 2>/dev/null || echo absent)"
+echo "p7_own_rpu=$(cat /run/dts25/p7-own-rpu 2>/dev/null || echo absent)"
 # A C1 or G1 has its own switch, and only runs with the video decoder firmware it was checked
 # with. The driver's lite model decides how many picture buffers that decoder adds, and
 # fel_buffers is what the plugin was told.
@@ -346,6 +350,11 @@ edid_type() {
   script -q -e -c "luna-send -n 1 luna://com.webos.service.config/getConfigs '{\"configNames\":[\"tv.model.edidType\"]}'" /dev/null </dev/null 2>/dev/null | sed -n 's/.*"tv.model.edidType":"\([^"]*\)".*/\1/p' | head -n1
 }
 echo "edidType=$(bounded edid_type)"
+# LG has sold TVs with and without Dolby Vision on the same firmware.
+dolby_tv() {
+  script -q -e -c "luna-send -n 1 luna://com.webos.service.config/getConfigs '{\"configNames\":[\"tv.config.supportDolbyHDRContents\"]}'" /dev/null </dev/null 2>/dev/null | grep -o 'supportDolbyHDRContents": *[a-z]*' | sed 's/.* *: *//' | head -n1
+}
+echo "dolby_vision_tv=$(bounded dolby_tv)"
 echo "appdts_last=$(head -n1 "$D/appdts.last" 2>/dev/null)"
 echo "Show DTS tracks, one line per boot:"
 tail -n 10 "$D/appdts.log" 2>/dev/null

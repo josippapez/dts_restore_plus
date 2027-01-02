@@ -570,6 +570,22 @@
     };
   }
 
+  /** More settings: profile 7 as Dolby Vision with our own conversion. Shown where LG's RPU library
+   * isn't one we know. */
+  function p7OwnView(s) {
+    var on = s.p7OwnRequested === true;
+    var live = s.p7DolbyVision === true;
+    return {
+      show: kind(s) === "w25" && (s.p7Kind === "own" || s.p7Kind === "base"),
+      checked: on,
+      text: !on ? "Off. They play as HDR10"
+        : live ? "On"
+        : s.payloadStale || s.hookStale ? "On. It starts after Apply"
+        : "On, not in use: " + (s.p7Why || "the TV hasn't loaded it yet"),
+      cls: on ? (live ? "ok" : "warn") : null
+    };
+  }
+
   /** More settings: Full Dolby Vision (FEL). Offered where the service found every prerequisite,
    * and while it is on so it can be turned off. Play Dolby Vision MKVs as HDR10 rules it out.
    * A C1 with DTS on also sees why it isn't offered there. */
@@ -1231,6 +1247,7 @@
     dvL5FullView: dvL5FullView,
     dvHdr10View: dvHdr10View,
     dvFelView: dvFelView,
+    p7OwnView: p7OwnView,
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
     wifiCheckView: wifiCheckView,
