@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.923", items: [
+      { type: "fix", text: "Test version. Full Dolby Vision (FEL) asked for more memory than a B4 has, which could freeze the picture at the start. A film that needs too much now plays in normal Dolby Vision instead. For a B4, B5 and B6. None of them has run this version yet.", tvs: ["w25"] },
+      { type: "new", text: "Test version. Experimental switch in More settings for a B2, B3, B4, B5, B6 and A2 with webOS 25 or 26: Dolby Vision for profile 7 films. Works on one B4.", tvs: ["w25"] }
+    ] },
     { version: "2.128.5", items: [
       { type: "new", text: "Experimental switch in More settings for webOS 25: 10-bit H.264 films. It plays Hi10P files up to 1080p, mostly anime, which LG's player refuses. Works on a C5. On webOS 26 and on the B series it can't be turned on yet.", tvs: ["w25"] }
     ] },
