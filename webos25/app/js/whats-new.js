@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.922", items: [
+      { type: "better", text: "Test version. Fix slow Wi-Fi now also turns Wi-Fi 6 off on a TV whose Wi-Fi got stuck, and keeps it off after a restart. Turn the switch off and on, then restart the TV." }
+    ] },
     { version: "2.128.5", items: [
       { type: "new", text: "Experimental switch in More settings for webOS 25: 10-bit H.264 films. It plays Hi10P files up to 1080p, mostly anime, which LG's player refuses. Works on a C5. On webOS 26 and on the B series it can't be turned on yet.", tvs: ["w25"] }
     ] },
