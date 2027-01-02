@@ -65,6 +65,7 @@ var W25_RX_NO_DTS_FLAG = require("./w25-optin").W25_RX_NO_DTS_FLAG;
 var W25_SINK_TRY_FLAG = require("./w25-optin").W25_SINK_TRY_FLAG;
 var W25_PLAIN_TRY_FLAG = require("./w25-optin").W25_PLAIN_TRY_FLAG;
 var w25HdReadinessSteps = require("./w25-optin").w25HdReadinessSteps;
+var w25HdNoModuleSh = require("./w25-optin").w25HdNoModuleSh;
 var w25FelWantedSh = require("./w25-optin").w25FelWantedSh;
 var w25EdidStockSh = require("./w25-optin").w25EdidStockSh;
 var w25HdmiDtsState = require("./w25-optin").w25HdmiDtsState;
@@ -131,7 +132,8 @@ function w25StatusProbe() {
     'P=$(cat ' + W25_PT_RUN + '/watcher.pid 2>/dev/null); S=; [ -n "$P" ] && [ -d /proc/$P ] && S=$(cut -d" " -f2- ' + W25_PT_RUN + '/sound-output 2>/dev/null)',
     'if [ -z "$S" ]; then ' + READ_SOUND_OUTPUT + '; fi; echo "SOUND_OUT=$S"',
     // The same hash the watcher checks at start, which only runs while passthrough is on.
-    'SINK_SHA=$(sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null || busybox sha256sum /usr/lib/gstreamer-1.0/libgstlgaudiosink.so 2>/dev/null)',
+    // It comes with w25_hd_no_module, which reads it too.
+    w25HdNoModuleSh().join("\n"),
     'echo "PT_SINK_OK=$(w25_pt_sink_verified "${SINK_SHA%% *}" && echo 1 || echo 0)"',
     'echo "HD_NO_MODULE=$(w25_hd_no_module "${SINK_SHA%% *}" && echo 1 || echo 0)"',
     'echo "PT_SINK_TRY=$([ -f ' + W25_SINK_TRY_FLAG + ' ] && echo 1 || echo 0)"',

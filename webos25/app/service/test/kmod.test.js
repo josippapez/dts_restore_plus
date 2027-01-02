@@ -299,6 +299,24 @@ test("DTS-HD without the module: only where the kernel refuses it and LG's sink 
   ]);
 });
 
+test("the status probe itself says whether DTS-HD goes out without the module", function () {
+  var dir = tmp("dts-probe-no-module-");
+  try {
+    var enforce = path.join(dir, "enforce"), bin = path.join(dir, "bin");
+    write(enforce, "Y\n");
+    ["luna-send", "script"].forEach(function (f) { exe(path.join(bin, f), "exit 0"); });
+    var probe = service.w25StatusProbe().split("/sys/module/module/parameters/sig_enforce").join(enforce);
+    [[C6_SINK, "1"], ["0".repeat(64), "0"]].forEach(function (c) {
+      exe(path.join(bin, "sha256sum"), 'echo "' + c[0] + '  $1"');
+      var r = sh(probe, {PATH: bin + path.delimiter + pathWithoutGst()});
+      assert.match(r.stdout, new RegExp("^HD_NO_MODULE=" + c[1] + "$", "m"));
+      assert.doesNotMatch(r.stderr, /not found/);
+    });
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
 /* samuelncui's G6 said Auto after every wake with Pass Through in effect, so the route tries it. */
 test("a C6 or G6 that says Auto tries DTS-HD, and the app doesn't say it waits", function () {
   var tv = function (more) {

@@ -436,6 +436,7 @@ module.exports = {
   W25_TRUEHD_NATIVE_FLAG: W25_TRUEHD_NATIVE_FLAG,
   w25RouteLogSteps: w25RouteLogSteps,
   w25HdReadinessSteps: w25HdReadinessSteps,
+  w25HdNoModuleSh: w25HdNoModuleSh,
   w25HdReason: w25HdReason,
   w25HdTries: w25HdTries,
   w25HdOutput: w25HdOutput,
