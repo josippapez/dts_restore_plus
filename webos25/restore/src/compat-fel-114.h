@@ -34,9 +34,6 @@ webos6_spare_buffers (void)
 
 #define SPARE_BUFFERS (webos6_spare_buffers ())
 
-/* A film that can't use its enhancement layer plays without it, as with gstdovip7.c. */
-#define DOVI_STRIP_EL
-
 /* GStreamer 1.16 */
 #define gst_clear_caps(caps) gst_caps_replace (caps, NULL)
 #define gst_clear_buffer(buffer) gst_buffer_replace (buffer, NULL)
@@ -46,3 +43,6 @@ webos6_spare_buffers (void)
 #define gst_element_register(plugin, name, rank, type) \
   ((gst_element_register) (plugin, "dovifelconv", GST_RANK_NONE, dovi_fel_conv_get_type ()) \
       && (gst_element_register) (plugin, name, rank, type))
+
+/* A film that can't use its enhancement layer plays without it, as with gstdovip7.c. */
+#include "dovi-rpu-webos5-6.h"

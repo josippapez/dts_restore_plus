@@ -504,6 +504,9 @@ fi
 
 echo
 echo "=== 18. Dolby Vision P7 RPU normalize, EL strip and C1 parser size (Linux + GStreamer development files) ==="
+$CC -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror \
+    -o "$WORK/test-dovi-rpu-p81" "$HERE/test-dovi-rpu-p81.c"
+"$WORK/test-dovi-rpu-p81" "$HERE/p7-rpu"
 # The native reader/writer part needs LG's librpu_m.so on a TV (build-p7-rpu-tests.sh).
 if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-1.0 2>/dev/null; then
   cat > "$WORK/mock-librpu.c" <<'MOCKRPU_EOF'
@@ -541,6 +544,17 @@ MOCKRPU_EOF
       -o "$WORK/test-p7-rpu-normalize-el" "$HERE/test-p7-rpu-normalize.c" \
       $(pkg-config --cflags --libs gstreamer-1.0) -ldl
   G_DEBUG=fatal-warnings "$WORK/test-p7-rpu-normalize-el" --buffer-only
+  # The same without LG's library.
+  $CC -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror \
+      -Wno-unused-parameter -Wno-unused-function \
+      -DDOVI_OWN_RPU_MARKER="\"$WORK/p7-own-rpu\"" -DDOVI_OWN_RPU_LOG="\"$WORK/p7.log\"" \
+      -o "$WORK/test-dovi-rpu-own" "$HERE/test-dovi-rpu-own.c" $(pkg-config --cflags --libs gstreamer-1.0) -ldl
+  ASAN_OPTIONS=detect_leaks=0 G_DEBUG=fatal-criticals "$WORK/test-dovi-rpu-own" "$HERE/p7-rpu/rpus.bin"
+  # What webOS 5 and 6 make of it.
+  $CC -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror \
+      -Wno-unused-parameter -Wno-unused-function -Wno-deprecated-declarations -DDOVI_OWN_RPU_LOG="\"$WORK/p7.log\"" \
+      -o "$WORK/test-p7-webos5-6" "$HERE/test-p7-webos5-6.c" $(pkg-config --cflags --libs gstreamer-1.0) -ldl
+  ASAN_OPTIONS=detect_leaks=0 G_DEBUG=fatal-criticals "$WORK/test-p7-webos5-6" "$HERE/p7-rpu"
 else
   echo "skip  Linux GStreamer development files required"
 fi
@@ -569,6 +583,7 @@ if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-app-1.0 2>/dev/nul
   printf 'vx_codec WAR' >> "$WORK/vdec-new.bin"
   for FEL_CF in "-O2" "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined" "-O2 -DDOVIFEL_WEBOS26=1" \
       "-O2 -D_GNU_SOURCE= -include $HERE/../compat-fel-114.h" \
+      "-O1 -g -D_GNU_SOURCE= -DP7_CX_FEL -include $HERE/../compat-fel-114.h -include $HERE/../compat-p7-cx.h -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
       "-O2 -DDECODER_NEW=0 -DDOVIFEL_DECODERS=\"$WORK/vdec-old.bin\",\"$WORK/vdec-new.bin\"" \
       "-O2 -DDECODER_NEW=1 -DDOVIFEL_DECODERS=\"$WORK/none\",\"$WORK/vdec-new.bin\""; do
     # shellcheck disable=SC2086
@@ -581,7 +596,7 @@ if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-app-1.0 2>/dev/nul
   done
   # webOS 6: the boot script leaves the number of buffers the TV's decoder adds in a file.
   printf '#include "compat-fel-114.h"\nint main (void) { return SPARE_BUFFERS; }\n' \
-    | $CC -std=gnu11 -x c -I"$HERE/.." -DWEBOS6_SPARE_FILE="\"$WORK/spare\"" -o "$WORK/spare-buffers" - $(pkg-config --cflags --libs gstreamer-1.0)
+    | $CC -std=gnu11 -x c -I"$HERE/.." -DWEBOS6_SPARE_FILE="\"$WORK/spare\"" -o "$WORK/spare-buffers" - $(pkg-config --cflags --libs gstreamer-1.0) -ldl
   for SPARE in "none 2" "2 2" "4 4"; do
     rm -f "$WORK/spare"; [ "${SPARE% *}" = none ] || echo "${SPARE% *}" > "$WORK/spare"
     GOT=0; "$WORK/spare-buffers" || GOT=$?

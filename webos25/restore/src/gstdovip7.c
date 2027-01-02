@@ -1,14 +1,13 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later
  * gstdovip7.c -- Dolby Vision Profile 7 BL+RPU normalizer and EL stripper.
  *
- * Thin GstBin wrapper around LG's stock h265parse. Uses only core GStreamer
- * 1.14+ / GLib 2.40+ API and no gst-plugins-bad or FFmpeg dependencies, so a
- * single binary built against GStreamer 1.14 / glibc 2.28 loads across webOS
- * releases (GStreamer 1.14 through 1.24+).
+ * Thin GstBin wrapper around LG's stock h265parse, for webOS 6 (C1, G1) and, built with
+ * compat-p7-cx.h, webOS 5 (CX, GX). Uses only core GStreamer 1.14+ / GLib 2.40+ API and no
+ * gst-plugins-bad or FFmpeg dependencies.
  *
  * Non-P7 streams (plain HEVC, DV Profile 5/8) pass untouched with zero copies.
  * For Profile 7 streams, strips Enhancement Layer NAL units (UNSPEC63) and
- * normalizes RPU NAL units (UNSPEC62) via dovi-rpu-normalize.h / librpu_m.so.
+ * converts RPU NAL units (UNSPEC62) to profile 8.1 (dovi-rpu-p81.h), without LG's librpu_m.so.
  *
  * Activation checks the inner h265parse src caps for dolby-vision and
  * dolby-vision-profile, relying on LG's h265parse patch that forwards those
@@ -29,8 +28,7 @@ GST_DEBUG_CATEGORY_STATIC (dovip7_debug);
   do { if (*(buf_ptr)) { gst_buffer_unref (*(buf_ptr)); *(buf_ptr) = NULL; } } while (0)
 #endif
 
-#define DOVI_STRIP_EL
-#include "dovi-rpu-normalize.h"
+#include "dovi-rpu-webos5-6.h"
 
 #define GST_TYPE_DOVIP7 (gst_dovip7_get_type ())
 #define GST_DOVIP7(obj) (G_TYPE_CHECK_INSTANCE_CAST ((obj), GST_TYPE_DOVIP7, GstDoviP7))
@@ -141,6 +139,9 @@ gst_dovip7_init (GstDoviP7 * self)
       dovip7_src_event, self, NULL);
   gst_pad_add_probe (srcpad, GST_PAD_PROBE_TYPE_BUFFER,
       dovip7_src_buffer, self, NULL);
+#ifdef COMPAT_P7_CX_H           /* after the last line whose number is in the plugin */
+  gst_pad_add_probe (srcpad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, p7_cx_src_event, NULL, NULL);
+#endif
 
   gst_element_add_pad (GST_ELEMENT (self), gst_ghost_pad_new ("sink", sinkpad));
   gst_element_add_pad (GST_ELEMENT (self), gst_ghost_pad_new ("src", srcpad));
@@ -167,9 +168,8 @@ plugin_init (GstPlugin * plugin)
 {
   GST_DEBUG_CATEGORY_INIT (dovip7_debug, "dovip7", 0,
       "Dolby Vision Profile 7 BL+RPU normalizer");
-  /* Registered at GST_RANK_NONE so the wrapper never autoplugs on its own;
-   * the C1 boot script ranks dovip7parse=130 in gstcool.conf only after
-   * verifying /usr/lib/librpu_m.so by SHA-256 and confirming registration. */
+  /* Registered at GST_RANK_NONE so the wrapper never autoplugs on its own; the boot
+   * script ranks dovip7parse=130 in gstcool.conf once it is in the registry. */
   return gst_element_register (plugin, "dovip7parse", GST_RANK_NONE,
       GST_TYPE_DOVIP7);
 }

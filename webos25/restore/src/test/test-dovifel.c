@@ -19,6 +19,12 @@ static gint failed;
     g_print ("%s ", good_ ? "ok  " : "FAIL"); g_print (__VA_ARGS__); g_print ("\n"); \
     failed += !good_; } G_STMT_END
 
+#ifdef COMPAT_P7_CX_H            /* LG's player takes another way with 7 there */
+#define REFUSED_PROFILE 8
+#else
+#define REFUSED_PROFILE 7
+#endif
+
 /* --- the stand-in for LG's decoder ------------------------------------------------------ */
 
 /* How many more buffers the decoder was asked for last, -1 if it wasn't asked. */
@@ -35,7 +41,7 @@ buffers_asked (void)
   return more;
 }
 
-typedef struct { GstElement parent; GstPad *sink; gchar *layer; GPtrArray *buffers; GstCaps *caps; gint ncaps, more; gboolean eos; } Decoder;
+typedef struct { GstElement parent; GstPad *sink; GstBuffer *first; gchar *layer; GPtrArray *buffers; GstCaps *caps; gint ncaps, more; gboolean eos; } Decoder;
 typedef struct { GstElementClass parent; } DecoderClass;
 static GType decoder_get_type (void);
 G_DEFINE_TYPE (Decoder, decoder, GST_TYPE_ELEMENT)
@@ -44,9 +50,43 @@ static GstStaticPadTemplate decoder_template = GST_STATIC_PAD_TEMPLATE ("sink", 
 static GMutex lock;
 static GCond cond;
 
+#ifdef COMPAT_P7_CX_H
+/* The CX build splits a unit of two layers and marks the end of a hidden one. This puts a unit
+ * together again, for the comparison with the other TVs. NULL: its second half comes next. */
+static GstBuffer *
+whole_unit (GstBuffer ** first, GstBuffer * buffer)
+{
+  static const guint8 mark[] = { 0, 0, 0, 1, 0x7e, 1, 0x46, 1, 0x50 };
+  gsize size = gst_buffer_get_size (buffer);
+  gboolean hidden = size > sizeof mark && !gst_buffer_memcmp (buffer, size - sizeof mark, mark, sizeof mark);
+  GstClockTime pts = GST_BUFFER_PTS (buffer);
+
+  if (!hidden && pts == GST_CLOCK_TIME_NONE) {
+    g_assert (*first == NULL);
+    *first = buffer;
+    return NULL;
+  }
+  if (*first)
+    buffer = gst_buffer_append (*first, buffer);
+  *first = NULL;
+  buffer = gst_buffer_make_writable (buffer);
+  if (hidden) {
+    gst_buffer_resize (buffer, 0, gst_buffer_get_size (buffer) - sizeof mark);
+    pts = pts == GST_CLOCK_TIME_NONE ? 0 : pts + 1;
+  }
+  GST_BUFFER_PTS (buffer) = pts;
+  return buffer;
+}
+#endif
+
 static GstFlowReturn
 decoder_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
 {
+#ifdef COMPAT_P7_CX_H
+  buffer = whole_unit (&((Decoder *) parent)->first, buffer);
+  if (!buffer)
+    return GST_FLOW_OK;
+#endif
   g_mutex_lock (&lock);
   g_ptr_array_add (((Decoder *) parent)->buffers, buffer);
   g_mutex_unlock (&lock);
@@ -604,7 +644,7 @@ main (int argc, char **argv)
   player_wait (player);
   caps = gst_caps_get_structure (player->decoder->caps, 0);
   CHECK (!g_strcmp0 (player->decoder->layer, "none") && player->decoder->buffers->len == refused->len
-      && gst_structure_get_int (caps, "dolby-vision-profile", &profile) && profile == 7,
+      && gst_structure_get_int (caps, "dolby-vision-profile", &profile) && profile == REFUSED_PROFILE,
       "a film felshvc refuses: all %u of %u frames as they are, one layer", player->decoder->buffers->len, refused->len);
   player_free (player);
 

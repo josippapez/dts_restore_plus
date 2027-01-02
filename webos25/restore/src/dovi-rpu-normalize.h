@@ -17,7 +17,7 @@
  */
 #include <dlfcn.h>
 #include <string.h>
-
+#pragma once
 #ifndef DOVI_LIBRPU_PATH
 #define DOVI_LIBRPU_PATH "/usr/lib/librpu_m.so"
 #endif
