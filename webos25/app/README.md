@@ -460,7 +460,8 @@ others: the `native-dts`, `native-dts-gated`, B2, B3, W23O and unknown profiles.
 On a C5 the Wi-Fi sometimes falls to 13 to 18 KB/s, on a good signal, and stays there until it
 reconnects. The cause isn't known. The switch under **More settings**, off by default, looks for
 that and reconnects. It's offered on every profile while the TV's internet goes through Wi-Fi.
-**It runs on a C5, but the Wi-Fi hasn't been slow there since, so it hasn't had to reconnect yet.**
+**On one C5 (33.30.97) it reconnected twice, and both times the Wi-Fi went from 20 to 1850 KB/s and
+more (issue #183). On another C5 it runs, but the Wi-Fi hasn't been slow there since.**
 A reconnect by hand there took 4 seconds, and a 4K film from the internet played on. A check gets
 600 to 1350 KB/s while such a film plays, so the film doesn't set it off.
 
@@ -471,6 +472,15 @@ A reconnect by hand there took 4 seconds, and a 4K film from the internet played
   4 seconds. If two reconnects in a row don't help, it stops until the next start, so a slow
   internet line can't keep dropping the network. No answer from GitHub counts as unknown, not
   as slow.
+- **The Wi-Fi chip's own count.** A MediaTek chip counts the packets that come too late to use
+  (`Rx reorder behind` in `/proc/net/wlan/driver`). On both C5s there were 7 to 10 of them for each
+  good one (`within`) while the Wi-Fi was stuck, and under 1 in 200 otherwise. On such a chip the
+  script also looks at that count every minute, without a download. 200 late packets in a minute and
+  more late than good ones, twice in a row 10 seconds apart, and it reconnects. The log then says
+  `late` in place of the speed before. It runs on a C5, where a
+  reconnect with made-up counts worked. No TV has had a real slow spell with it yet.
+- **After an update** the script on the TV stays the old one. Turn the switch off and on, then
+  restart the TV.
 - **Files.** `installed/wifi/` in the app's folder: the boot script, `log` with the last 40
   results (`fine`, `fixed`, `slow`, `lost` or `none`, the time, KB/s before and after), and `stat`
   with the counters of a MediaTek Wi-Fi chip just before the last reconnect. The switch shows the
