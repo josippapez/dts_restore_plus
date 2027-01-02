@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.921", items: [
+      { type: "new", text: "Test version. A C6 or G6 can try to send DTS-HD and TrueHD to an eARC receiver, without the kernel module these TVs refuse. Pick DTS-HD and TrueHD on the Sound screen and press twice. No C6 or G6 has run it yet.", tvs: ["w25"] },
+      { type: "fix", text: "Test version. In the last one, DTS-HD and TrueHD was greyed out on every C6 and G6. Now it can be picked.", tvs: ["w25"] }
+    ] },
     { version: "2.128.4", items: [
       { type: "better", text: "Fix slow Wi-Fi now notices a stuck Wi-Fi within about a minute instead of up to 10, on TVs with a MediaTek Wi-Fi chip like the C5. If the switch is already on, turn it off and on, then restart the TV. Tried on a C5." },
       { type: "better", text: "A G6 on firmware 43.22.54 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
