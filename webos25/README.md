@@ -538,8 +538,10 @@ and DTS in MKV are unaffected.
     and the picture numbers go on after a skip, because the chip hides pictures by their number.
     What only a TV can tell: whether the chip is fast enough (a film needs about as many pixels a
     second as 4K at 60) and has enough picture buffers. If a film stutters or the picture is wrong, turn the
-    switch off. `fel.log` says `FEL from` and ends in `(Realtek decoder)`. Before it comes `room for two layers`,
-    which must say `state NULL`: later than that the decoder is open and doesn't look any more.
+    switch off. `fel.log` says `FEL from` and ends in `(Realtek decoder)`. Before it comes `room for two layers`.
+    A decoder that is open already can't make that room, so the film then plays as profile 8.1 and the log says
+    `no FEL: the decoder has no room for two layers`. FEL also stays off where the TV's board isn't one of
+    the three above (W24H, W25H, W26H) or can't be read.
   - On a G3 with webOS 25, a dual-track `hvc1` + `dvh1` MP4 played in Dolby Vision
     with FEL on and off, also after a skip. With FEL on, the decoder reported two
     layers. See the [build report](restore/demux-out/BUILD-REPORT.txt).

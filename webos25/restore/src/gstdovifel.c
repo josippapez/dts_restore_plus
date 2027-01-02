@@ -174,6 +174,7 @@ typedef struct {
   guint length_size;            /* 0: Annex B */
   gboolean discont;
   gboolean end_sequence;        /* the decoder still has pictures of another place */
+  gboolean wait_key;            /* plain from the next keyframe on */
   gint shown_fel;               /* for the log: -1 nothing yet, else FelShvcUnit.fel */
   gboolean l5_full;             /* Full-frame Dolby Vision was on when the film started */
   gboolean more_buffers;        /* this film asked for them */
@@ -183,6 +184,7 @@ typedef struct {
 
   GMutex lock;
   gint two_layers;              /* atomic: the decoder is open for two layers */
+  gint no_room;                 /* atomic: but not this one, see conv_make_room () */
   GstBin *top;
   gulong added_id;
   GList *decoders;              /* GWeakRef, under lock */
@@ -324,7 +326,8 @@ conv_want_more_buffers (DoviFelConv * self, gboolean want)
  * picture that LG's player names times the number of picture buffers. With two layers each
  * gets half of it. Half isn't enough for a 4K layer, whose pictures then write past the end
  * of the block. So name twice the height. The names are from LG's resource manager, and the
- * decoder reads them when it opens. Fields that aren't there keep their value. */
+ * decoder reads them when it opens. Fields that aren't there keep their value. A decoder that
+ * opened without it must never get two layers. */
 #define DOVIFEL_LARGEST_WIDTH 3840
 #define DOVIFEL_LARGEST_HEIGHT (2 * 2160)
 
@@ -347,6 +350,42 @@ conv_name_largest (GstElement * decoder, GParamSpec * spec, gpointer user_data)
 }
 
 static gboolean
+conv_is_closed (GstElement * decoder)
+{
+  gboolean closed;
+
+  GST_OBJECT_LOCK (decoder);
+  closed = GST_STATE (decoder) == GST_STATE_NULL
+      && GST_STATE_PENDING (decoder) == GST_STATE_VOID_PENDING;
+  GST_OBJECT_UNLOCK (decoder);
+  return closed;
+}
+
+/* FALSE if this decoder had opened, or was about to, before it could be told. */
+static gboolean
+conv_make_room (GstElement * decoder)
+{
+  static GQuark has_room;
+
+  if (has_room == 0)
+    has_room = g_quark_from_static_string ("dovifel-room");
+  if (g_object_get_qdata (G_OBJECT (decoder), has_room) != NULL)
+    return TRUE;
+  if (conv_is_closed (decoder)) {
+    /* again when LG's player names its own after us */
+    g_signal_connect (decoder, "notify::resource-info", G_CALLBACK (conv_name_largest), NULL);
+    conv_name_largest (decoder, NULL, NULL);
+    if (conv_is_closed (decoder)) {     /* still, so it will read it */
+      g_object_set_qdata (G_OBJECT (decoder), has_room, GINT_TO_POINTER (TRUE));
+      return TRUE;
+    }
+    g_signal_handlers_disconnect_by_func (decoder, conv_name_largest, NULL);
+  }
+  conv_note ("%s: open already, so no room for two layers", GST_OBJECT_NAME (decoder));
+  return FALSE;
+}
+
+static gboolean
 conv_has_property (GstElement * element, const gchar * name)
 {
   return g_object_class_find_property (G_OBJECT_GET_CLASS (element), name) != NULL;
@@ -364,20 +403,50 @@ conv_is_decoder (GstElement * element)
       && klass != NULL && strstr (klass, "Decoder/Video") != NULL;
 }
 
-static void
+/* FALSE if this decoder can't take two layers. */
+static gboolean
 conv_set_decoder (GstElement * decoder)
 {
-  if (dovifel_realtek ()) {
-    /* again when LG's player names its own after us */
-    if (g_signal_handler_find (decoder, G_SIGNAL_MATCH_FUNC, 0, 0, NULL,
-            conv_name_largest, NULL) == 0)
-      g_signal_connect (decoder, "notify::resource-info", G_CALLBACK (conv_name_largest), NULL);
-    conv_name_largest (decoder, NULL, NULL);
-    return;
-  }
+  if (dovifel_realtek ())
+    return conv_make_room (decoder);
   g_object_set (decoder, "shvc-layer", "el", NULL);
   conv_note ("%s: two layers (state %s)", GST_OBJECT_NAME (decoder),
       gst_element_state_get_name (GST_STATE (decoder)));
+  return TRUE;
+}
+
+/* Our buffers with two layers, on Realtek. */
+static GQuark
+conv_two_layers_key (void)
+{
+  static GQuark key;
+
+  if (key == 0)
+    key = g_quark_from_static_string ("dovifel-two-layers");
+  return key;
+}
+
+static GstPadProbeReturn
+conv_drop_two_layers (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
+{
+  (void) pad;
+  (void) user_data;
+  return gst_mini_object_get_qdata (GST_MINI_OBJECT_CAST (GST_PAD_PROBE_INFO_BUFFER (info)),
+      conv_two_layers_key ()) ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
+}
+
+/* A decoder that comes too late for its room: what is on its way to it with two layers stops
+ * at its door, and the streaming thread goes on with one. */
+static void
+conv_shut_out (DoviFelConv * self, GstElement * decoder)
+{
+  GstPad *pad = gst_element_get_static_pad (decoder, "sink");
+
+  if (pad != NULL) {
+    gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, conv_drop_two_layers, NULL, NULL);
+    gst_object_unref (pad);
+  }
+  g_atomic_int_set (&self->no_room, TRUE);
 }
 
 static void
@@ -399,8 +468,8 @@ conv_look_at (DoviFelConv * self, GstElement * element)
   g_mutex_lock (&self->lock);
   self->decoders = g_list_prepend (self->decoders, ref);
   g_mutex_unlock (&self->lock);
-  if (g_atomic_int_get (&self->two_layers))
-    conv_set_decoder (element);
+  if (g_atomic_int_get (&self->two_layers) && !conv_set_decoder (element))
+    conv_shut_out (self, element);
 }
 
 static void
@@ -411,10 +480,12 @@ conv_element_added (GstBin * bin, GstBin * sub, GstElement * element, gpointer s
   conv_look_at (self, element);
 }
 
-static void
+/* FALSE if one of them can't take two layers. The film must stay plain then. */
+static gboolean
 conv_set_decoders (DoviFelConv * self)
 {
   GList *elements = NULL;
+  gboolean all = TRUE;
 
   conv_want_more_buffers (self, TRUE);
   g_atomic_int_set (&self->two_layers, TRUE);
@@ -427,8 +498,11 @@ conv_set_decoders (DoviFelConv * self)
   }
   g_mutex_unlock (&self->lock);
   for (GList * at = elements; at != NULL; at = at->next)
-    conv_set_decoder (at->data);
+    all &= conv_set_decoder (at->data);
   g_list_free_full (elements, gst_object_unref);
+  if (!all)
+    g_atomic_int_set (&self->two_layers, FALSE);
+  return all;
 }
 
 static void
@@ -515,6 +589,7 @@ conv_reset (DoviFelConv * self)
   self->mode = CONV_PROBE;
   self->discont = TRUE;
   self->end_sequence = FALSE;
+  self->wait_key = FALSE;
   g_object_set_qdata (G_OBJECT (self), dovi_state_key (), NULL);
 }
 
@@ -547,13 +622,36 @@ conv_send_caps (DoviFelConv * self)
   self->caps_sent = TRUE;
 }
 
+/* The decoder turned out to have no room for two layers, after the caps said so. */
+static void
+conv_leave_two_layers (DoviFelConv * self)
+{
+  conv_note ("no FEL: the decoder has no room for two layers");
+  g_atomic_int_set (&self->two_layers, FALSE);
+  g_atomic_int_set (&self->no_room, FALSE);
+  conv_drop_first (self);
+  self->mode = CONV_PLAIN;
+  self->discont = self->wait_key = TRUE;
+  conv_send_caps (self);
+}
+
 static GstFlowReturn
 conv_push_plain (DoviFelConv * self, GstBuffer * buffer)
 {
-  GstBuffer *out = dovi_convert_buffer (GST_ELEMENT (self), buffer,
-      self->length_size == 0, self->length_size);
+  GstBuffer *out;
 
+  if (self->wait_key && GST_BUFFER_FLAG_IS_SET (buffer, GST_BUFFER_FLAG_DELTA_UNIT)) {
+    gst_buffer_unref (buffer);
+    return GST_FLOW_OK;
+  }
+  out = dovi_convert_buffer (GST_ELEMENT (self), buffer, self->length_size == 0,
+      self->length_size);
   gst_buffer_unref (buffer);
+  if (self->wait_key) {
+    self->wait_key = FALSE;
+    out = gst_buffer_make_writable (out);
+    GST_BUFFER_FLAG_SET (out, GST_BUFFER_FLAG_DISCONT);
+  }
   return gst_pad_push (self->src, out);
 }
 
@@ -604,6 +702,9 @@ conv_push_units (DoviFelConv * self, GstClockTime duration)
     if (self->discont)
       GST_BUFFER_FLAG_SET (buffer, GST_BUFFER_FLAG_DISCONT);
     self->discont = self->end_sequence = FALSE;
+    if (dovifel_realtek ())
+      gst_mini_object_set_qdata (GST_MINI_OBJECT_CAST (buffer), conv_two_layers_key (),
+          GINT_TO_POINTER (TRUE), NULL);
     conv_buffer_pressure (self, &unit);
     ret = gst_pad_push (self->src, buffer);
   }
@@ -617,12 +718,19 @@ conv_decide (DoviFelConv * self, ConvMode mode)
   GstFlowReturn ret = GST_FLOW_OK;
   GstMiniObject *item;
 
-  self->mode = mode;
   if (!self->caps_sent) {
-    if (mode == CONV_FEL)
-      conv_set_decoders (self);
+    if (mode == CONV_FEL && !conv_set_decoders (self)) {
+      conv_note ("no FEL: the decoder has no room for two layers");
+      mode = CONV_PLAIN;
+    }
+    self->mode = mode;
     conv_send_caps (self);
+    if (g_atomic_int_get (&self->no_room)) {    /* a decoder that came with the caps */
+      conv_leave_two_layers (self);
+      mode = CONV_PLAIN;
+    }
   }
+  self->mode = mode;
   while ((item = g_queue_pop_head (&self->held)) != NULL) {
     if (GST_IS_EVENT (item))
       gst_pad_push_event (self->src, GST_EVENT_CAST (item));
@@ -741,6 +849,8 @@ conv_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
   GstMapInfo map;
 
   (void) pad;
+  if (self->mode == CONV_FEL && g_atomic_int_get (&self->no_room))
+    conv_leave_two_layers (self);
   if (self->mode == CONV_PLAIN)
     return conv_push_plain (self, buffer);
   if (self->caps == NULL) {
@@ -762,8 +872,8 @@ conv_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
       return conv_refuse (self, "no picture of both layers");
     if (!conv_has_unit (self))
       return GST_FLOW_OK;
-    conv_decide (self, CONV_FEL);
-    return conv_push_units (self, duration);
+    ret = conv_decide (self, CONV_FEL);
+    return self->mode == CONV_FEL ? conv_push_units (self, duration) : ret;
   }
 
   gst_buffer_unref (buffer);
@@ -867,6 +977,7 @@ conv_change_state (GstElement * element, GstStateChange transition)
     conv_reset (self);
     conv_want_more_buffers (self, FALSE);
     g_atomic_int_set (&self->two_layers, FALSE);
+    g_atomic_int_set (&self->no_room, FALSE);
   }
   return ret;
 }

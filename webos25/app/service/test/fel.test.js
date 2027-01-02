@@ -88,7 +88,7 @@ test("boot script: FEL on registers the plugin, marks it live and retires idle p
 });
 
 test("boot script: Realtek's decoder has no property for the second layer, its P7 switch is enough", function (t) {
-  var r = bootRun(t, {decoder: "", env: {P7_KIND: "base"}});
+  var r = bootRun(t, {decoder: "", env: {P7_KIND: "base", BOARD: "HE_DTV_W24H_AFADATAA"}});
   assert.ok(r.plugin && r.live);
   assert.deepEqual(r.line, ["log FEL on: profile 7 films use their enhancement layer"]);
   // That switch off: the parser isn't bound.
@@ -96,14 +96,14 @@ test("boot script: Realtek's decoder has no property for the second layer, its P
   assert.ok(!bootRun(t, {decoder: "", flag: null, env: {P7_KIND: "base"}}).live, "off by default");
 });
 
-test("boot script: no second layer on the Realtek chips with a fixed amount of room for it", function (t) {
+test("boot script: a second layer only on the Realtek boards it is known to fit", function (t) {
   function on(id, kind) { return bootRun(t, {decoder: kind === "base" ? "" : undefined, env: {P7_KIND: kind, BOARD: id}}); }
-  ["HE_DTV_W22H_AFADATAA", "HE_DTV_W23H_AFADATAA"].forEach(function (id) {
+  ["HE_DTV_W22H_AFADATAA", "HE_DTV_W23H_AFADATAA", "HE_DTV_W24A_AFADATAA", "HE_DTV_W27H_AFADATAA", "unknown", ""].forEach(function (id) {
     var r = on(id, "base");
     assert.ok(!r.plugin && !r.live && r.p7, id + " keeps profile 7 as 8.1");
-    assert.match(r.line[0], /too little room for a second layer/);
+    assert.ok(r.line[0].indexOf("isn't known to fit this TV's video chip (" + (id || "board unknown") + ")") > 0, r.line[0]);
   });
-  ["HE_DTV_W24H_AFADATAA", "HE_DTV_W25H_AFADATAA", "HE_DTV_W26H_AFADATAA", ""].forEach(function (id) { assert.ok(on(id, "base").live, id); });
+  ["HE_DTV_W24H_AFADATAA", "HE_DTV_W25H_AFADATAA", "HE_DTV_W26H_AFADATAA"].forEach(function (id) { assert.ok(on(id, "base").live, id); });
   assert.ok(on("HE_DTV_W23O_AFABATAA", "own").live, "not LG's own chips");
 });
 

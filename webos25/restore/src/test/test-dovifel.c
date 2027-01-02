@@ -166,7 +166,36 @@ film_load (const gchar * path)
 
 /* --- one playback ----------------------------------------------------------------------- */
 
-typedef struct { GstElement *pipeline, *source; Decoder *decoder; } Player;
+/* When the decoder is made, and whether it is open before our plugin sees it. */
+typedef enum { WITH_CAPS, BEFORE_THE_FILM, OPEN_WITH_CAPS, AFTER_PICTURES } Order;
+
+typedef struct { GstElement *pipeline, *source, *queue; Decoder *decoder; Order order; gulong block; } Player;
+
+static void
+player_add_decoder (Player * player, gboolean open)
+{
+  player->decoder = gst_object_ref_sink (g_object_new (decoder_get_type (), "name", "dvbin0", NULL));
+  if (!open)
+    gst_bin_add (GST_BIN (player->pipeline), gst_object_ref (player->decoder));
+  if (dovifel_realtek ()) {     /* LG's player, before it opens the decoder */
+    GstStructure *info = gst_structure_new ("resource-info", "core-type", G_TYPE_STRING, "IP1",
+        "max-width", G_TYPE_INT, 3840, "max-height", G_TYPE_INT, 2160, NULL);
+
+    g_object_set (player->decoder, "resource-info", info, NULL);
+    gst_structure_free (info);
+  }
+  if (open) {
+    gst_element_set_state (GST_ELEMENT (player->decoder), GST_STATE_READY);
+    gst_bin_add (GST_BIN (player->pipeline), gst_object_ref (player->decoder));
+  }
+  gst_element_sync_state_with_parent (GST_ELEMENT (player->decoder));
+}
+
+static GstPadProbeReturn
+hold_pictures (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
+{
+  return GST_PAD_PROBE_OK;      /* a blocking probe: nothing goes on */
+}
 
 /* As decodebin3 does it: the decoder is made once the caps are there. */
 static void
@@ -179,26 +208,22 @@ caps_known (GstPad * pad, GParamSpec * spec, gpointer user_data)
   if (caps == NULL)
     return;
   gst_caps_unref (caps);
-  if (player->decoder != NULL)
+  if (gst_pad_is_linked (pad))
     return;
-  player->decoder = gst_object_ref_sink (g_object_new (decoder_get_type (), "name", "dvbin0", NULL));
-  gst_bin_add (GST_BIN (player->pipeline), gst_object_ref (player->decoder));
-  if (dovifel_realtek ()) {     /* LG's player, before it opens the decoder */
-    GstStructure *info = gst_structure_new ("resource-info", "core-type", G_TYPE_STRING, "IP1",
-        "max-width", G_TYPE_INT, 3840, "max-height", G_TYPE_INT, 2160, NULL);
-
-    g_object_set (player->decoder, "resource-info", info, NULL);
-    gst_structure_free (info);
+  if (player->order == AFTER_PICTURES) {
+    sink = gst_element_get_static_pad (player->queue, "sink");
+  } else {
+    if (player->decoder == NULL)
+      player_add_decoder (player, player->order == OPEN_WITH_CAPS);
+    sink = gst_element_get_static_pad (GST_ELEMENT (player->decoder), "sink");
   }
-  gst_element_sync_state_with_parent (GST_ELEMENT (player->decoder));
-  sink = gst_element_get_static_pad (GST_ELEMENT (player->decoder), "sink");
   if (gst_pad_link (pad, sink) != GST_PAD_LINK_OK)
     g_error ("cannot link the decoder");
   gst_object_unref (sink);
 }
 
 static Player *
-player_with_rate (gint num, gint denom)
+player_with_rate (gint num, gint denom, Order order)
 {
   Player *player = g_new0 (Player, 1);
   GstElement *parse = gst_element_factory_make ("dovifelparse", NULL);
@@ -217,6 +242,17 @@ player_with_rate (gint num, gint denom)
   pad = gst_element_get_static_pad (parse, "src");
   g_signal_connect (pad, "notify::caps", G_CALLBACK (caps_known), player);
   gst_object_unref (pad);
+  player->order = order;
+  if (order == BEFORE_THE_FILM)
+    player_add_decoder (player, TRUE);
+  if (order == AFTER_PICTURES) {
+    player->queue = gst_element_factory_make ("queue", NULL);
+    g_object_set (player->queue, "max-size-buffers", 0, "max-size-bytes", 0, "max-size-time", (guint64) 0, NULL);
+    gst_bin_add (GST_BIN (player->pipeline), player->queue);
+    pad = gst_element_get_static_pad (player->queue, "src");
+    player->block = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BLOCK_DOWNSTREAM, hold_pictures, NULL, NULL);
+    gst_object_unref (pad);
+  }
   gst_element_set_state (player->pipeline, GST_STATE_PLAYING);
   return player;
 }
@@ -224,7 +260,7 @@ player_with_rate (gint num, gint denom)
 static Player *
 player_new (void)
 {
-  return player_with_rate (24000, 1001);
+  return player_with_rate (24000, 1001, WITH_CAPS);
 }
 
 static void
@@ -416,7 +452,7 @@ seek (Player * player, guint wait_for)
 static Player *
 player_play (GArray * film, gint num, gint denom)
 {
-  Player *player = player_with_rate (num, denom);
+  Player *player = player_with_rate (num, denom, WITH_CAPS);
 
   player_push (player, film, 0, film->len);
   player_wait (player);
@@ -427,6 +463,63 @@ static gboolean
 asks_for_buffers (void)
 {
   return dovifel_webos26 () && !dovifel_realtek ();
+}
+
+/* Two layers in a Realtek decoder without room for them go over other memory. */
+static void
+decoder_orders (GArray * film, GArray * two_layers)
+{
+  static const gchar *const name[] = { NULL, "before the film", "with the caps, and opened first", "after some pictures, and opened first" };
+
+  for (Order order = BEFORE_THE_FILM; order <= AFTER_PICTURES; order++) {
+    Player *player = player_with_rate (24000, 1001, order);
+    guint from = 0, half = film->len / 2, upper = 0;
+    gint profile = 0;
+
+    if (order == AFTER_PICTURES) {
+      GstPad *src = gst_element_get_static_pad (player->queue, "src"), *sink;
+      guint level = 0;
+
+      player_push (player, film, 0, half);
+      for (guint i = 0; i < 2000 && level < half; i++) {
+        g_usleep (5000);
+        g_object_get (player->queue, "current-level-buffers", &level, NULL);
+      }
+      g_usleep (100000);
+      player_add_decoder (player, TRUE);
+      sink = gst_element_get_static_pad (GST_ELEMENT (player->decoder), "sink");
+      g_assert (gst_pad_link (src, sink) == GST_PAD_LINK_OK);
+      gst_pad_remove_probe (src, player->block);
+      gst_object_unref (sink);
+      gst_object_unref (src);
+      player_push (player, film, half, film->len);
+      from = next_key (film, half);
+    } else {
+      player_push (player, film, 0, film->len);
+    }
+    player_wait (player);
+
+    if (!dovifel_realtek ()) {
+      CHECK (same (player->decoder, 0, two_layers), "a decoder made %s: LG's gets both layers", name[order]);
+      player_free (player);
+      continue;
+    }
+    for (guint i = 0; i < player->decoder->buffers->len; i++) {
+      GstMapInfo map;
+
+      gst_buffer_map (g_ptr_array_index (player->decoder->buffers, i), &map, GST_MAP_READ);
+      for (gsize at = 0; at + 5 < map.size; at++)
+        upper += !map.data[at] && !map.data[at + 1] && map.data[at + 2] == 1 && (map.data[at + 3] & 1 || map.data[at + 4] >> 3);
+      gst_buffer_unmap (g_ptr_array_index (player->decoder->buffers, i), &map);
+    }
+    gst_structure_get_int (gst_caps_get_structure (player->decoder->caps, 0), "dolby-vision-profile", &profile);
+    CHECK (upper == 0 && profile == 8 && player->decoder->largest[1] == 2160
+        && player->decoder->buffers->len == film->len - from
+        && !GST_BUFFER_FLAG_IS_SET (g_ptr_array_index (player->decoder->buffers, 0), GST_BUFFER_FLAG_DELTA_UNIT),
+        "a decoder made %s: no room for two layers, so %u frames with one and %u with two", name[order],
+        player->decoder->buffers->len, upper);
+    player_free (player);
+  }
 }
 
 static void
@@ -619,6 +712,7 @@ main (int argc, char **argv)
   player_free (player);
   felshvc_free (shvc);
   shvc = NULL;
+  decoder_orders (film, want);
 
   /* The clip has no active area to change: test-felshvc-area.c does that part. */
   full_frame = TRUE;
