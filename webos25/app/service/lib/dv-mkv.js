@@ -109,10 +109,10 @@ var NATIVE_FUNCTIONS = [
   'DV_HOOK=' + cxc.DV_HOOK,
   'DV_LIST="$DV_RUN/registry.bin"',
   'log() { echo "[dts-dv $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> ' + LOG + ' 2>/dev/null; }',
-  // The list LG's player was started with. A boot hook may run without that variable.
-  'P=$(pidof starfish-media-pipeline 2>/dev/null)',
-  'REG=${GST_REGISTRY_1_0:-$(tr "\\000" "\\n" 2>/dev/null < "/proc/${P%% *}/environ" | sed -n "s/^GST_REGISTRY_1_0=//p")}',
-  'REG=${REG:-' + W25_REG_TARGET + '}',
+  // LG's list and plugin folders come from systemd's default environment, which the player starts with and only root can
+  // write. Never from a running process or the list itself: another user could pick what root loads (as w25_gst_path).
+  'dv_env() { cat /etc/systemd/system.conf /etc/systemd/system.conf.d/*.conf 2>/dev/null | sed -n "s/^DefaultEnvironment=$1=\\([^ \\"]*\\).*/\\1/p" | tail -n 1; }',
+  'REG=$(dv_env GST_REGISTRY_1_0); REG=${REG:-' + W25_REG_TARGET + '}',
   'dv_ours() { [ "$REG" -ef "$DV_LIST" ]; }',
   'dv_list_off() { if dv_ours; then umount "$REG" 2>/dev/null || umount -l "$REG" 2>/dev/null; fi; ! dv_ours; }',
   'dv_names() { tr "\\000" "\\n" < "$1" | sed -n "s#^\\(/.*\\.so\\)\\$#\\1#p" | sort -u; }',
@@ -123,7 +123,7 @@ var NATIVE_FUNCTIONS = [
   '  [ -s "$REG" ] || { DV_WHY="LG\'s list of plugins isn\'t where it is expected."; return 1; }',
   '  if grep -q " $(readlink -f "$REG") " /proc/mounts; then DV_WHY="Something else on this TV has already replaced LG\'s list of plugins."; return 1; fi',
   '  cp -f "$REG" "$DV_LIST.new" && dv_names "$REG" > "$DV_RUN/before" || { DV_WHY="The plugin list could not be copied."; return 1; }',
-  '  dirs=$(sed -n "s#/[^/]*\\$##p" "$DV_RUN/before" | sort -u | tr "\\n" ":")',
+  '  dirs=$(dv_env GST_PLUGIN_PATH_1_0); dirs=${dirs:-/usr/lib/gstreamer-1.0:/mnt/lg/res/lglib/gstreamer-1.0}',
   '  GST_REGISTRY_1_0="$DV_LIST.new" GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=yes GST_PLUGIN_PATH_1_0="$DV:$dirs" /usr/bin/gst-inspect-1.0 >/dev/null 2>&1',
   '  for e in dovifelparse matroskademux qtdemux; do',
   '    GST_REGISTRY_1_0="$DV_LIST.new" GST_REGISTRY_FORK=no GST_REGISTRY_UPDATE=no /usr/bin/gst-inspect-1.0 "$e" >/dev/null 2>&1 || { DV_WHY="This TV can\'t load the plugins ($e)."; return 1; }',

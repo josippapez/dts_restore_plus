@@ -16,7 +16,7 @@ var V = require("../../js/view.js");
 var REG = "mnt/flash/data/gst_1_0_registry.arm.bin", LG = "usr/lib/gstreamer-1.0", HOOK = "var/lib/webosbrew/init.d/restore_dts_dv";
 var HOME = h.INSTALLED + "/dv", PLUGIN = h.APP_DIR + "/payload/dv-118/libgstdovifel.so", READER = h.APP_DIR + "/payload/c1/libgstmatroska.so";
 var P7 = "run/dts25/p7-dv", FEL = "run/dts25/fel", LIST = "run/dts25/dv/registry.bin";
-var PATHS = /\/run\/|\/var\/lib\/webosbrew|\/media\/developer|\/usr\/(?:lib|bin)\/|\/proc\/|\/sys\/|\/mnt\/flash|\/tmp\/dtsenabler\.log/g;
+var PATHS = /\/run\/|\/var\/lib\/webosbrew|\/media\/developer|\/usr\/(?:lib|bin)\/|\/proc\/|\/sys\/|\/mnt\/flash|\/mnt\/lg\/|\/etc\/systemd\/|\/tmp\/dtsenabler\.log/g;
 var OWN = "run/dts25/p7-own-rpu", NO_DECODER = "This TV's video decoder isn't one this works with.", NO_DV = "This TV has no Dolby Vision.";
 
 function kvOf(text) {
@@ -49,7 +49,7 @@ function native(t) {
     'if [ "$#" = 0 ]; then',
     '  [ -z "${SCAN_FAILS:-}" ] || exit 1',
     '  seen=" "; : > "$GST_REGISTRY_1_0"; IFS=:',
-    '  for d in $GST_PLUGIN_PATH_1_0 "' + p(LG) + '"; do for f in "$d"/*.so; do b=${f##*/}',
+    '  for d in $GST_PLUGIN_PATH_1_0 "' + p(LG) + '"; do for f in "$d"/*.so; do [ -e "$f" ] || continue; b=${f##*/}',
     '    case "$seen" in *" $b "*) continue;; esac',
     '    [ "$b" != "${DROPS:-}" ] || continue',
     '    seen="$seen$b "; printf "\\0%s\\0x" "$f" >> "$GST_REGISTRY_1_0"; done; done; exit 0',
@@ -101,6 +101,26 @@ function native(t) {
   };
   return self;
 }
+
+test("root only scans LG's folders, whatever a process or LG's list names", function (t) {
+  var f = native(t), evil = f.p("home/app/evil.so");
+  h.write(evil, "evil");
+  // A process with the player's name and a list of its own, and the same variable in our environment.
+  h.write(f.p("home/app/list.bin"), "\0" + evil + "\0x");
+  h.write(f.p("proc/77/environ"), "GST_REGISTRY_1_0=" + f.p("home/app/list.bin") + "\0");
+  h.exe(f.p("bin/pidof"), "echo 77");
+  assert.equal(f.run(dv.dvSteps(true), {GST_REGISTRY_1_0: f.p("home/app/list.bin")}), "OK\n");
+  assert.equal(f.list().some(function (x) { return /evil/.test(x); }), false);
+  assert.equal(f.read("home/app/list.bin"), "\0" + evil + "\0x");
+  f.run(dv.dvSteps(false));
+  // A plugin in LG's list from somewhere else: nothing is changed.
+  fs.appendFileSync(f.p(REG), "\0" + evil + "\0x");
+  assert.match(f.run(dv.dvSteps(true)), /^ERROR=The new plugin list differs/m);
+  // LG's own setting wins over the built-in folders.
+  h.write(f.p("etc/systemd/system.conf.d/81-ums.conf"), "DefaultEnvironment=GST_PLUGIN_PATH_1_0=" + f.p(LG) + ":" + f.p("home/app") + "\n");
+  assert.equal(f.run(dv.dvSteps(true)), "OK\n");
+  assert.equal(f.list().indexOf("home/app/evil.so") >= 0, true);
+});
 
 test("on puts both plugins in front of LG's in the player's list, and off leaves LG's own", function (t) {
   var f = native(t);
