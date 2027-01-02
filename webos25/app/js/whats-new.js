@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.917", items: [
+      { type: "new", text: "Test version: DTS from HDMI devices also works with a receiver on optical. A player on one HDMI input can send it plain DTS. It needs firmware 03.53.45, DTS picked on the Sound screen and Digital Sound Output on Pass Through. Turn the receiver down first. No TV has played it yet.", tvs: ["c1"] },
+      { type: "fix", text: "In test version 2.128.915 the receiver stayed silent, because the TV sent the DTS in the wrong format.", tvs: ["c1"] }
+    ] },
     { version: "2.128.3", items: [
       { type: "fix", text: "Back on the app's home screen did nothing. Now it leaves the app, and newer TVs ask you first. Tried on a C5." },
       { type: "fix", text: "DTS-HD could be turned on with the receiver on optical, where it can't work. Now it's greyed out there, with the reason. On a C1 the same goes for DTS from HDMI devices.", tvs: ["c1", "cx"] },
