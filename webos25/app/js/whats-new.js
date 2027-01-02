@@ -11,6 +11,12 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.3", items: [
+      { type: "fix", text: "Back on the app's home screen did nothing. Now it leaves the app, and newer TVs ask you first. Tried on a C5." },
+      { type: "fix", text: "DTS-HD could be turned on with the receiver on optical, where it can't work. Now it's greyed out there, with the reason. On a C1 the same goes for DTS from HDMI devices.", tvs: ["c1", "cx"] },
+      { type: "better", text: "A C6 on firmware 43.11.71 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
+      { type: "better", text: "A C2 on firmware 43.21.74 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] }
+    ] },
     { version: "2.128.2", items: [
       { type: "new", text: "Experimental switch under DTS from HDMI devices: Prevent short dropouts. Turn it on when the sound from a player on HDMI cuts out for under a second. It needs firmware 03.53.45. Works on a C1 with a soundbar.", tvs: ["c1"] },
       { type: "better", text: "A G2 on firmware 43.22.27 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },

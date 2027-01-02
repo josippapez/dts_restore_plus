@@ -213,8 +213,8 @@ for the running kernel next to the loader.
 The loader refuses, before `insmod`, unless:
 
 - `/sys/module/module/parameters/sig_enforce` is not `Y`: our builds are
-  unsigned, and a kernel that enforces signatures (the C6 on 43.21.79 and 43.22.38,
-  the G6 on 43.99.98, the B6 on 43.22.31) rejects them with "Key was rejected by service". The C6 kernel
+  unsigned, and a kernel that enforces signatures (the C6 on 43.11.71, 43.21.79 and 43.22.38,
+  the G6 on 43.22.54 and 43.99.98, the B6 on 43.22.31) rejects them with "Key was rejected by service". The C6 kernel
   is built with `CONFIG_MODULE_SIG_FORCE=y`, trusts only LG's built-in key, and runs
   LG's EKP hypervisor (`/proc/ekp/enabled` is 2), so signing can't be turned off;
 - the kernel has stock modules, at least one has an init, and they all agree on

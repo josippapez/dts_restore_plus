@@ -124,7 +124,7 @@ async function render(status, homeNav, opts) {
     vm.runInContext(fs.readFileSync(path.join(APPDIR, "js", f), "utf8"), sandbox);
   });
   await settle();
-  return { els: els, calls: calls, docClick: docClick, docKey: docKey,
+  return { els: els, calls: calls, docClick: docClick, docKey: docKey, window: sandbox,
     visible: function (on) { document.hidden = !on; docVisible.forEach(function (fn) { fn(); }); return settle(); },
     focus: function () { winFocus.forEach(function (fn) { fn(); }); return settle(); } };
 }
@@ -1261,6 +1261,20 @@ test("an update that could not be finished keeps Apply, and turning a switch on 
   page = await render(Object.assign({}, status, { dvFelRequested: true, dvFelReady: true }), [], { answers: { finishUpdate: no } });
   await click(page, "dvFel");
   assert.deepStrictEqual(serviceCalls(page), ["finishUpdate {}", 'setDvFel {"enabled":false}']);
+});
+
+// disableBackHistoryAPI is set, so the TV leaves Back to the app on every screen (#189).
+test("Back on the home screen asks the TV to close the app, on other screens it goes back", async function () {
+  var page = await render(fx("w25-c5")), asked = 0;
+  var back = function () { page.docKey.forEach(function (fn) { fn({ keyCode: 461, preventDefault: function () {} }); }); };
+  page.window.PalmSystem = { platformBack: function () { asked++; } };
+  await click(page, "tileMore");
+  back();
+  assert.deepStrictEqual([page.els.home.hidden, asked], [false, 0]);
+  back();
+  assert.deepStrictEqual([page.els.home.hidden, asked], [false, 1]);
+  delete page.window.PalmSystem;
+  back();
 });
 
 test("the home tiles open their screens, and Back puts the focus on the tile that opened it", async function () {

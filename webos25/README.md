@@ -766,6 +766,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C5 | webOS 25 | Sonos Arc or Arc Ultra | TrueHD 5.1 and Atmos, plus plain DTS 5.1 for DTS and DTS-HD MA (discussion #155) |
   | C2 | not given | Samsung Q995GF | DTS-HD, TrueHD |
   | C2 OLED65C24LA | 33.31.68 | Denon AVR-X2800H | DTS-HD, TrueHD Atmos (issue #103) |
+  | C2 OLED65C22LB | 43.21.74 | Sonos Arc | TrueHD Atmos. It takes no DTS-HD, so the TV decodes DTS. **5.1 when the TV decodes** works there (issue #188) |
   | C2 OLED48C24LA | 43.22.27 | LG S95TR | DTS:X, TrueHD Atmos (issue #97) |
   | C2 | webOS 26 | Denon AVR-X3300W behind an eARC adapter | DTS in films. The app's test clip crackled |
   | CS | 33.31.68 | Samsung HW-Q930F | DTS, DTS-HD and DTS:X demos (discussion #17) |
@@ -828,7 +829,8 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
 - **Videos only.** LG applies −3 dB / +3 dB to audio-only files (music), which breaks
   the bitstream, so an audio-only DTS file can come out as loud noise.
 - **Plain DTS is loud noise on webOS 26.** Testers on a C2 (optical), a G3, a C5 and a G5 got
-  noise with **DTS** picked, and nobody has reported it working there. The cause is in how
+  noise with **DTS** picked. It works on one C6 (43.11.71) with a JBL Bar 9.1 on eARC, after
+  pressing **DTS** twice (issue #187). The cause is in how
   webOS 26 plays the stereo stream that carries the core, and isn't known in detail. So
   `dtsdec` decodes DTS there instead of sending the core, also when **DTS-HD and TrueHD** is
   picked but its route isn't ready. The route log says `dts: plain DTS is noise on webOS 26,
@@ -837,8 +839,8 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   - On eARC, pick **DTS-HD and TrueHD**. It sends plain DTS tracks too, inside the DTS-HD
     carrier: a C2 on webOS 26 with an LG S95TR showed DTS for a DTS 5.1 track (issue #97).
     The receiver has to list DTS-HD, otherwise the TV decodes DTS on webOS 26.
-  - On optical, or on a TV that can't load the kernel module (C6, G6, B6), nothing gets DTS to
-    the receiver on webOS 26 yet. The TV decodes it.
+  - On optical, or on a TV that can't load the kernel module (C6, G6, B6), the TV decodes DTS on
+    webOS 26, unless the last step below works on it.
   - To hear for yourself whether your TV has the noise, turn the receiver down and press **DTS**
     twice, or create `/run/dts25/home/dts25/try-plain-dts` next to `passthrough`. Any other
     choice, or **Remove from TV**, deletes that file.
@@ -900,15 +902,17 @@ GStreamer major.minor version:
 | LG G5 OLED65G56LS (webOS 11.2.0, firmware 43.21.96) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `eb2eb413e1c7eb79e5b2410e8874c42b` | `a5faf1715dd48b1545bfdb2df8368925` |
 | LG UA73 55UA73006LA (webOS 10.3.2) | 1.24.0 | `3697edfd5fbb50309c54d28f76b6fc6b` | `d79a311c3783a7498576b7a88c0c8a97` | `772fb3b29e224423035eec9e93615b23` |
 | LG UT81 75UT81006LA (webOS 10.2.2) | 1.24.0 | `5cf50dcb495ff34ced38a6ed3798d87e` | `09d6385016be02c4552e719f3a01ef52` | `b0380d3c66d382c15504b81b09ff94bd` |
+| LG C6 OLED77C6ELB (webOS 11.1.0, firmware 43.11.71) | 1.24.10 | `ef654f3c0a6d55000e261967e1a13ca3` | `b1e1c1de5cc96b24511710c5a9566dd5` | `a99bb8693c4694d491e7a6d0217b4ae3` |
 | LG C6 OLED77C62LA (firmware 43.21.79) | 1.24.10 | `6f65d9b227544502e89031d3f1fc7288` | `24a41b3fb814b8df8d87b4748d57541d` | `4c0ba70033691ff1c665f8c8356fd46f` |
 | LG B5 OLED48B5PUA (firmware 43.22.72) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `61cd58e420b151d168d8a53ac0a71c0e` | `ab6f349937c03ba95d0ebcfcb0d625e1` |
 | LG B4 OLED55B46LA (firmware 43.22.79) | 1.24.10 | `4626c50fefd51be7df5ecef78241eab3` | `4ecaf3c54aeeb62549eab2b1e24876b9` | `f1eb4c9aa6989487493ac58eb9543afa` |
 | LG B6 OLED55B62LA (firmware 43.22.31) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C6 OLED77C6HUP (firmware 43.21.98) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
+| LG G6 OLED65G66LS (webOS 11.2.0, firmware 43.22.54) | 1.24.10 | `c476594b0c6a0316e6b2027458547508` | `49aba4f6213ad4e7399e16f4a9b8f63a` | `510a75379cd8d22e56728c246326a1cb` |
 | LG C4 OLED77C47LA, G4 OLED77G45LW, C3 OLED65C38LA (firmware 43.21.96), G3 OLED77G36LA (43.22.04), C2 OLED48C24LA, G2 OLED65G23LA (43.22.27) | 1.24.10 | `b6bd548d7ce362613fff6674a4556b85` | `fc669a9c2b03581fcb2f88654129989d` | `45eade4fe51301b9b736fe6789669018` |
 | LG B3 OLED55B33LA, A2 OLED55A29LA (webOS 10.3.2, firmware 33.31.75) | 1.24.0 | `73e01f3d1ed9d9feb95f1260bfdda2f9` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
 | LG C3 OLED55C35LA (webOS 10.3.1, firmware 33.31.68) | 1.24.0 | `0fd6d65ac9e3a78b393a615eaff8ac0b` | `cf4d9bb9e3c3ad83f1a75a399d2f0b93` | `772fb3b29e224423035eec9e93615b23` |
-| LG C3 OLED65C31LA, G3 OLED65G33LA (webOS 11.2.0, firmware 43.21.71), G4 OLED55G42LW (43.21.73) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
+| LG C3 OLED65C31LA, G3 OLED65G33LA (webOS 11.2.0, firmware 43.21.71), G4 OLED55G42LW (43.21.73), C2 OLED65C22LB (43.21.74) | 1.24.10 | `cb40b8b3bcda13d2c5a662762f8ff1b2` | `d4e37523bcd2b00c16fc8792d75e1ae4` | `66ac51a0c81efbb8a705d0c60ab62cfa` |
 
 A TV whose stock hashes are **not** in the table is refused by default — Enable/the boot
 hook show the probed values so they can be reported for a future entry — with an explicit

@@ -1138,6 +1138,18 @@ test("the verified set covers the C6 OLED77C62LA on firmware 43.21.79", function
   assert.strictEqual(r.stdout.trim(), "verified|LG C6 OLED77C62LA (firmware 43.21.79, GStreamer 1.24.10)", r.stderr);
 });
 
+test("the verified set covers the C6 OLED77C6ELB on firmware 43.11.71", function () {
+  var script = [
+    initFn("w25_fp_differs"), initFn("w25_verdict"),
+    "w25_fp_get() { :; }", "w25_product_id() { echo OLED77C6ELB.CEUQLJP; }",
+    "GST_MM_NOW=1.24 M_LIBAV=ef654f3c0a6d55000e261967e1a13ca3",
+    "M_ISOMP4=b1e1c1de5cc96b24511710c5a9566dd5 M_MPEGTS=a99bb8693c4694d491e7a6d0217b4ae3",
+    "w25_verdict", 'echo "$VERDICT|$LABEL"'
+  ].join("\n");
+  var r = sh(script);
+  assert.strictEqual(r.stdout.trim(), "verified|LG C6 OLED77C6ELB (firmware 43.11.71, GStreamer 1.24.10)", r.stderr);
+});
+
 test("the verified set covers the B5 OLED48B5PUA on firmware 43.22.72", function () {
   var script = [
     initFn("w25_fp_differs"), initFn("w25_verdict"),
@@ -1174,6 +1186,18 @@ test("the verified set covers the C6 OLED77C6HUP on firmware 43.21.98", function
   assert.strictEqual(r.stdout.trim(), "verified|LG C6 OLED77C6HUP (firmware 43.21.98, GStreamer 1.24.10)", r.stderr);
 });
 
+test("the verified set covers the G6 OLED65G66LS on firmware 43.22.54", function () {
+  var script = [
+    initFn("w25_fp_differs"), initFn("w25_verdict"),
+    "w25_fp_get() { :; }", "w25_product_id() { echo OLED65G66LS.DEUQLJP; }",
+    "GST_MM_NOW=1.24 M_LIBAV=c476594b0c6a0316e6b2027458547508",
+    "M_ISOMP4=49aba4f6213ad4e7399e16f4a9b8f63a M_MPEGTS=510a75379cd8d22e56728c246326a1cb",
+    "w25_verdict", 'echo "$VERDICT|$LABEL"'
+  ].join("\n");
+  var r = sh(script);
+  assert.strictEqual(r.stdout.trim(), "verified|LG G6 OLED65G66LS (firmware 43.22.54, GStreamer 1.24.10)", r.stderr);
+});
+
 test("the verified set covers the B4 OLED55B46LA on firmware 43.22.79", function () {
   var script = [
     initFn("w25_fp_differs"), initFn("w25_verdict"),
@@ -1195,6 +1219,8 @@ test("the verified set covers the C4, G4, G3, C2 and G2 on webOS 26, the B3 and 
     ["OLED65G48LW.DEUQDJP", webos26, "LG G4 OLED77G45LW (firmware 43.21.96, GStreamer 1.24.10)"],
     ["OLED55G42LW.DEUQLJP", "M_LIBAV=cb40b8b3bcda13d2c5a662762f8ff1b2 M_ISOMP4=d4e37523bcd2b00c16fc8792d75e1ae4 M_MPEGTS=66ac51a0c81efbb8a705d0c60ab62cfa",
       "LG G4 OLED55G42LW (webOS 11.2.0, GStreamer 1.24.10)"],
+    ["OLED65C22LB", "M_LIBAV=cb40b8b3bcda13d2c5a662762f8ff1b2 M_ISOMP4=d4e37523bcd2b00c16fc8792d75e1ae4 M_MPEGTS=66ac51a0c81efbb8a705d0c60ab62cfa",
+      "LG C2 OLED65C22LB (firmware 43.21.74, GStreamer 1.24.10)"],
     ["OLED48C24LA", webos26, "LG C2 OLED48C24LA (firmware 43.22.27, GStreamer 1.24.10)"],
     ["OLED65G23LA", webos26, "LG G2 OLED65G23LA (firmware 43.22.27, GStreamer 1.24.10)"],
     ["OLED55B33LA", "M_LIBAV=73e01f3d1ed9d9feb95f1260bfdda2f9 M_ISOMP4=cf4d9bb9e3c3ad83f1a75a399d2f0b93 M_MPEGTS=772fb3b29e224423035eec9e93615b23",

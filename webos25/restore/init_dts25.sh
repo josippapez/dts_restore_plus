@@ -204,7 +204,10 @@ EXPECT_GST=1.24
 #   120 verified set for the C5 on firmware 33.30.80 (issue #174).
 #   121 verified set for the C3 on firmware 43.21.96 (issue #177).
 #   122 verified set for the G2 on firmware 43.22.27 (issue #182).
-W25_GATE_VERSION=122
+#   124 verified set for the C6 on firmware 43.11.71 (issue #187).
+#   125 verified set for the C2 on firmware 43.21.74 (issue #188).
+#   126 verified set for the G6 on firmware 43.22.54 (issue #191).
+W25_GATE_VERSION=126
 FP=$W25_HOME/dts25/stock.fp
 # Where the installed copy of THIS script lives, and the boot hook that symlinks
 # to it. Named here, in the shared block, so the read-only probe can fingerprint
@@ -842,6 +845,10 @@ w25_verdict() {
 # TrueHD in MKV with sound, Jellyfin direct play, after opting in. Decoding only: the C6
 # loads only LG-signed kernel modules, so the DTS-HD/TrueHD receiver route stays off.
 1.24|6f65d9b227544502e89031d3f1fc7288|24a41b3fb814b8df8d87b4748d57541d|4c0ba70033691ff1c665f8c8356fd46f|OLED*C6*|LG C6 OLED77C62LA (firmware 43.21.79, GStreamer 1.24.10)
+# C6 on firmware 43.11.71 (webOS 11.1.0): older builds of all three plugins. An OLED77C6ELB
+# passed the app's DTS and TrueHD tests every time after opting in, and sent plain DTS to a
+# JBL Bar 9.1 (#187). It loads only LG-signed kernel modules too.
+1.24|ef654f3c0a6d55000e261967e1a13ca3|b1e1c1de5cc96b24511710c5a9566dd5|a99bb8693c4694d491e7a6d0217b4ae3|OLED*C6*|LG C6 OLED77C6ELB (firmware 43.11.71, GStreamer 1.24.10)
 # B5 (2025, Realtek K24N) on firmware 43.22.72 (GStreamer 1.24.10): its own builds of all
 # three plugins (owner report, #58). An OLED48B5PUA passed all four self-tests after opting
 # in and played DTS in MP4, TS and M2TS, and DTS-HD MA and TrueHD MKVs from USB in LG's Media
@@ -863,6 +870,10 @@ w25_verdict() {
 # passed the app's DTS and TrueHD tests on the TV every time after opting in. Decoding only:
 # it loads only LG-signed kernel modules.
 1.24|c476594b0c6a0316e6b2027458547508|49aba4f6213ad4e7399e16f4a9b8f63a|510a75379cd8d22e56728c246326a1cb|OLED*C6*|LG C6 OLED77C6HUP (firmware 43.21.98, GStreamer 1.24.10)
+# G6 (2026, W26O) on firmware 43.22.54: the same stock builds as the two above. An OLED65G66LS
+# passed the app's DTS and TrueHD tests every time after opting in, with 5.1 PCM at its
+# soundbar (#191). It loads only LG-signed kernel modules.
+1.24|c476594b0c6a0316e6b2027458547508|49aba4f6213ad4e7399e16f4a9b8f63a|510a75379cd8d22e56728c246326a1cb|OLED*G6*|LG G6 OLED65G66LS (firmware 43.22.54, GStreamer 1.24.10)
 # C4, G3 and C2 on webOS 26: the same stock builds of all three plugins on each (owner
 # reports). An OLED77C47LA on 43.21.96 played DTS and TrueHD decoded and to a receiver (#73).
 # An OLED77G36LA on 43.22.04 sent DTS-HD and TrueHD Atmos to a Denon (#70). An OLED48C24LA
@@ -897,6 +908,9 @@ w25_verdict() {
 # the C4 (owner reports). After opting in, an OLED55G42LW on 43.21.73 sent DTS-HD and TrueHD to a
 # Samsung HW-Q930D (#160), and an OLED77G45LW on 43.21.96 TrueHD to a Denon AVR-X6700H (#157).
 1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*G4*|LG G4 OLED55G42LW (webOS 11.2.0, GStreamer 1.24.10)
+# C2 on 43.21.74: the same three again. An OLED65C22LB sent TrueHD Atmos to an eARC receiver
+# after opting in (#188).
+1.24|cb40b8b3bcda13d2c5a662762f8ff1b2|d4e37523bcd2b00c16fc8792d75e1ae4|66ac51a0c81efbb8a705d0c60ab62cfa|OLED*C2*|LG C2 OLED65C22LB (firmware 43.21.74, GStreamer 1.24.10)
 1.24|b6bd548d7ce362613fff6674a4556b85|fc669a9c2b03581fcb2f88654129989d|45eade4fe51301b9b736fe6789669018|OLED*G4*|LG G4 OLED77G45LW (firmware 43.21.96, GStreamer 1.24.10)
 W25_SETS
   [ "$VERDICT" = verified ] && return 0
