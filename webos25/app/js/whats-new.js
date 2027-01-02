@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.5", items: [
+      { type: "new", text: "Experimental switch in More settings for webOS 25: 10-bit H.264 films. It plays Hi10P files up to 1080p, mostly anime, which LG's player refuses. Works on a C5. On webOS 26 and on the B series it can't be turned on yet.", tvs: ["w25"] }
+    ] },
     { version: "2.128.4", items: [
       { type: "better", text: "Fix slow Wi-Fi now notices a stuck Wi-Fi within about a minute instead of up to 10, on TVs with a MediaTek Wi-Fi chip like the C5. If the switch is already on, turn it off and on, then restart the TV. Tried on a C5." },
       { type: "better", text: "A G6 on firmware 43.22.54 is now on the tested list, so DTS turns on with one press.", tvs: ["w25"] },
