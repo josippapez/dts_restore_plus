@@ -534,6 +534,21 @@ buffer_pressure (void)
   gst_object_unref (self);
 }
 
+#ifdef DOVIFEL_OFF
+static void
+switched_off (GArray * film)
+{
+  Player *player = player_play (film, 24000, 1001);
+  GstStructure *caps = gst_caps_get_structure (player->decoder->caps, 0);
+  gint profile;
+
+  CHECK (!g_strcmp0 (player->decoder->layer, "none") && player->decoder->buffers->len == film->len
+      && gst_structure_get_int (caps, "dolby-vision-profile", &profile) && profile == 7 && buffers_asked () < 1,
+      "switched off: all %u of %u frames with one layer", player->decoder->buffers->len, film->len);
+  player_free (player);
+}
+#endif
+
 int
 main (int argc, char **argv)
 {
@@ -555,6 +570,13 @@ main (int argc, char **argv)
   film = film_load (argv[1]);
   refused = film_load (argv[2]);
   g_print ("     %u and %u film frames\n", film->len, refused->len);
+#ifdef DOVIFEL_OFF               /* webOS 22 to 24: the second layer is a switch of its own */
+  remove (FEL_DECODER_FILE);
+  switched_off (film);
+  g_file_set_contents (FEL_DECODER_FILE, DECODER_IS, -1, NULL);
+  CHECK (dovifel_webos26 () == (*DECODER_IS == 'n') && SPARE_BUFFERS == (*DECODER_IS == '2' ? 2 : 3),
+      "the boot script's %s is the %s decoder", DECODER_IS, dovifel_webos26 () ? "new" : "old");
+#endif
 
   player = player_new ();
   player_push (player, film, 0, film->len);
@@ -626,6 +648,10 @@ main (int argc, char **argv)
 
   more_buffers (film, refused);
   buffer_pressure ();
+#ifdef DOVIFEL_OFF
+  remove (FEL_DECODER_FILE);
+  switched_off (film);
+#endif
 
   g_print ("%s\n", failed ? "FAILED" : "all good");
   return failed != 0;
