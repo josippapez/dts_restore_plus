@@ -47,6 +47,7 @@ function bootRun(t, over) {
     'w25_umount() { [ "$1" = "$LGPARSE" ] || return 0; event detach; PARSER_BOUND=0; }',
     'w25_refresh_media_workers() { event refresh; }', 'w25_take_over() { :; }', 'w25_appdts_start() { :; }', 'w25_guard_start() { :; }', 'mount() { :; }',
     'w25_refuse() { event stand-down; }',
+    'nyx() { [ "$3" = hardware_id ] && echo "${BOARD:-}"; }',
     'timeout() {',
     '  if [ "$1" = 5 ]; then "$2" "$4"; return $?; fi',
     '  case $GST_PLUGIN_PATH_1_0 in *fel25*) w=with ;; *) w=without ;; esac',
@@ -57,7 +58,7 @@ function bootRun(t, over) {
     'inspect() { [ "$1" != "$MISSING" ] || return 1; printf "  Filename %s\\n" "$LGPARSE"; }',
     initFn("w25_fel_wanted"),
     initFn("w25_fel_drop"),
-    initFn("w25_fel_prepare"),
+    initFn("w25_fel_prepare").replace("nyx-cmd", "nyx"),
     "w25_fel_prepare",
     initFn("w25_reg_has_all").replaceAll("/usr/bin/gst-inspect-1.0", "inspect"),
     initFn("w25_scan_registry"),
@@ -93,6 +94,17 @@ test("boot script: Realtek's decoder has no property for the second layer, its P
   // That switch off: the parser isn't bound.
   assert.match(bootRun(t, {decoder: "", env: {P7_KIND: "base", PARSER_BOUND: "0"}}).line[0], /parser is not bound/);
   assert.ok(!bootRun(t, {decoder: "", flag: null, env: {P7_KIND: "base"}}).live, "off by default");
+});
+
+test("boot script: no second layer on the Realtek chips with a fixed amount of room for it", function (t) {
+  function on(id, kind) { return bootRun(t, {decoder: kind === "base" ? "" : undefined, env: {P7_KIND: kind, BOARD: id}}); }
+  ["HE_DTV_W22H_AFADATAA", "HE_DTV_W23H_AFADATAA"].forEach(function (id) {
+    var r = on(id, "base");
+    assert.ok(!r.plugin && !r.live && r.p7, id + " keeps profile 7 as 8.1");
+    assert.match(r.line[0], /too little room for a second layer/);
+  });
+  ["HE_DTV_W24H_AFADATAA", "HE_DTV_W25H_AFADATAA", "HE_DTV_W26H_AFADATAA", ""].forEach(function (id) { assert.ok(on(id, "base").live, id); });
+  assert.ok(on("HE_DTV_W23O_AFABATAA", "own").live, "not LG's own chips");
 });
 
 test("boot script: FEL off, and on without a prerequisite, leaves no plugin behind", function (t) {

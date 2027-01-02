@@ -35,7 +35,7 @@ buffers_asked (void)
   return more;
 }
 
-typedef struct { GstElement parent; GstPad *sink; gchar *layer; GPtrArray *buffers; GstCaps *caps; gint ncaps, more; gboolean eos; } Decoder;
+typedef struct { GstElement parent; GstPad *sink; gchar *layer; GPtrArray *buffers; GstCaps *caps; gint ncaps, more, largest[2]; gboolean eos; } Decoder;
 typedef struct { GstElementClass parent; } DecoderClass;
 static GType decoder_get_type (void);
 G_DEFINE_TYPE (Decoder, decoder, GST_TYPE_ELEMENT)
@@ -77,14 +77,36 @@ decoder_event (GstPad * pad, GstObject * parent, GstEvent * event)
 static void
 decoder_set (GObject * object, guint id, const GValue * value, GParamSpec * spec)
 {
-  g_free (((Decoder *) object)->layer);
-  ((Decoder *) object)->layer = g_value_dup_string (value);
+  Decoder *self = (Decoder *) object;
+
+  if (G_VALUE_HOLDS (value, GST_TYPE_STRUCTURE)) {      /* only what is in it, as Realtek's */
+    gst_structure_get_int (gst_value_get_structure (value), "max-width", &self->largest[0]);
+    gst_structure_get_int (gst_value_get_structure (value), "max-height", &self->largest[1]);
+    return;
+  }
+  g_free (self->layer);
+  self->layer = g_value_dup_string (value);
+}
+
+/* Realtek's reads the largest picture when it opens, and has no property for the layers. */
+static GstStateChangeReturn
+decoder_change_state (GstElement * element, GstStateChange transition)
+{
+  Decoder *self = (Decoder *) element;
+
+  if (transition == GST_STATE_CHANGE_NULL_TO_READY && dovifel_realtek ()) {
+    g_free (self->layer);
+    self->layer = g_strdup (self->largest[0] == 3840 && self->largest[1] == 4320 ? "el" :
+        self->largest[0] == 3840 && self->largest[1] == 2160 ? "none" : "wrong size");
+  }
+  return GST_ELEMENT_CLASS (decoder_parent_class)->change_state (element, transition);
 }
 
 static void
 decoder_get (GObject * object, guint id, GValue * value, GParamSpec * spec)
 {
-  g_value_set_string (value, ((Decoder *) object)->layer);
+  if (G_VALUE_HOLDS_STRING (value))     /* Realtek's gives nothing back */
+    g_value_set_string (value, ((Decoder *) object)->layer);
 }
 
 static void
@@ -104,10 +126,12 @@ decoder_class_init (DecoderClass * klass)
 {
   G_OBJECT_CLASS (klass)->set_property = decoder_set;
   G_OBJECT_CLASS (klass)->get_property = decoder_get;
-  g_object_class_install_property (G_OBJECT_CLASS (klass), 1,
+  GST_ELEMENT_CLASS (klass)->change_state = decoder_change_state;
+  g_object_class_install_property (G_OBJECT_CLASS (klass), 1, dovifel_realtek () ?
+      g_param_spec_boxed ("resource-info", "", "", GST_TYPE_STRUCTURE, G_PARAM_READWRITE) :
       g_param_spec_string ("shvc-layer", "", "", "none", G_PARAM_READWRITE));
   gst_element_class_add_static_pad_template (GST_ELEMENT_CLASS (klass), &decoder_template);
-  gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "LG", "Decoder", "LG", "LG");
+  gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass), "LG", "Codec/Decoder/Video/Hardware", "LG", "LG");
 }
 
 /* --- the film --------------------------------------------------------------------------- */
@@ -159,6 +183,13 @@ caps_known (GstPad * pad, GParamSpec * spec, gpointer user_data)
     return;
   player->decoder = gst_object_ref_sink (g_object_new (decoder_get_type (), "name", "dvbin0", NULL));
   gst_bin_add (GST_BIN (player->pipeline), gst_object_ref (player->decoder));
+  if (dovifel_realtek ()) {     /* LG's player, before it opens the decoder */
+    GstStructure *info = gst_structure_new ("resource-info", "core-type", G_TYPE_STRING, "IP1",
+        "max-width", G_TYPE_INT, 3840, "max-height", G_TYPE_INT, 2160, NULL);
+
+    g_object_set (player->decoder, "resource-info", info, NULL);
+    gst_structure_free (info);
+  }
   gst_element_sync_state_with_parent (GST_ELEMENT (player->decoder));
   sink = gst_element_get_static_pad (GST_ELEMENT (player->decoder), "sink");
   if (gst_pad_link (pad, sink) != GST_PAD_LINK_OK)
@@ -574,7 +605,7 @@ main (int argc, char **argv)
   player_push (player, film, 0, film->len);
   player_wait (player);
   want = expected (film, 0, film->len, &shvc, TRUE);
-  CHECK (player->decoder && !g_strcmp0 (player->decoder->layer, "el"), "the decoder is told about two layers");
+  CHECK (player->decoder && !g_strcmp0 (player->decoder->layer, "el"), "the decoder is told about two layers before it opens");
   CHECK (same (player->decoder, 0, want), "the whole film: %u units, bit for bit", want->len);
   CHECK (in_order (want) == film->len, "%u of %u pictures come out in display order", in_order (want), film->len);
   if (!dovifel_webos26 () && !dovifel_realtek ())

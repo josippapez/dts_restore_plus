@@ -494,9 +494,11 @@ say `2 more picture buffers`, and `dmesg` `ed_delay_count=2`. For a film that co
 buffer limit, skip back before the warning: a new peak in picture buffer demand must be logged
 again with its film time. Stop playback and check that `FEL picture buffers:` summarizes the pictures from
 before and after the skip.
-A Realtek TV gets a third form (`felshvc_set_realtek ()`), and the line ends in `(Realtek decoder)`. No TV has
-played it yet. The first one should play the FEL test clip with both switches on: the text that only the
-second layer has must show, with the Dolby Vision badge, at full speed, and also after 15 skips back and forward.
+A Realtek TV gets a third form (`felshvc_set_realtek ()`), and the line ends in `(Realtek decoder)`. The first
+B4 showed both layers and froze at the clip's scene at 80 s. The next one should first play it from the start
+without a skip, then skip to 80 s, and `fel.log` must say `room for two layers` with `state NULL` before the film.
+Then play the FEL test clip with both switches on: the text that only the second layer has must show, with the
+Dolby Vision badge, at full speed, and also after 15 skips back and forward.
 
 The TrueHD `.ts`/`.m2ts` case is easy to skip and easy to be fooled by: BD TrueHD
 carries an AC-3 compatibility substream on the **same PID**, so if the TrueHD pad is

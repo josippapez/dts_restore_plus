@@ -320,9 +320,61 @@ conv_want_more_buffers (DoviFelConv * self, gboolean want)
   g_mutex_unlock (&films_lock);
 }
 
+/* Realtek's decoder gets one block for the motion of its pictures, with room for the largest
+ * picture that LG's player names times the number of picture buffers. With two layers each
+ * gets half of it. Half isn't enough for a 4K layer, whose pictures then write past the end
+ * of the block. So name twice the height. The names are from LG's resource manager, and the
+ * decoder reads them when it opens. Fields that aren't there keep their value. */
+#define DOVIFEL_LARGEST_WIDTH 3840
+#define DOVIFEL_LARGEST_HEIGHT (2 * 2160)
+
+static void
+conv_name_largest (GstElement * decoder, GParamSpec * spec, gpointer user_data)
+{
+  GstStructure *info = gst_structure_new ("resource-info",
+      "max-width", G_TYPE_INT, DOVIFEL_LARGEST_WIDTH,
+      "max-height", G_TYPE_INT, DOVIFEL_LARGEST_HEIGHT, NULL);
+
+  (void) spec;
+  (void) user_data;
+  g_signal_handlers_block_by_func (decoder, conv_name_largest, NULL);
+  g_object_set (decoder, "resource-info", info, NULL);
+  g_signal_handlers_unblock_by_func (decoder, conv_name_largest, NULL);
+  gst_structure_free (info);
+  conv_note ("%s: room for two layers, pictures up to %dx%d (state %s)", GST_OBJECT_NAME (decoder),
+      DOVIFEL_LARGEST_WIDTH, DOVIFEL_LARGEST_HEIGHT,
+      gst_element_state_get_name (GST_STATE (decoder)));
+}
+
+static gboolean
+conv_has_property (GstElement * element, const gchar * name)
+{
+  return g_object_class_find_property (G_OBJECT_GET_CLASS (element), name) != NULL;
+}
+
+/* LG's video decoder, or Realtek's. Its audio decoder has a resource-info as well. */
+static gboolean
+conv_is_decoder (GstElement * element)
+{
+  const gchar *klass = gst_element_get_metadata (element, GST_ELEMENT_METADATA_KLASS);
+
+  if (!dovifel_realtek ())
+    return conv_has_property (element, "shvc-layer");
+  return conv_has_property (element, "resource-info")
+      && klass != NULL && strstr (klass, "Decoder/Video") != NULL;
+}
+
 static void
 conv_set_decoder (GstElement * decoder)
 {
+  if (dovifel_realtek ()) {
+    /* again when LG's player names its own after us */
+    if (g_signal_handler_find (decoder, G_SIGNAL_MATCH_FUNC, 0, 0, NULL,
+            conv_name_largest, NULL) == 0)
+      g_signal_connect (decoder, "notify::resource-info", G_CALLBACK (conv_name_largest), NULL);
+    conv_name_largest (decoder, NULL, NULL);
+    return;
+  }
   g_object_set (decoder, "shvc-layer", "el", NULL);
   conv_note ("%s: two layers (state %s)", GST_OBJECT_NAME (decoder),
       gst_element_state_get_name (GST_STATE (decoder)));
@@ -340,7 +392,7 @@ conv_look_at (DoviFelConv * self, GstElement * element)
 {
   GWeakRef *ref;
 
-  if (!g_object_class_find_property (G_OBJECT_GET_CLASS (element), "shvc-layer"))
+  if (!conv_is_decoder (element))
     return;
   ref = g_new0 (GWeakRef, 1);
   g_weak_ref_init (ref, element);

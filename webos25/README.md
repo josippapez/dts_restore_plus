@@ -523,16 +523,23 @@ and DTS in MKV are unaffected.
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
     fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
     test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
-  - <a id="fel-on-a-realtek-tv"></a>**On a Realtek TV** (not tested on a TV yet) it needs **Dolby
+  - <a id="fel-on-a-realtek-tv"></a>**On a Realtek TV** (experimental: the one
+    B4 that tried it showed both layers, then froze) it needs **Dolby
     Vision for profile 7 films** on as well. The chip's own firmware decodes two-layer HEVC and scales the
-    lower layer up by itself: read in the files of the A2, B3, B4 and B5 (43.22.79). The B6's file is
-    encrypted, so nobody knows there. In an emulator the B4's own code read every header of our
+    lower layer up by itself: read in the files of the B4 and B5 (43.22.79). The B6's file is
+    encrypted, so nobody knows there. The A2, B2 and B3 have such a decoder too, but it stays off on them:
+    the chip keeps the motion of each picture for the next ones, and there its room for a second
+    layer, a fixed size, holds at most 7 pictures in 4K where it writes at least 8. The rest would go over other memory.
+    On the B4 and B5 that room grows with the largest picture LG's player names (the decoder's
+    `resource-info` property). It is made for one layer, and two layers get half of it each, so our plugin
+    names 3840x4320 for these films. Not tested on a TV yet. In an emulator the B4's own code read every header of our
     stream for two films to the last bit. Three things differ from the stream for LG's chips
     (`felshvc_set_realtek ()`): the metadata belongs to the upper layer, there is no grey picture,
     and the picture numbers go on after a skip, because the chip hides pictures by their number.
     What only a TV can tell: whether the chip is fast enough (a film needs about as many pixels a
     second as 4K at 60) and has enough picture buffers. If a film stutters or the picture is wrong, turn the
-    switch off. `fel.log` says `FEL from` and ends in `(Realtek decoder)`.
+    switch off. `fel.log` says `FEL from` and ends in `(Realtek decoder)`. Before it comes `room for two layers`,
+    which must say `state NULL`: later than that the decoder is open and doesn't look any more.
   - On a G3 with webOS 25, a dual-track `hvc1` + `dvh1` MP4 played in Dolby Vision
     with FEL on and off, also after a skip. With FEL on, the decoder reported two
     layers. See the [build report](restore/demux-out/BUILD-REPORT.txt).

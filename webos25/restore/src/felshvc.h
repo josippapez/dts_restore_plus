@@ -126,7 +126,7 @@ void felshvc_set_buffers (FelShvc * s, int buffers);
  * Before the first push. */
 void felshvc_set_webos26 (FelShvc * s, bool webos26);
 
-/* Realtek's decoder (A2, B2 to B5), which no TV has tried yet. All of this was read in its
+/* Realtek's decoder (B4 to B6). One B4 has played it, and froze. All of this was read in the
  * firmware. It takes the form of webOS 26, with these differences:
  *   - The RPU belongs to layer 1. With the number of layer 0 behind a picture of layer 1, as
  *     LG's own decoder wants it, it would be ignored.
