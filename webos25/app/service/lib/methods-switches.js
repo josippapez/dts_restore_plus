@@ -15,6 +15,7 @@ var c2Enable = require("./c2-shell").c2Enable;
 var c1PassthroughSteps = require("./cx-shell").c1PassthroughSteps;
 var c1PtReceiver = require("./cx-shell").c1PtReceiver;
 var c1DvFelSteps = require("./cx-shell").c1DvFelSteps;
+var c1P7OwnSteps = require("./cx-shell").c1P7OwnSteps;
 var c1HttpsSteps = require("./cx-shell").c1HttpsSteps;
 var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
 var cxEac3Steps = require("./cx-shell").cxEac3Steps;
@@ -495,6 +496,32 @@ service.register("setTruehdAtmos", function (message) {
         summary: !want ? "Dolby Atmos in TrueHD off, from the next video."
           : w25ThdAtmosOutput(kv.PT_OUT) ? "Dolby Atmos in TrueHD on, from the next video."
           : "Dolby Atmos in TrueHD on. It starts on the TV speakers, or on a receiver with Digital Sound Output on Auto." });
+    });
+  }).catch(function (e) {
+    message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });
+  });
+});
+
+/* setP7Own: {enabled:boolean}. A webOS 6 TV with the LM21U chip: profile 7 with our own conversion. */
+service.register("setP7Own", function (message) {
+  var want = !!(message.payload && message.payload.enabled);
+  detectProfile().then(function (d) {
+    if (d.profile !== PROFILE_C1) {
+      message.respond({ returnValue: false, profile: d.profile, supported: false,
+        errorText: "This is only available on webOS 6 TVs with the LM21U chip (found '" + d.profile + "')." });
+      return;
+    }
+    return rootExec(c1P7OwnSteps(want)).then(function (r) {
+      var kv = parseKv(r.stdout);
+      if (kv.ERROR || kv.P7_FLAG !== (want ? "on" : "off")) {
+        message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
+        return;
+      }
+      logActionResult("p7-own", d.profile, want ? "on" : "off", "p7dv=" + (kv.P7DV || ""));
+      message.respond({ returnValue: true, profile: d.profile, enabled: want,
+        summary: !want ? (kv.P7DV === "1" ? "Off. Full Dolby Vision still plays profile 7 films." : "Profile 7 films play as HDR10, from the next video.")
+          : kv.P7DV === "1" ? "Profile 7 films play as Dolby Vision, from the next video."
+          : "On, not registered yet. Use Restart TV in More settings." });
     });
   }).catch(function (e) {
     message.respond({ returnValue: false, errorText: e.errorText || e.message || String(e) });

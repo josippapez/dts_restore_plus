@@ -201,6 +201,11 @@ function renderStatus(s) {
   $("cardDvHdr10").hidden = !dvHdr10.show;
   setSwitch("dvHdr10", dvHdr10.checked, !dvHdr10.show);
   setSwitchState("sDvHdr10", dvHdr10.text, dvHdr10.cls);
+  // Profile 7 where LG's RPU library isn't one we know.
+  var p7Own = V.p7OwnView(s);
+  $("cardP7Own").hidden = !p7Own.show;
+  setSwitch("p7Own", p7Own.checked, !p7Own.show);
+  setSwitchState("sP7Own", p7Own.text, p7Own.cls);
   // Full Dolby Vision: the second layer of profile 7 films.
   var dvFel = V.dvFelView(s);
   $("cardDvFel").hidden = !dvFel.show;

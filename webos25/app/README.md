@@ -18,7 +18,7 @@ service methods behind them. After an app update Enable runs by itself while DTS
 
 - **Overview**: [The detect and branch model](#the-detect--branch-model), [Architecture](#architecture)
 - **Mechanism per profile**: [webOS 25](#webos25-armel-gst124--decoder-inject--demux-enable-verified), [C2/G2/CS](#webos22-o22-gst118-c2-g2-and-cs-opt-in), [CX and C1](#cx-armv7-gst114--demuxer-override), [TVs that keep LG's MKV reader](#smoother-mkv-films-tvs-that-keep-lgs-own-reader)
-- **Features and opt-ins (webOS 25)**: [Make-up gain and DRC](#make-up-gain--drc-control), [A/B compare](#ab-compare-hear-the-drc-on-the-same-clip), [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in-webos-25-only), [DTS:X](#dtsx-to-an-earc-receiver-separate-opt-in-any-profile), [Kernel module](#dts-hd-passthroughs-kernel-module)
+- **Features and opt-ins (webOS 25)**: [Make-up gain and DRC](#make-up-gain--drc-control), [A/B compare](#ab-compare-hear-the-drc-on-the-same-clip), [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in-webos-25-only), [DTS:X](#dtsx-to-an-earc-receiver-separate-opt-in-any-profile), [Profile 7 on TVs with the LM21U chip](#tvs-with-the-lm21u-chip-profile-7-as-dolby-vision-opt-in), [Kernel module](#dts-hd-passthroughs-kernel-module)
 - **Reference**: [The test clips](#the-test-clips), [Diagnostic log](#diagnostic-log), [Security model](#security-model), [Repository layout](#repository-layout)
 - **Build and install**: [Build and package](#build--package), [Install](#install)
 - **Status and switches**: [Status](#status), [Switches](#switches)
@@ -180,7 +180,8 @@ that differ.
 Our decoders, demuxers, HEVC parser and helpers are compared (the `w25_pd_cmp` lines in
 `service/lib/detect.js`). `libavcodec.so.58` stands for the whole ffmpeg set, because those
 libs move together. On webOS 5, 6 and 22-24 only the MKV reader (`libgstmatroska.so`) is
-compared, on a C1 also the Full Dolby Vision (FEL) plugin, and only while DTS is on. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
+compared, on a C1 also the Full Dolby Vision (FEL) plugin, on a TV with the LM21U chip its DTS decoder and
+profile 7 parser, and only while DTS is on. A file this build ships that is absent from the staged set is reported as missing rather than drifted (a partial
 stage, e.g. a TV enabled under a build that shipped no demuxers), and a TV with nothing
 staged at all is reported as neither — it was simply never enabled.
 
@@ -655,6 +656,33 @@ DTS or Dolby marked as PCM is left to LG. On a C1 (03.53.45), test clips played 
 off and on: AC-3 reached the receiver as AC-3, and DTS as PCM, which is noise. `init_4.4.sh` sets it
 again at each boot. The choice goes away with **Let the TV decode it**, **DTS**, Turn off and Remove.
 
+### TVs with the LM21U chip: profile 7 as Dolby Vision (opt-in)
+
+No TV has run this yet. webOS 6 TVs with the LM21U chip (`HE_DTV_W21U_*`, a B1 and a QNED91 so far) have
+no `librpu_m.so`, so the C1's parser can't work there, and no scalable video decoder for the C1's FEL
+plugin. LG's `omxhevcdec` hands the whole stream to the chip. Read in LG's files from 03.53.45 and 03.60.96:
+the chip's driver pairs the pictures of two layers, asks for a full enhancement layer after the first
+picture, and takes profile 7's display data. But LG's list of Dolby Vision profiles (4, 5, 8, 9 and 10) has no 7,
+and the decoder's own firmware is encrypted, so whether it joins the layers only shows on a TV.
+
+Two switches under **More settings**, both off by default and for MKV only:
+
+| Switch | Flag in `installed/dtsc1/` | What the chip gets |
+|---|---|---|
+| **Dolby Vision for profile 7 films** (`setP7Own`) | `p7-own` | the base layer, named profile 8.1, with its Dolby Vision data converted by our code |
+| **Full Dolby Vision (FEL)** (`setDvFel`) | `dv-fel` | both layers as they are in the film, named profile 7. It goes before the other switch |
+
+Turn on stages `payload/c1-lm21u/libgstdovip7.so` in `installed/cx/dovip7/`. The boot script uses it only
+while a switch is on, and for both layers only when LG's driver has the two calls they need
+(`MDrv_HVD_GetDvFelStreamInfo` and `mbrg_DMS_SetFELMode` in `/proc/kallsyms`). It writes `base` or `full` into
+`/run/dts25/p7-own-rpu`, which the parser reads at the start of each film, and then the marker our MKV
+reader looks for. The app asks LG's config whether the TV has Dolby Vision at all
+(`tv.config.supportDolbyHDRContents`), because LG uses one firmware for TVs with and without it, and says so on the switch.
+
+To check it, play a profile 7 MKV in LG's Media Player and send a full report while it plays. In it, `u8DVProfile` is 136
+or 8 with one layer and 135 or 7 with both, and with both the driver log counts base and enhancement pictures.
+If a film stays black, breaks or has wrong colours, turn the switch off. From the next video it is HDR10 again.
+
 ### DTS-HD passthrough's kernel module
 
 DTS-HD to a receiver needs the `earc_route` kernel module (see `../kmod/README.md`): it forces
@@ -826,7 +854,7 @@ install it again from the Homebrew Channel. How a build gets on the list:
 | `webos25-armel-gst124` | webOS 25 and 26 | Adds DTS and TrueHD decoders and demuxers | Yes, on every set in the [tested list](../README.md#compatibility-gate-reversibility-and-self-heal). Any other needs **Turn on and try it** |
 | `webos22-o22-gst118` | OLED C2, G2 and CS before webOS 25, 75UR91006LA, UR73 (webOS 23) | Legacy decoder and demuxers, or demuxers only where LG's decoder is present. A UR73 gets the LM21U `dtsdec` and the demuxers. Experimental: Decode TrueHD, 5.1 when the TV decodes, Send DTS to the receiver (webOS 23), DTS as Dolby Digital 5.1 (UR73) | Three CS sets and a C2 (webOS 23) play DTS. No G2 yet. DTS to a receiver works on one CS. DTS plays in stereo on a UR73 (#166). No TV has run the other experimental parts ([details](#webos22-o22-gst118-c2-g2-and-cs-opt-in)) |
 | `cx-armv7-gst114` | OLED CX, BX, NanoCell (webOS 5) | Rebuilt LG demuxers and decoder. Experimental: DTS-HD to a receiver, Full-rate DTS-HD, Decode TrueHD, DTS as Dolby Digital Plus 5.1 (one BX, test clips and one film), Smoother films over HTTPS on 04.64.00 | DTS as in upstream `dts_restore` 2.0. The experimental parts ran on a CX with a Denon (#86). Decode TrueHD works on two CX TVs. Smoother films over HTTPS stopped the stutter on one CX |
-| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. TVs with the LM21U chip (B1, QNED91) get the one from `payload/c1-lm21u/`, with Dolby Digital 5.1 as a second choice. Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL), Smoother films over HTTPS and DTS from HDMI devices | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. A G1 (OLED55G13LA, 03.53.45) with a Samsung Q900A shows DTS:X and TrueHD Atmos with it on (#143). No TV has run Decode TrueHD. DTS from HDMI devices works on one C1 (#143). FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. The LM21U `dtsdec` plays DTS as Dolby Digital 5.1 on a B1 and a QNED91 |
+| `webos6-armel-gst116` | OLED A1, C1, G1 (webOS 6) | The CX files plus a GStreamer 1.16 `dtsdec` from `payload/c1/`, which can also pass DTS to a receiver. TVs with the LM21U chip (B1, QNED91) get the one from `payload/c1-lm21u/`, with Dolby Digital 5.1 as a second choice, and there profile 7 MKVs as Dolby Vision with one layer or both ([experimental](#tvs-with-the-lm21u-chip-profile-7-as-dolby-vision-opt-in)). Experimental: DTS-HD to eARC (`payload/4.4`), Full-rate DTS-HD, Decode TrueHD, and on 03.53.45 Full Dolby Vision (FEL), Smoother films over HTTPS and DTS from HDMI devices | DTS on a C1 and an A1. DTS-HD on C1s with a Denon: DTS-HD HI RES, and DTS-HD MSTR with Full-rate on. A Pioneer behind an eARC extractor shows DTS-HD Master Audio, TrueHD and Atmos with Full-rate on. A G1 (OLED55G13LA, 03.53.45) with a Samsung Q900A shows DTS:X and TrueHD Atmos with it on (#143). No TV has run Decode TrueHD. DTS from HDMI devices works on one C1 (#143). FEL: one C1 (OLED65C14LB) played about 5 minutes of a film with a test build, in a web app with direct play, and a second C1 played 30 minutes with 2.120.1. Smoother films over HTTPS works on the same C1. The LM21U `dtsdec` plays DTS as Dolby Digital 5.1 on a B1 and a QNED91. No TV has run profile 7 on that chip |
 | `native-dts` | C3, G3, M3, C4, G4, M4, T4 before webOS 25 | No DTS: LG's own decoder is there, and the app says so. The [MKV reader switch](#smoother-mkv-films-tvs-that-keep-lgs-own-reader) | DTS needs none. The switch in an emulator only |
 | `webos22-w22h-diagnostic`, `webos23-w23h-diagnostic` | B2 and B3 before webOS 25 | DTS refused, can't be forced. The MKV reader switch, if it knows the TV's reader | No |
 | anything else | | DTS refused. The MKV reader switch, if it knows the TV's reader | No |
@@ -881,6 +909,9 @@ The boot-script side is `restore/init_dts25.sh`.
   `/run/dts25/fel`, 4 with the driver's `vdec_lite_model` at N and otherwise 2, and the plugin
   reads it there. `init_4.4.sh` keeps the plugin in its own registry while that file exists. The switch is
   shown while DTS is on, and greyed out with the reason where it can't work.
+  A TV with the LM21U chip gets [another way](#tvs-with-the-lm21u-chip-profile-7-as-dolby-vision-opt-in).
+- **Dolby Vision for profile 7 films** (experimental, not tested on a TV yet): only on a webOS 6 TV with the
+  LM21U chip, see [below](#tvs-with-the-lm21u-chip-profile-7-as-dolby-vision-opt-in).
 - **DTS as Dolby Digital Plus 5.1** (experimental): a switch on a Realtek webOS 5 TV, shown while DTS is on and
   where the TV loads the converter. It calls `setDtsEac3`, which writes `installed/dtsc1/eac3` and
   stages the converter in `installed/cx/eac3/`. The boot script adds that folder to the registry

@@ -338,6 +338,35 @@ test("the full report shows what LG's video decoder logged, with its errors and 
   } finally { fs.rmSync(r, {recursive: true, force: true}); }
 });
 
+test("the full report shows what an LM21U TV's video driver was given, and says nothing of it on a C1", function () {
+  var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));
+  try {
+    var src = fs.readFileSync(path.join(h.ROOT, "webos25/restore/report-tv.sh"), "utf8");
+    var from = src.indexOf("lm21u_log() {"), script = src.slice(from, src.indexOf("\nfi\n", from) + 4).split("/run/").join(r + "/run/").split("/proc/").join(r + "/proc/");
+    function run(chip) {
+      h.exe(path.join(r, "bin/nyx-cmd"), "echo HE_DTV_" + chip + "_AFADATAA");
+      var res = h.sh("set -u; C1=" + r + '/dtsc1; bounded() { "$@"; }\n' + script, {PATH: r + "/bin:" + process.env.PATH});
+      assert.strictEqual(res.status, 0, res.stderr);
+      return res.stdout.trim().split("\n");
+    }
+    var open = "[ 9.1] [V:3]u8LowLatencyMode:0  bForceStartNonI:0  bStorageMode:0  bSupportSvp:0  bGuessUHD:0  u8DVProfile:135 u8VrrMode:0";
+    function pts(layer, n) { return "[ 9.2] [VDEC][Utopia]: " + layer + " pts: " + n + ", u16QPtr: 1, u16QNum:2, uid:5 1 2 3"; }
+    var log = ["[ 9.0] something else", open];
+    for (var i = 0; i < 5; i++) log.push(pts("BL", i), pts("EL", i));
+    log.push("3BL pts: 1, EL pts: 2 matched failed!!");
+    h.write(path.join(r, "log"), log.join("\n") + "\n");
+    h.exe(path.join(r, "bin/dmesg"), 'cat "' + r + '/log"');
+    h.exe(path.join(r, "bin/luna-send"), 'echo \'{"configs":{"tv.config.supportDolbyHDRContents": true},"returnValue":true}\'');
+    h.write(path.join(r, "dtsc1/p7-own"), "");
+    h.write(path.join(r, "run/dts25/p7-own-rpu"), "full\n");
+    h.write(path.join(r, "proc/kallsyms"), "bf0a1000 T MDrv_HVD_GetDvFelStreamInfo\t[a]\nbf0b1000 T mbrg_DMS_SetFELMode\t[b]\n");
+    assert.deepStrictEqual(run("W21U"), ["optin_c1_p7-own=on", "p7_own_rpu=full", "dolby_vision_tv=true", "second_layer_calls=2", "LM21U video driver log:", open]
+      .concat(pts("BL", 0), pts("EL", 0), pts("BL", 1), pts("EL", 1), pts("BL", 2), pts("EL", 2), log[log.length - 1],
+        "base pictures: 5, enhancement pictures: 5, not matched: 1"));
+    assert.deepStrictEqual(run("W21O"), [""]);
+  } finally { fs.rmSync(r, {recursive: true, force: true}); }
+});
+
 // The C1 has its own FEL switch, and whether a film can play depends on its decoder's setting.
 test("the full report says for a C1 whether Full Dolby Vision is on, and why not", function () {
   var r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dts-report-")));

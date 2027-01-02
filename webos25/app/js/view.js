@@ -570,6 +570,22 @@
     };
   }
 
+  /** More settings: profile 7 as Dolby Vision with our own conversion, on webOS 6 TVs with the LM21U chip.
+   * Full Dolby Vision plays the same films, with both layers, while it is on. */
+  function p7OwnView(s) {
+    var on = s.p7OwnRequested === true;
+    var live = s.p7DolbyVision === true;
+    return {
+      show: kind(s) === "c1" && !!s.hookInstalled && (s.p7Kind === "base" || on),
+      checked: on,
+      text: !on ? (live ? "Off. Full Dolby Vision plays them" : "Off. They play as HDR10")
+        : live ? (s.dvFelReady ? "On. Full Dolby Vision is used instead" : "On")
+        : s.payloadStale || s.hookStale ? "On. It starts after Apply"
+        : "On, not in use: " + (s.p7Why || "the TV hasn't loaded it yet"),
+      cls: on ? (live ? "ok" : "warn") : null
+    };
+  }
+
   /** More settings: Full Dolby Vision (FEL). Offered where the service found every prerequisite,
    * and while it is on so it can be turned off. Play Dolby Vision MKVs as HDR10 rules it out.
    * A C1 with DTS on also sees why it isn't offered there. */
@@ -585,7 +601,8 @@
       show: c1 ? !!s.hookInstalled || on : kind(s) === "w25" && (s.dvFelAvailable === true || on),
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
-        (c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
+        (isLm21u(s) ? "Not tested on a TV like this one yet. If a film stays black or looks wrong, turn it off."
+          : c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
           : /^OLED\d+(C[24]|G[234])/.test(s.model || "") ? "Works on a C2, C4, G2, G3 and G4." : "Not tested on this TV yet."),
       text: !on ? "Off"
         : apply ? "On. It starts after Apply"
@@ -1231,6 +1248,7 @@
     dvL5FullView: dvL5FullView,
     dvHdr10View: dvHdr10View,
     dvFelView: dvFelView,
+    p7OwnView: p7OwnView,
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
     wifiCheckView: wifiCheckView,

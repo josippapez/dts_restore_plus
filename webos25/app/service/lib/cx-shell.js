@@ -34,6 +34,9 @@ var C1_GST = require("./cx-constants").C1_GST;
 var C1_PT_FLAG = require("./cx-constants").C1_PT_FLAG;
 var C1_PT_DD_FLAG = require("./cx-constants").C1_PT_DD_FLAG;
 var LM21U_SH = require("./cx-constants").LM21U_SH;
+var LM21U_P7_WORD = require("./cx-constants").LM21U_P7_WORD;
+var LM21U_P7_FLAG = require("./cx-constants").LM21U_P7_FLAG;
+var LM21U_FEL_DRIVER_SH = require("./cx-constants").LM21U_FEL_DRIVER_SH;
 var PT_WATCH_LOOP = require("./cx-constants").PT_WATCH_LOOP;
 var C1_PT_RUN = require("./cx-constants").C1_PT_RUN;
 var C1_RPU_LIB = require("./cx-constants").C1_RPU_LIB;
@@ -152,7 +155,16 @@ function cxInitScriptBody() {
     "# C1/G1 Dolby Vision Profile 7 wrapper: gated on verified librpu_m.so SHA-256.",
     'P7_DV=' + W25_P7_DV,
     'DOVIP7=""',
-    'if [ -f "' + C1_DOVIP7 + '/libgstdovip7.so" ]; then',
+    "# A TV with the LM21U chip has no librpu_m.so and a parser of its own, with the chip's name in it.",
+    "# It is used while one of the two experimental switches is on.",
+    'P7_WORD="" P7_WORD_FILE=' + LM21U_P7_WORD,
+    'if grep -q LM21U "' + C1_DOVIP7 + '/libgstdovip7.so" 2>/dev/null; then',
+    '  [ ! -f "' + LM21U_P7_FLAG + '" ] || P7_WORD=base',
+    '  if [ -f "' + C1_FEL_FLAG + '" ]; then',
+    '    if ' + LM21U_FEL_DRIVER_SH + '; then P7_WORD=full; else log "FEL off: the video driver has no calls for the second layer"; fi',
+    '  fi',
+    '  [ -z "$P7_WORD" ] || DOVIP7="' + C1_DOVIP7 + '"',
+    'elif [ -f "' + C1_DOVIP7 + '/libgstdovip7.so" ]; then',
     '  rpu_sha=$(sha256sum "' + C1_RPU_LIB + '" 2>/dev/null)',
     '  case "${rpu_sha%% *}" in',
     '    ' + C1_RPU_SHA256 + ') DOVIP7="' + C1_DOVIP7 + '" ;;',
@@ -300,6 +312,8 @@ function cxInitScriptBody() {
     '  new=$(sed \'/^dovip7parse=/d\' "' + GSTCOOL_TMP + '") && printf \'%s\\n\' "$new" > "' + GSTCOOL_TMP + '"',
     '  log "dovip7parse\'s rank removed"',
     'fi',
+    "#    The word first: a film that starts in between must not find the marker without it.",
+    'if [ "$P7_READY" = 1 ] && [ -n "$P7_WORD" ]; then mkdir -p "$(dirname "$P7_WORD_FILE")" && echo "$P7_WORD" > "$P7_WORD_FILE"; else rm -f "$P7_WORD_FILE"; fi',
     'if [ "$P7_READY" = 1 ] && grep -q "^dovip7parse=" "' + GSTCOOL_TMP + '" 2>/dev/null; then',
     '  mkdir -p "$(dirname "$P7_DV")" && : > "$P7_DV"',
     'else',
@@ -315,6 +329,12 @@ function cxInitScriptBody() {
     '  rm -f "$FEL_LIVE"',
     '  [ -z "$FEL" ] || FEL_WHY="it is not in LG\'s registry, or Profile 7 is off"',
     '  [ -z "$FEL_WHY" ] || log "FEL off: $FEL_WHY"',
+    'fi',
+    "#    On an LM21U TV there is no FEL plugin: the word tells the parser, and the chip gets both layers.",
+    'if [ -n "$P7_WORD" ] && [ -f "$P7_DV" ]; then',
+    '  : >> "$FEL_LIVE.log"; chmod 666 "$FEL_LIVE.log" 2>/dev/null',
+    '  [ "$P7_WORD" != full ] || : > "$FEL_LIVE"',
+    '  log "P7 plays as Dolby Vision, LM21U parser: $P7_WORD"',
     'fi',
     "#    Our libgstsoup.so notes there, from LG's player, which libnettle it got.",
     'if [ -n "$HTTPS" ] && listed "$REG" souphttpsrc && grep -q "$HTTPS_RUN/libgstsoup.so" "$REG"; then',
@@ -595,10 +615,10 @@ function cxEnable(c1, forced) {
     'else rm -rf "' + C1_GST + '"; log "WARN: GStreamer 1.16 dtsdec not staged; DTS decodes with the CX payload only"; fi',
     // C1 Dolby Vision Profile 7: matroska gated on /run/dts25/p7-dv + dovip7parse wrapper.
     'if [ -f "' + PAYLOAD_C1 + '/libgstmatroska.so" ]; then cp -f "' + PAYLOAD_C1 + '/libgstmatroska.so" "' + CX_GST + '/libgstmatroska.so" || cx_fail "$NO_ROOM"; log "staged the P7 matroskademux"; fi',
-    'if [ -f "' + PAYLOAD_C1 + '/libgstdovip7.so" ] && mkdir -p "' + C1_DOVIP7 + '" && cp -f "' + PAYLOAD_C1 + '/libgstdovip7.so" "' + C1_DOVIP7 + '/"; then log "staged the P7 HEVC wrapper";',
+    'if [ -f "$DTSDEC/libgstdovip7.so" ] && mkdir -p "' + C1_DOVIP7 + '" && cp -f "$DTSDEC/libgstdovip7.so" "' + C1_DOVIP7 + '/"; then log "staged the P7 HEVC wrapper";',
     'else rm -rf "' + C1_DOVIP7 + '"; fi',
     // Only with the experimental Full Dolby Vision switch on. The boot script checks the TV.
-    'if [ -f "' + C1_FEL_FLAG + '" ]; then ' + c1FelStage() + ' || log "WARN: Full Dolby Vision plugin not staged"; fi',
+    'if [ -f "' + C1_FEL_FLAG + '" ] && [ "$DTSDEC" = "' + PAYLOAD_C1 + '" ]; then ' + c1FelStage() + ' || log "WARN: Full Dolby Vision plugin not staged"; fi',
   ] : [
     // A Realtek TV with the passthrough switch on. Checked again: a firmware update may have come in between.
     'if [ -f "' + C1_PT_FLAG + '" ]; then',
@@ -716,7 +736,7 @@ function cxOffLines() {
     lines.push('cx_umount "' + dst + '"');
   });
   lines.push('cx_umount "' + GSTCOOL + '"');
-  lines.push('rm -f "' + GSTCOOL_TMP + '" "' + W25_P7_DV + '" "' + W25_FEL_LIVE + '" "' + C1_HTTPS_LIVE + '" 2>/dev/null');
+  lines.push('rm -f "' + GSTCOOL_TMP + '" "' + W25_P7_DV + '" "' + LM21U_P7_WORD + '" "' + W25_FEL_LIVE + '" "' + C1_HTTPS_LIVE + '" 2>/dev/null');
   // Every registry bind of ours on the baked path: init_4.4.sh's is bound over the boot
   // script's. The top bind is looked at, not /proc/mounts as cx_umount does: on a CX the
   // baked path goes through a symlink, the mounts list the real one, and both binds stayed.
@@ -835,14 +855,72 @@ function c1FelStage() {
   return '{ rm -rf "' + C1_FEL + '"; mkdir -p "' + C1_FEL + '" && cp -f "' + PAYLOAD_C1 + '/libgstdovifel.so" "' + C1_FEL + '/" && log "staged the Full Dolby Vision plugin" || { rm -rf "' + C1_FEL + '"; false; }; }';
 }
 
+/** LM21U=1 on a TV with that chip, and P7_NO is why profile 7 can't be Dolby Vision there, or nothing. LG has
+ *  sold TVs with and without Dolby Vision on the same firmware: its own config says which this is. */
+function lm21uP7Prereq() {
+  return [
+    'LM21U= P7_NO=',
+    'if ' + LM21U_SH + '; then',
+    '  LM21U=1',
+    '  P7_TV=$(luna-send -n 1 luna://com.webos.service.config/getConfigs \'{"configNames":["tv.config.supportDolbyHDRContents"]}\' </dev/null 2>/dev/null)',
+    '  if [ ! -s "' + PAYLOAD_LM21U + '/libgstdovip7.so" ]; then P7_NO="The app is incomplete. Install it again."',
+    '  elif printf "%s" "$P7_TV" | grep -q \'supportDolbyHDRContents" *: *false\'; then P7_NO="This TV has no Dolby Vision."; fi',
+    'fi'
+  ].join("\n");
+}
+
+/** Stage the LM21U parser as a new file: a player may still map the old one. */
+function lm21uP7Stage() {
+  return '{ mkdir -p "' + C1_DOVIP7 + '" && cp -f "' + PAYLOAD_LM21U + '/libgstdovip7.so" "' + C1_DOVIP7 + '/new" && mv -f "' + C1_DOVIP7 + '/new" "' + C1_DOVIP7 + '/libgstdovip7.so"; }';
+}
+
+/** Profile 7 as Dolby Vision on an LM21U TV, experimental. The boot script does the rest, as for TrueHD.
+ *  Off also works while DTS is off: then there is only the choice to take back. */
+function c1P7OwnSteps(on) {
+  return [
+    cxMoveFirst(true),
+    'LOG=' + LOG,
+    'log() { echo "[dts_restore-cx-p7 $(date \'+%Y-%m-%d %H:%M:%S\')] $*" >> "$LOG" 2>&1; }',
+    'HOOKED=; [ -f "' + CX_INIT_SCRIPT + '" ] && [ -e "' + CX_HOOK + '" ] && HOOKED=1'
+  ].concat(on ? [
+    '[ -n "$HOOKED" ] || { echo "ERROR=Turn on DTS first."; exit 1; }',
+    lm21uP7Prereq(),
+    '[ -n "$LM21U" ] || P7_NO="This is only for TVs with the LM21U chip."',
+    '[ -z "$P7_NO" ] || { echo "ERROR=$P7_NO"; exit 1; }',
+    lm21uP7Stage() + ' || { echo "ERROR=The parser could not be copied."; exit 1; }',
+    'mkdir -p "$(dirname "' + LM21U_P7_FLAG + '")" && : > "' + LM21U_P7_FLAG + '"'
+  ] : [
+    'rm -f "' + LM21U_P7_FLAG + '"'
+  ]).concat([
+    'if [ -n "$HOOKED" ]; then'
+  ], cxInitScriptWrite(), [
+    '  sh "' + CX_INIT_SCRIPT + '" </dev/null',
+    '  echo "P7_RAN=1"',
+    'fi',
+    lm21uP7Probe(),
+    'exit 0'
+  ]).join("\n");
+}
+
+function lm21uP7Probe() {
+  return [
+    'echo "P7_FLAG=$([ -f "' + LM21U_P7_FLAG + '" ] && echo on || echo off)"',
+    'echo "P7DV=$([ -f ' + W25_P7_DV + ' ] && echo 1 || echo 0)"'
+  ].join("\n");
+}
+
 /** Sets FEL_NO to why Full Dolby Vision can't work on this C1, or to nothing. Asked before the
- *  switch is offered and again when it is pressed. The Profile 7 marker covers librpu_m.so. */
+ *  switch is offered and again when it is pressed. The Profile 7 marker covers librpu_m.so. An LM21U TV
+ *  needs none of the C1's files: there the chip gets both layers itself. */
 function c1FelPrereq() {
   return [
     CX_DIRS_NOW,
+    lm21uP7Prereq(),
     'VDEC_SHA=$(sha256sum "' + C1_VDEC + '" 2>/dev/null)',
     'FEL_NO=""',
-    'if [ ! -s "' + PAYLOAD_C1 + '/libgstdovifel.so" ]; then FEL_NO="The app is incomplete. Install it again."',
+    'if [ -n "$LM21U" ]; then FEL_NO=$P7_NO',
+    '  [ -n "$FEL_NO" ] || ' + LM21U_FEL_DRIVER_SH + ' || FEL_NO="The video driver in this firmware can\'t take the second layer."',
+    'elif [ ! -s "' + PAYLOAD_C1 + '/libgstdovifel.so" ]; then FEL_NO="The app is incomplete. Install it again."',
     'elif [ "${VDEC_SHA%% *}" != ' + C1_VDEC_SHA256 + ' ]; then FEL_NO="Only works with TV firmware 03.53.45 so far."',
     'elif [ ! -f "' + W25_P7_DV + '" ]; then FEL_NO="Profile 7 films don\'t play as Dolby Vision right now. Turn DTS off and on again first."; fi'
   ].join("\n");
@@ -860,7 +938,7 @@ function c1DvFelSteps(on) {
     '[ -n "$HOOKED" ] || { echo "ERROR=Turn on DTS first."; exit 1; }',
     c1FelPrereq(),
     '[ -z "$FEL_NO" ] || { echo "ERROR=$FEL_NO"; exit 1; }',
-    c1FelStage() + ' || { echo "ERROR=The Full Dolby Vision plugin could not be copied."; exit 1; }',
+    'if [ -n "$LM21U" ]; then ' + lm21uP7Stage() + '; else ' + c1FelStage() + '; fi || { echo "ERROR=The Full Dolby Vision plugin could not be copied."; exit 1; }',
     'mkdir -p "$(dirname "' + C1_FEL_FLAG + '")" && : > "' + C1_FEL_FLAG + '"'
   ] : [
     'rm -f "' + C1_FEL_FLAG + '"',
@@ -933,7 +1011,7 @@ function c1DvFelProbe() {
   return [
     'echo "DV_FEL=$([ -f "' + C1_FEL_FLAG + '" ] && echo 1 || echo 0)"',
     'echo "DV_FEL_LIVE=$([ -e ' + W25_FEL_LIVE + ' ] && echo 1 || echo 0)"',
-    'echo "FEL_STAGED=$([ -s "' + C1_FEL + '/libgstdovifel.so" ] && echo 1 || echo 0)"'
+    'echo "FEL_STAGED=$({ [ -s "' + C1_FEL + '/libgstdovifel.so" ] || grep -q LM21U "' + C1_DOVIP7 + '/libgstdovip7.so" 2>/dev/null; } && echo 1 || echo 0)"'
   ].join("\n");
 }
 
@@ -1053,6 +1131,8 @@ module.exports = {
   c1TrueHdSteps: c1TrueHdSteps,
   c1TrueHdProbe: c1TrueHdProbe,
   c1DvFelSteps: c1DvFelSteps,
+  c1P7OwnSteps: c1P7OwnSteps,
+  lm21uP7Probe: lm21uP7Probe,
   c1DvFelProbe: c1DvFelProbe,
   c1FelPrereq: c1FelPrereq,
   c1HttpsSteps: c1HttpsSteps,

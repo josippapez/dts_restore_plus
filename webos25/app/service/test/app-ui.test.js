@@ -550,6 +550,16 @@ test("Full-frame Dolby Vision: shown where the Dolby Vision parser runs, off by 
   assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardDvFull.hidden, true);
 });
 
+test("Dolby Vision for profile 7 films: a switch on webOS 6 TVs with the LM21U chip", async function () {
+  var s = Object.assign(fx("c1-03.21.05"), { otaId: "HE_DTV_W21U_AFADATAA", p7Kind: "base", p7Why: "", p7OwnRequested: false });
+  var page = await render(s);
+  assert.deepStrictEqual([page.els.cardP7Own.hidden, page.els.p7Own.attrs["aria-checked"], page.els.sP7Own.textContent], [false, "false", "Off. They play as HDR10"]);
+  await click(page, "p7Own");
+  assert.deepStrictEqual(serviceCalls(page), ['setP7Own {"enabled":true}']);
+  assert.strictEqual((await render(fx("c1-03.21.05"))).els.cardP7Own.hidden, true);
+  assert.strictEqual((await render(fx("w25-c5"))).els.cardP7Own.hidden, true);
+});
+
 test("Full Dolby Vision (FEL): offered with its prerequisites, per-model text, states and conflicts", async function () {
   var s = Object.assign(fx("w25-c5"), { dvFelAvailable: true, model: "OLED77C51LA.DEUQLJP" });
   var page = await render(s);

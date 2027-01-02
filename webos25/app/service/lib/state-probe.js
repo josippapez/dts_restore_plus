@@ -42,6 +42,7 @@ var CX_HOOK = require("./cx-constants").CX_HOOK;
 var GSTCOOL = require("./cx-constants").GSTCOOL;
 var c1DvFelProbe = require("./cx-shell").c1DvFelProbe;
 var c1FelPrereq = require("./cx-shell").c1FelPrereq;
+var lm21uP7Probe = require("./cx-shell").lm21uP7Probe;
 var c1HttpsProbe = require("./cx-shell").c1HttpsProbe;
 var c1HttpsPrereq = require("./cx-shell").c1HttpsPrereq;
 var c1TrueHdProbe = require("./cx-shell").c1TrueHdProbe;
@@ -183,6 +184,10 @@ function cxStatusProbe(cx) {
     c1DvFelProbe(),
     c1FelPrereq(),
     'echo "FEL_NO=$FEL_NO"',
+    // Profile 7 on a TV with the LM21U chip. c1FelPrereq has looked.
+    'if [ -n "$LM21U" ]; then echo "LM21U=1"; echo "P7_NO=$P7_NO"',
+    lm21uP7Probe(),
+    'fi',
     c1HttpsProbe(),
     c1HttpsPrereq(cx),
     'echo "HTTPS_NO=$HTTPS_NO"',

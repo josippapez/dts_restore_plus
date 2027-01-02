@@ -1034,7 +1034,8 @@ Object.keys(SCRIPTS).forEach(function (kind) {
 test("C1 Enable stages p7-114 matroska and dovip7parse; CX does not; Disable and Uninstall undo p7-dv", function () {
   var c1 = service.cxEnable(true), cx = service.cxEnable(false);
   assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstmatroska\.so" "\$CX_DIR\/gst\/libgstmatroska\.so"/);
-  assert.match(c1, /cp -f "\$APPBASE\/payload\/c1\/libgstdovip7\.so" "\$CX_DIR\/dovip7\/"/);
+  assert.match(c1, /DTSDEC="\$APPBASE\/payload\/c1";/);
+  assert.match(c1, /cp -f "\$DTSDEC\/libgstdovip7\.so" "\$CX_DIR\/dovip7\/"/);
   assert.equal(cx.indexOf("libgstdovip7.so"), -1);
   assert.match(service.cxDisable(), /\/run\/dts25\/p7-dv/);
   assert.match(service.cxUninstall(), /\/run\/dts25\/p7-dv/);

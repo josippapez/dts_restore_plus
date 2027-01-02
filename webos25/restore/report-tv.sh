@@ -316,6 +316,23 @@ video_log() {
 }
 echo "Video decoder log (last plays):"
 bounded video_log
+# The LM21U chip's driver: u8DVProfile is the profile the film was opened with (135 or 7 is profile 7, 136 or 8
+# is 8, 0 is HDR10), and it names each enhancement picture it shows together with a base picture. Both come from the
+# kernel log, which holds about a minute of a playing film.
+lm21u_log() {
+  dmesg | grep -a -E "u8DVProfile|[BE]L pts" | cut -c1-240 |
+    awk '/3BL pts/ { if (++m > 3) next } !/3BL/ && /BL pts/ { if (++b > 3) next } !/3BL/ && /EL pts/ { if (++e > 3) next } { print } END { print "base pictures: " b + 0 ", enhancement pictures: " e + 0 ", not matched: " m + 0 }' | tail -n 30
+}
+dolby_tv() { luna-send -n 1 luna://com.webos.service.config/getConfigs '{"configNames":["tv.config.supportDolbyHDRContents"]}' </dev/null 2>/dev/null | grep -o 'supportDolbyHDRContents" *: *[a-z]*' | sed 's/.* *: *//' | head -n1; }
+if nyx-cmd DeviceInfo query hardware_id 2>/dev/null | grep -q _W21U_; then
+  # TVs with the LM21U chip convert profile 7 with our code ("base"), or give the chip both layers ("full").
+  [ -e "$C1/p7-own" ] && echo "optin_c1_p7-own=on" || echo "optin_c1_p7-own=off"
+  echo "p7_own_rpu=$(cat /run/dts25/p7-own-rpu 2>/dev/null || echo absent)"
+  echo "dolby_vision_tv=$(bounded dolby_tv)"
+  echo "second_layer_calls=$(grep -cE ' (MDrv_HVD_GetDvFelStreamInfo|mbrg_DMS_SetFELMode)' /proc/kallsyms 2>/dev/null)"
+  echo "LM21U video driver log:"
+  bounded lm21u_log
+fi
 for f in truehd multich dts-send; do
   [ -e "$C2/$f.on" ] && echo "optin_c2_$f=on" || echo "optin_c2_$f=off"
 done

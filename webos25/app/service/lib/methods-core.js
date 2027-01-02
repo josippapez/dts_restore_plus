@@ -253,6 +253,12 @@ function status(message) {
           base.dvFelReady = kv.DV_FEL_LIVE === "1";
           base.dvFelRefusal = !hook ? "Turn on DTS first." : kv.FEL_NO || "";
           base.dvFelAvailable = !base.dvFelRefusal;
+          if (kv.LM21U === "1") {
+            base.p7Kind = kv.P7_NO ? "none" : "base";
+            base.p7Why = kv.P7_NO || "";
+            base.p7OwnRequested = kv.P7_FLAG === "on";
+            base.p7DolbyVision = kv.P7DV === "1";
+          }
           base.hdmiDtsInput = parseInt(kv.HDMI_INPUT, 10) || 0;
           base.hdmiDtsRequested = base.hdmiDtsInput > 0;
           base.hdmiDtsReady = base.hdmiDtsRequested && kv.HDMI_SET === kv.HDMI_INPUT;
