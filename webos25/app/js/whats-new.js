@@ -11,6 +11,10 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.920", items: [
+      { type: "new", text: "Test version. Two experimental switches in More settings for a B3, B4, B5, B6 and A2 with webOS 25 or 26: Dolby Vision for profile 7 films, and Full Dolby Vision (FEL), which adds their second layer. None of these TVs has run it yet.", tvs: ["w25"] },
+      { type: "better", text: "Test version. Profile 7 films also play in Dolby Vision on firmware the app doesn't know yet, like the C6 on 43.11.71.", tvs: ["w25"] }
+    ] },
     { version: "2.128.3", items: [
       { type: "fix", text: "Back on the app's home screen did nothing. Now it leaves the app, and newer TVs ask you first. Tried on a C5." },
       { type: "fix", text: "DTS-HD could be turned on with the receiver on optical, where it can't work. Now it's greyed out there, with the reason. On a C1 the same goes for DTS from HDMI devices.", tvs: ["c1", "cx"] },
