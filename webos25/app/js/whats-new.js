@@ -11,6 +11,9 @@
   "use strict";
 
   var NEWS = [
+    { version: "2.128.918", items: [
+      { type: "new", text: "Test version. Experimental switch in More settings: Dolby Vision in MKV films. LG's player shows Dolby Vision MKV files as HDR10 on TVs before webOS 25. Full Dolby Vision (FEL) can go on top of it and adds the second layer of profile 7 films. On a C2, G2 or CS, turn DTS on first. No TV has run it yet.", tvs: ["c2", "native"] }
+    ] },
     { version: "2.128.3", items: [
       { type: "fix", text: "Back on the app's home screen did nothing. Now it leaves the app, and newer TVs ask you first. Tried on a C5." },
       { type: "fix", text: "DTS-HD could be turned on with the receiver on optical, where it can't work. Now it's greyed out there, with the reason. On a C1 the same goes for DTS from HDMI devices.", tvs: ["c1", "cx"] },
