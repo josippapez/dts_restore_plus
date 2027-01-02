@@ -90,6 +90,17 @@ dovifel_webos26 (void)
 #endif
 }
 
+/* Realtek's decoder. The boot script knows it, see dovi-rpu-own.h. */
+static gboolean
+dovifel_realtek (void)
+{
+#ifdef DOVI_OWN_RPU
+  return dovi_own_rpu_choice () == DOVI_OWN_BASE;
+#else
+  return FALSE;
+#endif
+}
+
 /* The new decoder has 8 buffers for the 4K layer. A film that keeps 6 pictures takes 9: the
  * made one is on top of them, and the screen holds two. This setting of LG's gives every film
  * opened after it more buffers, which are taken when they are needed. */
@@ -288,7 +299,7 @@ conv_want_more_buffers (DoviFelConv * self, gboolean want)
   static GMutex films_lock;
   static guint films, more;
 
-  if (self->more_buffers == want || !dovifel_webos26 ())
+  if (self->more_buffers == want || dovifel_realtek () || !dovifel_webos26 ())
     return;
   self->more_buffers = want;
   g_mutex_lock (&films_lock);
@@ -475,6 +486,8 @@ conv_send_caps (DoviFelConv * self)
     gst_structure_remove_field (s, "codec_data");
     gst_structure_set (s, "stream-format", G_TYPE_STRING, "byte-stream",
         "alignment", G_TYPE_STRING, "au", "dolby-vision-profile", G_TYPE_INT, 8, NULL);
+  } else if (dovifel_realtek ()) {      /* as our h265parse does */
+    gst_structure_set (s, "dolby-vision-profile", G_TYPE_INT, 8, NULL);
   }
   conv_note_caps (two_layers ? "FEL:" : "no FEL:", caps);
   gst_pad_push_event (self->src, gst_event_new_caps (caps));
@@ -519,7 +532,8 @@ conv_push_units (DoviFelConv * self, GstClockTime duration)
     if (self->shown_fel != unit.fel) {
       if (unit.fel)
         conv_note ("FEL from %" GST_TIME_FORMAT " (%s decoder)",
-            GST_TIME_ARGS (unit.pts < 0 ? 0 : unit.pts), dovifel_webos26 () ? "new" : "old");
+            GST_TIME_ARGS (unit.pts < 0 ? 0 : unit.pts),
+            dovifel_realtek () ? "Realtek" : dovifel_webos26 () ? "new" : "old");
       else
         conv_note ("no FEL from %" GST_TIME_FORMAT ": %s",
             GST_TIME_ARGS (unit.pts < 0 ? 0 : unit.pts), felshvc_reason (self->fel));
@@ -637,7 +651,10 @@ conv_probe (DoviFelConv * self)
   if ((self->fel = felshvc_new (self->length_size)) == NULL)
     return;
   felshvc_set_buffers (self->fel, DOVIFEL_BUFFERS);
-  felshvc_set_webos26 (self->fel, dovifel_webos26 ());
+  if (dovifel_realtek ())
+    felshvc_set_realtek (self->fel);
+  else
+    felshvc_set_webos26 (self->fel, dovifel_webos26 ());
   felshvc_set_full_area (self->fel, self->l5_full);
   if (num > 0 && denom > 0)
     felshvc_set_rate (self->fel, num, denom);

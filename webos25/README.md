@@ -399,7 +399,7 @@ More settings > Technical details > Dolby Vision profile 7:
 |---|---|---|---|
 | LG's video decoder, and a build of LG's Dolby library (`/usr/lib/librpu_m.so`) that we know | Dolby Vision, converted by LG's library | yes | works, see below. A C6 on 43.21.98 plays it (#124). The G6 (43.21.63) has the same library, but no G6 has run it yet |
 | LG's video decoder, another build of the library, such as a C6 on 43.11.71 | Dolby Vision, with [our own conversion](#profile-7-without-lgs-library) | yes | not tested on a TV yet |
-| Realtek's video decoder: B3, B4, B5, B6, A2 and others, which have no such library | HDR10, or Dolby Vision with the switch **Dolby Vision for profile 7 films** (experimental, off by default) | no, the chip decodes one layer | not tested on a TV yet |
+| Realtek's video decoder: B3, B4, B5, B6, A2 and others, which have no such library | HDR10, or Dolby Vision with the switch **Dolby Vision for profile 7 films** (experimental, off by default) | with that switch on ([how](#fel-on-a-realtek-tv)) | not tested on a TV yet |
 | A Realtek TV that LG sells without Dolby Vision, such as a UT81 | HDR10 | no | the TV has no Dolby Vision to turn on |
 
 Stock LG `matroskademux` plays a Dolby Vision **profile 7** MKV (UHD Blu-ray) as plain
@@ -433,8 +433,9 @@ and DTS in MKV are unaffected.
     profile 8.1: the decoder gets what `dovi_tool -m 2 convert --discard` makes, byte for byte. That
     such a TV plays it is likely: a B4 on webOS 24 does with files converted that way
     ([webos-mkv-dolbyvision #5](https://github.com/kewe87/webos-mkv-dolbyvision/issues/5)).
-  - Realtek's Dolby decoder opens one video decoder, for the base layer. It has no place for a
-    second layer, so FEL isn't possible on that path (read in the B4's `librpccore.so`, 43.22.79).
+  - Realtek's Dolby decoder opens one video decoder, for the base layer, and turns Dolby Vision off
+    for a film that it sees as FEL. So the film's own second layer can't be used there, but it can go
+    into [the stream of the FEL switch](#fel-on-a-realtek-tv).
   - `/run/dts25/fel.log` has a line for each film with the number of RPUs converted.
   - To undo it, turn the switch off. `dts25/p7-own` holds `on` or `off`.
 - **MP4 too (since webos25-2.44):** `qtdemux.c` has the same gate, folded the same way in
@@ -518,6 +519,16 @@ and DTS in MKV are unaffected.
     (OLED65G48LW, 43.21.96) plays FEL films. Two of them stuttered up to app 2.125.0. With 2.126.0 both are
     smooth, and A Bronx Tale dropped none of 3,556 pictures (issue #163).
     A G2 (OLED65G23LA, 43.22.27) played a FEL test clip without a decoder error (issue #182).
+  - <a id="fel-on-a-realtek-tv"></a>**On a Realtek TV** (not tested on a TV yet) it needs **Dolby
+    Vision for profile 7 films** on as well. The chip's own firmware decodes two-layer HEVC and scales the
+    lower layer up by itself: read in the files of the A2, B3, B4 and B5 (43.22.79). The B6's file is
+    encrypted, so nobody knows there. In an emulator the B4's own code read every header of our
+    stream for two films to the last bit. Three things differ from the stream for LG's chips
+    (`felshvc_set_realtek ()`): the metadata belongs to the upper layer, there is no grey picture,
+    and the picture numbers go on after a skip, because the chip hides pictures by their number.
+    What only a TV can tell: whether the chip is fast enough (a film needs about as many pixels a
+    second as 4K at 60) and has enough picture buffers. If a film stutters or the picture is wrong, turn the
+    switch off. `fel.log` says `FEL from` and ends in `(Realtek decoder)`.
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
     fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
     test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).

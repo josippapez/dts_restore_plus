@@ -86,6 +86,15 @@ test("boot script: FEL on registers the plugin, marks it live and retires idle p
   assert.ok(bootRun(t, {flag: ""}).live);
 });
 
+test("boot script: Realtek's decoder has no property for the second layer, its P7 switch is enough", function (t) {
+  var r = bootRun(t, {decoder: "", env: {P7_KIND: "base"}});
+  assert.ok(r.plugin && r.live);
+  assert.deepEqual(r.line, ["log FEL on: profile 7 films use their enhancement layer"]);
+  // That switch off: the parser isn't bound.
+  assert.match(bootRun(t, {decoder: "", env: {P7_KIND: "base", PARSER_BOUND: "0"}}).line[0], /parser is not bound/);
+  assert.ok(!bootRun(t, {decoder: "", flag: null, env: {P7_KIND: "base"}}).live, "off by default");
+});
+
 test("boot script: FEL off, and on without a prerequisite, leaves no plugin behind", function (t) {
   [
     [{flag: null}, /not switched on/],
@@ -300,6 +309,12 @@ test("status offers FEL only with every prerequisite", async function () {
     assert.equal((await status(o)).dvFelAvailable, false, k);
   }
   assert.ok(service.w25StatusProbe().includes("shvc-layer"));
+  // Realtek's decoder has no such property. This computer has no LG decoder either.
+  var line = service.w25StatusProbe().split("\n").filter(function (l) { return l.includes("FEL_DECODER="); });
+  assert.equal(line.length, 1);
+  [["base not switched on", "1"], ["own ", "0"], ["", "0"]].forEach(function (c) {
+    assert.equal(sh("P7_STATE='" + c[0] + "'\n" + line[0], {}).stdout.trim(), "FEL_DECODER=" + c[1], c[0]);
+  });
   assert.ok(service.DETECT_PROBE.includes("/payload/webos25-demux/libgstdovifel.so"));
 });
 

@@ -126,7 +126,7 @@ function w25StatusProbe() {
     'echo "DV_FEL_LIVE=$([ -e ' + W25_FEL_LIVE + ' ] && echo 1 || echo 0)"',
     APPBASE_PRELUDE,
     'echo "FEL_PAYLOAD=$({ [ -s ' + W25_DMX_DEST + '/libgstdovifel.so ] || [ -s "' + PAYLOAD_W25_DMX + '/libgstdovifel.so" ]; } && echo 1 || echo 0)"',
-    'echo "FEL_DECODER=$(grep -q shvc-layer /usr/lib/gstreamer-1.0/libgstlxvideodec.so 2>/dev/null && echo 1 || echo 0)"',
+    'echo "FEL_DECODER=$({ [ "${P7_STATE%% *}" = base ] || grep -q shvc-layer /usr/lib/gstreamer-1.0/libgstlxvideodec.so 2>/dev/null; } && echo 1 || echo 0)"',
     'echo "TRUEHD_NATIVE=$([ -f ' + W25_TRUEHD_NATIVE_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "THD_ATMOS=$([ -f ' + W25_THD_ATMOS_FLAG + ' ] && echo 1 || echo 0)"',
     'echo "THD_ATMOS_KNOWN=$(' + w25ThdAtmosKnownSh() + ' && echo 1 || echo 0)"',

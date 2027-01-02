@@ -571,13 +571,18 @@ $CC -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefin
 $CC -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror -Wno-unused-parameter \
     -Wno-unused-function -o "$WORK/test-felshvc-kept" "$HERE/test-felshvc-kept.c" -lm
 "$WORK/test-felshvc-kept" "$HERE/dovifel/film.hevc"
+$CC -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror -Wno-unused-parameter \
+    -Wno-unused-function -o "$WORK/test-felshvc-realtek" "$HERE/test-felshvc-realtek.c" -lm
+"$WORK/test-felshvc-realtek" "$HERE/dovifel/film.hevc"
 # The clips are pictures of moving boxes with metadata of our own, one with a full and one with a minimal enhancement layer.
 if [ "$(uname -s)" = Linux ] && pkg-config --exists gstreamer-app-1.0 2>/dev/null; then
   printf 'old decoder' > "$WORK/vdec-old.bin"
   head -c 9000 /dev/zero > "$WORK/vdec-new.bin"
   printf 'vx_codec WAR' >> "$WORK/vdec-new.bin"
+  echo base > "$WORK/p7-base"
   for FEL_CF in "-O2 -DDOVI_OWN_RPU" "-O1 -g -DDOVI_OWN_RPU -fsanitize=address,undefined -fno-sanitize-recover=undefined" "-O2 -DDOVIFEL_WEBOS26=1" \
       "-O2 -D_GNU_SOURCE= -include $HERE/../compat-fel-114.h" \
+      "-O2 -DDOVI_OWN_RPU -DDECODER_REALTEK -DDOVI_OWN_RPU_MARKER=\"$WORK/p7-base\"" \
       "-O2 -DDECODER_NEW=0 -DDOVIFEL_DECODERS=\"$WORK/vdec-old.bin\",\"$WORK/vdec-new.bin\"" \
       "-O2 -DDECODER_NEW=1 -DDOVIFEL_DECODERS=\"$WORK/none\",\"$WORK/vdec-new.bin\""; do
     # shellcheck disable=SC2086

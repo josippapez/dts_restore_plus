@@ -182,6 +182,8 @@ struct FelShvc {
   int64_t first_pts, last_pts;
   int buffers;                  /* for layer 1, 0 = the decoder's own choice */
   bool webos26;                 /* the decoder of webOS 26, and of a G4 or G5 */
+  bool realtek;                 /* Realtek's, see felshvc_set_realtek () */
+  int64_t number;               /* of the first film frame: 0, or after a seek on Realtek the next one */
   bool full_area;
   uint32_t rate[2];             /* num and denom of the frame rate, num 0 = not set */
   Meta *meta;                   /* of the access unit being read */
@@ -2302,7 +2304,8 @@ queue_spacers (FelShvc * s, int64_t poc, int64_t pts)
  * of its layer is done after it isn't needed any more, but then only every second one
  * of those in a row of their numbers does. These eight make sure of buffer 0 whatever
  * the flush has left, the last one stays.
- * webOS 26 has a new decoder and no buffer to spare: it gets only the keyframe. */
+ * webOS 26 has a new decoder and no buffer to spare: it gets only the keyframe.
+ * Realtek's gets nothing, it would show the grey picture. */
 static FelShvcResult
 park (FelShvc * s, int64_t pts)
 {
@@ -2542,6 +2545,13 @@ picture_buffer_demand (const FelShvc * s)
   return s->layer[BL].n_held + 1 + display_buffers;
 }
 
+/* Realtek's decoder takes an RPU only right after a picture of the same layer. */
+static int
+rpu_layer (const FelShvc * s)
+{
+  return s->realtek ? BL : EL;
+}
+
 /* The unit that shows film frame b: with e the sum, without a copy of the main picture. */
 static FelShvcResult
 make_picture (FelShvc * s, Held * e, Held * b)
@@ -2560,7 +2570,7 @@ make_picture (FelShvc * s, Held * e, Held * b)
   if (rpu->failed)
     unit.failed = true;
   if (rpu->bits)
-    put_nal (&unit, NAL_RPU, 0, 0, rpu);
+    put_nal (&unit, NAL_RPU, rpu_layer (s), 0, rpu);
   if (e) {
     e->waiting = false;
     free_meta (e->meta);
@@ -2682,10 +2692,10 @@ frame_time (const FelShvc * s, const Picture * known, int64_t poc)
 {
   if (known->pts < 0 || s->first_pts < 0)
     return -1;
-  if (!known->poc)
+  if (known->poc == s->number)
     return known->pts;
   return (uint64_t) known->pts +
-      (poc - known->poc) * (uint64_t) ((known->pts - s->first_pts) / known->poc);
+      (poc - known->poc) * (uint64_t) ((known->pts - s->first_pts) / (known->poc - s->number));
 }
 
 /* The next picture of both layers in coding order; pic[EL] can be NULL. */
@@ -2732,7 +2742,9 @@ convert (FelShvc * s, Picture ** pic)
     }
   }
   put_picture (s, &unit, BL, b);
-  TRY (queue_unit (s, &unit, b->pts, false, s->fel && b->poc >= s->el_from, 0));
+  if (s->realtek && b->irap && rpu->bits)       /* it may be shown, see felshvc_set_realtek () */
+    put_nal (&unit, NAL_RPU, rpu_layer (s), 0, rpu);
+  TRY (queue_unit (s, &unit, b->pts, s->realtek && b->irap, s->fel && b->poc >= s->el_from, 0));
 
   if (b->irap) {
     s->main_key = s->main_top = b->poc;
@@ -2761,7 +2773,7 @@ start (FelShvc * s, bool fel)
     Layer *l = &s->layer[layer];
 
     if (fel || layer == BL) {
-      int64_t first = l->queue[0]->poc;
+      int64_t first = l->queue[0]->poc - s->number;
 
       for (i = 0; i < l->n_queue; i++)
         l->queue[i]->poc -= first;
@@ -2783,9 +2795,10 @@ start (FelShvc * s, bool fel)
   s->first_pts = s->last_pts = s->layer[BL].queue[0]->pts;
   s->started = true;
   s->fel = fel;
-  s->el_from = s->next = 0;
+  s->el_from = s->next = s->number;
   s->reason = fel ? "" : "no keyframe of the enhancement layer yet";
-  return park (s, s->first_pts);
+  s->parked = INT64_MIN;
+  return s->realtek ? FELSHVC_OK : park (s, s->first_pts);
 }
 
 /* The enhancement layer comes in while the film runs, at a keyframe of its own
@@ -2857,7 +2870,7 @@ advance (FelShvc * s)
     bool drop[2] = { true, true }, resume = s->wrapped && s->opened;
     /* the enhancement layer may come in here */
     bool enter = s->wrapped && e->irap && e->meta && e->meta->sum &&
-        (s->started ? !s->fel && b->poc > 0 : b->irap);
+        (s->started ? !s->fel && b->poc > s->number : b->irap);
     int el_leading = count_leading (s, el), leading = count_leading (s, bl);
 
     /* For that, and for the number of an IDR picture, one must know the pictures
@@ -2898,13 +2911,13 @@ advance (FelShvc * s)
       s->searched += drop[EL] + drop[BL];
     } else if (!s->wrapped) {
       /* what was shown before the first keyframe can't be decoded */
-      drop[EL] = e->poc < 0;
-      drop[BL] = b->poc < 0;
+      drop[EL] = e->poc < s->number;
+      drop[BL] = b->poc < s->number;
       if (!drop[EL] && !drop[BL]) {
         TRY (convert (s, pic));
         drop[EL] = drop[BL] = true;
       }
-    } else if (b->poc >= 0) {
+    } else if (b->poc >= s->number) {
       if (e->meta) {
         s->rpu.bits = 0;
         put_bytes (&s->rpu, e->meta->rpu.data, e->meta->rpu.bits / 8);
@@ -3032,6 +3045,12 @@ felshvc_set_webos26 (FelShvc * s, bool webos26)
 }
 
 void
+felshvc_set_realtek (FelShvc * s)
+{
+  s->webos26 = s->realtek = true;
+}
+
+void
 felshvc_set_full_area (FelShvc * s, bool full_area)
 {
   s->full_area = full_area;
@@ -3104,6 +3123,8 @@ felshvc_flush (FelShvc * s)
   free_meta (s->meta);
   s->meta = NULL;
   s->key.bits = 0;
+  if (s->realtek && s->started)
+    s->number = s->main_top + 1;
   s->started = s->draining = false;
   s->searched = 0;
   if (s->result == FELSHVC_BAD_DATA) {

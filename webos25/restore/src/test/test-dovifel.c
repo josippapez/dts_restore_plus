@@ -243,7 +243,10 @@ expected (GArray * film, guint from, guint to, FelShvc ** shvc, gboolean end)
   if (*shvc == NULL) {
     *shvc = felshvc_new (0);
     felshvc_set_buffers (*shvc, DOVIFEL_BUFFERS);
-    felshvc_set_webos26 (*shvc, dovifel_webos26 ());
+    if (dovifel_realtek ())
+      felshvc_set_realtek (*shvc);
+    else
+      felshvc_set_webos26 (*shvc, dovifel_webos26 ());
     felshvc_set_rate (*shvc, 24000, 1001);
   }
   for (guint i = from; i < to && i < film->len; i++) {
@@ -300,6 +303,8 @@ in_order (GArray * units)
       last = next;
     }
     if (last[4] >> 1 != 62)     /* only a shown picture has an RPU behind it */
+      continue;
+    if (unit->key && dovifel_realtek ())        /* and there a keyframe, test-felshvc-realtek.c */
       continue;
     /* first_slice flag, PPS 41, type B, then 16 bits of the number */
     if (((nal[3] << 16 | nal[4] << 8 | nal[5]) >> 3 & 0xffff) != 1024 + n)
@@ -387,6 +392,12 @@ player_play (GArray * film, gint num, gint denom)
   return player;
 }
 
+static gboolean
+asks_for_buffers (void)
+{
+  return dovifel_webos26 () && !dovifel_realtek ();
+}
+
 static void
 more_buffers (GArray * film, GArray * refused)
 {
@@ -400,11 +411,11 @@ more_buffers (GArray * film, GArray * refused)
     { "0x0000000069800000\t0x12c00000\tvpb8k\n", -1 },
     { NULL, -1 },
   };
-  gint two = dovifel_webos26 () ? 2 : -1, none = dovifel_webos26 () ? 0 : -1;
+  gint two = asks_for_buffers () ? 2 : -1, none = asks_for_buffers () ? 0 : -1;
   Player *player, *next;
 
   for (guint i = 0; i < G_N_ELEMENTS (tv); i++) {
-    gint want = dovifel_webos26 () ? tv[i].more : -1;
+    gint want = asks_for_buffers () ? tv[i].more : -1;
 
     remove (DOVIFEL_DECODER_COMMAND);
     remove (DOVIFEL_MEMORY_POOLS);
@@ -439,7 +450,7 @@ buffer_pressure (void)
   FelShvcUnit unit = { 0 };
   gchar *log = NULL;
 
-  if (dovifel_webos26 ()) {
+  if (asks_for_buffers ()) {
     static const gchar *const pools[] = {
       "0x56c00000\t0xef00000\tvpb\n",
       "0x56c00000\t0xf000000\tvpb\n",
@@ -548,6 +559,9 @@ main (int argc, char **argv)
     return 2;
   gst_init (NULL, NULL);
   plugin_init (NULL);
+#ifdef DECODER_REALTEK
+  CHECK (dovifel_realtek (), "the TV has Realtek's decoder");
+#endif
 #ifdef DECODER_NEW               /* the form follows the TV's decoder, not its webOS version */
   CHECK (dovifel_decoder_is_new () == DECODER_NEW && dovifel_webos26 () == DECODER_NEW,
       "the TV has the %s decoder", DECODER_NEW ? "new" : "old");
@@ -563,7 +577,7 @@ main (int argc, char **argv)
   CHECK (player->decoder && !g_strcmp0 (player->decoder->layer, "el"), "the decoder is told about two layers");
   CHECK (same (player->decoder, 0, want), "the whole film: %u units, bit for bit", want->len);
   CHECK (in_order (want) == film->len, "%u of %u pictures come out in display order", in_order (want), film->len);
-  if (!dovifel_webos26 ())
+  if (!dovifel_webos26 () && !dovifel_realtek ())
     CHECK (wrongly_shown (want) == 0, "LG's decoder shows our pictures and nothing else");
   caps = gst_caps_get_structure (player->decoder->caps, 0);
   CHECK (player->decoder->ncaps == 1 && gst_structure_get_int (caps, "dolby-vision-profile", &profile)
@@ -604,7 +618,7 @@ main (int argc, char **argv)
   player_wait (player);
   caps = gst_caps_get_structure (player->decoder->caps, 0);
   CHECK (!g_strcmp0 (player->decoder->layer, "none") && player->decoder->buffers->len == refused->len
-      && gst_structure_get_int (caps, "dolby-vision-profile", &profile) && profile == 7,
+      && gst_structure_get_int (caps, "dolby-vision-profile", &profile) && profile == (dovifel_realtek () ? 8 : 7),
       "a film felshvc refuses: all %u of %u frames as they are, one layer", player->decoder->buffers->len, refused->len);
   player_free (player);
 
