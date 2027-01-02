@@ -249,11 +249,12 @@ function status(message) {
         base.dtsEac3Requested = kv.EAC3_FLAG === "1";
         base.dtsEac3Ready = kv.EAC3_REG === "1";
         base.p7DolbyVision = kv.P7DV === "1";
-        // A CX has a switch for it. Other webOS 5 TVs don't see it, nor Full Dolby Vision.
-        base.p7OwnRequested = profile === PROFILE_CX && kv.P7_FLAG === "on";
-        base.p7OwnOffered = profile === PROFILE_CX && kv.P7_OFFER === "1";
+        // A CX, and a webOS 6 TV with the LM21U chip, have a switch for it. A C1 needs none.
+        base.p7OwnOffered = kv.P7_OFFER === "1";
+        base.p7OwnRequested = (profile === PROFILE_CX || base.p7OwnOffered) && kv.P7_FLAG === "on";
         base.p7OwnRefusal = !hook ? "Turn on DTS first." : kv.P7_NO || "";
         if (profile === PROFILE_C1 || base.p7OwnOffered || kv.DV_FEL === "1") {
+          base.dvFelOffered = kv.FEL_OFFER === "1";
           base.dvFelRequested = kv.DV_FEL === "1";
           base.dvFelReady = kv.DV_FEL_LIVE === "1";
           base.dvFelRefusal = !hook ? "Turn on DTS first." : kv.FEL_NO || "";

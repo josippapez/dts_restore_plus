@@ -24,8 +24,9 @@ it does **not** rebuild from source. Three obligations follow:
      C2/G2/CS 5.1 decoders in `gst118-out/`, an off-by-default opt-in no TV has run),
      `gstdovip7.c` and `dovi-rpu-normalize.h` (Dolby Vision Profile 7 RPU normalization;
      `p7-114-out/` verified on a C1), `dovi-rpu-p81.h`, `dovi-rpu-own.h` and `dovi-rpu-webos5-6.h` (the same
-     without LG's library, in `p7-114-out/`, `fel-114-out/` and `p7-cx-out/`, no TV has run it),
-     `compat-p7-cx.h` (the off-by-default CX and GX builds in `p7-cx-out/`, no TV has run them), `gstdovifel.c`, `felshvc.c`, `felshvc.h` (the off-by-default
+     without LG's library, in `p7-114-out/`, `fel-114-out/`, `p7-cx-out/` and `p7-lm21u-out/`, no TV has run it),
+     `compat-p7-cx.h` (the off-by-default CX and GX builds in `p7-cx-out/`, no TV has run them), `gst116/gstdovip7lm21u.c` (webOS 6 TVs with the LM21U chip, in
+     `p7-lm21u-out/`, an off-by-default opt-in no TV has run), `gstdovifel.c`, `felshvc.c`, `felshvc.h` (the off-by-default
      Full Dolby Vision (FEL) plugin in `fel-out/`, verified on a C5; the form of the stream it
      makes on webOS 26 is confirmed on testers' C2 and C4, the C4 with the extra picture buffers: re-verify it there, not on the C5; its C1/G1 build in
      `fel-114-out/` adds `compat-fel-114.h` and two C1s have run an earlier build of it, see RELEASING.md), `https/gstsoupfast.c` and
@@ -37,17 +38,17 @@ it does **not** rebuild from source. Three obligations follow:
      `patch-mkv-ddp-core.py` with `src/matroska-ddp-core.h` (only in `p7-114-out/`, verified on a C1),
      `patch-mp4-p7.py`, `patch-p7-rpu-state.py`, `patch-vc1-optional.py`, `src/tsdemux-p7.h`,
      `src/qtdemux-p7.h` and `src/qtdemux-truehd-index.h`
-   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-p7-cx.sh`, `build-https.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
+   - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`, `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-p7-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-p7-cx.sh`, `build-https.sh`, `build-4.4.sh`, and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`, `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`
    - the kernel module: `webos25/kmod/core/`, `platform/`, `target/`, `earc_route_brk.c`,
      `build.sh`, `build.py`
 
    The committed binaries live in
-   `webos25/restore/{out,truehd-out,demux-out,switch-out,edid-out,ts114-out,p7-114-out,gst116-out,gst114-out,lm21u-out,gst118-out,fel-out,fel-114-out,p7-cx-out,https-out,kmod-out,4.4-out}`.
+   `webos25/restore/{out,truehd-out,demux-out,switch-out,edid-out,ts114-out,p7-114-out,gst116-out,gst114-out,lm21u-out,p7-lm21u-out,gst118-out,fel-out,fel-114-out,p7-cx-out,https-out,kmod-out,4.4-out}`.
    (`out/` holds `libgstdtsdec.so` and `lgroute-control`; `p7-114-out/` holds `libgstdovip7.so`
    and the 1.14.4 `libgstmatroska.so` for C1 Dolby Vision Profile 7; `kmod-out/` holds
    `earc_route-{5.4,6.12,4.4,4.4-cx}.ko`, copied from `webos25/kmod/out/`; `4.4-out/` holds the
    webOS 6 `libgstdtsdec.so`; `gst114-out/` holds the CX `libgsttruehddec.so`, the Realtek webOS 5 `libgstdtsdec.so`
-   and the webOS 5 `libgstdtseac3.so`; `lm21u-out/` holds the LM21U `libgstdtsdec.so`; `gst118-out/` holds the C2/G2/CS
+   and the webOS 5 `libgstdtseac3.so`; `lm21u-out/` holds the LM21U `libgstdtsdec.so`, `p7-lm21u-out/` its `libgstdovip7.so`; `gst118-out/` holds the C2/G2/CS
    `libgstdtsdec51.so` and `libgsttruehddec51.so`; `fel-out/` holds `libgstdovifel.so`, `fel-114-out/` its C1/G1 build; `p7-cx-out/` holds the CX and GX `libgstdovip7.so` and `libgstdovifel.so`; `https-out/` holds the C1/G1 and CX `libnettle-fast.so` and `libgstsoup.so`. The 4.4 pair is for
    the C1, and `earc_route-4.4-cx.ko` has run on one CX. Neither can be checked on the C5: see
    RELEASING.md.)

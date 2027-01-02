@@ -570,16 +570,17 @@
     };
   }
 
-  /** More settings: profile 7 films as Dolby Vision. A CX or GX with DTS on sees it, and any TV where
-   * it is on, so it can be turned off. */
+  /** More settings: profile 7 films as Dolby Vision. A CX, a GX or a webOS 6 TV with the LM21U chip sees it
+   * with DTS on, and any TV where it is on, so it can be turned off. With Full Dolby Vision on, an LM21U
+   * TV's chip gets both layers, whatever this one says. */
   function p7OwnView(s) {
     var on = s.p7OwnRequested === true;
     var live = s.p7DolbyVision === true;
     return lock({
-      show: kind(s) === "cx" && (on || !!s.hookInstalled && s.p7OwnOffered === true),
+      show: (kind(s) === "cx" || kind(s) === "c1") && (on || !!s.hookInstalled && s.p7OwnOffered === true),
       checked: on,
-      text: !on ? "Off. They play as HDR10"
-        : live && !s.payloadStale ? "On"
+      text: !on ? (live ? "Off. Full Dolby Vision plays them" : "Off. They play as HDR10")
+        : live && !s.payloadStale ? (isLm21u(s) && s.dvFelReady ? "On. Full Dolby Vision is used instead" : "On")
         : s.payloadStale || s.hookStale ? "On. It starts after Apply"
         : s.p7OwnRefusal ? "On, not used. " + s.p7OwnRefusal
         : "On, not registered yet. Use Restart TV in More settings.",
@@ -589,7 +590,7 @@
 
   /** More settings: Full Dolby Vision (FEL). Offered where the service found every prerequisite,
    * and while it is on so it can be turned off. Play Dolby Vision MKVs as HDR10 rules it out.
-   * A C1 or CX with DTS on also sees why it isn't offered there. */
+   * A webOS 5 or 6 TV whose chip can have it also sees why it isn't offered there, while DTS is on. */
   function dvFelView(s) {
     var cx = kind(s) === "cx";
     var c1 = kind(s) === "c1" || cx;
@@ -600,10 +601,11 @@
       (!ready && !!(s.payloadStale || s.hookStale));
     var conflict = s.dvHdr10Requested ? "Play Dolby Vision MKVs as HDR10" : "";
     return lock({
-      show: c1 ? !!s.hookInstalled && (!cx || s.p7OwnOffered === true) || on : kind(s) === "w25" && (s.dvFelAvailable === true || on),
+      show: c1 ? !!s.hookInstalled && (cx ? s.p7OwnOffered === true : s.dvFelOffered !== false) || on : kind(s) === "w25" && (s.dvFelAvailable === true || on),
       checked: on,
       desc: "For profile 7 films. Adds the detail and brightness of the second layer. " +
-        (cx ? "No CX has played it yet."
+        (isLm21u(s) ? "Not tested on a TV like this one yet. If a film stays black or looks wrong, turn it off."
+          : cx ? "No CX has played it yet."
           : c1 ? "Two C1s have played part of a film, no whole film yet." : /^OLED\d+C5/.test(s.model || "") ? "Works on a C5."
           : /^OLED\d+(C[24]|G[234])/.test(s.model || "") ? "Works on a C2, C4, G2, G3 and G4." : "Not tested on this TV yet."),
       text: !on ? "Off"

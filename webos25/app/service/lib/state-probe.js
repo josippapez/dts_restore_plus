@@ -181,13 +181,13 @@ function cxStatusProbe(cx) {
       cxEac3Prereq(),
       'echo "EAC3_OK=$EAC3_OK"'
     ].join("\n") : ":",
-    // Dolby Vision for profile 7 films: in use, and on a CX its switch and why it can't be turned on.
+    // Dolby Vision for profile 7 films: in use, and its switch, which c1FelPrereq asks for on webOS 6.
     cxP7Probe(),
-    cx ? cxP7Prereq() + '\necho "P7_OFFER=$P7_OFFER"; echo "P7_NO=$P7_NO"' : ':',
+    cx ? cxP7Prereq() : ':',
     // Full Dolby Vision: the choice, whether it is live, and why it can't be turned on.
     c1DvFelProbe(),
     c1FelPrereq(cx),
-    'echo "FEL_NO=$FEL_NO"',
+    'echo "P7_OFFER=$P7_OFFER"; echo "P7_NO=$P7_NO"; echo "FEL_OFFER=$FEL_OFFER"; echo "FEL_NO=$FEL_NO"',
     c1HttpsProbe(),
     c1HttpsPrereq(cx),
     'echo "HTTPS_NO=$HTTPS_NO"',

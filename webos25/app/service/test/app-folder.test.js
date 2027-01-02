@@ -283,7 +283,7 @@ test("an app update with a new MKV reader asks for Apply, which puts it in use",
   assert.match(cx.press(service.cxEnable(false)), /^OK$/m);
   cx.write(P7 + MKV, "DTS P7 new");
   assert.equal(cx.payload(CX), null, "nothing of it in use yet");
-  cx.write(INST + "/dtsc1/p7", "on");
+  cx.write(INST + "/dtsc1/p7-own", "on");
   assert.match(cx.press(service.cxEnable(false)), /^OK$/m);
   assert.equal(cx.payload(CX), null);
   cx.write(APP + "/payload/cx/" + MKV, "DTS not in use");
@@ -297,6 +297,14 @@ test("an app update with a new MKV reader asks for Apply, which puts it in use",
   b1.write(APP + "/payload/c1-lm21u/libgstdtsdec.so", "LM21U dtsdec");
   assert.deepEqual(Array.from(b1.payload(C1, LM21U).payloadStaleFiles), ["libgstdtsdec.so"]);
   assert.equal(b1.payload(C1, "HE_DTV_W21O_AFABATAA"), null);
+  // Its own profile 7 parser too, and with Full Dolby Vision on it needs no plugin of the C1's.
+  ["libgstdovip7.so", FEL].forEach(function (f) { b1.write(APP + "/payload/c1/" + f, "C1 " + f); });
+  b1.write(APP + "/payload/c1-lm21u/libgstdovip7.so", "LM21U parser");
+  assert.deepEqual(Array.from(b1.payload(C1, LM21U).payloadStaleFiles), ["libgstdtsdec.so", "libgstdovip7.so"]);
+  b1.write(INST + "/cx/gst116/libgstdtsdec.so", "LM21U dtsdec");
+  b1.write(INST + "/cx/dovip7/libgstdovip7.so", "LM21U parser");
+  b1.write(INST + "/dtsc1/dv-fel", "");
+  assert.equal(b1.payload(C1, LM21U), null);
   var s = tv(t);
   s.write(INST + "/c2/gst/" + MKV, "DTS old");
   assert.equal(s.payload(C2), null, "off");

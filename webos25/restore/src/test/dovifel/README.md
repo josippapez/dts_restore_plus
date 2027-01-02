@@ -29,9 +29,11 @@ and 48 skips. Every picture came out once and in order, in 4K, none of the small
 its reference. At most 18 of the 19 buffers of the chip were in use, and 206 MB of memory. The last two or
 three pictures of a file are missing, as on any TV.
 
-If the plugin counts on 2 added buffers where the driver adds 4, the clip with the deepest reordering
-needs more than 19. That happens when `/run/dts25/fel` is wrong, so a report has `fel_buffers` and
-`vdec_lite_model`.
+If the plugin counts on 2 added buffers where the driver adds 4, the two clips with the deepest reordering
+need more than 19 and the others still play. If it counts on 4 where the driver adds 2, every clip with
+ordinary B pictures stands still after 2 to 5 pictures. So the boot script says 2 when it can't read the
+driver's setting. The kernels of a C1 (03.53.45) and a CX (04.64.00) both have it. A wrong number shows in
+a report as `fel_buffers` beside `vdec_lite_model`.
 
 ## LG's player on a CX
 

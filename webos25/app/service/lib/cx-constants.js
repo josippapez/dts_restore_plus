@@ -170,11 +170,19 @@ var C1_DOVIP7_RANK  = "130";
 var C1_RPU_LIB      = "/usr/lib/librpu_m.so";
 var C1_RPU_SHA256   = "2c1217c42728590168f3a29a3e9f95ed382d482423827552f1b6401bb8a738b3|" +
                       "cab0dde09816ce2f7d77b8a141b843460d63aa6ea29b3c6682f8d948fc4280e2";
-var CX_P7_FLAG      = "$DTS_HOME/dtsc1/p7";
+/* The switch "Dolby Vision for profile 7 films" of a CX or GX, and of a webOS 6 TV with the LM21U chip. The same
+ * name as on webOS 25, in this folder. */
+var P7_OWN_FLAG     = "$DTS_HOME/dtsc1/p7-own";
 var C1_VDEC         = "/lib/firmware/vdec.bin";
-/* True with the video decoder of these four, LG's chip o20. Others run webOS 5 and 6 too (Realtek,
- * LM21U), and nobody has looked at Dolby Vision on those. The name is in the firmware's header. */
+/* True with the video decoder of these four, LG's chip o20. Others run webOS 5 and 6 too: LM21U
+ * has a way of its own (below), and nobody has looked at Dolby Vision on the Realtek ones. The name is in the firmware's header. */
 var O20_SH          = '[ "$(dd if="' + C1_VDEC + '" bs=1 skip=12 count=3 2>/dev/null)" = o20 ]';
+/* Profile 7 on webOS 6 TVs with the LM21U chip, two experimental opt-ins. They have no librpu_m.so, and LG's
+ * video driver gives the chip the whole stream. Their own dovip7parse (the payload of the dtsdec above) reads a
+ * word from LM21U_P7_WORD at the start of each film: "base" (P7_OWN_FLAG) for one layer, "full"
+ * (C1_FEL_FLAG) for both. LM21U_FEL_DRIVER_SH: LG's driver has the calls that pair the two layers. */
+var LM21U_P7_WORD   = "/run/dts25/p7-own-rpu";
+var LM21U_FEL_DRIVER_SH = '{ grep -q " MDrv_HVD_GetDvFelStreamInfo" /proc/kallsyms && grep -q " mbrg_DMS_SetFELMode" /proc/kallsyms; } 2>/dev/null';
 /* C1/G1 and CX/GX Full Dolby Vision (FEL), an experimental opt-in: a webOS 5 and 6 build of webOS 25's
  * dovifelparse. Staged only while the marker is there, in a directory of its own that both
  * boot scripts add to their scans. It needs what the P7 wrapper needs, and a video decoder
@@ -332,6 +340,8 @@ module.exports = {
   C1_PT_FLAG: C1_PT_FLAG,
   C1_PT_DD_FLAG: C1_PT_DD_FLAG,
   LM21U_SH: LM21U_SH,
+  LM21U_P7_WORD: LM21U_P7_WORD,
+  LM21U_FEL_DRIVER_SH: LM21U_FEL_DRIVER_SH,
   PT_WATCH_LOOP: PT_WATCH_LOOP,
   C1_PT_RUN: C1_PT_RUN,
   C1_DOVIP7: C1_DOVIP7,
@@ -339,7 +349,7 @@ module.exports = {
   C1_LITE_MODEL: C1_LITE_MODEL,
   C1_RPU_LIB: C1_RPU_LIB,
   C1_RPU_SHA256: C1_RPU_SHA256,
-  CX_P7_FLAG: CX_P7_FLAG,
+  P7_OWN_FLAG: P7_OWN_FLAG,
   O20_SH: O20_SH,
   C1_FEL: C1_FEL,
   C1_FEL_FLAG: C1_FEL_FLAG,

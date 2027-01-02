@@ -31,7 +31,7 @@ var C2_OLD_STATE = require("./cx-constants").C2_OLD_STATE;
 var C1_FEL = require("./cx-constants").C1_FEL;
 var C1_FEL_FLAG = require("./cx-constants").C1_FEL_FLAG;
 var C1_DOVIP7 = require("./cx-constants").C1_DOVIP7;
-var CX_P7_FLAG = require("./cx-constants").CX_P7_FLAG;
+var P7_OWN_FLAG = require("./cx-constants").P7_OWN_FLAG;
 var CX_DIRS = require("./cx-constants").CX_DIRS;
 var CX_GST = require("./cx-constants").CX_GST;
 var C1_GST = require("./cx-constants").C1_GST;
@@ -388,16 +388,18 @@ var DETECT_PROBE = [
   "case \"$PROFILE\" in",
   // With profile 7 on, a CX has another MKV reader and our two plugins.
   "  " + PROFILE_CX + ") if [ -e " + CX_HOOK + " ]; then",
-  "    if [ ! -f \"" + CX_P7_FLAG + "\" ]; then w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV; else",
+  "    if [ ! -f \"" + P7_OWN_FLAG + "\" ]; then w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV; else",
   "      w25_pd_cmp \"" + PAYLOAD_CX_P7 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV",
   "      w25_pd_cmp \"" + PAYLOAD_CX_P7 + "/libgstdovip7.so\" \"" + C1_DOVIP7 + "/libgstdovip7.so\" libgstdovip7.so",
   "      [ ! -f \"" + C1_FEL_FLAG + "\" ] || w25_pd_cmp \"" + PAYLOAD_CX_P7 + "/libgstdovifel.so\" \"" + C1_FEL + "/libgstdovifel.so\" libgstdovifel.so",
   "    fi; fi ;;",
   "  " + PROFILE_C1 + ") [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/$MKV\" \"" + CX_GST + "/$MKV\" $MKV",
-  "    [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/libgstdovip7.so\" \"" + C1_DOVIP7 + "/libgstdovip7.so\" libgstdovip7.so",
-  "    [ ! -e " + CX_HOOK + " ] || [ ! -f \"" + C1_FEL_FLAG + "\" ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/libgstdovifel.so\" \"" + C1_FEL + "/libgstdovifel.so\" libgstdovifel.so",
   "    # An LM21U TV that got the C1 dtsdec from an older version needs Apply for its own.",
-  "    case \"$HARDWARE_ID\" in *_W21U_*) [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdtsdec.so\" \"" + C1_GST + "/libgstdtsdec.so\" libgstdtsdec.so ;; esac ;;",
+  "    case \"$HARDWARE_ID\" in *_W21U_*) [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdtsdec.so\" \"" + C1_GST + "/libgstdtsdec.so\" libgstdtsdec.so",
+  "      [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdovip7.so\" \"" + C1_DOVIP7 + "/libgstdovip7.so\" libgstdovip7.so ;;",
+  "      *) [ ! -e " + CX_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/libgstdovip7.so\" \"" + C1_DOVIP7 + "/libgstdovip7.so\" libgstdovip7.so",
+  "      [ ! -e " + CX_HOOK + " ] || [ ! -f \"" + C1_FEL_FLAG + "\" ] || w25_pd_cmp \"" + PAYLOAD_C1 + "/libgstdovifel.so\" \"" + C1_FEL + "/libgstdovifel.so\" libgstdovifel.so ;;",
+  "    esac ;;",
   "  " + PROFILE_C2 + ") [ ! -e " + C2_HOOK + " ] || w25_pd_cmp \"" + PAYLOAD_CX + "/$MKV\" \"$C2_GST/$MKV\" $MKV",
   "    # The own sets' DTS decoder. No other TV has this file.",
   "    [ ! -e " + C2_HOOK + " ] || [ ! -f \"$C2_DEC/libgstdtsdec.so\" ] || w25_pd_cmp \"" + PAYLOAD_LM21U + "/libgstdtsdec.so\" \"$C2_DEC/libgstdtsdec.so\" libgstdtsdec.so ;;",

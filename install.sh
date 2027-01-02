@@ -226,7 +226,10 @@ case "$GST_VERSION" in
   *) [ "$TRUEHD" -eq 1 ] && echo "WARNING: --truehd needs webOS 5 or 6 (GStreamer 1.14 or 1.16) - ignored" ;;
 esac
 case "$FEL:$GST_VERSION" in 0:*|1:1.16.*|1:1.14.*) ;; *) echo "WARNING: --fel needs webOS 5 or 6 (GStreamer 1.14 or 1.16) - ignored" ;; esac
-case "$P7:$GST_VERSION" in 1:1.16.*) echo "Profile 7 plays as Dolby Vision on webOS 6 without --p7" ;; esac
+case "$P7:$FEL:$LM21U:$GST_VERSION" in
+  1:*:1:*|*:1:1:*) echo "WARNING: --p7 and --fel do nothing on this TV. The DTS Enabler app has switches for it" ;;
+  1:*:0:1.16.*) echo "Profile 7 plays as Dolby Vision on a C1 or G1 without --p7" ;;
+esac
 case "$HTTPS:$GST_VERSION" in
   0:*) ;;
   1:1.14.*|1:1.16.*)

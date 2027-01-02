@@ -16,6 +16,7 @@ var c1PassthroughSteps = require("./cx-shell").c1PassthroughSteps;
 var c1PtReceiver = require("./cx-shell").c1PtReceiver;
 var c1DvFelSteps = require("./cx-shell").c1DvFelSteps;
 var cxP7Steps = require("./cx-shell").cxP7Steps;
+var lm21uP7Steps = require("./cx-shell").lm21uP7Steps;
 var c1HttpsSteps = require("./cx-shell").c1HttpsSteps;
 var c1TrueHdSteps = require("./cx-shell").c1TrueHdSteps;
 var cxEac3Steps = require("./cx-shell").cxEac3Steps;
@@ -502,16 +503,21 @@ service.register("setTruehdAtmos", function (message) {
   });
 });
 
-/* setP7Own: {enabled:boolean}. CX and GX: Dolby Vision for profile 7 films. */
+/* The profiles with a switch for profile 7 films, and what it runs there. */
+var P7_OWN_STEPS = {};
+P7_OWN_STEPS[PROFILE_CX] = cxP7Steps;
+P7_OWN_STEPS[PROFILE_C1] = lm21uP7Steps;   // refuses a C1, which needs no switch
+
+/* setP7Own: {enabled:boolean}. Dolby Vision for profile 7 films. */
 service.register("setP7Own", function (message) {
   var want = !!(message.payload && message.payload.enabled);
   detectProfile().then(function (d) {
-    if (d.profile !== PROFILE_CX) {
+    if (!P7_OWN_STEPS[d.profile]) {
       message.respond({ returnValue: false, profile: d.profile, supported: false,
-        errorText: "This is only available on the CX and GX (found '" + d.profile + "')." });
+        errorText: "This is only available on the CX and GX, and on webOS 6 TVs with the LM21U chip (found '" + d.profile + "')." });
       return;
     }
-    return rootExec(cxP7Steps(want)).then(function (r) {
+    return rootExec(P7_OWN_STEPS[d.profile](want)).then(function (r) {
       var kv = parseKv(r.stdout);
       if (kv.ERROR || kv.P7_FLAG !== (want ? "on" : "off")) {
         message.respond({ returnValue: false, errorText: kv.ERROR || "The setting could not be changed." });
@@ -519,7 +525,7 @@ service.register("setP7Own", function (message) {
       }
       logActionResult("p7-own", d.profile, want ? "on" : "off", "p7dv=" + (kv.P7DV || ""));
       message.respond({ returnValue: true, profile: d.profile, enabled: want,
-        summary: !want ? "Profile 7 films play as HDR10, from the next video."
+        summary: !want ? (kv.P7DV === "1" ? "Off. Full Dolby Vision still plays profile 7 films." : "Profile 7 films play as HDR10, from the next video.")
           : kv.P7DV === "1" ? "Profile 7 films play as Dolby Vision, from the next video."
           : "On, not registered yet. Use Restart TV in More settings." });
     });

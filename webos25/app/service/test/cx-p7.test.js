@@ -4,10 +4,10 @@ var test = require("node:test");
 var assert = require("node:assert/strict");
 var fs = require("node:fs");
 var {service, sh, write, ok, INSTALLED} = require("./helpers");
-var {CX, C1, O20, call, c1App} = require("./c1-tv");
+var {CX, O20, call, c1App} = require("./c1-tv");
 var V = require("../../js/view.js");
 
-var P7 = INSTALLED + "/dtsc1/p7", FEL = INSTALLED + "/dtsc1/dv-fel", CXD = INSTALLED + "/cx/";
+var P7 = INSTALLED + "/dtsc1/p7-own", FEL = INSTALLED + "/dtsc1/dv-fel", CXD = INSTALLED + "/cx/";
 var CX_VDEC = "dc79ac91cb7f95874d51ae5cdf1f29a285bedf17749aa45a8aece6536957ece8"; // 04.64.00
 var OFF = {p7: false, mkv: "cx libgstmatroska.so", p7Live: false, fel: false, felLive: false};
 var ON = {p7: true, mkv: "cx-p7 libgstmatroska.so", p7Live: true, fel: false, felLive: false};
@@ -124,9 +124,7 @@ test("CX profile 7: a press that can't work says why and changes nothing", async
     assert.deepEqual([r.returnValue, r.errorText], [false, c[1]]);
     assert.deepEqual(tv.state(), OFF);
   }
-  for (var profile of [C1, "webos23-w23o-diagnostic"]) {
-    assert.equal((await call(profile, "P7_FLAG=on\n", "setP7Own", {enabled: true})).returnValue, false, profile);
-  }
+  assert.equal((await call("webos23-w23o-diagnostic", "P7_FLAG=on\n", "setP7Own", {enabled: true})).returnValue, false);
   assert.match((await call(CX, "P7_FLAG=on\nP7DV=0\n", "setP7Own", {enabled: true})).summary, /not registered yet/);
 });
 
@@ -148,7 +146,6 @@ test("the switches on a CX: shown with DTS on, locked with the reason, and never
   assert.deepEqual([v.show, v.checked, v.disabled, v.text], [true, false, false, "Off. They play as HDR10"]);
   assert.equal(p7({hookInstalled: false}).show, false);
   assert.equal(p7({p7OwnOffered: false}).show, false, "another chip");
-  assert.equal(p7({profile: C1}).show, false, "a C1 needs no switch");
   v = p7({p7OwnRefusal: "The app is incomplete. Install it again."});
   assert.deepEqual([v.disabled, v.note], [true, "The app is incomplete. Install it again."]);
   assert.equal(p7({p7OwnRequested: true, p7DolbyVision: true}).text, "On");

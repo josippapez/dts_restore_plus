@@ -57,6 +57,8 @@ webos25/restore/gst116-out/  libgstdtsdec.so                     (GStreamer 1.16
                               experimental opt-in, off by default)
 webos25/restore/lm21u-out/   libgstdtsdec.so                     (GStreamer 1.16 dtsdec for webOS 6 TVs with
                               the LM21U chip, run on a B1 and a QNED91)
+webos25/restore/p7-lm21u-out/ libgstdovip7.so                    (Dolby Vision profile 7 on those TVs, one layer
+                              or both: experimental opt-in, off by default, no TV has run it)
 webos25/restore/gst114-out/  libgsttruehddec.so                  (GStreamer 1.14.4 TrueHD/MLP decoder, CX
                               and C2/G2/CS: experimental opt-in, off by default)
                              libgstdtsdec.so                     (GStreamer 1.14.4 dtsdec, Realtek webOS 5 TVs:
@@ -121,6 +123,8 @@ Never edit a generated `payload/**` binary.
 - the HEVC parser's Dolby Vision profile 7 RPU normalization in
   `webos25/restore/patch-p7-rpu-state.py`, `webos25/restore/src/dovi-rpu-normalize.h`, and
   `webos25/restore/src/gstdovip7.c`
+- the LM21U profile 7 parser in `p7-lm21u-out/`: `webos25/restore/src/gst116/gstdovip7lm21u.c`, `dovi-rpu-own.h`,
+  `dovi-rpu-p81.h` and `dovi-rpu-normalize.h` (see below)
 - the FEL plugin in `fel-out/`: `gstdovifel.c`, `felshvc.c`, `felshvc.h`, and `dovi-rpu-normalize.h`
   above, all in `webos25/restore/src/`. `fel-114-out/` is built from the same files and
   `compat-fel-114.h`, so rebuild it with `build-fel-114.sh` when they change
@@ -130,7 +134,7 @@ Never edit a generated `payload/**` binary.
 - the https files in `https-out/`: `gstsoupfast.c` and `nettle-2.7.1-armv8.patch` in
   `webos25/restore/src/https/`, built by `build-https.sh`
 - `webos25/restore/build.sh`, `build-truehd.sh`, `build-demux.sh`, `build-switch.sh`,
-  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-p7-cx.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
+  `build-edid.sh`, `build-ts114.sh`, `build-p7-114.sh`, `build-gst116.sh`, `build-gst114.sh`, `build-lm21u.sh`, `build-p7-lm21u.sh`, `build-gst118.sh`, `build-fel.sh`, `build-fel-114.sh`, `build-p7-cx.sh`, `build-https.sh`, `build-4.4.sh` (and `src/lgroute-4.4.c`, `src/lgroute-4.4.h`,
   `src/compat-4.4.h`, `src/gstdtsddp.c`, `src/eac3-silence.h`, which `gstadecswitch.c` uses too)
   (toolchain, flags, pinned sources, ABI — for `build.sh` that includes the ffmpeg
   `n4.4.4` tag, its configure flags and the pinned Debian snapshot)
@@ -205,6 +209,17 @@ builds six broken copies of the source and requires that the test for each fails
 alone the QNED91 is silent and the B1's soundbar shows PCM. Nobody has reported a seek, a pause or a
 second film yet. After a change, have a tester play a DTS and a DTS-HD film from the start, after each
 of those, and switch to the TV speakers mid-play.
+
+**The LM21U profile 7 parser is an opt-in no TV has run.** `p7-lm21u-out/libgstdovip7.so` is
+`gst116/gstdovip7lm21u.c`, built by `build-p7-lm21u.sh` with the toolchain of `build-fel-114.sh`. It has the
+name and place of the C1's `dovip7parse`, and the boot script uses it only while one of its two switches is on.
+With `base` it makes one layer of profile 8.1 (`dovi-rpu-p81.h`, without LG's library), with `full` it leaves
+both layers in the stream. The host tests (`src/test/test-dovip7-lm21u.c`) check both, skips, and that every
+other stream stays as it is. The committed file also ran under QEMU in LG's own player, decode proxy and
+OMX plugin from 03.53.45, and what they handed to the chip was compared with the film and with
+`dovi_tool -m 2 convert --discard`. What the chip makes of it is the open part: after a change, have a tester play a
+profile 7 MKV with each switch and send a full report **while it plays** (`u8DVProfile` and the `BL pts` and
+`EL pts` lines).
 
 **The webOS 5 Dolby Digital Plus converter is an opt-in that one BX has run, with test clips and one film.**
 `gst114-out/libgstdtseac3.so` is `gst114/gstdtseac3.c`, built by `build-gst114.sh` with a static
@@ -585,7 +600,8 @@ cp -f  ../restore/gst116-out/libgstdtsdec.so \
        ../restore/https-out/libnettle-fast.so \
        ../restore/https-out/libgstsoup.so                             payload/c1/
 mkdir -p payload/c1-lm21u
-cp -f  ../restore/lm21u-out/libgstdtsdec.so                           payload/c1-lm21u/
+cp -f  ../restore/lm21u-out/libgstdtsdec.so \
+       ../restore/p7-lm21u-out/libgstdovip7.so                        payload/c1-lm21u/
 mkdir -p payload/cx-truehd
 cp -f  ../restore/gst114-out/libgsttruehddec.so                        payload/cx-truehd/
 mkdir -p payload/cx-dts

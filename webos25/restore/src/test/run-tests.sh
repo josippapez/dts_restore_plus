@@ -555,6 +555,13 @@ MOCKRPU_EOF
       -Wno-unused-parameter -Wno-unused-function -Wno-deprecated-declarations -DDOVI_OWN_RPU_LOG="\"$WORK/p7.log\"" \
       -o "$WORK/test-p7-webos5-6" "$HERE/test-p7-webos5-6.c" $(pkg-config --cflags --libs gstreamer-1.0) -ldl
   ASAN_OPTIONS=detect_leaks=0 G_DEBUG=fatal-criticals "$WORK/test-p7-webos5-6" "$HERE/p7-rpu"
+  # The parser for the LM21U TVs, with the same conversion.
+  $CC -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror \
+      -Wno-unused-parameter -Wno-unused-function \
+      -DVERSION='"test"' -DPACKAGE='"test"' -DGST_PACKAGE_NAME='"test"' -DGST_PACKAGE_ORIGIN='"test"' \
+      -DDOVI_OWN_RPU_MARKER="\"$WORK/p7-lm21u\"" -DDOVI_OWN_RPU_LOG="\"$WORK/p7-lm21u.log\"" \
+      -o "$WORK/test-dovip7-lm21u" "$HERE/test-dovip7-lm21u.c" $(pkg-config --cflags --libs gstreamer-1.0) -ldl
+  ASAN_OPTIONS=detect_leaks=0 G_DEBUG=fatal-criticals "$WORK/test-dovip7-lm21u" "$HERE/p7-rpu/rpus.bin"
 else
   echo "skip  Linux GStreamer development files required"
 fi

@@ -202,7 +202,7 @@ function renderStatus(s) {
   $("cardDvHdr10").hidden = !dvHdr10.show;
   setSwitch("dvHdr10", dvHdr10.checked, !dvHdr10.show);
   setSwitchState("sDvHdr10", dvHdr10.text, dvHdr10.cls);
-  // Profile 7 as Dolby Vision on a CX.
+  // Profile 7 as Dolby Vision on a CX, GX, B1 or QNED91.
   var p7Own = V.p7OwnView(s);
   $("cardP7Own").hidden = !p7Own.show;
   setSwitch("p7Own", p7Own.checked, !p7Own.show || p7Own.disabled);
