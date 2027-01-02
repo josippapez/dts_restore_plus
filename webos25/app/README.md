@@ -485,7 +485,9 @@ A reconnect by hand there took 4 seconds, and a 4K film from the internet played
   start of the TV, which can cost one more reconnect. `wifi5` in the folder below remembers it. The
   router and other devices keep Wi-Fi 6. It doesn't do this on a 6 GHz network, which has no Wi-Fi 5,
   or when only the download was slow. Turn the switch off and restart the TV to get Wi-Fi 6 back.
-  **No TV has done this on its own yet**: the owner of that C5 set it by hand.
+  On another C5 made-up counts set it off: back on Wi-Fi 5 in 3 seconds, as fast as before, and on
+  Wi-Fi 5 again 85 seconds after a restart. **No TV has had a real stuck Wi-Fi with it yet**: the
+  owner of the first C5 had set it by hand.
 - **After an update** the script on the TV stays the old one. Turn the switch off and on, then
   restart the TV.
 - **Files.** `installed/wifi/` in the app's folder: the boot script, `log` with the last 40
