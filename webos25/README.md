@@ -766,7 +766,7 @@ Media Player, through seeking, pausing and volume changes. Also tested over opti
   | C5 | webOS 25 | Sonos Arc or Arc Ultra | TrueHD 5.1 and Atmos, plus plain DTS 5.1 for DTS and DTS-HD MA (discussion #155) |
   | C2 | not given | Samsung Q995GF | DTS-HD, TrueHD |
   | C2 OLED65C24LA | 33.31.68 | Denon AVR-X2800H | DTS-HD, TrueHD Atmos (issue #103) |
-  | C2 OLED65C22LB | 43.21.74 | not given | TrueHD Atmos. It takes no DTS-HD, so the TV decodes DTS (issue #188) |
+  | C2 OLED65C22LB | 43.21.74 | Sonos Arc | TrueHD Atmos. It takes no DTS-HD, so the TV decodes DTS. **5.1 when the TV decodes** works there (issue #188) |
   | C2 OLED48C24LA | 43.22.27 | LG S95TR | DTS:X, TrueHD Atmos (issue #97) |
   | C2 | webOS 26 | Denon AVR-X3300W behind an eARC adapter | DTS in films. The app's test clip crackled |
   | CS | 33.31.68 | Samsung HW-Q930F | DTS, DTS-HD and DTS:X demos (discussion #17) |
