@@ -500,6 +500,7 @@ and DTS in MKV are unaffected.
     (OLED65G48LW, 43.21.96) plays FEL films. Two of them stuttered up to app 2.125.0. With 2.126.0 both are
     smooth, and A Bronx Tale dropped none of 3,556 pictures (issue #163).
     A G2 (OLED65G23LA, 43.22.27) played a FEL test clip without a decoder error (issue #182).
+    A G6 (OLED65G66LS, 43.22.54) played part of a FEL film with both layers and no dropped pictures (issue #191).
     A C2 with webOS 25 (OLED55C2PSA, 33.31.68) plays FEL films smoothly, while the TV's kernel log
     fills with `ves_cpb_update_rptr` warnings. A CS with webOS 25 (OLED77CS9LA, 33.31.61) plays Kodi's FEL
     test clips and several FEL films. A C1 with webOS 6 has [a build of its own](../README.md#oled-c1g1-webos-6-dts-to-an-optical-or-arc-receiver).
