@@ -612,6 +612,25 @@
     }, conflict ? "Turn off " + conflict + " first." : (c1 && s.dvFelRefusal) || "");
   }
 
+  /** More settings: 10-bit H.264 films. Shown with DTS on, also with the reason it can't be used. */
+  function hi10View(s) {
+    var on = s.hi10Requested === true;
+    var ready = s.hi10Ready === true;
+    var apply = (s.payloadStaleFiles || []).indexOf("libgsthi10dec.so") >= 0 ||
+      (!ready && !!(s.payloadStale || s.hookStale));
+    return lock({
+      show: kind(s) === "w25" && (!!s.dtsActive || on),
+      desc: "For Hi10P files up to 1080p, mostly anime. The TV's video chip can't play them, so its processor does. " +
+        (/^OLED\d+C5/.test(s.model || "") ? "Works on a C5." : "Not tested on this TV yet."),
+      checked: on,
+      text: !on ? "Off"
+        : apply ? "On. It starts after Apply"
+        : s.hi10Refusal ? "On, not used. " + s.hi10Refusal
+        : !ready ? "On, not registered yet. Use Restart TV in More settings." : "On",
+      cls: on ? (ready && !apply ? "ok" : "warn") : null
+    }, s.hi10Refusal || "");
+  }
+
   /** More settings: smoother films over HTTPS. A C1 or CX with DTS on sees it, also with the reason
    * it can't be used there. */
   function httpsFastView(s) {
@@ -924,7 +943,8 @@
       : last.state === "lost" ? "On. The last reconnect didn't work"
       : last.state === "none" ? "On. The last check got no answer from GitHub"
       : "On";
-    if (on && fixed) text += ". Reconnected " + whenText(fixed.at) + ", when it was at " + fixed.before + " KB/s";
+    if (on && fixed) text += ". Reconnected " + whenText(fixed.at) +
+      (fixed.before === "late" ? ", when most packets came too late" : ", when it was at " + fixed.before + " KB/s");
     return { show: on || s.wifiCheckAvailable === true, checked: on, text: text, cls: !on ? null : bad ? "warn" : "ok" };
   }
 
@@ -1248,6 +1268,7 @@
     dvHdr10View: dvHdr10View,
     dvFelView: dvFelView,
     p7OwnView: p7OwnView,
+    hi10View: hi10View,
     httpsFastView: httpsFastView,
     mkvFixView: mkvFixView,
     wifiCheckView: wifiCheckView,

@@ -68,7 +68,7 @@ jobs:
                    gst114-out/libgsttruehddec.so gst114-out/libgstdtsdec.so gst114-out/libgstdtseac3.so lm21u-out/libgstdtsdec.so \
                    gst118-out/libgstdtsdec51.so gst118-out/libgsttruehddec51.so \
                    p7-114-out/libgstdovip7.so p7-114-out/libgstmatroska.so \
-                   fel-114-out/libgstdovifel.so \
+                   fel-114-out/libgstdovifel.so hi10-out/libgsthi10dec.so \
                    https-out/libnettle-fast.so https-out/libgstsoup.so \
                    kmod-out/earc_route-5.4.ko kmod-out/earc_route-4.4.ko kmod-out/earc_route-4.4-cx.ko \
                    4.4-out/libgstdtsdec.so; do
@@ -145,6 +145,7 @@ jobs:
           cp -f  ../restore/demux-out/libgstisomp4.so ../restore/demux-out/libgstmpegtsdemux.so \
                  ../restore/demux-out/libgstmatroska.so ../restore/demux-out/libgstmpegpsdemux.so \
                  ../restore/demux-out/libgstvideoparsersbad.so ../restore/fel-out/libgstdovifel.so \
+                 ../restore/hi10-out/libgsthi10dec.so \
                  payload/webos25-demux/
           # earc_route for both kernel generations, used by HDMI and app DTS-HD passthrough.
           mkdir -p payload/webos25-hdmi

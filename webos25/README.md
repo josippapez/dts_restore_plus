@@ -14,7 +14,7 @@ In this file **Enable**, **Disable** and **Uninstall** are the app's **Turn on**
 ## Contents
 
 - **Using it**: [Quick install](#quick-install-prebuilt--no-build-needed), [Install the app](#install-the-app-no-ssh), [Reporting a TV](#reporting-a-tv)
-- **How it works**: [Folder layout](#folder-layout), [Root cause](#root-cause-verified-on-device), [Target ABI](#target-abi-the-other-crux), [How the fix works](#how-the-fix-works), [Per-codec status](#per-codec-status), [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-mp4-and-m2ts)
+- **How it works**: [Folder layout](#folder-layout), [Root cause](#root-cause-verified-on-device), [Target ABI](#target-abi-the-other-crux), [How the fix works](#how-the-fix-works), [Per-codec status](#per-codec-status), [Dolby Vision profile 7](#dolby-vision-profile-7-mkv-mp4-and-m2ts), [10-bit H.264 films](#10-bit-h264-films-opt-in)
 - **Optional features**: [Show DTS tracks in apps](#show-dts-tracks-in-apps-separate-opt-in), [DTS:X to an eARC receiver](#dtsx-to-an-earc-receiver-opt-in-issue-51), [Send DTS to a receiver](#send-dts-to-a-receiver-passthrough-opt-in), [Make-up gain and DRC](#make-up-gain--drc-dtstruehd-quieter-and-less-dynamically-managed-than-native)
 - **Safety**: [Compatibility gate, reversibility, and self-heal](#compatibility-gate-reversibility-and-self-heal)
 - **Building and maintaining**: [Build](#build)
@@ -592,6 +592,34 @@ and DTS in MKV are unaffected.
   start with a green/blue tint after hours of uptime. Replay or a reboot cleared it.
   This can still happen when normalization fails and the parser passes through the
   original RPU.
+
+### 10-bit H.264 films (opt-in)
+
+Hi10P files (H.264 High 10, mostly anime) don't play on these TVs: the video chip's H.264 core is an
+8-bit one, and its firmware turns the file away (`bitDepth != 0` in `dmesg`). With **10-bit H.264
+films** on in **More settings** (or `dts25/hi10` holding `on` and a new run of the boot script), the
+TV's processor decodes them with FFmpeg and hands the pictures to LG's own video sink. Everything
+behind the decoder stays LG's: the picture settings, subtitles, sound, pause and skipping.
+
+- Only H.264 with 9 or 10 bits, 4:2:0, up to 1920x1080. All other H.264 stays with LG's decoder.
+  12-bit and 4:2:2 or 4:4:4 files still don't play.
+- The pictures reach the screen with 8 bits, dithered.
+- Works on one C5 (33.31.68). Three clips ran at 24 pictures a second with none dropped, one of
+  them a busy 1920x1080 one, with pausing and skipping. That one used 1.2 of the 4 processor cores,
+  the others less. With Origin's upscaler on, two of them still dropped none. A whole film, fast
+  forward, interlaced files and 50 or 60 pictures a second are not tested.
+- It costs up to 135 MB of memory while such a film plays, and nothing otherwise.
+- The plugin is used only where LG's video sink has the form it was written for. The boot script asks
+  it at each start, and elsewhere the switch is greyed out.
+
+Which other TVs could get it:
+
+| TVs | What it needs |
+|---|---|
+| C2, C3, C4, G4 and G5 on webOS 25 | Their firmware has the same sink, so the switch should work as it is. Not tested. An older TV has a slower processor, so a busy film may stutter |
+| The same TVs and newer OLEDs on webOS 26 | The sink's picture record is four bytes longer, so the plugin needs a second form and a test there |
+| C2, C3, C4 and G4 on webOS 22 to 24 | Another form of that record and an older GStreamer, so a build of its own |
+| TVs with a Realtek chip, such as the B series | They don't have this sink. It would take another way to the screen |
 
 ## Optional features
 

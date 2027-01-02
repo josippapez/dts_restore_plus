@@ -7,8 +7,8 @@ here relicenses anything. The full texts are alongside this file: [`LGPL-2.1.txt
 `payload/` paths are the app's. "CLI" is the folder of the same file in `webos25/restore/` and in
 the command line archive. Sources and scripts are in `webos25/` of the repository.
 
-FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-version3` and
-`--enable-nonfree`.
+FFmpeg is n4.4.4 in every row but one, where it is 9.0.2 and the row says so. It is configured
+**without** `--enable-gpl`, `--enable-version3` and `--enable-nonfree`.
 
 ### Project code
 
@@ -31,6 +31,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | `payload/webos25-demux/libgstmatroska.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-good, `dts_support` default flipped to TRUE, with a Dolby Vision profile 7 patch and fewer GAP events for silent tracks; links the system libbz2; built by `restore/build-demux.sh` |
 | `payload/webos25-demux/libgstvideoparsersbad.so` (CLI: `demux-out/`) | LGPL-2.1-or-later | gst-plugins-bad with Dolby Vision profile 7 RPU normalization (`restore/patch-p7-rpu-state.py`); uses the TV's installed RPU library, or `restore/src/dovi-rpu-p81.h`; built by `restore/build-demux.sh` |
 | `payload/webos25-demux/libgstdovifel.so` (CLI: `fel-out/`) | LGPL-2.1-or-later | this project, `restore/src/gstdovifel.c` and `restore/src/felshvc.c`; uses the TV's installed RPU library; built by `restore/build-fel.sh` |
+| `payload/webos25-demux/libgsthi10dec.so` (CLI: `hi10-out/`) | LGPL-2.1-or-later | this project, `restore/src/hi10/`, with the `h264` decoder of FFmpeg 9.0.2 linked in statically and 10-bit NEON functions of this project added to it; built by `restore/build-hi10.sh` |
 | `payload/webos25-truehd/libgstlibav.so` (CLI: `truehd-out/`) | LGPL-2.1-or-later | gst-libav; built by `restore/build-truehd.sh` |
 | `payload/webos25-truehd/libavcodec.so*`, `libavformat.so*`, `libavfilter.so*`, `libavutil.so*`, `libswresample.so*` (CLI: `truehd-out/`) | LGPL-2.1-or-later | FFmpeg, with a make-up-gain/DRC patch to `libavcodec/mlpdec.c`; built by `restore/build-truehd.sh` |
 | `payload/webos25-hdmi/earc_route-5.4.ko`, `earc_route-6.12.ko`, `earc-route-load.sh` (CLI: `kmod-out/`) | GPL-2.0-only | kernel module and its loader, derived from Glasshouse's `native/dts-forwarding` and lg-g5-dts, with an optical rule from mihir-io's LG-C5-DTS-Passthrough (see `kmod/NOTICE`); module built by `kmod/build.sh` |
@@ -67,7 +68,7 @@ FFmpeg is n4.4.4 in every row, configured **without** `--enable-gpl`, `--enable-
 | `payload/c2-51/libgstdtsdec51.so`, `libgsttruehddec51.so` (CLI: `gst118-out/`) | LGPL-2.1-or-later | this project, `restore/src/gst118/gstpcm51dec.c`, built twice, with FFmpeg's `dca`, `truehd` and `mlp` decoders linked in statically; built by `restore/build-gst118.sh` |
 | `payload/c2-ts/libgstmpegtsdemux.so` (CLI: `ts114-out/`) | LGPL-2.1-or-later | LG GStreamer 1.14.4 gst-plugins-bad, unpatched; built by `restore/build-ts114.sh` |
 
-Every `libgstdtsdec.so`, `libgsttruehddec.so`, `libgstdtseac3.so`, `libgstdtsdec51.so` and `libgsttruehddec51.so` here contains a statically linked copy of FFmpeg
+Every `libgstdtsdec.so`, `libgsttruehddec.so`, `libgstdtseac3.so`, `libgstdtsdec51.so`, `libgsttruehddec51.so` and `libgsthi10dec.so` here contains a statically linked copy of FFmpeg
 (LGPL-2.1-or-later). As LGPL-2.1 section 6 requires, the complete source of the plugin and of
 FFmpeg, and the script that builds and links them, are available under the offer below, so you can
 modify FFmpeg and relink the plugin.
@@ -90,7 +91,8 @@ three are upstream's without the debug info. Their sources are LG's GStreamer 1.
 also `webos25/app/payload/cx/README`.
 
 FFmpeg is not vendored. The build scripts fetch n4.4.4 from https://git.ffmpeg.org/ffmpeg.git or
-https://github.com/FFmpeg/FFmpeg, and only `build-truehd.sh` patches it. That source is part of
+https://github.com/FFmpeg/FFmpeg, and `build-hi10.sh` fetches 9.0.2 from https://ffmpeg.org/releases/.
+Only `build-truehd.sh` and `build-hi10.sh` patch it. That source is part of
 this offer: request it via the repository above and it will be provided.
 
 This offer is valid for at least three years from the last distribution of this package. If you

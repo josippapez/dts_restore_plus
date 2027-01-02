@@ -114,8 +114,8 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   `libgstisomp4.so` + `libgstmpegtsdemux.so` with DTS and TrueHD support, and
   `libgstmatroska.so`, all three with Dolby Vision
   profile 7 enabled, plus `libgstmpegpsdemux.so`, the HEVC parser
-  `libgstvideoparsersbad.so` and the FEL plugin `libgstdovifel.so`, which stays unused until its
-  switch is on → `/run/dts25/home/demux25/`).
+  `libgstvideoparsersbad.so`, the FEL plugin `libgstdovifel.so` and the 10-bit H.264 decoder
+  `libgsthi10dec.so`, which both stay unused until their switch is on → `/run/dts25/home/demux25/`).
   Generate the two `/etc` overrides
   (codec-capability TRUEHD/MLP; gstcool `avdec_truehd/mlp=310`, and
   `adecswitch=320` in `[rank]` with
@@ -133,7 +133,7 @@ and TrueHD/MLP decoding, including DTS and TrueHD in MKV, MP4, TS and M2TS**.
   live C5's `WebAppMgr` holding `libgstlibav.so` mapped), the registry's included → LG
   originals restored. A registry that a release up to 2.113 wrote over LG's is rebuilt from
   LG's plugins. Staged libs kept.
-- **Uninstall:** disable + remove `dts25`, `truehd`, `demux25` and `fel25` in the app's folder
+- **Uninstall:** disable + remove `dts25`, `truehd`, `demux25`, `fel25` and `hi10dec` in the app's folder
   and in `/var/lib/webosbrew`.
 - **Where the files are:** see "Where the files are" in `../README.md`. `rootExec` sets
   `$W25_HOME` to the folder in use before every command.
@@ -460,7 +460,8 @@ others: the `native-dts`, `native-dts-gated`, B2, B3, W23O and unknown profiles.
 On a C5 the Wi-Fi sometimes falls to 13 to 18 KB/s, on a good signal, and stays there until it
 reconnects. The cause isn't known. The switch under **More settings**, off by default, looks for
 that and reconnects. It's offered on every profile while the TV's internet goes through Wi-Fi.
-**It runs on a C5, but the Wi-Fi hasn't been slow there since, so it hasn't had to reconnect yet.**
+**On one C5 (33.30.97) it reconnected twice, and both times the Wi-Fi went from 20 to 1850 KB/s and
+more (issue #183). On another C5 it runs, but the Wi-Fi hasn't been slow there since.**
 A reconnect by hand there took 4 seconds, and a 4K film from the internet played on. A check gets
 600 to 1350 KB/s while such a film plays, so the film doesn't set it off.
 
@@ -471,6 +472,15 @@ A reconnect by hand there took 4 seconds, and a 4K film from the internet played
   4 seconds. If two reconnects in a row don't help, it stops until the next start, so a slow
   internet line can't keep dropping the network. No answer from GitHub counts as unknown, not
   as slow.
+- **The Wi-Fi chip's own count.** A MediaTek chip counts the packets that come too late to use
+  (`Rx reorder behind` in `/proc/net/wlan/driver`). On both C5s there were 7 to 10 of them for each
+  good one (`within`) while the Wi-Fi was stuck, and under 1 in 200 otherwise. On such a chip the
+  script also looks at that count every minute, without a download. 200 late packets in a minute and
+  more late than good ones, twice in a row 10 seconds apart, and it reconnects. The log then says
+  `late` in place of the speed before. It runs on a C5, where a
+  reconnect with made-up counts worked. No TV has had a real slow spell with it yet.
+- **After an update** the script on the TV stays the old one. Turn the switch off and on, then
+  restart the TV.
 - **Files.** `installed/wifi/` in the app's folder: the boot script, `log` with the last 40
   results (`fine`, `fixed`, `slow`, `lost` or `none`, the time, KB/s before and after), and `stat`
   with the counters of a MediaTek Wi-Fi chip just before the last reconnect. The switch shows the
@@ -869,6 +879,13 @@ The boot-script side is `restore/init_dts25.sh`.
   why profile 7 isn't in use in `/run/dts25/p7-state`, and the app shows both. On a Realtek TV
   whose `tv.config.supportDolbyHDRContents` is false the switch isn't shown. See
   [Dolby Vision profile 7](../README.md#dolby-vision-profile-7-mkv-mp4-and-m2ts).
+- **10-bit H.264 films** (experimental): a switch on webOS 25, shown while DTS is on. It calls
+  `setHi10`, which writes `on` or `off` to `dts25/hi10` and runs the boot script: that registers
+  `libgsthi10dec.so` from `/run/dts25/home/hi10dec/`, or takes it out again. `/run/dts25/hi10` marks
+  it live. The plugin registers a decoder only on a TV whose video sink it was written for. The
+  status probe and the boot script both ask it (`w25_hi10_fits`), and where it doesn't the switch is
+  greyed out and says so. Any failure with it in the registry scan is retried without it, so sound
+  never depends on it. See [10-bit H.264 films](../README.md#10-bit-h264-films-opt-in).
 - **Full Dolby Vision (FEL)** (experimental): a switch on webOS 25, shown where the Dolby
   Vision parser runs and while it is on. It calls `setDvFel`, which writes `on` or `off` to
   `dts25/dv-fel` and runs the boot script: that registers `libgstdovifel.so` from

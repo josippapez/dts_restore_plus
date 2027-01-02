@@ -194,6 +194,11 @@ function status(message) {
         base.dvFelRequested = kv.DV_FEL === "1";
         base.dvFelReady = kv.DV_FEL_LIVE === "1";
         base.dvFelAvailable = base.dtsActive && base.p7DolbyVision && kv.FEL_PAYLOAD === "1" && kv.FEL_DECODER === "1";
+        base.hi10Requested = kv.HI10 === "1";
+        base.hi10Ready = kv.HI10_LIVE === "1";
+        base.hi10Refusal = !base.dtsActive ? "Turn on DTS first."
+          : kv.HI10_PAYLOAD !== "1" ? "The app is incomplete. Install it again."
+          : kv.HI10_FITS !== "1" ? "Doesn't work on this TV yet. It needs the video player of webOS 25." : "";
         base.truehdNativeRequested = kv.TRUEHD_NATIVE === "1";
         base.truehdAtmosRequested = kv.THD_ATMOS === "1";
         base.truehdAtmosAvailable = kv.THD_ATMOS_KNOWN === "1";

@@ -1,0 +1,42 @@
+=== hi10dec for webOS 25 (GStreamer 1.24) ===
+toolchain: arm-linux-gnueabi-gcc (Debian 12.2.0-14) 12.2.0
+gstreamer headers: 1.22.0
+FFmpeg 9.0.2 (sha256 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e)
+  --disable-gpl --disable-nonfree --disable-everything --disable-autodetect --enable-pthreads --disable-doc --disable-programs --disable-network --disable-debug --disable-avdevice --disable-avformat --disable-avfilter --disable-swscale --disable-swresample --enable-decoder=h264 --enable-static --disable-shared --enable-pic --enable-cross-compile --cross-prefix=arm-linux-gnueabi- --arch=armv7-a --target-os=linux --extra-cflags="-march=armv7-a -mfloat-abi=softfp -mfpu=neon -mtune=cortex-a76"
+  License: LGPL version 2.1 or later
+
+=== ELF header (must be ARM, 0x5000200 soft-float calls) ===
+  Class:                             ELF32
+  Machine:                           ARM
+  Flags:                             0x5000200, Version5 EABI, soft-float ABI
+
+=== dynamic section (no RPATH/RUNPATH, no text relocations) ===
+ 0x00000001 (NEEDED)                     Shared library: [libgstvideo-1.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libgstreamer-1.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libgobject-2.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libglib-2.0.so.0]
+ 0x00000001 (NEEDED)                     Shared library: [libm.so.6]
+ 0x00000001 (NEEDED)                     Shared library: [libc.so.6]
+
+=== GLIBC symbol versions (max must be <= 2.35) ===
+     83 GLIBC_2.4
+      1 GLIBC_2.6
+      1 GLIBC_2.7
+      1 GLIBC_2.16
+      1 GLIBC_2.17
+      1 GLIBC_2.28
+      4 GLIBC_2.29
+      5 GLIBC_2.34
+      1 GLIBC_2.35
+
+=== exported symbols ===
+gst_plugin_hi10dec_get_desc
+gst_plugin_hi10dec_register
+
+=== GStreamer/glib imports ===
+g_cond_broadcast g_cond_clear g_cond_init g_cond_wait g_file_get_contents g_free g_intern_static_string g_list_free_full g_malloc0 g_mutex_clear g_mutex_init g_mutex_lock g_mutex_unlock g_once_init_enter g_once_init_leave g_type_check_class_cast g_type_check_instance_cast g_type_class_adjust_private_offset g_type_class_peek_parent g_type_register_static_simple gst_buffer_extract gst_buffer_fill gst_buffer_map gst_buffer_memset gst_buffer_new_allocate gst_buffer_unmap gst_caps_set_simple gst_debug_log gst_element_class_add_static_pad_template gst_element_class_set_static_metadata gst_element_get_type gst_element_message_full gst_element_register gst_mini_object_unref gst_object_get_type gst_plugin_register_static gst_resource_error_quark gst_stream_error_quark gst_video_codec_frame_ref gst_video_codec_frame_unref gst_video_codec_state_ref gst_video_codec_state_unref gst_video_decoder_finish_frame gst_video_decoder_get_frame gst_video_decoder_get_frames gst_video_decoder_get_output_state gst_video_decoder_get_type gst_video_decoder_negotiate gst_video_decoder_release_frame gst_video_decoder_set_needs_format gst_video_decoder_set_output_state gst_video_decoder_set_packetized gst_video_info_to_caps 
+
+bd370c44d4c527cf54cb26d414a1b0fab8994bdf0df8986a13c88b9a8b95a858  /out/libgsthi10dec.so
+1698712 bytes
+
+OK
